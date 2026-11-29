@@ -10,6 +10,7 @@ import {
   filterSegmentsClearOfRoads,
   insetRingClearOfRoads,
 } from "../../../../core/world/streetPlacement.js";
+import { makePerson } from "../../../../core/world/People.js";
 
 function createCanvasTex(width, height, draw, repeatX = 1, repeatY = 1) {
   if (typeof document === "undefined") return null;
@@ -197,12 +198,153 @@ function createWhiteVan(x, y, z, yaw) {
   return g;
 }
 
+function createParkingZoneSignTexture(title, subtitle) {
+  return createCanvasTex(384, 192, (ctx, w, h) => {
+    ctx.fillStyle = "#17569b";
+    ctx.fillRect(0, 0, w, h);
+    ctx.strokeStyle = "#f2f5f8";
+    ctx.lineWidth = 8;
+    ctx.strokeRect(8, 8, w - 16, h - 16);
+    ctx.fillStyle = "#f5f8fc";
+    ctx.roundRect?.(22, 32, 92, 128, 12);
+    ctx.fill?.();
+    ctx.fillStyle = "#17569b";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.font = "bold 92px sans-serif";
+    ctx.fillText("P", 68, 98);
+    ctx.fillStyle = "#ffffff";
+    ctx.textAlign = "left";
+    ctx.font = "bold 36px sans-serif";
+    ctx.fillText(title, 134, 72);
+    ctx.fillStyle = "#ffe074";
+    ctx.font = "600 24px sans-serif";
+    ctx.fillText(subtitle, 134, 126);
+  });
+}
+
+function createParkedCar(x, y, z, yaw, bodyColor, isSuv = false) {
+  const g = new THREE.Group();
+  g.position.set(x, y, z);
+  g.rotation.y = yaw;
+
+  const bodyH = isSuv ? 0.76 : 0.64;
+  const cabinH = isSuv ? 0.62 : 0.52;
+  const cabinLen = isSuv ? 2.5 : 2.0;
+  const cabinZ = isSuv ? -0.2 : -0.14;
+
+  const body = new THREE.Mesh(
+    new THREE.BoxGeometry(1.8, bodyH, 4.3),
+    new THREE.MeshStandardMaterial({
+      color: bodyColor,
+      roughness: 0.34,
+      metalness: 0.4,
+    }),
+  );
+  body.position.set(0, 0.3 + bodyH / 2, 0);
+  body.castShadow = body.receiveShadow = true;
+
+  const cabin = new THREE.Mesh(
+    new THREE.BoxGeometry(1.56, cabinH, cabinLen),
+    new THREE.MeshStandardMaterial({
+      color: bodyColor,
+      roughness: 0.36,
+      metalness: 0.36,
+    }),
+  );
+  cabin.position.set(0, 0.3 + bodyH + cabinH / 2 - 0.04, cabinZ);
+  cabin.castShadow = true;
+
+  const glass = new THREE.Mesh(
+    new THREE.BoxGeometry(1.6, cabinH * 0.75, cabinLen - 0.22),
+    new THREE.MeshStandardMaterial({
+      color: "#1b2833",
+      roughness: 0.14,
+      metalness: 0.55,
+    }),
+  );
+  glass.position.copy(cabin.position);
+
+  const frontBumper = box([1.76, 0.2, 0.14], "#23272c", [0, 0.34, 2.15]);
+  const rearBumper = box([1.76, 0.2, 0.14], "#23272c", [0, 0.34, -2.15]);
+  const headMat = mat("#fff6d4", 0.24);
+  const tailMat = mat("#c42828", 0.35, 0.2);
+
+  g.add(body, cabin, glass, frontBumper, rearBumper);
+  for (const sx of [-0.6, 0.6]) {
+    g.add(
+      new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.14, 0.08), headMat).translateX(sx).translateY(0.62).translateZ(2.16),
+      new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.14, 0.08), tailMat).translateX(sx).translateY(0.65).translateZ(-2.16),
+    );
+  }
+
+  const tireMat = mat("#1d2023", 0.88);
+  const rimMat = mat("#c8cdd2", 0.32, 0.75);
+  const tireGeo = new THREE.CylinderGeometry(0.32, 0.32, 0.22, 12);
+  tireGeo.rotateZ(Math.PI / 2);
+  const rimGeo = new THREE.CylinderGeometry(0.18, 0.18, 0.24, 10);
+  rimGeo.rotateZ(Math.PI / 2);
+
+  for (const wx of [-0.85, 0.85]) {
+    for (const wz of [-1.26, 1.3]) {
+      const tire = new THREE.Mesh(tireGeo, tireMat);
+      tire.position.set(wx, 0.32, wz);
+      const rim = new THREE.Mesh(rimGeo, rimMat);
+      rim.position.set(wx, 0.32, wz);
+      g.add(tire, rim);
+    }
+  }
+  return g;
+}
+
+function createParkedMotorbike(x, y, z, yaw, color) {
+  const g = new THREE.Group();
+  g.position.set(x, y, z);
+  g.rotation.y = yaw;
+
+  const body = new THREE.Mesh(
+    new THREE.BoxGeometry(0.4, 0.44, 1.42),
+    new THREE.MeshStandardMaterial({ color, roughness: 0.35, metalness: 0.35 }),
+  );
+  body.position.set(0, 0.5, -0.02);
+  body.castShadow = true;
+
+  const shield = new THREE.Mesh(
+    new THREE.BoxGeometry(0.38, 0.52, 0.32),
+    new THREE.MeshStandardMaterial({ color, roughness: 0.35, metalness: 0.35 }),
+  );
+  shield.position.set(0, 0.66, 0.45);
+  shield.rotation.x = -0.22;
+  shield.castShadow = true;
+
+  const seat = box([0.34, 0.14, 0.66], "#202226", [0, 0.8, -0.14]);
+  const handle = box([0.64, 0.08, 0.1], "#b8bec4", [0, 0.98, 0.42]);
+  const headlight = box([0.16, 0.12, 0.08], "#fff6d4", [0, 0.86, 0.59]);
+  g.add(body, shield, seat, handle, headlight);
+
+  for (const mx of [-0.26, 0.26]) {
+    g.add(box([0.04, 0.15, 0.04], "#2d3033", [mx, 1.06, 0.42]));
+  }
+
+  const wheelGeo = new THREE.CylinderGeometry(0.23, 0.23, 0.11, 10);
+  wheelGeo.rotateZ(Math.PI / 2);
+  const tireMat = mat("#1d1f22", 0.88);
+  for (const wz of [-0.5, 0.53]) {
+    const w = new THREE.Mesh(wheelGeo, tireMat);
+    w.position.set(0, 0.23, wz);
+    g.add(w);
+  }
+  return g;
+}
+
 export class HueCITBuilding {
   constructor(world, site) {
     this.world = world;
     this.site = site;
     this.flags = [];
     this.animatedObjects = [];
+    this.chattingPeople = [];
+    this.parkingObstacles = [];
 
     const origin = world.biaPark
       ? world.biaPark.toWorld(0, 0)
@@ -278,6 +420,8 @@ export class HueCITBuilding {
     this.buildCourtyardGrounds();
     this.buildMainPavilion();
     this.buildPerimeterBlueFenceAndProps();
+    this.buildParkingZones();
+    this.buildChattingPeople();
 
     world.scene.add(this.group);
   }
@@ -682,33 +826,34 @@ export class HueCITBuilding {
     boulder.castShadow = true;
     this.group.add(boulder);
 
-    // Parked White Service Van on left forecourt (like image_a8ee24a9.png)
+    // Parked White Service Van on left flank beside building
     const vanPos = this.bToBia(14.5, -16.0);
     this.group.add(createWhiteVan(vanPos.lx, 0.22, vanPos.lz, -0.25));
+    this.parkingObstacles.push({ kind: "circle", lx: vanPos.lx, lz: vanPos.lz, r: 2.3 });
 
-    // Flowering Bougainvillea Bed, Mushroom Lamps & Royal Poinciana Trees
+    // Flowering Bougainvillea Bed, Mushroom Lamps & Royal Poinciana Trees (placed clear of parking bays)
     this.group.add(
-      createPoincianaTree(-199.5, 0.22, 65.5, 1.22, 1),
-      createPoincianaTree(-204.5, 0.22, 74.0, 1.08, 2),
-      createPoincianaTree(-233.2, 0.22, 64.5, 1.15, 4),
+      createPoincianaTree(-196.4, 0.22, 60.4, 1.12, 1),
+      createPoincianaTree(-201.0, 0.22, 82.8, 1.05, 2),
+      createPoincianaTree(-234.2, 0.22, 60.6, 1.12, 4),
     );
 
     // Green hedge strips + red flower dots framing East & West front borders
     for (const [bx, bz] of [
-      [-199.0, 61.2],
-      [-232.0, 62.0],
+      [-199.0, 60.0],
+      [-232.0, 60.0],
     ]) {
       this.group.add(
-        box([4.2, 0.65, 1.4], "#3e782b", [bx, 0.55, bz]),
+        box([4.0, 0.65, 1.2], "#3e782b", [bx, 0.55, bz]),
         box([0.28, 0.28, 0.28], "#df384b", [bx - 0.8, 0.92, bz]),
         box([0.28, 0.28, 0.28], "#df384b", [bx + 0.9, 0.92, bz - 0.2]),
       );
     }
 
-    // White garden pedestal light poles along right side of courtyard
+    // White garden pedestal light poles along outer West side of courtyard
     for (const bz of [63.5, 72.5, 81.5]) {
       const lamp = new THREE.Group();
-      lamp.position.set(-234.0, 0.22, bz);
+      lamp.position.set(-235.6, 0.22, bz);
       lamp.add(
         box([0.1, 2.8, 0.1], "#cdd3d8", [0, 1.4, 0]),
         new THREE.Mesh(
@@ -722,6 +867,206 @@ export class HueCITBuilding {
       );
       this.group.add(lamp);
     }
+  }
+
+  buildParkingZones() {
+    const asphaltMat = mat("#5a6066", 0.88, 0.05);
+    const stripeMat = mat("#f2f4f7", 0.68);
+    const curbMat = mat("#cfd4d8", 0.82);
+
+    // 1. BÊN TRÁI (Left when facing HueCIT from Lê Lợi = East side): BÃI ĐỖ XE Ô TÔ
+    const carLot = new THREE.Group();
+    carLot.name = "hue-cit-car-parking";
+    const carLotYaw = -0.215; // Parallel to East perimeter fence
+    carLot.position.set(-201.4, 0.235, 70.6);
+    carLot.rotation.y = carLotYaw;
+
+    // Paved asphalt pad (top at y = 0.255, +25mm above courtyard 0.23 -> no Z-fighting)
+    const carPad = new THREE.Mesh(new THREE.BoxGeometry(7.2, 0.04, 15.2), asphaltMat);
+    carPad.position.set(0, 0.0, 0);
+    carPad.receiveShadow = true;
+    carLot.add(carPad);
+
+    const carPitch = 3.45;
+    for (let i = 0; i <= 4; i++) {
+      const bz = -6.9 + i * carPitch;
+      const line = box([5.1, 0.015, 0.12], "#f2f4f7", [0.85, 0.028, bz]);
+      carLot.add(line);
+    }
+
+    const carColors = ["#edf1f5", "#35495e", "#b83a34", "#c9d0d6"];
+    for (let i = 0; i < 4; i++) {
+      const bz = -5.18 + i * carPitch;
+      // Concrete wheel stop curb
+      carLot.add(new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.12, 1.8), curbMat).translateX(2.95).translateY(0.08).translateZ(bz));
+      // Detailed parked car backed/nosed cleanly into bay
+      const car = createParkedCar(0.75, 0.02, bz, -Math.PI / 2, carColors[i], i % 2 === 0);
+      carLot.add(car);
+    }
+
+    // Blue "P · Ô TÔ" parking signpost
+    const carSign = new THREE.Group();
+    carSign.name = "hue-cit-car-parking-sign";
+    carSign.position.set(-3.1, 0.02, -7.0);
+    carSign.add(box([0.1, 2.35, 0.1], "#39424a", [0, 1.18, 0]));
+    const carSignTex = createParkingZoneSignTexture("BÃI Ô TÔ", "KHU VỰC TRÁI");
+    const carFace = new THREE.Mesh(
+      new THREE.BoxGeometry(1.75, 0.9, 0.08),
+      carSignTex
+        ? new THREE.MeshStandardMaterial({ map: carSignTex, roughness: 0.45 })
+        : mat("#17569b"),
+    );
+    carFace.position.y = 2.15;
+    carSign.add(carFace);
+    carLot.add(carSign);
+
+    this.group.add(carLot);
+    this.parkingObstacles.push({
+      kind: "box",
+      cx: -200.8,
+      cz: 70.6,
+      hw: 4.2,
+      hd: 7.4,
+    });
+
+    // 2. BÊN PHẢI (Right when facing HueCIT from Lê Lợi = West side): BÃI ĐỖ XE MÁY CÓ MÁI CHE
+    const bikeLot = new THREE.Group();
+    bikeLot.name = "hue-cit-motorbike-parking";
+    bikeLot.position.set(-230.2, 0.235, 69.6);
+
+    const bikePad = new THREE.Mesh(new THREE.BoxGeometry(8.2, 0.04, 12.6), asphaltMat);
+    bikePad.receiveShadow = true;
+    bikeLot.add(bikePad);
+
+    // Cobalt-blue steel shelter canopy matching HueCIT architecture
+    const shelter = new THREE.Group();
+    shelter.name = "hue-cit-motorbike-shelter";
+    const postMat = mat("#3d4752", 0.45, 0.55);
+    for (const px of [-3.3, 3.3]) {
+      for (const pz of [-4.8, 0, 4.8]) {
+        const post = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.07, 0.08, 2.45, 8),
+          postMat,
+        );
+        post.position.set(px, 1.24, pz);
+        post.castShadow = true;
+        shelter.add(post);
+      }
+    }
+    const bikeRoof = new THREE.Mesh(
+      new THREE.BoxGeometry(7.8, 0.14, 11.4),
+      mat("#1f68b8", 0.5, 0.25),
+    );
+    bikeRoof.position.set(0, 2.52, 0);
+    bikeRoof.rotation.z = 0.05;
+    bikeRoof.castShadow = bikeRoof.receiveShadow = true;
+    shelter.add(bikeRoof);
+    this.world.cameraObstacles.push(bikeRoof);
+    bikeLot.add(shelter);
+
+    // Painted white bay stripes & 12 parked motorbikes in 2 facing rows
+    const bikeColors = [
+      "#c42f2f",
+      "#234f82",
+      "#2a2e33",
+      "#eaedf0",
+      "#1f756a",
+      "#8c3345",
+      "#4f5b66",
+      "#d4892a",
+    ];
+    for (let i = 0; i < 6; i++) {
+      const bz = -4.2 + i * 1.68;
+      // Bay divider lines for both rows
+      bikeLot.add(
+        new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.015, 0.06), stripeMat).translateX(-2.05).translateY(0.028).translateZ(bz - 0.8),
+        new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.015, 0.06), stripeMat).translateX(2.05).translateY(0.028).translateZ(bz - 0.8),
+      );
+      bikeLot.add(
+        createParkedMotorbike(-2.0, 0.02, bz, Math.PI / 2 + (i % 2 ? 0.04 : -0.04), bikeColors[i % bikeColors.length]),
+        createParkedMotorbike(2.0, 0.02, bz, -Math.PI / 2 + (i % 2 ? -0.05 : 0.04), bikeColors[(i + 3) % bikeColors.length]),
+      );
+    }
+
+    // Blue "P · XE MÁY" signpost facing Lê Lợi / central plaza
+    const bikeSign = new THREE.Group();
+    bikeSign.name = "hue-cit-motorbike-parking-sign";
+    bikeSign.position.set(3.85, 0.02, -5.8);
+    bikeSign.add(box([0.1, 2.35, 0.1], "#39424a", [0, 1.18, 0]));
+    const bikeSignTex = createParkingZoneSignTexture("XE MÁY", "KHU VỰC PHẢI");
+    const bikeFace = new THREE.Mesh(
+      new THREE.BoxGeometry(1.75, 0.9, 0.08),
+      bikeSignTex
+        ? new THREE.MeshStandardMaterial({ map: bikeSignTex, roughness: 0.45 })
+        : mat("#17569b"),
+    );
+    bikeFace.position.y = 2.15;
+    bikeSign.add(bikeFace);
+    bikeLot.add(bikeSign);
+
+    this.group.add(bikeLot);
+    this.parkingObstacles.push({
+      kind: "box",
+      cx: -230.2,
+      cz: 69.6,
+      hw: 4.2,
+      hd: 6.4,
+    });
+  }
+
+  buildChattingPeople() {
+    const chatGroup = new THREE.Group();
+    chatGroup.name = "hue-cit-chatting-people";
+
+    const groups = [
+      // Group 1: 3 students/staff standing and chatting on front plaza near steps
+      {
+        center: { lx: -216.2, lz: 77.6 },
+        radius: 0.82,
+        members: [
+          { role: "man", shirt: "#2b6eb5", pants: "#2b323b", accessory: "backpack", phase: 0.2 },
+          { role: "woman", shirt: "#e27d8b", pants: "#2c3442", hairStyle: "ponytail", accessory: "tote", skirt: true, phase: 1.6 },
+          { role: "man", shirt: "#eef1f4", pants: "#38474a", hat: "cap", hatColor: "#1f5e9c", phase: 3.1 },
+        ],
+      },
+      // Group 2: 2 people chatting near the right-side motorbike parking lot
+      {
+        center: { lx: -222.8, lz: 66.8 },
+        radius: 0.72,
+        members: [
+          { role: "woman", shirt: "#56968a", pants: "#2c3442", hairStyle: "long", accessory: "tote", phase: 0.9 },
+          { role: "man", shirt: "#c46b4b", pants: "#2f3c4c", accessory: "watch", phase: 2.4 },
+        ],
+      },
+      // Group 3: 2 people conversing near the left-side car parking lot
+      {
+        center: { lx: -206.8, lz: 69.2 },
+        radius: 0.74,
+        members: [
+          { role: "elder-man", shirt: "#e4dec9", pants: "#464b4e", hat: "flat-cap", phase: 1.3 },
+          { role: "woman", shirt: "#c996d4", pants: "#2b303a", hairStyle: "bun", phase: 2.9 },
+        ],
+      },
+    ];
+
+    groups.forEach((grp, gIdx) => {
+      grp.members.forEach((spec, idx) => {
+        const angle = gIdx * 0.9 + (idx * Math.PI * 2) / grp.members.length;
+        const px = grp.center.lx + Math.cos(angle) * grp.radius;
+        const pz = grp.center.lz + Math.sin(angle) * grp.radius;
+        const person = makePerson(spec);
+        person.name = `hue-cit-chat-person-${gIdx}-${idx}`;
+        person.position.set(px, 0.23, pz);
+        person.rotation.y = Math.atan2(grp.center.lx - px, grp.center.lz - pz);
+        person.userData.chatPhase = spec.phase;
+        person.userData.baseYaw = person.rotation.y;
+        chatGroup.add(person);
+        this.animatedObjects.push(person);
+        this.chattingPeople.push(person);
+      });
+    });
+
+    this.group.add(chatGroup);
   }
 
   groundAt(wx, wz, referenceY) {
@@ -745,6 +1090,17 @@ export class HueCITBuilding {
     // Block V-Arch Foot Lawns & Boulder
     if (Math.abs(Math.abs(bx) - 9.6) <= 2.3 && bz >= -28.4 && bz <= -23.2) {
       return false;
+    }
+    // Block Car & Motorbike Parking structures / parked vehicles
+    for (const obs of this.parkingObstacles) {
+      if (obs.kind === "circle") {
+        if (Math.hypot(lx - obs.lx, lz - obs.lz) <= obs.r) return false;
+      } else if (
+        Math.abs(lx - obs.cx) <= obs.hw &&
+        Math.abs(lz - obs.cz) <= obs.hd
+      ) {
+        return false;
+      }
     }
     return true;
   }
@@ -780,6 +1136,22 @@ export class HueCITBuilding {
         );
       }
       posAttr.needsUpdate = true;
+    }
+
+    // Gentle conversational gestures, nods, and head turns for chatting people
+    for (const person of this.chattingPeople) {
+      const p = person.userData.chatPhase || 0;
+      const talk = Math.sin(time * 2.4 + p);
+      const nod = Math.sin(time * 3.6 + p * 1.3);
+      person.rotation.y = (person.userData.baseYaw || 0) + Math.sin(time * 0.9 + p) * 0.09;
+      const head = person.getObjectByName("head-group");
+      if (head) {
+        head.rotation.x = nod * 0.08;
+        head.rotation.y = talk * 0.12;
+      }
+      const { arms = [] } = person.userData.limbs || {};
+      if (arms[0]) arms[0].rotation.x = -0.35 + Math.max(0, talk) * -0.45;
+      if (arms[1]) arms[1].rotation.x = -0.25 + Math.max(0, -talk) * -0.38;
     }
   }
 }

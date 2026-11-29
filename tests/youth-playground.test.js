@@ -97,37 +97,84 @@ test("YouthPlayground expands grounds cleanly, adds rides and animates train, ca
   assert.ok(playground.campusGroup.getObjectByName("youth-multi-slide"));
   assert.ok(playground.campusGroup.getObjectByName("youth-kiddie-car-track"));
   assert.ok(playground.campusGroup.getObjectByName("youth-carnival-carousel"));
+  assert.ok(playground.campusGroup.getObjectByName("youth-animal-merry-go-round"));
+  assert.ok(playground.campusGroup.getObjectByName("youth-globe-carousel"));
+  assert.ok(playground.campusGroup.getObjectByName("youth-mini-ferris-wheel"));
+  assert.ok(playground.campusGroup.getObjectByName("youth-climbing-dome"));
+  assert.ok(playground.campusGroup.getObjectByName("youth-trampoline"));
+  assert.ok(playground.campusGroup.getObjectByName("youth-teacup-whirl"));
   assert.equal(playground.rockingFish.length, 6);
   assert.equal(playground.rollerCoasters[0].cars.length, 4);
   assert.equal(playground.carTracks[0].cars.length, 4);
+  assert.ok(playground.carousels.length >= 4);
+  assert.equal(playground.carousels[0].horses.length, 8);
+  assert.ok(playground.ferrisWheels.length >= 1);
+  assert.ok(
+    playground.playingChildren.length >= 40,
+    `Expected >= 40 playing children, got ${playground.playingChildren.length}`,
+  );
 
   // Main entrance is open (does not collide with fence segments)
   assert.equal(hitsCampusWall(playground.entrance, playground.segments), false);
 
-  // Courtyard path & rear promenade are rideable; main hall & lotus pond block riding
+  // Courtyard path, central amusement walkway & rear promenade are rideable; rides, hall & pond block riding
   const courtyardWalk = playground.toWorld(-4.85, 8.0);
   assert.equal(playground.canRide(courtyardWalk.x, courtyardWalk.z), true);
   assert.equal(playground.groundAt(courtyardWalk.x, courtyardWalk.z, 0.2), 0.22);
   assert.equal(playground.blocksGrass(courtyardWalk.x, courtyardWalk.z), true);
   assert.equal(playground.blocksTree(courtyardWalk.x, courtyardWalk.z), true);
 
+  const centralCrossWalk = playground.toWorld(11.2, 79.8);
+  assert.equal(playground.canRide(centralCrossWalk.x, centralCrossWalk.z), true);
+
   const pondCenter = playground.toWorld(-4.85, 20.5);
   assert.equal(playground.canRide(pondCenter.x, pondCenter.z), false);
   const hallCenter = playground.toWorld(-4.85, 48.0);
   assert.equal(playground.canRide(hallCenter.x, hallCenter.z), false);
+  const animalCenter = playground.toWorld(-4.5, 73.0);
+  assert.equal(playground.canRide(animalCenter.x, animalCenter.z), false);
+  const globeCenter = playground.toWorld(6.5, 73.5);
+  assert.equal(playground.canRide(globeCenter.x, globeCenter.z), false);
+  const ferrisCenter = playground.toWorld(2.0, 86.5);
+  assert.equal(playground.canRide(ferrisCenter.x, ferrisCenter.z), false);
 
-  // Update moves roller coaster cars, kiddie cars, and rocking fish
+  // Update moves roller coaster cars, kiddie cars, rocking fish, carousels, ferris wheel, and playing children
   playground.update(0.5);
   const coasterPosA = playground.rollerCoasters[0].cars[0].position.clone();
   const kiddiePosA = playground.carTracks[0].cars[0].position.clone();
   const fishRotA = playground.rockingFish[0].rotation.x;
+  const royalCarousel = playground.carousels[0];
+  const royalRotA = royalCarousel.animated.rotation.y;
+  const horseYA = royalCarousel.horses[0].position.y;
+  const animalRotA = playground.carousels[1].animated.rotation.y;
+  const globeRotA = playground.carousels[2].animated.rotation.y;
+  const ferrisRotA = playground.ferrisWheels[0].animated.rotation.z;
+  const runner = playground.playingChildren.find((c) => c.userData.playAnim === "run-circle");
+  const jumper = playground.playingChildren.find((c) => c.userData.playAnim === "jump");
+  const runnerPosA = runner.position.clone();
+  const jumperYA = jumper.position.y;
 
   playground.update(3.2);
   const coasterPosB = playground.rollerCoasters[0].cars[0].position.clone();
   const kiddiePosB = playground.carTracks[0].cars[0].position.clone();
   const fishRotB = playground.rockingFish[0].rotation.x;
+  const royalRotB = royalCarousel.animated.rotation.y;
+  const horseYB = royalCarousel.horses[0].position.y;
+  const animalRotB = playground.carousels[1].animated.rotation.y;
+  const globeRotB = playground.carousels[2].animated.rotation.y;
+  const ferrisRotB = playground.ferrisWheels[0].animated.rotation.z;
+  const runnerPosB = runner.position.clone();
+  const jumperYB = jumper.position.y;
 
   assert.ok(coasterPosA.distanceTo(coasterPosB) > 0.5);
   assert.ok(kiddiePosA.distanceTo(kiddiePosB) > 0.5);
   assert.notEqual(fishRotA, fishRotB);
+  assert.notEqual(royalRotA, royalRotB);
+  assert.notEqual(horseYA, horseYB);
+  assert.notEqual(animalRotA, animalRotB);
+  assert.notEqual(globeRotA, globeRotB);
+  assert.notEqual(ferrisRotA, ferrisRotB);
+  assert.equal(playground.ferrisWheels[0].gondolas[0].rotation.z, -ferrisRotB);
+  assert.ok(runnerPosA.distanceTo(runnerPosB) > 0.4);
+  assert.notEqual(jumperYA, jumperYB);
 });

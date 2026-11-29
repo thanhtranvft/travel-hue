@@ -100,6 +100,24 @@ test("HueCITBuilding renders winged roof, V-arch canopy, Aptech/Arena banners, b
     assert.ok(cit.group.getObjectByName("hue-cit-entrance-sign"));
     assert.ok(cit.group.getObjectByName("hue-cit-boulder"));
 
+    const carLot = cit.group.getObjectByName("hue-cit-car-parking");
+    const carSign = cit.group.getObjectByName("hue-cit-car-parking-sign");
+    const bikeLot = cit.group.getObjectByName("hue-cit-motorbike-parking");
+    const bikeShelter = cit.group.getObjectByName("hue-cit-motorbike-shelter");
+    const bikeSign = cit.group.getObjectByName("hue-cit-motorbike-parking-sign");
+    const chatGroup = cit.group.getObjectByName("hue-cit-chatting-people");
+    assert.ok(carLot);
+    assert.ok(carSign);
+    assert.ok(bikeLot);
+    assert.ok(bikeShelter);
+    assert.ok(bikeSign);
+    assert.ok(chatGroup);
+
+    // Facing HueCIT from Le Loi (+lz): +lx is left (car lot), -lx is right (motorbike lot)
+    assert.ok(carLot.position.x > cit.gateLocal.lx);
+    assert.ok(bikeLot.position.x < cit.gateLocal.lx);
+    assert.ok(cit.chattingPeople.length >= 6);
+
     // Verify THREE group transform matches toWorld
     cit.group.updateMatrixWorld(true);
     for (const [lx, lz] of [
@@ -119,12 +137,17 @@ test("HueCITBuilding renders winged roof, V-arch canopy, Aptech/Arena banners, b
     // Entrance gate is completely unobstructed
     assert.equal(hitsCampusWall(cit.entrance, world.campusWallSegments), false);
 
-    // Forecourt cobblestone plaza is rideable, steps climb smoothly, core & V-arch feet block riding
+    // Forecourt cobblestone plaza is rideable, steps climb smoothly, core, V-arch feet, and parking zones block riding
     const forecourt = cit.toWorld(-215.5, 72.0);
     assert.equal(cit.canRide(forecourt.x, forecourt.z), true);
     assert.equal(cit.groundAt(forecourt.x, forecourt.z, 0.2), 0.23);
     assert.equal(cit.blocksGrass(forecourt.x, forecourt.z), true);
     assert.equal(cit.blocksTree(forecourt.x, forecourt.z), true);
+
+    const carLotWorld = cit.toWorld(-201.4, 70.6);
+    assert.equal(cit.canRide(carLotWorld.x, carLotWorld.z), false);
+    const bikeLotWorld = cit.toWorld(-230.2, 69.6);
+    assert.equal(cit.canRide(bikeLotWorld.x, bikeLotWorld.z), false);
 
     const stepBia = cit.bToBia(0, -17.2);
     const stepWorld = cit.toWorld(stepBia.lx, stepBia.lz);
@@ -138,13 +161,19 @@ test("HueCITBuilding renders winged roof, V-arch canopy, Aptech/Arena banners, b
     const archFootWorld = cit.toWorld(archFootBia.lx, archFootBia.lz);
     assert.equal(cit.canRide(archFootWorld.x, archFootWorld.z), false);
 
-    // Flag waves over time
+    // Flag waves and chatting people animate over time
     assert.equal(cit.flags.length, 1);
     cit.update(0.2);
     const z1 = cit.flags[0].geometry.attributes.position.getZ(8);
+    const chatYaw1 = cit.chattingPeople[0].rotation.y;
+    const arm1 = cit.chattingPeople[0].userData.limbs.arms[0].rotation.x;
     cit.update(1.4);
     const z2 = cit.flags[0].geometry.attributes.position.getZ(8);
+    const chatYaw2 = cit.chattingPeople[0].rotation.y;
+    const arm2 = cit.chattingPeople[0].userData.limbs.arms[0].rotation.x;
     assert.notEqual(z1, z2);
+    assert.notEqual(chatYaw1, chatYaw2);
+    assert.notEqual(arm1, arm2);
   });
 });
 
