@@ -21,6 +21,7 @@ import { sourcePan } from "../core/audio/spatial.js";
 import { GameModeController } from "../modules/game-modes/GameModeController.js";
 import { RiverActivities } from "../core/world/RiverActivities.js";
 import { CafeLounge } from "../core/world/CafeLounge.js";
+import { SnackStallController } from "../core/world/SnackStallController.js";
 const getDistrict = (id) => districts.find((d) => d.id === id);
 
 export class GamePresenter {
@@ -156,6 +157,7 @@ export class GamePresenter {
     this.speedAura.attachTo(this.bike);
     this.riverActivities = new RiverActivities(this);
     this.cafeLounge = new CafeLounge(this);
+    this.snackStalls = new SnackStallController(this);
     const jumpButton=document.querySelector("#touch-jump");
     if(jumpButton)bindMultiTouchAction(jumpButton,()=>this.jump());
     this.travelTo(this.world.region.id);
@@ -189,14 +191,31 @@ export class GamePresenter {
         }
       }
       if (key === "r") this.reset();
+      if (key === "e" || e.code === "KeyE") {
+        if (this.snackStalls?.handleKeyAction?.()) e.preventDefault();
+      }
       if (key === "g" || e.code === "KeyG") {
-        if (this.cafeLounge?.handleKeyG?.() || this.riverActivities?.handleKeyG?.()) e.preventDefault();
+        if (
+          this.cafeLounge?.handleKeyG?.() ||
+          this.snackStalls?.handleKeyAction?.() ||
+          this.riverActivities?.handleKeyG?.()
+        ) {
+          e.preventDefault();
+        }
       }
       if (e.code === "Space" || key === " ") {
-        if (this.riverActivities?.handleSpaceAction?.() || this.jump()) e.preventDefault();
+        if (
+          this.snackStalls?.handleSpaceAction?.() ||
+          this.riverActivities?.handleSpaceAction?.() ||
+          this.jump()
+        ) {
+          e.preventDefault();
+        }
       }
       if (key === "escape") {
-        this.cafeLounge?.handleEscape?.() || this.riverActivities?.handleEscape?.();
+        this.cafeLounge?.handleEscape?.() ||
+          this.snackStalls?.handleEscape?.() ||
+          this.riverActivities?.handleEscape?.();
       }
       if (key === "1") this.useCharm("10");
       if (key === "2") this.useCharm("20");
@@ -306,6 +325,7 @@ export class GamePresenter {
     document.querySelector("#collision-toast").hidden = true;
     this.riverActivities?.reset?.();
     this.cafeLounge?.reset?.();
+    this.snackStalls?.reset?.();
     this.view?.resetLandmarkNotice?.();
     const { x, z, heading } = district.spawn;
     this.bike.reset(x, z, heading);
@@ -412,6 +432,9 @@ export class GamePresenter {
     if (this.cafeLounge?.isActive?.()) {
       this.cafeLounge.exitSeat();
     }
+    if (this.snackStalls?.isActive?.()) {
+      this.snackStalls.exitSnack();
+    }
     const next = this.bike.toggleTransportMode();
     this.syncMode();
     this.updateHud();
@@ -421,7 +444,7 @@ export class GamePresenter {
     this.renderer.setAnimationLoop(() => this.frame());
   }
   jump() {
-    if(this.bike.transportMode !== "foot" || this.sessionActive === false || this.isLoadingRegion || this.stun > 0 || this.riverActivities?.isActive?.() || this.cafeLounge?.isActive?.() || (this.online && !this.online.canMove))return false;
+    if(this.bike.transportMode !== "foot" || this.sessionActive === false || this.isLoadingRegion || this.stun > 0 || this.riverActivities?.isActive?.() || this.cafeLounge?.isActive?.() || this.snackStalls?.isActive?.() || (this.online && !this.online.canMove))return false;
     this.auto=false;
     return Boolean(this.bike.jump());
   }
@@ -489,6 +512,7 @@ export class GamePresenter {
       (this.charms?.speedMultiplier || 1) * (this.gameMode?.speedMultiplier || 1);
     if (
       this.cafeLounge?.stepPhysics?.(dt) ||
+      this.snackStalls?.stepPhysics?.(dt) ||
       this.riverActivities?.stepPhysics?.(dt, {
         throttle,
         steer,
@@ -625,6 +649,7 @@ export class GamePresenter {
     this.gameMode?.update(dt, this.elapsed);
     this.riverActivities?.update?.(dt, this.elapsed);
     this.cafeLounge?.update?.(dt, this.elapsed);
+    this.snackStalls?.update?.(dt, this.elapsed);
     const activeBoost = this.charms?.activeBoost;
     this.speedAura?.update(this.elapsed, {
       active: Boolean(activeBoost && this.charms.speedMultiplier > 1),
@@ -743,15 +768,16 @@ export class GamePresenter {
     const dragPitch = Number.isFinite(this.input.drag.pitch)
       ? this.input.drag.pitch
       : 0.38;
-    const yaw = this.cameraYaw + dragYaw,
-      speed = Math.abs(this.bike.motion.speed),
-      onBike = this.bike.stance === "bike",
+    const onBike = this.bike.stance === "bike",
       onBoat = this.bike.stance === "boat",
       onFish = this.bike.stance === "fish",
       onCafe = this.bike.stance === "cafe",
-      baseDist = onCruise ? 8.2 : onBoat ? 5.6 : onFish ? 4.35 : onCafe ? 4.2 : onBike ? 4.85 : 3.9,
-      camHeight = onCruise ? 3.2 : onBoat ? 2.35 : onFish ? 2.08 : onCafe ? 1.95 : onBike ? 1.9 : 1.68,
-      lookLift = onCruise ? 1.35 : onBoat ? 1.1 : onFish ? 0.68 : onCafe ? 1.0 : onBike ? 1.15 : 0.98,
+      onSnack = this.bike.stance === "snack",
+      yaw = this.cameraYaw + dragYaw + (onSnack ? -2.52 : 0),
+      speed = Math.abs(this.bike.motion.speed),
+      baseDist = onCruise ? 8.2 : onBoat ? 5.6 : onFish ? 4.35 : onCafe ? 4.2 : onSnack ? 2.65 : onBike ? 4.85 : 3.9,
+      camHeight = onCruise ? 3.2 : onBoat ? 2.35 : onFish ? 2.08 : onCafe ? 1.95 : onSnack ? 1.44 : onBike ? 1.9 : 1.68,
+      lookLift = onCruise ? 1.35 : onBoat ? 1.1 : onFish ? 0.68 : onCafe ? 1.0 : onSnack ? 0.96 : onBike ? 1.15 : 0.98,
       distance = baseDist + speed * 0.07,
       p = this.bike.position;
     if (!Number.isFinite(p.x) || !Number.isFinite(p.y) || !Number.isFinite(p.z))
@@ -823,8 +849,8 @@ export class GamePresenter {
     )
       this.camera.position.copy(this.desired);
     else this.camera.position.lerp(this.desired, 1 - Math.exp(-10 * dt));
-    const lookForward = onCruise ? 2.1 : onFish ? 1.2 : 1.8;
-    const lookY = onCruise ? 1.28 : onFish ? 0.72 : 1.1;
+    const lookForward = onCruise ? 2.1 : onFish ? 1.2 : onSnack ? 0.35 : 1.8;
+    const lookY = onCruise ? 1.28 : onFish ? 0.72 : onSnack ? 0.96 : 1.1;
     this.cameraTarget.set(
       p.x + Math.sin(yaw) * lookForward,
       p.y + lookY,

@@ -18,6 +18,7 @@ import {
   createSeatedBenchCouple,
 } from "../../../../core/world/RiversideParkLife.js";
 import { createDragonCruiseBoat } from "../../../../core/world/DragonBoatBuilder.js";
+import { createSnackStall } from "../../../../core/world/SnackVendors.js";
 
 function createCanvasTexture(width, height, draw, repeatX = 1, repeatY = 1) {
   if (typeof document === "undefined") return null;
@@ -869,6 +870,69 @@ export function createFireflyTreePark(world, biaSite, heading, options = {}) {
     lifeAnimators.push(life.update);
   });
 
+  // Extra lively groups & riverside snack stalls filling corridor toward FountainPark / Đạp vịt
+  const slopeYAt = (lx, lz) => {
+    const zBot = sampleShoreZ(lx);
+    const t = Math.max(0, Math.min(1, (-15.5 - lz) / Math.max(1, -15.5 - zBot)));
+    return 0.2 - t * 0.12;
+  };
+  const extraYouthSit = createSittingCircleGroup({
+    x: 183,
+    y: 0.13,
+    z: -2.5,
+    kind: "youth",
+    count: 4,
+    phase: 0.4,
+    matColor: "#c8b98e",
+  });
+  extraYouthSit.group.name = "river-lawn-youth-6";
+  const extraFamilySit = createSittingCircleGroup({
+    x: 178,
+    y: 0.13,
+    z: 27,
+    kind: "family",
+    count: 4,
+    phase: 1.1,
+    matColor: "#91a48a",
+  });
+  extraFamilySit.group.name = "river-lawn-family-7";
+  const extraSlopeDaCau = createDaCauGroup({
+    x: 186,
+    y: slopeYAt(186, -23.5),
+    z: -23.5,
+    phase: 0.7,
+  });
+  extraSlopeDaCau.group.name = "river-slope-dacau-1";
+  group.add(extraYouthSit.group, extraFamilySit.group, extraSlopeDaCau.group);
+  lifeAnimators.push(extraYouthSit.update, extraFamilySit.update, extraSlopeDaCau.update);
+
+  const snackSpecs = [
+    { id: "keo-keo-river", kind: "candy", lx: 171, lz: -22.2, phase: 0.2 },
+    { id: "nuoc-uong-river", kind: "drink", lx: 207, lz: -21.8, phase: 1.1 },
+  ];
+  const snackStalls = snackSpecs.map((cfg) => {
+    const stall = createSnackStall({
+      ...cfg,
+      baseY: 0.21,
+      yaw: 0,
+      localToWorld: toWorld,
+    });
+    group.add(stall.group);
+    lifeAnimators.push(stall.update);
+
+    const zStart = -15.65;
+    const zEnd = cfg.lz + 2.55;
+    const cLen = Math.max(1.5, Math.abs(zStart - zEnd));
+    const linkMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(2.3, 0.14, cLen),
+      graniteMat,
+    );
+    linkMesh.position.set(cfg.lx, 0.17, (zStart + zEnd) / 2);
+    linkMesh.receiveShadow = true;
+    group.add(linkMesh);
+    return stall;
+  });
+
   // 9. BẾN THUYỀN RỒNG CA HUẾ · HÒ ĐỐI ĐÁP (between Bia Quốc Học fishing & Fountain Park pedal dock)
   const dockLx = 155;
   const dockShoreZ = shoreDeckRiverZ(dockLx);
@@ -1178,6 +1242,7 @@ export function createFireflyTreePark(world, biaSite, heading, options = {}) {
     treeCenterLocal: { lx: treeLx, lz: treeLz },
     treeColliders,
     dragonDock,
+    snackSpots: snackStalls.map((s) => s.spot),
     hitsTree(wx, wz) {
       for (let i = 0; i < treeColliders.length; i++) {
         const t = treeColliders[i];
@@ -1251,6 +1316,14 @@ export function createFireflyTreePark(world, biaSite, heading, options = {}) {
         const t = (40.7 - lz) / 1.9;
         return 0.14 + t * 0.1;
       }
+      // Snack stall stone pads & connecting walkways
+      for (const s of snackStalls) {
+        if (s.isPad(lx, lz)) return 0.21;
+        const b = s.spot.localBounds;
+        if (Math.abs(lx - b.lx) <= 1.25 && lz < -15.5 && lz >= b.lz + 2.2) {
+          return 0.24;
+        }
+      }
       if (lz < -15.5) {
         const zBot = sampleShoreZ(lx);
         const t = Math.max(0, Math.min(1, (-15.5 - lz) / Math.max(1, -15.5 - zBot)));
@@ -1279,6 +1352,9 @@ export function createFireflyTreePark(world, biaSite, heading, options = {}) {
       }
       // Block booth & crew NPCs on the boardwalk
       if (Math.hypot(lx - (vendorLx - 0.75), lz - vendorLz) < 1.1) {
+        return false;
+      }
+      if (snackStalls.some((s) => s.hitsStall(lx, lz))) {
         return false;
       }
       // Solid trunk + circular wrap-around bench ring

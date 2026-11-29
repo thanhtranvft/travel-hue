@@ -67,6 +67,9 @@ test("FireflyTreePark aligns opposite Hai Ba Trung gate and animates wish ribbon
     assert.ok(fireflyPark.group.getObjectByName("cay-dom-dom-wishing-tree"));
     assert.ok(fireflyPark.group.getObjectByName("wish-ribbons"));
     assert.ok(fireflyPark.group.getObjectByName("firefly-lights"));
+    assert.ok(fireflyPark.group.getObjectByName("snack-stall-drink"));
+    assert.ok(fireflyPark.group.getObjectByName("river-lawn-corridor-0"));
+    assert.ok(fireflyPark.group.getObjectByName("river-lawn-corridor-3"));
     for (const crowd of fireflyPark.group.children.filter(c => c.name.startsWith("river-lawn-"))) {
       const p = biaPark.toWorld(crowd.position.x, crowd.position.z);
       assert.equal(fireflyPark.canRide(p.x,p.z),true, crowd.name+" must stay clear of park structures");
@@ -102,7 +105,7 @@ test("FireflyTreePark aligns opposite Hai Ba Trung gate and animates wish ribbon
   });
 });
 
-test("FountainPark aligns opposite UBND Hue and animates water jets & pedal boats", () => {
+test("FountainPark aligns opposite UBND Hue and animates staggered water jets & rim droplets", () => {
   withMockDocument(() => {
     const biaSite = sites.find((s) => s.id === "quoc-hoc");
     const ubndSite = sites.find((s) => s.id === "ubnd");
@@ -124,7 +127,13 @@ test("FountainPark aligns opposite UBND Hue and animates water jets & pedal boat
       ubnd: ubndSite,
     });
 
-    assert.ok(fountainPark.group.getObjectByName("fountain-water-jets"));
+    const jets = fountainPark.group.getObjectByName("fountain-water-jets");
+    const droplets = fountainPark.group.getObjectByName("fountain-water-droplets");
+    assert.ok(jets);
+    assert.ok(droplets);
+    assert.ok(droplets.count >= 84);
+    assert.ok(fountainPark.group.getObjectByName("snack-stall-yogurt"));
+    assert.ok(fountainPark.group.getObjectByName("snack-stall-candy"));
     for (const crowd of fountainPark.group.children.filter(c => c.name.startsWith("river-lawn-"))) {
       const p = biaPark.toWorld(crowd.position.x, crowd.position.z);
       assert.equal(fountainPark.canRide(p.x,p.z),true,crowd.name+" must stay clear of fountain and structures");
@@ -153,8 +162,32 @@ test("FountainPark aligns opposite UBND Hue and animates water jets & pedal boat
     assert.equal(fountainPark.canRide(plazaWalk.x, plazaWalk.z), true);
     assert.equal(fountainPark.groundAt(plazaWalk.x, plazaWalk.z, 0.2), 0.24);
 
-    // Animation runs cleanly across ticks
-    fountainPark.update(0.5);
-    fountainPark.update(3.2);
+    // Staggered jets animate out-of-phase (inner odd/even jets are not synchronized) & droplets move
+    fountainPark.update(0.75);
+    const m1 = new THREE.Matrix4();
+    const m2 = new THREE.Matrix4();
+    const dBefore = new THREE.Matrix4();
+    const dAfter = new THREE.Matrix4();
+    const p1 = new THREE.Vector3();
+    const q1 = new THREE.Quaternion();
+    const s1 = new THREE.Vector3();
+    const s2 = new THREE.Vector3();
+    jets.getMatrixAt(1, m1);
+    jets.getMatrixAt(2, m2);
+    m1.decompose(p1, q1, s1);
+    m2.decompose(p1, q1, s2);
+    assert.ok(
+      Math.abs(s1.y - s2.y) > 0.25,
+      "Adjacent inner jets must rise and drop in staggered non-overlapping cycles",
+    );
+
+    droplets.getMatrixAt(0, dBefore);
+    fountainPark.update(1.4);
+    droplets.getMatrixAt(0, dAfter);
+    assert.notDeepEqual(
+      Array.from(dBefore.elements),
+      Array.from(dAfter.elements),
+      "Rim water droplets must move across animation frames",
+    );
   });
 });

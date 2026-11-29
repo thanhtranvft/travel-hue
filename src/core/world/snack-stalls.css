@@ -1,0 +1,152 @@
+#snack-stall-prompt,
+#snack-enjoy-panel {
+  position: fixed;
+  z-index: 33;
+  color: #fff8ed;
+  background: rgba(24, 21, 18, 0.94);
+  border: 1px solid rgba(252, 206, 128, 0.5);
+  border-radius: 15px;
+  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.4);
+  pointer-events: auto;
+}
+
+#snack-stall-prompt[hidden],
+#snack-enjoy-panel[hidden] {
+  display: none !important;
+}
+
+#snack-stall-prompt {
+  left: 50%;
+  bottom: clamp(104px, 15vh, 134px);
+  transform: translateX(-50%);
+  width: min(416px, calc(100vw - 24px));
+  padding: 10px 14px;
+}
+
+.snack-prompt-head,
+.snack-enjoy-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.snack-prompt-icon,
+.snack-enjoy-badge {
+  font-size: 24px;
+  line-height: 1;
+}
+
+.snack-prompt-head strong {
+  display: block;
+  font-size: 14px;
+  color: #ffe3a8;
+}
+
+.snack-prompt-head p {
+  margin: 3px 0 0;
+  font-size: 12px;
+  color: #e6d7c3;
+  line-height: 1.35;
+}
+
+.snack-prompt-actions,
+.snack-enjoy-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 9px;
+}
+
+.snack-btn {
+  border: 1px solid transparent;
+  border-radius: 10px;
+  padding: 7px 12px;
+  font-size: 12.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: transform 0.12s ease, opacity 0.12s ease, background 0.16s ease;
+}
+
+.snack-btn:active {
+  transform: scale(0.97);
+}
+
+.snack-btn-primary {
+  flex: 1;
+  background: linear-gradient(135deg, #e59c38, #f7d079);
+  color: #251708;
+}
+
+.snack-btn-ghost {
+  background: rgba(255, 246, 228, 0.08);
+  border-color: rgba(255, 232, 186, 0.28);
+  color: #f9efdf;
+}
+
+#snack-enjoy-panel {
+  left: 16px;
+  bottom: 16px;
+  width: min(372px, calc(100vw - 32px));
+  padding: 13px 15px;
+  background: linear-gradient(160deg, rgba(31, 24, 19, 0.95), rgba(20, 32, 30, 0.94));
+  border-color: rgba(248, 212, 140, 0.56);
+}
+
+.snack-enjoy-kicker {
+  display: block;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #f3c474;
+}
+
+.snack-enjoy-head strong {
+  display: block;
+  margin-top: 2px;
+  font-size: 16px;
+  line-height: 1.2;
+  color: #fff4da;
+}
+
+.snack-enjoy-desc {
+  margin: 8px 0 2px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: #eadcc8;
+}
+
+body[data-snack-stall="active"] .touch-controls,
+body[data-snack-stall="active"] .ride-panel {
+  opacity: 0;
+  pointer-events: none;
+}
+
+@media (pointer: coarse), (max-width: 768px), (max-height: 500px) {
+  #snack-stall-prompt {
+    bottom: max(156px, calc(env(safe-area-inset-bottom) + 148px));
+  }
+
+  #snack-enjoy-panel {
+    left: 50%;
+    transform: translateX(-50%);
+    bottom: max(10px, calc(env(safe-area-inset-bottom) + 8px));
+    width: min(360px, calc(100vw - 20px));
+    padding: 10px 12px;
+  }
+}
+
+@media (orientation: landscape) and (max-height: 500px) {
+  #snack-stall-prompt {
+    bottom: max(74px, calc(env(safe-area-inset-bottom) + 68px));
+    width: min(380px, calc(100vw - 290px));
+  }
+
+  #snack-enjoy-panel {
+    left: max(12px, env(safe-area-inset-left));
+    transform: none;
+    bottom: max(10px, calc(env(safe-area-inset-bottom) + 6px));
+    width: min(336px, calc(100vw - 24px));
+  }
+}

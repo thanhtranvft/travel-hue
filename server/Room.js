@@ -693,13 +693,18 @@ export class Room {
       ((prevStance !== "cafe" && nextStance === "cafe") ||
         (prevStance === "cafe" && nextStance !== "cafe")) &&
       distance <= 12;
+    const allowSnackTransition =
+      ((prevStance !== "snack" && nextStance === "snack") ||
+        (prevStance === "snack" && nextStance !== "snack")) &&
+      distance <= 12;
     const allowActivityTeleport =
       allowBoatBoard ||
       allowBoatExit ||
       allowCruiseBoard ||
       allowCruiseExit ||
       allowFishTransition ||
-      allowCafeTransition;
+      allowCafeTransition ||
+      allowSnackTransition;
     if (
       now < p.stunnedUntil ||
       Math.abs(m.speed) > 9.1 * activeMult ||

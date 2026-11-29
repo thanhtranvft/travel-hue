@@ -901,6 +901,10 @@ export class GeographicWorld {
             this.fountainPark,
             this.phuXuanParkWalk,
           ];
+          this.snackSpots = [
+            ...(this.fireflyPark?.snackSpots || []),
+            ...(this.fountainPark?.snackSpots || []),
+          ];
           this.quocHocPark = {
             groundAt: (wx, wz, referenceY) => {
               for (const park of this.riversideParks) {

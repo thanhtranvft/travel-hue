@@ -566,6 +566,69 @@ function buildFishingRod() {
   };
 }
 
+function buildSnackProps() {
+  const group = new THREE.Group();
+  group.name = "chibi-snack-props";
+  group.visible = false;
+
+  const cupWhite = getSharedMat("#fbfaf7", 0.42, 0.02);
+  const yogurtLabel = getSharedMat("#4fb8dc", 0.45, 0.05);
+  const yogurtCream = getSharedMat("#fff7eb", 0.35, 0.02);
+  const berryTop = getSharedMat("#8c3162", 0.38, 0.04);
+  const spoonMat = getSharedMat("#f5f7fa", 0.28, 0.15);
+
+  const yogurt = new THREE.Group();
+  yogurt.name = "snack-prop-yogurt";
+  addPart(yogurt, new THREE.CylinderGeometry(0.052, 0.038, 0.088, 12), cupWhite, 0, 0.015, 0.01);
+  addPart(yogurt, new THREE.CylinderGeometry(0.053, 0.047, 0.034, 12), yogurtLabel, 0, 0.025, 0.01);
+  addPart(yogurt, new THREE.CylinderGeometry(0.047, 0.047, 0.012, 12), yogurtCream, 0, 0.058, 0.01);
+  addPart(yogurt, new THREE.SphereGeometry(0.02, 8, 6), berryTop, 0.008, 0.066, 0.012, 0, 0, 0, 1.1, 0.55, 1.1);
+  // Spoon lifted slightly out of cup toward mouth
+  addPart(yogurt, new THREE.BoxGeometry(0.01, 0.095, 0.006), spoonMat, 0.008, 0.095, 0.022, -0.35, 0, -0.1);
+  addPart(yogurt, new THREE.SphereGeometry(0.016, 8, 6), spoonMat, 0.012, 0.136, 0.006, 0, 0, 0, 0.85, 0.42, 1.15);
+  group.add(yogurt);
+
+  const drinkCupMat = getSharedMat("#d7f4f9", 0.25, 0.05);
+  const teaMat = getSharedMat("#f49b2c", 0.22, 0.04);
+  const iceMat = getSharedMat("#f0fcff", 0.14, 0.08);
+  const strawMat = getSharedMat("#1ca366", 0.42, 0.04);
+  const limeMat = getSharedMat("#67b83b", 0.5, 0.02);
+
+  const drink = new THREE.Group();
+  drink.name = "snack-prop-drink";
+  addPart(drink, new THREE.CylinderGeometry(0.052, 0.038, 0.125, 12), drinkCupMat, 0, 0.025, 0.01);
+  addPart(drink, new THREE.CylinderGeometry(0.046, 0.034, 0.096, 12), teaMat, 0, 0.022, 0.01);
+  addPart(drink, new THREE.BoxGeometry(0.022, 0.022, 0.022), iceMat, -0.012, 0.065, 0.015, 0.3, 0.4, 0.2);
+  addPart(drink, new THREE.BoxGeometry(0.02, 0.02, 0.02), iceMat, 0.014, 0.068, 0.004, -0.2, 0.5, 0.1);
+  addPart(drink, new THREE.CylinderGeometry(0.032, 0.032, 0.008, 10), limeMat, -0.015, 0.075, 0.014, 0.35, 0, 0.35);
+  addPart(drink, new THREE.SphereGeometry(0.052, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.5), iceMat, 0, 0.086, 0.01);
+  addPart(drink, new THREE.CylinderGeometry(0.007, 0.007, 0.14, 8), strawMat, 0.01, 0.135, 0.024, -0.26, 0, -0.08);
+  group.add(drink);
+
+  const stickMat = getSharedMat("#c89d66", 0.78, 0.02);
+  const candyMat = getSharedMat("#f7e3b5", 0.34, 0.06);
+  const caramelMat = getSharedMat("#e5a54b", 0.38, 0.06);
+  const peanutMat = getSharedMat("#8c572b", 0.7, 0.02);
+
+  const candy = new THREE.Group();
+  candy.name = "snack-prop-candy";
+  addPart(candy, new THREE.CylinderGeometry(0.006, 0.006, 0.15, 6), stickMat, 0, 0.045, 0.015, -0.2, 0, 0);
+  addPart(candy, new THREE.CylinderGeometry(0.022, 0.018, 0.105, 10), candyMat, 0, 0.095, 0.006, -0.2, 0, 0);
+  addPart(candy, new THREE.TorusGeometry(0.021, 0.0065, 6, 12), caramelMat, 0, 0.085, 0.008, 1.1, 0.2, 0);
+  addPart(candy, new THREE.TorusGeometry(0.022, 0.0065, 6, 12), caramelMat, 0, 0.118, 0.002, 1.1, -0.2, 0);
+  for (const [px, py, pz] of [
+    [0.018, 0.095, 0.014],
+    [-0.017, 0.112, 0.01],
+    [0.012, 0.132, -0.004],
+    [-0.012, 0.078, 0.016],
+  ]) {
+    addPart(candy, new THREE.SphereGeometry(0.0065, 6, 4), peanutMat, px, py, pz);
+  }
+  group.add(candy);
+
+  return { group, items: { yogurt, drink, candy } };
+}
+
 function buildHumanRig(avatarId, { includeFishingRod = true } = {}) {
   const isGirl = avatarId === "girl" || avatarId === "ao-dai-woman";
   const traditional = avatarId === "scholar" || avatarId === "ao-dai-woman";
@@ -874,6 +937,23 @@ function buildHumanRig(avatarId, { includeFishingRod = true } = {}) {
   const leftLeg = buildLeg(-1);
   const rightLeg = buildLeg(1);
 
+  const snackMouth = addPart(
+    headPivot,
+    new THREE.SphereGeometry(0.032, 10, 8),
+    getSharedMat("#b83c48", 0.55, 0.02),
+    0,
+    0.158,
+    0.254,
+    0,
+    0,
+    0,
+    1.1,
+    0.7,
+    0.55,
+  );
+  snackMouth.name = "chibi-snack-mouth";
+  snackMouth.visible = false;
+
   let fishingRod = null;
   if (includeFishingRod) {
     fishingRod = buildFishingRod();
@@ -881,6 +961,11 @@ function buildHumanRig(avatarId, { includeFishingRod = true } = {}) {
     fishingRod.group.rotation.set(0.45, 0, 0);
     rightArm.forearm.add(fishingRod.group);
   }
+
+  const snackProps = buildSnackProps();
+  snackProps.group.position.set(0, -0.145, 0.03);
+  snackProps.group.rotation.set(0.35, 0, 0);
+  rightArm.forearm.add(snackProps.group);
 
   return {
     id: avatarId,
@@ -898,6 +983,8 @@ function buildHumanRig(avatarId, { includeFishingRod = true } = {}) {
     hairPigtailL,
     hairPigtailR,
     fishingRod,
+    snackProps,
+    snackMouth,
     headTopY: 1.46,
     baseBodyY: 0.44,
   };
@@ -1153,6 +1240,23 @@ function buildAnimalRig(avatarId, { includeFishingRod = true } = {}) {
   const backLeftLeg = makeAnimalLimb(-0.12, -0.15, 0.25);
   const backRightLeg = makeAnimalLimb(0.12, -0.15, 0.25);
 
+  const snackMouth = addPart(
+    headPivot,
+    new THREE.SphereGeometry(0.028, 10, 8),
+    getSharedMat("#c44252", 0.55, 0.02),
+    0,
+    0.095,
+    0.242,
+    0,
+    0,
+    0,
+    1.15,
+    0.65,
+    0.55,
+  );
+  snackMouth.name = "chibi-snack-mouth";
+  snackMouth.visible = false;
+
   let fishingRod = null;
   if (includeFishingRod) {
     fishingRod = buildFishingRod();
@@ -1160,6 +1264,11 @@ function buildAnimalRig(avatarId, { includeFishingRod = true } = {}) {
     fishingRod.group.rotation.set(0.35, 0, 0);
     frontRightLeg.add(fishingRod.group);
   }
+
+  const snackProps = buildSnackProps();
+  snackProps.group.position.set(0, -0.22, 0.045);
+  snackProps.group.rotation.set(0.32, 0, 0);
+  frontRightLeg.add(snackProps.group);
 
   return {
     id: avatarId,
@@ -1177,6 +1286,8 @@ function buildAnimalRig(avatarId, { includeFishingRod = true } = {}) {
     backLeftLeg,
     backRightLeg,
     fishingRod,
+    snackProps,
+    snackMouth,
     headTopY: avatarId === "buffalo" ? 1.18 : 1.12,
     baseBodyY: 0.38,
   };
@@ -1226,6 +1337,7 @@ export function animateChibiActor(
     pedalPhase = 0,
     steer = 0,
     fishState = null,
+    snackState = null,
   } = {},
 ) {
   if (!rig || !rig.character) return;
@@ -1237,9 +1349,51 @@ export function animateChibiActor(
   const isBoat = stance === "boat";
   const isCruise = stance === "cruise";
   const isCafe = stance === "cafe";
+  const isSnack = stance === "snack";
   const isRun = stance === "run";
   const isWalk = stance === "walk";
   const absSpeed = Math.abs(speed);
+
+  const sKind =
+    typeof snackState === "string"
+      ? snackState
+      : snackState?.kind || "yogurt";
+  const sBitePulse =
+    typeof snackState === "object" && Number.isFinite(snackState?.bitePulse)
+      ? snackState.bitePulse
+      : 0;
+  const snackEatCycle = Math.pow(
+    0.5 - 0.5 * Math.cos(idleTime * 2.6 + sBitePulse * 1.45),
+    0.72,
+  );
+  const snackChew = Math.abs(Math.sin(idleTime * 11.5 + sBitePulse));
+  if (char.snackProps?.group) {
+    char.snackProps.group.visible = isSnack;
+    if (isSnack) {
+      for (const [key, mesh] of Object.entries(char.snackProps.items || {})) {
+        mesh.visible = key === sKind;
+      }
+      if (sKind === "drink") {
+        char.snackProps.group.rotation.set(0.28 + snackEatCycle * 0.24, 0, -0.08);
+      } else {
+        char.snackProps.group.rotation.set(0.42 + snackEatCycle * 0.22, 0, -0.1);
+      }
+    }
+  }
+  if (char.snackMouth) {
+    char.snackMouth.visible = isSnack;
+    if (isSnack) {
+      const mouthOpen =
+        sKind === "drink"
+          ? 0.4 + snackEatCycle * 0.75
+          : 0.35 + snackChew * 1.15 * (0.35 + snackEatCycle * 0.65);
+      char.snackMouth.scale.set(
+        sKind === "drink" ? 0.72 : 1.08 + snackChew * 0.18,
+        mouthOpen,
+        0.55,
+      );
+    }
+  }
 
   if (bike) {
     bike.group.visible = isBike;
@@ -1535,6 +1689,48 @@ export function animateChibiActor(
       return;
     }
 
+    if (isSnack) {
+      const breathe = Math.sin(idleTime * 2.2);
+      const chewBob = Math.sin(idleTime * 11.5) * 0.045 * (1 - snackEatCycle * 0.45);
+      char.bodyPivot.position.set(0, char.baseBodyY + breathe * 0.006, 0);
+      char.bodyPivot.rotation.set(0, 0, 0);
+      char.torsoPivot.rotation.set(
+        0.03 + snackEatCycle * 0.04,
+        Math.sin(idleTime * 1.1) * 0.04,
+        0,
+      );
+      const headPitch =
+        sKind === "drink"
+          ? -0.09 * snackEatCycle + chewBob * 0.4
+          : 0.14 * snackEatCycle + chewBob;
+      char.headPivot.rotation.set(headPitch, Math.sin(idleTime * 0.9) * 0.06, 0);
+
+      char.leftLeg.position.set(-0.095, -0.02, 0);
+      char.rightLeg.position.set(0.095, -0.02, 0);
+      char.leftLeg.rotation.set(0, 0, 0.04);
+      char.rightLeg.rotation.set(0, 0, -0.04);
+      char.leftLeg.shin.rotation.set(0, 0, 0);
+      char.rightLeg.shin.rotation.set(0, 0, 0);
+
+      char.leftArm.rotation.set(-0.36, 0.16, 0.12);
+      char.leftArm.forearm.rotation.set(-0.48, 0, 0);
+      // Raise right hand holding yogurt / drink / pulled candy directly toward mouth
+      char.rightArm.rotation.set(
+        -0.96 - snackEatCycle * 0.52,
+        -0.32 - snackEatCycle * 0.12,
+        -0.12,
+      );
+      char.rightArm.forearm.rotation.set(-0.88 - snackEatCycle * 0.34, 0, 0);
+
+      char.scarfTailL.rotation.x = 0.1 + breathe * 0.03;
+      char.scarfTailR.rotation.x = 0.1 - breathe * 0.03;
+      if (char.hairPigtailL) {
+        char.hairPigtailL.rotation.x = breathe * 0.04;
+        char.hairPigtailR.rotation.x = breathe * 0.04;
+      }
+      return;
+    }
+
     // Reset hip X/Z & leg positions for ground standing/walking/running
     char.leftLeg.position.set(-0.095, -0.02, 0);
     char.rightLeg.position.set(0.095, -0.02, 0);
@@ -1733,6 +1929,33 @@ export function animateChibiActor(
     char.backRightLeg.position.set(0.12, -0.08, 0.06);
     char.backLeftLeg.rotation.set(-1.18, 0, 0);
     char.backRightLeg.rotation.set(-1.18, 0, 0);
+    return;
+  }
+
+  if (isSnack) {
+    const sway = Math.sin(idleTime * 1.4);
+    const chewNod = Math.sin(idleTime * 11.5) * 0.055;
+    char.bodyPivot.position.set(0, 0.35, 0);
+    char.bodyPivot.rotation.set(0, 0, 0);
+    char.spinePivot.rotation.set(-0.9, sway * 0.05, 0);
+    char.headPivot.rotation.set(
+      0.86 + (sKind === "drink" ? -0.08 * snackEatCycle : 0.12 * snackEatCycle) + chewNod,
+      sway * 0.08,
+      0,
+    );
+    char.tailPivot.rotation.set(0.28, Math.sin(idleTime * 6.5) * 0.44, 0);
+
+    char.frontLeftLeg.position.set(-0.14, 0.14, 0.1);
+    char.frontRightLeg.position.set(0.14, 0.16, 0.12);
+    char.frontLeftLeg.rotation.set(-0.52, 0, -0.1);
+    char.frontRightLeg.rotation.set(-1.02 - snackEatCycle * 0.56, -0.22, 0.18);
+    char.backLeftLeg.position.set(-0.12, -0.08, 0.06);
+    char.backRightLeg.position.set(0.12, -0.08, 0.06);
+    char.backLeftLeg.rotation.set(-1.18, 0, 0);
+    char.backRightLeg.rotation.set(-1.18, 0, 0);
+    const perk = Math.max(0, Math.sin(idleTime * 3.0) - 0.65) * 0.45;
+    char.earL.rotation.z = perk;
+    char.earR.rotation.z = -perk;
     return;
   }
 

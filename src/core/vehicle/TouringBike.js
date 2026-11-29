@@ -29,6 +29,7 @@ export class TouringBike extends THREE.Group {
     this.cruiseBoat = null;
     this.activityStance = null;
     this.fishState = null;
+    this.snackState = null;
     this.rider = new THREE.Group();
     this.rider.name = "chibi-rider-anchor";
     this.add(this.rider);
@@ -96,10 +97,17 @@ export class TouringBike extends THREE.Group {
   }
   setActivityStance(stance, options = {}) {
     this.motion.resetJump();
-    if (stance === "fish" || stance === "boat" || stance === "cruise" || stance === "cafe") {
+    if (
+      stance === "fish" ||
+      stance === "boat" ||
+      stance === "cruise" ||
+      stance === "cafe" ||
+      stance === "snack"
+    ) {
       this.activityStance = stance;
       this.motion.stance = stance;
       this.fishState = options.fishState ?? this.fishState;
+      this.snackState = stance === "snack" ? (options.snackState ?? this.snackState) : null;
       if (stance === "boat") {
         const idx = cleanBoatIndex(
           options.boatIndex ?? (this.boatIndex >= 0 ? this.boatIndex : 0),
@@ -127,6 +135,7 @@ export class TouringBike extends THREE.Group {
       this.activityStance = null;
       this.boatIndex = -1;
       this.fishState = null;
+      this.snackState = null;
       if (this.boatHull) this.boatHull.visible = false;
       if (this.cruiseBoat) this.cruiseBoat.group.visible = false;
       this.syncCruiseSeatTransform(false);
@@ -144,6 +153,7 @@ export class TouringBike extends THREE.Group {
       pedalPhase: this.pedalPhase,
       steer: this.motion.steering,
       fishState: this.fishState,
+      snackState: this.snackState,
     });
     return this.motion.stance;
   }
@@ -170,6 +180,7 @@ export class TouringBike extends THREE.Group {
       pedalPhase: this.pedalPhase,
       steer: this.motion.steering,
       fishState: this.fishState,
+      snackState: this.snackState,
     });
     return this.avatarId;
   }
@@ -180,6 +191,7 @@ export class TouringBike extends THREE.Group {
   setTransportMode(mode) {
     const next = mode === "bike" ? "bike" : "foot";
     this.activityStance = null;
+    this.snackState = null;
     this.boatIndex = -1;
     if (this.boatHull) this.boatHull.visible = false;
     if (this.cruiseBoat) this.cruiseBoat.group.visible = false;
@@ -193,6 +205,7 @@ export class TouringBike extends THREE.Group {
       pedalPhase: this.pedalPhase,
       steer: this.motion.steering,
       fishState: null,
+      snackState: null,
     });
     return this.transportMode;
   }
@@ -211,6 +224,7 @@ export class TouringBike extends THREE.Group {
     this.activityStance = null;
     this.boatIndex = -1;
     this.fishState = null;
+    this.snackState = null;
     if (this.boatHull) this.boatHull.visible = false;
     if (this.cruiseBoat) this.cruiseBoat.group.visible = false;
     this.syncCruiseSeatTransform(false);
@@ -226,6 +240,7 @@ export class TouringBike extends THREE.Group {
       pedalPhase: 0,
       steer: 0,
       fishState: null,
+      snackState: null,
     });
   }
   update(dt, throttle, steer, brake = false, options = {}) {
@@ -242,7 +257,8 @@ export class TouringBike extends THREE.Group {
       forcedStance === "fish" ||
       forcedStance === "boat" ||
       forcedStance === "cruise" ||
-      forcedStance === "cafe"
+      forcedStance === "cafe" ||
+      forcedStance === "snack"
     ) {
       if (forcedStance) {
         this.motion.stance = forcedStance;
@@ -310,6 +326,7 @@ export class TouringBike extends THREE.Group {
       pedalPhase: this.pedalPhase,
       steer: this.motion.steering,
       fishState: options?.fishState ?? this.fishState,
+      snackState: options?.snackState ?? this.snackState,
     });
     const jumpHeight = this.activityStance || !["idle","walk","run"].includes(stance) ? 0 : Math.max(0,Math.min(1.85,options.jumpHeight ?? this.motion.jumpHeight ?? 0));
     if(!this.activityStance) this.rig.actor.position.y = jumpHeight;

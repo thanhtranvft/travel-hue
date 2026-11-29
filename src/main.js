@@ -5,6 +5,7 @@ import "./ui/session.css";
 import "./modules/game-modes/tag-chase/tag-chase.css";
 import "./core/world/river-activities.css";
 import "./core/world/cafe-lounge.css";
+import "./core/world/snack-stalls.css";
 import "./ui/capture-share.css";
 import {
   chooseSession,

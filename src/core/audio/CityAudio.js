@@ -1273,6 +1273,54 @@ export class CityAudio {
     pluck(this.ctx, this.master, 79, t, 0.14, 0.45);
     pluck(this.ctx, this.master, 86, t + 0.06, 0.11, 0.45);
   }
+  playSnackAction(kind = "yogurt", isPurchase = false) {
+    if (!this.enabled || !this.ctx || this.ctx.state !== "running") return;
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+    if (isPurchase) {
+      pluck(ctx, this.master, 76, t, 0.11, 0.3);
+      pluck(ctx, this.master, 83, t + 0.055, 0.12, 0.35);
+    }
+    if (kind === "drink") {
+      // Refreshing ice clink + straw sip
+      if (this.noiseBuffer) {
+        const src = ctx.createBufferSource();
+        src.buffer = this.noiseBuffer;
+        const bp = ctx.createBiquadFilter();
+        bp.type = "bandpass";
+        bp.frequency.setValueAtTime(1600, t);
+        bp.frequency.exponentialRampToValueAtTime(2900, t + 0.18);
+        bp.Q.value = 2.4;
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(0.001, t);
+        g.gain.linearRampToValueAtTime(0.08, t + 0.03);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + 0.22);
+        src.connect(bp).connect(g).connect(this.master);
+        src.start(t);
+        src.stop(t + 0.24);
+        src.onended = () => {
+          src.disconnect();
+          bp.disconnect();
+          g.disconnect();
+        };
+      }
+      pluck(ctx, this.master, 91, t + 0.02, 0.07, 0.22);
+      pluck(ctx, this.master, 95, t + 0.09, 0.06, 0.2);
+    } else if (kind === "candy") {
+      // Crisp pulled-candy snap / chew crunch
+      if (this.noiseBuffer) {
+        this.noiseBurst(t + 0.02, 0.065, 0.12, 2600);
+        this.noiseBurst(t + 0.14, 0.05, 0.075, 2200);
+      }
+      pluck(ctx, this.master, 84, t + 0.01, 0.09, 0.25);
+    } else {
+      // Yogurt spoon tap + soft creamy slurp
+      pluck(ctx, this.master, 88, t, 0.075, 0.22);
+      if (this.noiseBuffer) {
+        this.noiseBurst(t + 0.04, 0.12, 0.045, 1300);
+      }
+    }
+  }
   dispose() {
     clearInterval(this.timer);
     this.stopCaHueMedia(true);
