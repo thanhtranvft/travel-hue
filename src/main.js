@@ -223,6 +223,9 @@ if (game) {
     game.sessionActive = false;
     game.input.reset();
     game.bike.motion.speed = 0;
+    game.riverActivities?.reset?.();
+    game.cafeLounge?.reset?.();
+    game.snackStalls?.reset?.();
     game.online?.dispose();
     game.online = null;
     game.gameMode?.dispose?.();
@@ -290,6 +293,12 @@ if (game) {
       activity: activeGameMode,
     };
     game.session = session;
+    game.riverActivities?.reset?.();
+    game.cafeLounge?.reset?.();
+    game.snackStalls?.reset?.();
+    if (!session.restored && activeRegion && activeRegion === game.world?.region?.id) {
+      game.travelTo(activeRegion);
+    }
     const avatarId = cleanAvatarId(session.avatar || getSavedAvatar());
     game.setAvatar(avatarId);
     game.bike.setTransportMode(session.transportMode || "foot");

@@ -93,7 +93,14 @@ export class RemotePlayers {
       const heading = bike.motion.heading;
       const speed = Number.isFinite(target.speed) ? target.speed : 0;
       const lean = Number.isFinite(target.lean) ? target.lean : 0;
-      const stance = cleanStance(target.stance, speed);
+      const rawStance = cleanStance(target.stance, speed);
+      const stance =
+        region !== "quoc-hoc" &&
+        (rawStance === "boat" || rawStance === "cruise" || rawStance === "fish")
+          ? speed > 0.2
+            ? "walk"
+            : "idle"
+          : rawStance;
       const boatIndex = cleanBoatIndex(target.boatIndex, stance);
       bike.motion.speed = speed;
       bike.motion.steering = 0;

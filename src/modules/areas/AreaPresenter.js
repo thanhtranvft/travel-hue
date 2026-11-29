@@ -10,6 +10,9 @@ export class AreaPresenter {
     game.isLoadingRegion = true;
     game.auto = false;
     game.input.reset();
+    game.riverActivities?.reset?.();
+    game.cafeLounge?.reset?.();
+    game.snackStalls?.reset?.();
     game.online?.pauseRegion();
     const previous = game.world.region?.id,
       loading = document.querySelector("#scene-loading");

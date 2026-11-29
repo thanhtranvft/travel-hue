@@ -51,12 +51,19 @@ export class OnlineSession {
       this.onToken?.(detail.token, detail.player, Boolean(detail.reconnected));
       setRiderIdentity(game.bike, name, detail.player.color);
       if (detail.reconnected && detail.player.stance === "bike") {
+        game.riverActivities?.reset?.();
+        game.cafeLounge?.reset?.();
+        game.snackStalls?.reset?.();
         game.bike.setTransportMode("bike");
         game.syncMode?.();
       } else if (detail.reconnected && detail.player.stance === "boat") {
         game.riverActivities?.restoreOnlineBoat?.(detail.player);
       } else if (detail.reconnected && detail.player.stance === "cruise") {
         game.riverActivities?.restoreOnlineCruise?.(detail.player);
+      } else {
+        game.riverActivities?.reset?.();
+        game.cafeLounge?.reset?.();
+        game.snackStalls?.reset?.();
       }
       const nextRegion = detail.player?.region || game.world.region.id;
       const nextMode = cleanGameModeId(
@@ -159,7 +166,6 @@ export class OnlineSession {
     const refY = Number.isFinite(p.y) ? p.y : game.bike.position.y;
     const isBoat = p.stance === "boat" || p.stance === "cruise";
     if (
-      !snapCamera &&
       !isBoat &&
       (game.riverActivities?.mode === "boating" ||
         game.riverActivities?.mode === "cruise")

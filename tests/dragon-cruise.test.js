@@ -336,3 +336,132 @@ test("online server ignores stale or paused dragon boats when another player boa
   assert.equal(rider.stance, "cruise");
 });
 
+test("RiverActivities exits and refuses dragon cruise or pedal boat when placed on dry land", () => {
+  const landRiverRing = [
+    [550, -680],
+    [620, -680],
+    [620, -630],
+    [550, -630],
+  ];
+  for (const mode of ["cruise", "boating"]) {
+    const activity = Object.create(RiverActivities.prototype);
+    const bike = new TouringBike({ avatar: "boy", mode: "foot" });
+    bike.position.set(313, 0.03, -283); // HUECIT road spawn on land
+    bike.setActivityStance(mode === "cruise" ? "cruise" : "boat", { boatIndex: 1 });
+    activity.mode = mode;
+    activity.activeBoatIndex = mode === "boating" ? 1 : -1;
+    activity.remoteCruisePoses = [];
+    activity.game = {
+      bike,
+      elapsed: 5,
+      syncMode() {},
+      world: {
+        region: { id: "quoc-hoc" },
+        riverRings: [landRiverRing],
+        groundAt: () => 0.24,
+        canRide: () => true,
+        canBoat: () => false,
+        canCruiseAt: () => false,
+      },
+    };
+    assert.equal(activity.stepPhysics(0.016), false);
+    assert.equal(activity.mode, null);
+    assert.equal(bike.activityStance, null);
+    assert.equal(bike.cruiseBoat?.group.visible ?? false, false);
+    assert.equal(bike.boatHull?.visible ?? false, false);
+    assert.equal(bike.position.y, 0.24);
+  }
+
+  const restoreActivity = Object.create(RiverActivities.prototype);
+  const bike = new TouringBike({ avatar: "girl", mode: "foot" });
+  restoreActivity.mode = null;
+  restoreActivity.activeBoatIndex = -1;
+  restoreActivity.game = {
+    bike,
+    syncMode() {},
+    world: {
+      region: { id: "quoc-hoc" },
+      riverRings: [landRiverRing],
+      groundAt: () => 0.24,
+      canRide: () => true,
+      canBoat: () => false,
+      canCruiseAt: () => false,
+    },
+  };
+  assert.equal(
+    restoreActivity.restoreOnlineCruise({
+      region: "quoc-hoc",
+      stance: "cruise",
+      x: 313,
+      z: -283,
+    }),
+    false,
+  );
+  assert.equal(restoreActivity.mode, null);
+  assert.equal(
+    restoreActivity.restoreOnlineBoat({
+      region: "quoc-hoc",
+      stance: "boat",
+      boatIndex: 0,
+      x: 313,
+      z: -283,
+    }),
+    false,
+  );
+  assert.equal(restoreActivity.mode, null);
+});
+
+test("Room.spawn resets boat/cruise stance to idle and Room.state rejects boat/cruise on dry land", () => {
+  const area = {
+    region: {
+      path: [
+        [300, -280],
+        [650, -640],
+      ],
+      radius: 250,
+    },
+    riverRings: [
+      [
+        [540, -690],
+        [640, -690],
+        [640, -630],
+        [540, -630],
+      ],
+    ],
+    spawn: { x: 313, z: -283, heading: 0 },
+  };
+  const room = new Room(new Map([["quoc-hoc", area]]));
+  const msgs = [];
+  const p = room.join(
+    {
+      version: PROTOCOL_VERSION,
+      name: "Dancer",
+      region: "quoc-hoc",
+      gameMode: "free-roam",
+    },
+    (m) => msgs.push(m),
+  ).player;
+
+  // Reject boat/cruise outside riverRings on land
+  room.state(p, {
+    region: "quoc-hoc",
+    seq: 1,
+    x: 313,
+    y: 0.24,
+    z: -283,
+    heading: 0,
+    speed: 0,
+    lean: 0,
+    stance: "cruise",
+  });
+  assert.equal(p.stance, "idle");
+  assert.ok(msgs.some((m) => m.type === "correct"));
+
+  // Room.spawn clears leftover cruise/boat stance when respawning
+  p.stance = "cruise";
+  p.boatIndex = 2;
+  room.spawn(p, "quoc-hoc");
+  assert.equal(p.stance, "idle");
+  assert.equal(p.boatIndex, -1);
+});
+

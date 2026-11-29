@@ -322,6 +322,7 @@ export class Room {
       lean: 0,
       ready: false,
       paused: false,
+      stance: "idle",
       boatIndex: -1,
       seq: -1,
       stamp: this.now(),
@@ -705,15 +706,31 @@ export class Room {
       allowFishTransition ||
       allowCafeTransition ||
       allowSnackTransition;
+    const currentArea = this.areas.get(p.region);
+    const isWaterStance = nextStance === "boat" || nextStance === "cruise";
+    const invalidWaterRegion =
+      (isWaterStance || nextStance === "fish") && p.region !== "quoc-hoc";
+    const invalidWaterPos =
+      isWaterStance &&
+      Array.isArray(currentArea?.riverRings) &&
+      currentArea.riverRings.length > 0 &&
+      !currentArea.riverRings.some((r) => inside({ x: m.x, z: m.z }, r));
     if (
       now < p.stunnedUntil ||
       Math.abs(m.speed) > 9.1 * activeMult ||
       m.y < -5 ||
       m.y > 40 ||
       Math.abs(m.lean) > 0.5 ||
+      invalidWaterRegion ||
+      invalidWaterPos ||
       (!allowActivityTeleport && distance > p.credit) ||
-      !this.contains(this.areas.get(p.region).region, m.x, m.z)
+      !this.contains(currentArea.region, m.x, m.z)
     ) {
+      if (invalidWaterRegion || invalidWaterPos) {
+        p.stance = "idle";
+        p.boatIndex = -1;
+        p.speed = 0;
+      }
       return this.send(p, { type: "correct", player: this.publicPlayer(p) });
     }
     if (nextStance === "cruise") {

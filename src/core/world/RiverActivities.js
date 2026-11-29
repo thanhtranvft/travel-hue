@@ -3,6 +3,7 @@ import { cleanBoatIndex } from "../network/protocol.js";
 import { bindMultiTouchAction } from "../input/TouchControls.js";
 import { CA_HUE_SONGS } from "./CaHueBoats.js";
 import { boatHull, boatHullsOverlap } from "./boatCollision.js";
+import { inside } from "../shared/geography/geometry.js";
 
 export const FISH_SPECIES = [
   {
@@ -493,12 +494,39 @@ export class RiverActivities {
     return loop.arc[bestI] || 0;
   }
 
+  isPointOnLand(x, z, isCruise = false) {
+    const world = this.game?.world;
+    if (!world) return false;
+    if (world.region?.id && world.region.id !== "quoc-hoc") return true;
+    if (Array.isArray(world.riverRings) && world.riverRings.length > 0) {
+      if (!world.riverRings.some((r) => inside({ x, z }, r))) return true;
+    }
+    const y = this.game?.bike?.position?.y;
+    if (typeof world.canRide === "function" && world.canRide(x, z, y) === true) {
+      const waterOk = isCruise
+        ? (world.canCruiseAt?.(x, z) ?? world.canBoat?.(x, z, -2))
+        : world.canBoat?.(x, z, this.activeBoatIndex);
+      if (!waterOk) return true;
+    }
+    return false;
+  }
+
   restoreOnlineBoat(player) {
-    if (!player || player.region !== "quoc-hoc" || player.stance !== "boat") {
-      return;
+    if (
+      !player ||
+      player.region !== "quoc-hoc" ||
+      player.stance !== "boat" ||
+      !Number.isFinite(player.x) ||
+      !Number.isFinite(player.z)
+    ) {
+      this.reset();
+      return false;
     }
     const idx = cleanBoatIndex(player.boatIndex, "boat");
-    if (idx < 0) return;
+    if (idx < 0 || this.isPointOnLand(player.x, player.z, false)) {
+      this.reset();
+      return false;
+    }
     const dock = this.game.world?.fountainPark?.pedalDock;
     this.mode = "boating";
     this.activeBoatIndex = idx;
@@ -509,11 +537,25 @@ export class RiverActivities {
     this.syncDockOccupancy();
     this.game.syncMode?.();
     this.refreshPanels();
+    return true;
   }
 
   restoreOnlineCruise(player) {
-    if (!player || player.region !== "quoc-hoc" || player.stance !== "cruise") {
-      return;
+    if (
+      !player ||
+      player.region !== "quoc-hoc" ||
+      player.stance !== "cruise" ||
+      !Number.isFinite(player.x) ||
+      !Number.isFinite(player.z)
+    ) {
+      this.reset();
+      return false;
+    }
+    const px = player.x;
+    const pz = player.z;
+    if (this.isPointOnLand(px, pz, true)) {
+      this.reset();
+      return false;
     }
     const dock = this.game.world?.fireflyPark?.dragonDock;
     this.mode = "cruise";
@@ -521,8 +563,6 @@ export class RiverActivities {
     this.returnLandPose = dock?.pierReturnPos
       ? { ...dock.pierReturnPos, heading: this.game.bike.motion.heading }
       : { x: 570.96, z: -629.48, y: 0.24, heading: 0 };
-    const px = Number.isFinite(player.x) ? player.x : dock?.dockWaterPos?.x || 568.91;
-    const pz = Number.isFinite(player.z) ? player.z : dock?.dockWaterPos?.z || -635.53;
     const h = Number.isFinite(player.heading)
       ? player.heading
       : dock?.dockWaterPos?.heading || 0;
@@ -538,6 +578,7 @@ export class RiverActivities {
     this.game.audio?.setDragonCruiseMode?.(true, this.getCruiseAudioSource());
     this.game.syncMode?.();
     this.refreshPanels();
+    return true;
   }
 
   handleServerRejectBoat(pose) {
@@ -1158,6 +1199,10 @@ export class RiverActivities {
     }
 
     if (this.mode === "boating") {
+      if (this.isPointOnLand(bike.position.x, bike.position.z, false)) {
+        this.reset();
+        return false;
+      }
       const world = this.game.world;
       const maxFwd = 6.8 * speedMultiplier;
       const maxRev = -2.2;
@@ -1235,6 +1280,10 @@ export class RiverActivities {
     }
 
     if (this.mode === "cruise") {
+      if (this.isPointOnLand(bike.position.x, bike.position.z, true)) {
+        this.reset();
+        return false;
+      }
       const world = this.game.world;
       const caHue = world?.caHueBoats;
       const oldX = bike.position.x;
@@ -1647,23 +1696,36 @@ export class RiverActivities {
     const wasActive = this.isActive();
     this.mode = null;
     this.remoteCruisePoses = [];
-    if (this.game.world?.caHueBoats) this.game.world.caHueBoats.remoteCruisePoses = [];
+    if (this.game?.world?.caHueBoats) {
+      this.game.world.caHueBoats.remoteCruisePoses = [];
+    }
     this.activeBoatIndex = -1;
     this.pendingPrompt = null;
     this.seatPose = null;
     this.returnLandPose = null;
     this.nearReturnDock = false;
     this.cruiseDistance = 0;
-    this.fishing.reset();
-    this.game.world?.biaPark?.fishingSpot?.setFishingActive?.(false);
-    this.game.world?.fireflyPark?.dragonDock?.setCruiseActive?.(false);
-    this.game.world?.caHueBoats?.setExternalCruisePose?.(null);
-    this.game.audio?.setFishingMode?.(false);
-    this.game.audio?.setDragonCruiseMode?.(false);
-    if (wasActive && this.game.bike) {
+    this.fishing?.reset?.();
+    this.game?.world?.biaPark?.fishingSpot?.setFishingActive?.(false);
+    this.game?.world?.fireflyPark?.dragonDock?.setCruiseActive?.(false);
+    this.game?.world?.caHueBoats?.setExternalCruisePose?.(null);
+    this.game?.audio?.setFishingMode?.(false);
+    this.game?.audio?.setDragonCruiseMode?.(false);
+    if (wasActive && this.game?.bike) {
       this.game.bike.setActivityStance(null);
+      if (typeof this.game.world?.groundAt === "function") {
+        const bx = this.game.bike.position.x;
+        const bz = this.game.bike.position.z;
+        if (Number.isFinite(bx) && Number.isFinite(bz)) {
+          this.game.bike.position.y = this.game.world.groundAt(
+            bx,
+            bz,
+            this.game.bike.position.y,
+          );
+        }
+      }
     }
-    this.syncDockOccupancy();
-    this.refreshPanels();
+    this.syncDockOccupancy?.();
+    this.refreshPanels?.();
   }
 }
