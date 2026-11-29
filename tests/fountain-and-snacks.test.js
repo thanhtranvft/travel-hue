@@ -10,6 +10,7 @@ import { schoolGatePlacement } from "../src/modules/areas/quoc-hoc/view/SchoolGa
 import { AVATAR_IDS, cleanStance } from "../src/core/network/protocol.js";
 import { TouringBike } from "../src/core/vehicle/TouringBike.js";
 import { SnackStallController } from "../src/core/world/SnackStallController.js";
+import { GeographicWorld } from "../src/core/world/GeographicWorld.js";
 
 function withMockDocument(fn) {
   const prev = globalThis.document;
@@ -169,6 +170,15 @@ test("Corridor between Dragon Cruise and Pedal Boats features 3 snack stalls and
     const slopeDaCau = fireflyPark.group.getObjectByName("river-slope-dacau-1");
     const wp = biaPark.toWorld(slopeDaCau.position.x, slopeDaCau.position.z);
     assert.equal(fireflyPark.canRide(wp.x, wp.z), true);
+
+    const fakeWorld = { snackSpots };
+    const vendorPoints = GeographicWorld.prototype.getVendorPoints.call(fakeWorld);
+    const snackVendors = vendorPoints.filter((v) => v.vendorType === "snack-vendor");
+    assert.equal(snackVendors.length, 3);
+    assert.deepEqual(
+      snackVendors.map((v) => v.id).sort(),
+      ["snack-vendor-keo-keo-river", "snack-vendor-nuoc-uong-river", "snack-vendor-sua-chua-river"],
+    );
   });
 });
 

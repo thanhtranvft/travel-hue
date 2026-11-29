@@ -52,19 +52,20 @@
 .cafe-poetry-actions {
   display: flex;
   gap: 8px;
-  margin-top: 9px;
+  margin-top: 10px;
+  justify-content: center;
 }
 
 .cafe-btn {
   border: 1px solid transparent;
   border-radius: 10px;
   padding: 7px 12px;
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 700;
   white-space: nowrap;
   cursor: pointer;
   touch-action: manipulation;
-  transition: transform 0.12s ease, opacity 0.12s ease, background 0.16s ease;
+  transition: transform 0.12s ease, opacity 0.18s ease, background 0.18s ease;
 }
 
 .cafe-btn:active {
@@ -77,6 +78,12 @@
   color: #24170a;
 }
 
+.cafe-btn-subtle {
+  background: rgba(242, 195, 116, 0.14);
+  border-color: rgba(242, 195, 116, 0.3);
+  color: #ffe3ae;
+}
+
 .cafe-btn-ghost {
   background: rgba(255, 245, 224, 0.08);
   border-color: rgba(255, 232, 186, 0.24);
@@ -84,113 +91,211 @@
 }
 
 #cafe-poetry-panel {
-  left: 16px;
-  bottom: 16px;
-  width: min(376px, calc(100vw - 32px));
-  padding: 13px 15px;
-  background: linear-gradient(160deg, rgba(29, 20, 15, 0.93), rgba(19, 28, 25, 0.91));
-  border-color: rgba(244, 206, 136, 0.52);
+  left: 50%;
+  top: clamp(14px, 2.2vh, 24px);
+  bottom: auto;
+  transform: translateX(-50%);
+  width: min(490px, calc(100vw - 32px));
+  padding: 15px 22px 13px;
+  border-radius: 22px;
+  text-align: center;
+  background: radial-gradient(
+    120% 100% at 50% 0%,
+    rgba(50, 29, 38, 0.58) 0%,
+    rgba(24, 19, 28, 0.52) 55%,
+    rgba(16, 23, 25, 0.48) 100%
+  );
+  border: 1px solid rgba(255, 226, 174, 0.24);
+  box-shadow:
+    0 22px 54px rgba(8, 5, 14, 0.46),
+    0 0 42px rgba(240, 184, 112, 0.14),
+    inset 0 1px 0 rgba(255, 240, 214, 0.22);
+  backdrop-filter: blur(18px) saturate(140%);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  animation: cafe-panel-enter 0.85s cubic-bezier(0.22, 1, 0.36, 1) both;
+  transition:
+    padding 0.7s ease,
+    background 0.9s ease,
+    border-color 0.9s ease,
+    box-shadow 0.9s ease,
+    opacity 0.6s ease;
+}
+
+@keyframes cafe-panel-enter {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -10px) scale(0.98);
+    filter: blur(6px);
+  }
+  100% {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1);
+    filter: blur(0);
+  }
+}
+
+.cafe-poetry-stage {
+  opacity: var(--cafe-poem-opacity, 1);
+  filter: blur(var(--cafe-poem-blur, 0px));
+  transition: opacity 0.12s linear;
+}
+
+#cafe-poetry-panel[data-phase="fading"] .cafe-poetry-actions {
+  opacity: 0.78;
+}
+
+#cafe-poetry-panel[data-phase="faded"] {
+  padding: 9px 14px;
+  background: rgba(20, 16, 22, 0.34);
+  border-color: rgba(255, 226, 174, 0.14);
+  box-shadow: 0 10px 28px rgba(8, 5, 14, 0.24);
+}
+
+#cafe-poetry-panel[data-phase="faded"] .cafe-poetry-stage {
+  display: none;
+}
+
+#cafe-poetry-panel[data-phase="faded"] .cafe-poetry-actions {
+  margin-top: 0;
+  opacity: 0.65;
+  transition: opacity 0.25s ease;
+}
+
+#cafe-poetry-panel[data-phase="faded"]:hover .cafe-poetry-actions,
+#cafe-poetry-panel[data-phase="faded"]:focus-within .cafe-poetry-actions {
+  opacity: 1;
 }
 
 .cafe-poetry-head {
   display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 10px;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
 }
 
 .cafe-poetry-kicker {
   display: block;
   font-size: 10px;
   font-weight: 600;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.14em;
   text-transform: uppercase;
-  color: #f2c374;
+  color: #f4ca82;
+  opacity: 0.9;
 }
 
 .cafe-poetry-head strong {
   display: block;
-  margin-top: 2px;
   font-family: "Playfair Display", serif;
-  font-size: 17px;
-  line-height: 1.2;
+  font-size: clamp(16px, 2vw, 20px);
+  line-height: 1.25;
   color: #fff3d6;
+  text-shadow: 0 2px 14px rgba(242, 186, 108, 0.28);
+  text-wrap: balance;
 }
 
 .cafe-poetry-sub {
-  margin: 4px 0 8px;
+  margin: 4px 0 10px;
   font-size: 11.5px;
   font-style: italic;
-  color: #d8c7b2;
+  color: #dfd0be;
+  opacity: 0.88;
 }
 
 .cafe-poetry-body {
-  padding: 9px 11px;
-  border-radius: 10px;
-  background: rgba(255, 248, 234, 0.06);
-  border: 1px solid rgba(255, 229, 179, 0.16);
-  min-height: 112px;
+  padding: 11px 14px;
+  border-radius: 14px;
+  background: radial-gradient(
+    ellipse at center,
+    rgba(255, 245, 226, 0.08) 0%,
+    rgba(255, 245, 226, 0.02) 100%
+  );
+  border: 1px solid rgba(255, 229, 179, 0.12);
+  box-shadow: inset 0 0 26px rgba(245, 198, 128, 0.06);
+  min-height: 76px;
 }
 
 .cafe-poetry-verse {
   margin: 0;
-  font-size: 13.5px;
-  line-height: 1.62;
-  color: #fff5df;
-  letter-spacing: 0.01em;
+  font-family: "Playfair Display", Georgia, serif;
+  font-size: 14.5px;
+  line-height: 1.65;
+  color: #fff6e4;
+  letter-spacing: 0.012em;
+  text-shadow: 0 1px 10px rgba(0, 0, 0, 0.35);
 }
 
 .cafe-poetry-verse + .cafe-poetry-verse {
   margin-top: 2px;
 }
 
-.cafe-poetry-cursor {
-  display: inline-block;
-  width: 6px;
-  height: 13px;
-  margin-left: 3px;
-  vertical-align: -2px;
-  border-radius: 2px;
-  background: #f2c374;
-  animation: cafe-cursor-pulse 1.1s ease-in-out infinite;
+.cafe-poetry-verse[data-stanza-break="true"] {
+  margin-top: 10px;
 }
 
-@keyframes cafe-cursor-pulse {
-  0%, 100% {
-    opacity: 0.25;
+.cafe-verse-char {
+  display: inline;
+  animation: cafe-char-emerge 0.55s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes cafe-char-emerge {
+  0% {
+    opacity: 0;
+    filter: blur(4px);
   }
-  50% {
-    opacity: 0.95;
+  100% {
+    opacity: 1;
+    filter: blur(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #cafe-poetry-panel,
+  .cafe-verse-char {
+    animation: none;
   }
 }
 
 body[data-cafe-lounge="active"] .touch-controls,
-body[data-cafe-lounge="active"] .ride-panel {
+body[data-cafe-lounge="active"] .ride-panel,
+body[data-cafe-lounge="active"] #hud-top-center {
   opacity: 0;
   pointer-events: none;
 }
 
-@media (pointer: coarse), (max-width: 768px), (max-height: 500px) {
+@media (max-width: 1180px) {
+  #cafe-poetry-panel {
+    top: clamp(78px, 11.5vh, 102px);
+    width: min(460px, calc(100vw - 28px));
+  }
+}
+
+@media (pointer: coarse), (max-width: 768px) {
   #cafe-seat-prompt {
     bottom: max(156px, calc(env(safe-area-inset-bottom) + 148px));
   }
 
   #cafe-poetry-panel {
+    top: clamp(76px, 11vh, 98px);
     left: 50%;
     transform: translateX(-50%);
-    bottom: max(10px, calc(env(safe-area-inset-bottom) + 8px));
-    width: min(360px, calc(100vw - 20px));
-    padding: 10px 12px;
+    bottom: auto;
+    width: min(390px, calc(100vw - 22px));
+    padding: 12px 15px 11px;
   }
 
   .cafe-poetry-body {
-    min-height: 92px;
-    padding: 7px 9px;
+    min-height: 62px;
+    padding: 8px 10px;
   }
 
   .cafe-poetry-verse {
-    font-size: 12.5px;
-    line-height: 1.5;
+    font-size: 13px;
+    line-height: 1.54;
+  }
+
+  .cafe-btn {
+    padding: 7px 10px;
+    font-size: 11.5px;
   }
 }
 
@@ -201,9 +306,31 @@ body[data-cafe-lounge="active"] .ride-panel {
   }
 
   #cafe-poetry-panel {
-    left: max(12px, env(safe-area-inset-left));
-    transform: none;
-    bottom: max(10px, calc(env(safe-area-inset-bottom) + 6px));
-    width: min(336px, calc(100vw - 24px));
+    top: max(8px, env(safe-area-inset-top));
+    left: 50%;
+    transform: translateX(-50%);
+    bottom: auto;
+    width: min(390px, calc(100vw - 250px));
+    padding: 9px 13px;
+  }
+
+  .cafe-poetry-sub {
+    margin: 2px 0 6px;
+  }
+
+  .cafe-poetry-body {
+    max-height: 44vh;
+    overflow-y: auto;
+    min-height: 48px;
+    padding: 7px 9px;
+  }
+
+  .cafe-poetry-verse {
+    font-size: 12px;
+    line-height: 1.45;
+  }
+
+  .cafe-poetry-verse[data-stanza-break="true"] {
+    margin-top: 6px;
   }
 }

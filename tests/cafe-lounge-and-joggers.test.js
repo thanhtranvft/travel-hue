@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import * as THREE from "three";
 
 if (typeof globalThis.document === "undefined") {
@@ -255,9 +256,27 @@ test("CityAudio mutes main BGM and river boats while playing acoustic music in c
   assert.equal(audio.venue.gain.value, 0);
 });
 
-test("CafeLounge enters cafe stance, slowly reveals Hue poetry, cycles poems, and stands cleanly", () => {
+test("CafeLounge enters cafe stance, plays verse audio, reveals & fades Hue poetry, cycles poems, and stands cleanly", () => {
   assert.ok(STANCE_IDS.includes("cafe"));
-  assert.ok(HUE_POEMS.length >= 6);
+  assert.equal(HUE_POEMS.length, 5);
+  assert.deepEqual(
+    HUE_POEMS.map((p) => p.title),
+    [
+      "Phin Cà Phê Bên Dòng Hương Giang",
+      "Chiều Tràng Tiền Nghiêng Bóng",
+      "Lặng Yên Nghe Huế Thở",
+      "Khúc Tình Bên Bến Ngự",
+      "Khoảnh Khắc Huế",
+    ],
+  );
+  for (const poem of HUE_POEMS) {
+    assert.equal(poem.verses.length, 8);
+    assert.ok(poem.audioUrl && poem.audioUrl.includes(".wav"));
+    assert.ok(
+      fs.existsSync(new URL(poem.audioUrl)),
+      `Expected verse audio file to exist: ${poem.audioUrl}`,
+    );
+  }
 
   const seat = {
     id: "gahi-cafe-patio-0",
@@ -273,6 +292,8 @@ test("CafeLounge enters cafe stance, slowly reveals Hue poetry, cycles poems, an
   bike.position.set(11.4, 0.31, -4.2);
 
   let cafeAudioArg = null;
+  const playedVerses = [];
+  let verseStoppedCount = 0;
   const lounge = Object.create(CafeLounge.prototype);
   lounge.activeSeat = null;
   lounge.previousPose = null;
@@ -294,6 +315,13 @@ test("CafeLounge enters cafe stance, slowly reveals Hue poetry, cycles poems, an
       setCafeMode(enabled, spot) {
         cafeAudioArg = { enabled, spot };
       },
+      playPoemVerse(poem) {
+        playedVerses.push(poem.id);
+        return Promise.resolve(true);
+      },
+      stopPoemVerse() {
+        verseStoppedCount++;
+      },
     },
     world: { cafeSpots: [seat], groundAt: () => 0.31 },
     syncMode() {},
@@ -306,6 +334,8 @@ test("CafeLounge enters cafe stance, slowly reveals Hue poetry, cycles poems, an
   assert.equal(cafeAudioArg.enabled, true);
   assert.equal(cafeAudioArg.spot.title, "Gahi Café");
   assert.equal(lounge.revealedChars, 0);
+  assert.equal(lounge.poetryPhase, "revealing");
+  assert.equal(playedVerses.length, 1);
 
   // Slow gradual reveal over several frames
   lounge.update(0.5);
@@ -314,16 +344,25 @@ test("CafeLounge enters cafe stance, slowly reveals Hue poetry, cycles poems, an
   lounge.update(2.0);
   assert.ok(lounge.revealedChars > afterHalfSec);
 
+  // Finish revealing, linger, and fade out gently ("tắt dần")
+  for (let i = 0; i < 30; i++) lounge.update(1.0);
+  assert.equal(lounge.poetryPhase, "faded");
+  assert.equal(lounge.poetryOpacity, 0);
+
   const firstPoem = lounge.getActivePoem();
   lounge.cyclePoem();
   const secondPoem = lounge.getActivePoem();
   assert.notEqual(secondPoem.id, firstPoem.id);
   assert.equal(lounge.revealedChars, 0);
+  assert.equal(lounge.poetryPhase, "revealing");
+  assert.equal(lounge.poetryOpacity, 1);
+  assert.equal(playedVerses.length, 2);
 
-  // Exit via Escape -> restores stance & unmutes normal BGM
+  // Exit via Escape -> stops verse audio, restores stance & unmutes normal BGM
   assert.equal(lounge.handleEscape(), true);
   assert.equal(lounge.isActive(), false);
   assert.equal(cafeAudioArg.enabled, false);
+  assert.ok(verseStoppedCount >= 1);
   assert.equal(bike.activityStance, null);
   assert.equal(bike.stance, "idle");
 });

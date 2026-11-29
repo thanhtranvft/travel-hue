@@ -1635,6 +1635,17 @@ export class GeographicWorld {
       ...(this.quangTrungCampus?.vendorPoints || []),
       ...(this.boardwalkView?.vendorPoints || []),
       ...(this.truongTienSurroundings?.vendorPoints || []),
+      ...(this.snackSpots || []).map((spot) => ({
+        id: `snack-vendor-${spot.id}`,
+        title: spot.stallTitle || spot.title,
+        vendorType: "snack-vendor",
+        dialogue: "Mại dô, mại dô!",
+        x: spot.x,
+        y: spot.y,
+        z: spot.z,
+        callDistance: 10.5,
+        rearmDistance: 17,
+      })),
     ];
   }
   nearCampusWalls(x, z) {

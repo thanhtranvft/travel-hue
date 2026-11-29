@@ -22,6 +22,7 @@ import { GameModeController } from "../modules/game-modes/GameModeController.js"
 import { RiverActivities } from "../core/world/RiverActivities.js";
 import { CafeLounge } from "../core/world/CafeLounge.js";
 import { SnackStallController } from "../core/world/SnackStallController.js";
+import { HUE_POEMS } from "../data/world/hue-poems.js";
 const getDistrict = (id) => districts.find((d) => d.id === id);
 
 export class GamePresenter {
@@ -168,6 +169,9 @@ export class GamePresenter {
           document.querySelector("#scene-loading").hidden = true;
         if (setup.assetFailures || results.some((r) => r.status === "rejected"))
           document.querySelector("#asset-notice").hidden = false;
+        this.audio?.schedulePoemBackgroundPreload?.(HUE_POEMS, {
+          delayMs: 2500,
+        });
       },
     );
     addEventListener("keydown", (e) => {
@@ -683,7 +687,12 @@ export class GamePresenter {
     if (this.elapsed > this.patrolNoticeUntil) this.patrolNotice.hidden = true;
     const vendors =
       this.world.getVendorPoints?.() || this.world.quangTrungCampus?.vendorPoints;
-    if (vendors?.length) {
+    if (
+      vendors?.length &&
+      !this.snackStalls?.isActive?.() &&
+      !this.cafeLounge?.isActive?.() &&
+      !this.riverActivities?.isActive?.()
+    ) {
       const vendor = this.vendorCalls.update(this.elapsed, this.bike, vendors);
       if (vendor) {
         this.audio.speakVendorCall(vendor.vendorType);

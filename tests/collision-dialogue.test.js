@@ -86,7 +86,16 @@ test("student collision in GamePresenter.crash dispatches 'student' recording in
   }
 });
 
-test("VendorCalls triggers xoi-vendor and hawker-vendor cleanly by proximity", () => {
+import { collisionRecordingURLs } from "../src/core/audio/collisionRecordings.js";
+
+test("VendorCalls triggers xoi-vendor, hawker-vendor, and snack-vendor cleanly by proximity", () => {
+  assert.ok(
+    decodeURIComponent(collisionRecordingURLs["snack-vendor"]).includes(
+      "Mại dô mại dô (2026-11-29 13-51-49).wav",
+    ),
+  );
+  assert.equal(lines["snack-vendor"], "Mại dô, mại dô!");
+
   const calls = new VendorCalls({
     callDistance: 9.5,
     rearmDistance: 15,
@@ -96,9 +105,10 @@ test("VendorCalls triggers xoi-vendor and hawker-vendor cleanly by proximity", (
   const vendors = [
     { id: "xoi", vendorType: "xoi-vendor", x: 10, y: 0.2, z: 0 },
     { id: "hawker-1", vendorType: "hawker-vendor", x: -10, y: 0.2, z: 0 },
+    { id: "snack-vendor-keo-keo", vendorType: "snack-vendor", x: 30, y: 0.2, z: 0, callDistance: 10.5, rearmDistance: 17 },
   ];
   // Far away -> nothing
-  assert.equal(calls.update(1, { position: { x: 40, y: 0.2, z: 0 } }, vendors), null);
+  assert.equal(calls.update(1, { position: { x: 60, y: 0.2, z: 0 } }, vendors), null);
   // Near xoi couple -> triggers xoi-vendor
   const hitXoi = calls.update(2, { position: { x: 12, y: 0.2, z: 2 } }, vendors);
   assert.equal(hitXoi?.vendorType, "xoi-vendor");
@@ -107,4 +117,7 @@ test("VendorCalls triggers xoi-vendor and hawker-vendor cleanly by proximity", (
   // Near hawker -> triggers hawker-vendor
   const hitHawker = calls.update(4, { position: { x: -9, y: 0.2, z: 2 } }, vendors);
   assert.equal(hitHawker?.vendorType, "hawker-vendor");
+  // Near snack stall -> triggers snack-vendor ("Mại dô mại dô")
+  const hitSnack = calls.update(8, { position: { x: 25, y: 0.2, z: 2 } }, vendors);
+  assert.equal(hitSnack?.vendorType, "snack-vendor");
 });

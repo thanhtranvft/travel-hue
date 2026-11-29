@@ -2,6 +2,8 @@ import { HUE_POEMS, pickHuePoemIndex } from "../../data/world/hue-poems.js";
 import { bindMultiTouchAction } from "../input/TouchControls.js";
 
 const REVEAL_CHARS_PER_SEC = 10.5;
+const LINGER_AFTER_REVEAL_SEC = 2.6;
+const FADE_OUT_SEC = 3.6;
 
 export class CafeLounge {
   constructor(game) {
@@ -14,6 +16,15 @@ export class CafeLounge {
     this.revealedChars = 0;
     this.lastRenderedCount = -1;
     this.lastRenderedPoemId = null;
+    this.poetryPhase = "idle";
+    this.lingerElapsed = 0;
+    this.fadeElapsed = 0;
+    this.poetryOpacity = 1;
+    this.audioDuration = null;
+    this.audioEnded = false;
+    this.poemSessionId = 0;
+    this.lineEls = [];
+    this.lineCharCounts = [];
     this.ui = null;
     if (typeof document !== "undefined") {
       this.mountUi();
@@ -44,17 +55,19 @@ export class CafeLounge {
     const poetryPanel = document.createElement("section");
     poetryPanel.id = "cafe-poetry-panel";
     poetryPanel.hidden = true;
+    poetryPanel.dataset.phase = "idle";
     poetryPanel.setAttribute("aria-live", "polite");
     poetryPanel.innerHTML = `
-      <div class="cafe-poetry-head">
-        <div>
+      <div class="cafe-poetry-stage" data-poetry-stage>
+        <div class="cafe-poetry-head">
           <span class="cafe-poetry-kicker" data-cafe-venue>Quán Cà phê Huế</span>
-          <strong data-poem-title>Chiều Bên Sông Hương</strong>
+          <strong data-poem-title>Phin Cà Phê Bên Dòng Hương Giang</strong>
         </div>
+        <p class="cafe-poetry-sub" data-poem-subtitle></p>
+        <div class="cafe-poetry-body" data-poem-body></div>
       </div>
-      <p class="cafe-poetry-sub" data-poem-subtitle>Nhâm nhi tách cà phê nhìn dòng nước lững lờ</p>
-      <div class="cafe-poetry-body" data-poem-body></div>
       <div class="cafe-poetry-actions">
+        <button type="button" class="cafe-btn cafe-btn-subtle" data-cafe-action="replay">Nghe lại</button>
         <button type="button" class="cafe-btn cafe-btn-primary" data-cafe-action="next-poem">Đổi bài thơ</button>
         <button type="button" class="cafe-btn cafe-btn-ghost" data-cafe-action="stand">Đứng dậy [Esc]</button>
       </div>
@@ -64,17 +77,20 @@ export class CafeLounge {
 
     const sitBtn = seatPrompt.querySelector('[data-cafe-action="sit"]');
     const dismissBtn = seatPrompt.querySelector('[data-cafe-action="dismiss"]');
+    const replayBtn = poetryPanel.querySelector('[data-cafe-action="replay"]');
     const nextPoemBtn = poetryPanel.querySelector('[data-cafe-action="next-poem"]');
     const standBtn = poetryPanel.querySelector('[data-cafe-action="stand"]');
 
     bindMultiTouchAction(sitBtn, () => this.enterSeat());
     bindMultiTouchAction(dismissBtn, () => this.dismissPrompt());
+    bindMultiTouchAction(replayBtn, () => this.replayPoem());
     bindMultiTouchAction(nextPoemBtn, () => this.cyclePoem());
     bindMultiTouchAction(standBtn, () => this.exitSeat());
 
     this.ui = {
       seatPrompt,
       poetryPanel,
+      poetryStage: poetryPanel.querySelector("[data-poetry-stage]"),
       promptTitle: seatPrompt.querySelector("[data-cafe-prompt-title]"),
       promptDesc: seatPrompt.querySelector("[data-cafe-prompt-desc]"),
       venueEl: poetryPanel.querySelector("[data-cafe-venue]"),
@@ -92,12 +108,22 @@ export class CafeLounge {
     if (this.activeSeat) {
       this.exitSeat({ silent: true });
     }
+    this.poemSessionId = (this.poemSessionId || 0) + 1;
+    this.game.audio?.stopPoemVerse?.();
     this.declinedSeatId = null;
     this.declinedUntil = -Infinity;
     this.previousPose = null;
     this.revealedChars = 0;
     this.lastRenderedCount = -1;
     this.lastRenderedPoemId = null;
+    this.poetryPhase = "idle";
+    this.lingerElapsed = 0;
+    this.fadeElapsed = 0;
+    this.poetryOpacity = 1;
+    this.audioDuration = null;
+    this.audioEnded = false;
+    this.lineEls = [];
+    this.lineCharCounts = [];
     if (typeof document !== "undefined") {
       delete document.body.dataset.cafeLounge;
     }
@@ -149,6 +175,47 @@ export class CafeLounge {
     return this.exitSeat();
   }
 
+  startPoemPlayback() {
+    this.poemSessionId = (this.poemSessionId || 0) + 1;
+    const sessionId = this.poemSessionId;
+    this.revealedChars = 0;
+    this.lastRenderedCount = -1;
+    this.lastRenderedPoemId = null;
+    this.poetryPhase = "revealing";
+    this.lingerElapsed = 0;
+    this.fadeElapsed = 0;
+    this.poetryOpacity = 1;
+    this.audioDuration = null;
+    this.audioEnded = false;
+    this.lineEls = [];
+    this.lineCharCounts = [];
+
+    const poem = this.getActivePoem();
+    if (poem && this.activeSeat) {
+      void this.game.audio?.playPoemVerse?.(poem, {
+        onLoaded: (duration) => {
+          if (
+            this.poemSessionId === sessionId &&
+            this.activeSeat &&
+            Number.isFinite(duration) &&
+            duration > 0
+          ) {
+            this.audioDuration = duration;
+          }
+        },
+        onEnded: () => {
+          if (this.poemSessionId === sessionId && this.activeSeat) {
+            this.audioEnded = true;
+          }
+        },
+      });
+      if (HUE_POEMS.length > 1) {
+        const nextPoem = HUE_POEMS[(this.poemIndex + 1) % HUE_POEMS.length];
+        this.game.audio?.prefetchPoem?.(nextPoem);
+      }
+    }
+  }
+
   enterSeat(spot = null) {
     if (this.game.riverActivities?.isActive?.()) return false;
     const target = spot || this.findNearbySeat();
@@ -186,9 +253,7 @@ export class CafeLounge {
       target.venueId || target.title || target.id,
       this.poemIndex,
     );
-    this.revealedChars = 0;
-    this.lastRenderedCount = -1;
-    this.lastRenderedPoemId = null;
+    this.startPoemPlayback();
 
     if (typeof document !== "undefined") {
       document.body.dataset.cafeLounge = "active";
@@ -203,7 +268,11 @@ export class CafeLounge {
     if (!this.activeSeat) return false;
     const seat = this.activeSeat;
     this.activeSeat = null;
+    this.poemSessionId = (this.poemSessionId || 0) + 1;
+    this.poetryPhase = "idle";
+    this.poetryOpacity = 1;
 
+    this.game.audio?.stopPoemVerse?.();
     this.game.audio?.setCafeMode?.(false);
 
     const bike = this.game.bike;
@@ -246,12 +315,17 @@ export class CafeLounge {
     return true;
   }
 
+  replayPoem() {
+    if (!this.activeSeat || !HUE_POEMS.length) return false;
+    this.startPoemPlayback();
+    this.refreshUi();
+    return true;
+  }
+
   cyclePoem() {
     if (!HUE_POEMS.length) return;
     this.poemIndex = (this.poemIndex + 1) % HUE_POEMS.length;
-    this.revealedChars = 0;
-    this.lastRenderedCount = -1;
-    this.lastRenderedPoemId = null;
+    this.startPoemPlayback();
     this.refreshUi();
   }
 
@@ -276,18 +350,74 @@ export class CafeLounge {
     if (!this.activeSeat) return;
     const poem = this.getActivePoem();
     if (!poem) return;
+    const safeDt = Math.max(0, dt);
     const totalChars = poem.verses.reduce((sum, line) => sum + line.length, 0);
-    if (this.revealedChars < totalChars) {
-      this.revealedChars = Math.min(
-        totalChars,
-        this.revealedChars + Math.max(0, dt) * REVEAL_CHARS_PER_SEC,
-      );
+    if (!this.poetryPhase || this.poetryPhase === "idle") {
+      this.poetryPhase = "revealing";
+      this.poetryOpacity = 1;
+    }
+
+    if (this.poetryPhase === "revealing") {
+      let rate = REVEAL_CHARS_PER_SEC;
+      if (this.audioDuration && this.audioDuration > 6 && this.revealedChars >= 6) {
+        const remainingChars = Math.max(0, totalChars - this.revealedChars);
+        const approxElapsed = this.revealedChars / REVEAL_CHARS_PER_SEC;
+        const targetRevealEnd = Math.max(approxElapsed + 1.4, this.audioDuration * 0.88);
+        rate = Math.max(
+          8.0,
+          Math.min(13.5, remainingChars / Math.max(1.2, targetRevealEnd - approxElapsed)),
+        );
+      }
+      if (this.revealedChars < totalChars) {
+        this.revealedChars = Math.min(totalChars, this.revealedChars + safeDt * rate);
+      }
+      this.poetryOpacity = 1;
+      if (this.revealedChars >= totalChars) {
+        this.poetryPhase = "lingering";
+        this.lingerElapsed = 0;
+      }
+      return;
+    }
+
+    if (this.poetryPhase === "lingering") {
+      this.lingerElapsed = (this.lingerElapsed || 0) + safeDt;
+      const waitSec =
+        this.audioDuration && !this.audioEnded ? 6.5 : LINGER_AFTER_REVEAL_SEC;
+      if (this.lingerElapsed >= waitSec) {
+        this.poetryPhase = "fading";
+        this.fadeElapsed = 0;
+      }
+      return;
+    }
+
+    if (this.poetryPhase === "fading") {
+      this.fadeElapsed = (this.fadeElapsed || 0) + safeDt;
+      const p = Math.min(1, this.fadeElapsed / FADE_OUT_SEC);
+      const eased = p * p * (3 - 2 * p);
+      this.poetryOpacity = Math.max(0, Number((1 - eased).toFixed(3)));
+      if (p >= 1) {
+        this.poetryPhase = "faded";
+        this.poetryOpacity = 0;
+      }
     }
   }
 
   update(dt = 0.016) {
     if (this.activeSeat) {
       this.advancePoetry(dt);
+    } else {
+      const approaching = this.findNearbySeat(24);
+      if (approaching && approaching.id !== this.lastPrefetchedSeatId) {
+        this.lastPrefetchedSeatId = approaching.id;
+        const idx = pickHuePoemIndex(
+          approaching.venueId || approaching.title || approaching.id,
+          this.poemIndex,
+        );
+        const predicted = HUE_POEMS[idx];
+        if (predicted) {
+          this.game.audio?.prefetchPoem?.(predicted);
+        }
+      }
     }
     this.refreshUi();
   }
@@ -308,55 +438,76 @@ export class CafeLounge {
     if (this.activeSeat) {
       seatPrompt.hidden = true;
       poetryPanel.hidden = false;
+      const phase = this.poetryPhase || "revealing";
+      const opacity = Number.isFinite(this.poetryOpacity) ? this.poetryOpacity : 1;
+      poetryPanel.dataset.phase = phase;
+      poetryPanel.style?.setProperty?.("--cafe-poem-opacity", String(opacity));
+      const blurPx =
+        phase === "fading" || phase === "faded"
+          ? ((1 - opacity) * 5.5).toFixed(2)
+          : "0";
+      poetryPanel.style?.setProperty?.("--cafe-poem-blur", `${blurPx}px`);
+
       const poem = this.getActivePoem();
       const charCount = Math.floor(this.revealedChars);
       if (
         poem &&
         (poem.id !== this.lastRenderedPoemId || charCount !== this.lastRenderedCount)
       ) {
+        const isNewPoem =
+          poem.id !== this.lastRenderedPoemId || charCount < this.lastRenderedCount;
         this.lastRenderedPoemId = poem.id;
         this.lastRenderedCount = charCount;
-        venueEl.textContent = `☕ ${this.activeSeat.title || "Quán Cà phê Huế"}`;
-        poemTitle.textContent = poem.title;
-        poemSubtitle.textContent = poem.subtitle || "";
 
-        const totalChars = poem.verses.reduce((sum, line) => sum + line.length, 0);
-        let remaining = charCount;
-        let cursorPlaced = false;
-        const fragment = document.createDocumentFragment();
+        if (isNewPoem) {
+          venueEl.textContent = `☕ ${this.activeSeat.title || "Quán Cà phê Huế"}`;
+          poemTitle.textContent = poem.title;
+          poemSubtitle.textContent = poem.subtitle || "";
+          poemBody.replaceChildren();
+          this.lineEls = [];
+          this.lineCharCounts = [];
+        }
+
+        let offset = 0;
+        const breaks = new Set(poem.stanzaBreakAfter || [3]);
         for (let i = 0; i < poem.verses.length; i++) {
           const line = poem.verses[i];
-          if (remaining <= 0 && i > 0) break;
-          const p = document.createElement("p");
-          p.className = "cafe-poetry-verse";
-          const sliceLen = Math.max(0, Math.min(line.length, remaining));
-          p.textContent = line.slice(0, sliceLen);
-          remaining -= sliceLen;
-          if (!cursorPlaced && charCount < totalChars && sliceLen < line.length) {
-            const cursor = document.createElement("span");
-            cursor.className = "cafe-poetry-cursor";
-            cursor.setAttribute("aria-hidden", "true");
-            p.append(cursor);
-            cursorPlaced = true;
+          const revealedInLine = Math.max(0, Math.min(line.length, charCount - offset));
+          offset += line.length;
+          if (revealedInLine === 0 && i > 0) break;
+
+          let p = this.lineEls[i];
+          if (!p) {
+            p = document.createElement("p");
+            p.className = "cafe-poetry-verse";
+            if (breaks.has(i - 1)) {
+              p.dataset.stanzaBreak = "true";
+            }
+            poemBody.append(p);
+            this.lineEls[i] = p;
+            this.lineCharCounts[i] = 0;
           }
-          fragment.append(p);
-          if (sliceLen < line.length) break;
+
+          const already = this.lineCharCounts[i] || 0;
+          if (revealedInLine > already) {
+            const frag = document.createDocumentFragment();
+            for (let k = already; k < revealedInLine; k++) {
+              const span = document.createElement("span");
+              span.className = "cafe-verse-char";
+              span.textContent = line[k];
+              frag.append(span);
+            }
+            p.append(frag);
+            this.lineCharCounts[i] = revealedInLine;
+          }
+          if (revealedInLine < line.length) break;
         }
-        if (!cursorPlaced && charCount < totalChars) {
-          const p = document.createElement("p");
-          p.className = "cafe-poetry-verse";
-          const cursor = document.createElement("span");
-          cursor.className = "cafe-poetry-cursor";
-          cursor.setAttribute("aria-hidden", "true");
-          p.append(cursor);
-          fragment.append(p);
-        }
-        poemBody.replaceChildren(fragment);
       }
       return;
     }
 
     poetryPanel.hidden = true;
+    poetryPanel.dataset.phase = "idle";
     const spot = this.findNearbySeat();
     const now = this.game.elapsed || 0;
     const suppressed =

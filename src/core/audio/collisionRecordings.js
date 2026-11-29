@@ -10,5 +10,6 @@ export const collisionRecordingURLs={
     new URL("../../assets/audio/collisions/Cẩn thận bạn ơi (2026-11-23 08-10-36).wav",import.meta.url).href
   ],
   "xoi-vendor":new URL("../../assets/audio/collisions/Làm tí xôi cho nóng con (2026-11-23 08-09-19).wav",import.meta.url).href,
-  "hawker-vendor":new URL("../../assets/audio/collisions/Ăn sáng con ơi (2026-11-23 08-09-59).wav",import.meta.url).href
+  "hawker-vendor":new URL("../../assets/audio/collisions/Ăn sáng con ơi (2026-11-23 08-09-59).wav",import.meta.url).href,
+  "snack-vendor":new URL("../../assets/audio/collisions/Mại dô mại dô (2026-11-29 13-51-49).wav",import.meta.url).href
 };

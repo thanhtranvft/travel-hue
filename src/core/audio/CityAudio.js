@@ -13,6 +13,7 @@ import {
 } from "./music.js";
 import { musicTracks, defaultMusicTrack } from "../../app/catalog.js";
 import { CollisionVoice } from "./CollisionVoice.js";
+import { PoemPreloader } from "./PoemPreloader.js";
 
 export class CityAudio {
   constructor() {
@@ -47,6 +48,11 @@ export class CityAudio {
     this.cafeStep = 0;
     this.cafeStepSeconds = 0.68;
     this.nextCafeNote = 0;
+    this.poemBuffers = new Map();
+    this.poemSequence = 0;
+    this.poemSource = null;
+    this.poemPlaying = false;
+    this.poemPreloader = new PoemPreloader({ getContext: () => this.ctx });
     this.captureDestination = null;
     this.keepAliveInBackground = false;
     this.onStatus = () => {};
@@ -103,9 +109,16 @@ export class CityAudio {
         : 0;
     this.venue = ctx.createGain();
     this.venue.gain.value =
-      this.musicEnabled && this.cafeMode && !this.dragonCruiseMode ? 0.68 : 0;
+      this.musicEnabled && this.cafeMode && !this.dragonCruiseMode
+        ? this.poemPlaying
+          ? 0.22
+          : 0.68
+        : 0;
     this.venuePan = ctx.createStereoPanner();
     this.venue.connect(this.venuePan).connect(this.master);
+    this.poemBus = ctx.createGain();
+    this.poemBus.gain.value = 0.96;
+    this.poemBus.connect(this.master);
     this.engineGain = ctx.createGain();
     this.engineGain.gain.value = 0;
     this.enginePan = ctx.createStereoPanner();
@@ -306,6 +319,7 @@ export class CityAudio {
     } else {
       this.enabled = false;
       this.stopCaHueMedia(true);
+      this.stopPoemVerse();
       this.collisionVoice?.stop();
       if (this.ctx) await this.ctx.suspend();
       this.onStateChange?.();
@@ -384,7 +398,11 @@ export class CityAudio {
         );
       }
       if (this.cafeMode && !this.dragonCruiseMode) {
-        this.venue.gain.setTargetAtTime(enabled ? 0.68 : 0, now, 0.08);
+        this.venue.gain.setTargetAtTime(
+          enabled ? (this.poemPlaying ? 0.22 : 0.68) : 0,
+          now,
+          0.08,
+        );
       } else if (!enabled) {
         this.venue.gain.setTargetAtTime(0, now, 0.05);
       }
@@ -409,6 +427,8 @@ export class CityAudio {
         this.activeCaHueBoat = null;
         this.caHueLevel = 0;
       }
+    } else {
+      this.stopPoemVerse();
     }
     if (this.ctx) {
       const now = this.ctx.currentTime;
@@ -437,7 +457,11 @@ export class CityAudio {
         );
       }
       this.venue?.gain?.setTargetAtTime(
-        this.musicEnabled && next && !this.dragonCruiseMode ? 0.68 : 0,
+        this.musicEnabled && next && !this.dragonCruiseMode
+          ? this.poemPlaying
+            ? 0.22
+            : 0.68
+          : 0,
         now,
         0.2,
       );
@@ -449,6 +473,118 @@ export class CityAudio {
       this.schedule();
     }
     return this.cafeMode;
+  }
+  schedulePoemBackgroundPreload(poems = [], opts = {}) {
+    return this.poemPreloader?.scheduleBackground(poems, opts) || false;
+  }
+  prefetchPoem(poem) {
+    if (!poem?.audioUrl) return Promise.resolve(null);
+    return (
+      this.poemPreloader?.prefetch(poem.audioUrl, {
+        decodeIfReady: this.ctx?.state === "running",
+      }) || Promise.resolve(null)
+    );
+  }
+  loadPoemBuffer(audioUrl) {
+    if (!audioUrl || !this.ctx) {
+      return Promise.reject(new Error("Không có bản thu bài thơ."));
+    }
+    if (this.poemPreloader) {
+      return this.poemPreloader.loadAudioBuffer(audioUrl, { priority: "high" });
+    }
+    if (!this.poemBuffers.has(audioUrl)) {
+      const pending = fetch(audioUrl)
+        .then((res) => {
+          if (!res.ok) throw new Error("Không tải được bản thu bài thơ.");
+          return res.arrayBuffer();
+        })
+        .then((bytes) => this.ctx.decodeAudioData(bytes))
+        .catch((err) => {
+          this.poemBuffers.delete(audioUrl);
+          throw err;
+        });
+      this.poemBuffers.set(audioUrl, pending);
+    }
+    return this.poemBuffers.get(audioUrl);
+  }
+  stopPoemVerse() {
+    this.poemSequence++;
+    this.poemPlaying = false;
+    if (this.poemSource) {
+      const src = this.poemSource;
+      this.poemSource = null;
+      src.onended = null;
+      try {
+        src.stop();
+      } catch {}
+      try {
+        src.disconnect();
+      } catch {}
+    }
+    if (this.ctx && this.venue?.gain && this.cafeMode && this.musicEnabled && !this.dragonCruiseMode) {
+      this.venue.gain.setTargetAtTime(0.68, this.ctx.currentTime, 0.22);
+    }
+  }
+  async playPoemVerse(poem, { onLoaded, onEnded } = {}) {
+    this.stopPoemVerse();
+    const audioUrl = poem?.audioUrl;
+    if (!audioUrl || !this.enabled) return false;
+    const sequence = this.poemSequence;
+    if (!this.ctx || this.ctx.state !== "running") {
+      const ok = await this.tryUnlock();
+      if (!ok || sequence !== this.poemSequence || !this.cafeMode || !this.enabled) {
+        return false;
+      }
+    }
+    if (!this.ctx || this.ctx.state !== "running") return false;
+    try {
+      const buffer = await this.loadPoemBuffer(audioUrl);
+      if (
+        sequence !== this.poemSequence ||
+        !this.enabled ||
+        !this.cafeMode ||
+        this.ctx.state !== "running"
+      ) {
+        return false;
+      }
+      const source = this.ctx.createBufferSource();
+      source.buffer = buffer;
+      source.connect(this.poemBus || this.master);
+      this.poemSource = source;
+      this.poemPlaying = true;
+      if (this.venue?.gain && this.musicEnabled && !this.dragonCruiseMode) {
+        this.venue.gain.setTargetAtTime(0.22, this.ctx.currentTime, 0.25);
+      }
+      onLoaded?.(buffer.duration);
+      source.onended = () => {
+        try {
+          source.disconnect();
+        } catch {}
+        if (this.poemSource === source) {
+          this.poemSource = null;
+          this.poemPlaying = false;
+          if (
+            this.ctx &&
+            this.venue?.gain &&
+            this.cafeMode &&
+            this.musicEnabled &&
+            !this.dragonCruiseMode
+          ) {
+            this.venue.gain.setTargetAtTime(0.68, this.ctx.currentTime, 0.35);
+          }
+          if (sequence === this.poemSequence) {
+            onEnded?.();
+          }
+        }
+      };
+      source.start();
+      return true;
+    } catch {
+      if (sequence === this.poemSequence) {
+        this.poemPlaying = false;
+      }
+      return false;
+    }
   }
   setDragonCruiseMode(enabled, cruiseSource = null) {
     const next = Boolean(enabled && cruiseSource?.song);
@@ -769,7 +905,9 @@ export class CityAudio {
       !this.musicEnabled || this.dragonCruiseMode
         ? 0
         : this.cafeMode
-          ? 0.68
+          ? this.poemPlaying
+            ? 0.22
+            : 0.68
           : this.venueLevel * 0.9,
       t,
       0.45,
@@ -1324,6 +1462,8 @@ export class CityAudio {
   dispose() {
     clearInterval(this.timer);
     this.stopCaHueMedia(true);
+    this.stopPoemVerse();
+    this.poemPreloader?.dispose();
     if (this.preloadIdleId != null && typeof cancelIdleCallback === "function") {
       cancelIdleCallback(this.preloadIdleId);
       this.preloadIdleId = null;
