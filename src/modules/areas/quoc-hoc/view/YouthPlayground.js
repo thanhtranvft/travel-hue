@@ -332,8 +332,12 @@ function createSwingEquipment() {
     animated.add(child);
     riders.push(child);
   }
+  const seatAnchor = new THREE.Group();
+  seatAnchor.name = "swing-seat-anchor";
+  seatAnchor.position.set(0.95, -1.83, 0.04);
+  animated.add(seatAnchor);
   group.add(animated);
-  return { group, animated, riders, type: "swings" };
+  return { group, animated, riders, seatAnchor, npcToHide: riders[1], type: "swings" };
 }
 
 function createSeesawEquipment() {
@@ -365,8 +369,13 @@ function createSeesawEquipment() {
     animated.add(child);
     riders.push(child);
   }
+  const seatAnchor = new THREE.Group();
+  seatAnchor.name = "seesaw-seat-anchor";
+  seatAnchor.position.set(1.92, 0.19, 0);
+  seatAnchor.rotation.y = -Math.PI / 2;
+  animated.add(seatAnchor);
   group.add(animated);
-  return { group, animated, riders, type: "seesaw" };
+  return { group, animated, riders, seatAnchor, npcToHide: riders[1], type: "seesaw" };
 }
 
 function createSandboxEquipment() {
@@ -404,7 +413,12 @@ function createSandboxEquipment() {
     group.add(child);
     riders.push(child);
   }
-  return { group, animated: null, riders, type: "sandbox" };
+  const seatAnchor = new THREE.Group();
+  seatAnchor.name = "sandbox-seat-anchor";
+  seatAnchor.position.set(-0.2, 0.22, 1.85);
+  seatAnchor.rotation.y = Math.PI;
+  group.add(seatAnchor);
+  return { group, animated: null, riders, seatAnchor, type: "sandbox" };
 }
 
 function createHeroRollerCoaster() {
@@ -454,6 +468,7 @@ function createHeroRollerCoaster() {
     group.add(rMesh);
   }
 
+  const pillarCoords = [];
   for (let i = 0; i < 60; i++) {
     const t = i / 60;
     const p = curve.getPointAt(t);
@@ -479,6 +494,7 @@ function createHeroRollerCoaster() {
       );
       base.position.set(p.x, 0.09, p.z);
       group.add(base);
+      pillarCoords.push([p.x, p.z]);
     }
   }
   const tieMesh = new THREE.Mesh(mergeGeometries(tieGeos), mat("#d8e0e6", 0.4, 0.55));
@@ -522,7 +538,12 @@ function createHeroRollerCoaster() {
     return car;
   });
 
-  return { group, curve, cars, type: "rollercoaster" };
+  const seatAnchor = new THREE.Group();
+  seatAnchor.name = "coaster-seat-anchor";
+  seatAnchor.position.set(0, 0.88, -0.15);
+  cars[0].add(seatAnchor);
+
+  return { group, curve, cars, seatAnchor, pillarCoords, type: "rollercoaster" };
 }
 
 function createHeroSlideTower() {
@@ -614,7 +635,12 @@ function createHeroSlideTower() {
   juniorSlide.rotation.y = Math.PI / 2;
   group.add(juniorSlide);
 
-  return { group, animated: null, type: "slide" };
+  const seatAnchor = new THREE.Group();
+  seatAnchor.name = "multi-slide-seat-anchor";
+  seatAnchor.position.set(-2.2, 2.86, 0.25);
+  group.add(seatAnchor);
+
+  return { group, animated: null, seatAnchor, slideStyle: "tower", type: "slide" };
 }
 
 function createSpringFishRider(color, accent, phase) {
@@ -697,8 +723,12 @@ function createSpringFishRider(color, accent, phase) {
     box([0.52, 0.12, 0.44], accent, [0, 0.72, 0.05]),
     box([0.56, 0.06, 0.06], "#dce3e6", [0, 0.92, 0.32]),
   );
+  const seatAnchor = new THREE.Group();
+  seatAnchor.name = "rocking-fish-seat-anchor";
+  seatAnchor.position.set(0, 0.78, 0.05);
+  rider.add(seatAnchor);
   group.add(rider);
-  return { group, rider };
+  return { group, rider, seatAnchor };
 }
 
 function createHeroKiddieCarTrack() {
@@ -814,7 +844,12 @@ function createHeroKiddieCarTrack() {
     return car;
   });
 
-  return { group, curve, cars, type: "kiddie-cars" };
+  const seatAnchor = new THREE.Group();
+  seatAnchor.name = "kiddie-car-seat-anchor";
+  seatAnchor.position.set(0, 0.42, -0.05);
+  cars[0].add(seatAnchor);
+
+  return { group, curve, cars, seatAnchor, type: "kiddie-cars" };
 }
 
 function createCarouselFriezeTexture() {
@@ -1117,11 +1152,26 @@ function createHeroCarousel() {
       riders.push(child);
     }
 
+    if (i === 3) {
+      const seatAnchor = new THREE.Group();
+      seatAnchor.name = "carousel-horse-seat-anchor";
+      seatAnchor.position.set(0, 0.34, 0.02);
+      horse.add(seatAnchor);
+      rotor.userData.playerSeatAnchor = seatAnchor;
+    }
+
     rotor.add(horse);
     horses.push(horse);
   }
   group.add(rotor);
-  return { group, animated: rotor, horses, riders, type: "carousel" };
+  return {
+    group,
+    animated: rotor,
+    horses,
+    riders,
+    seatAnchor: rotor.userData.playerSeatAnchor,
+    type: "carousel",
+  };
 }
 
 // Animal Merry-Go-Round ("Đu quay mâm xoay con thú") matching image_c493cd3f.png
@@ -1290,11 +1340,25 @@ function createAnimalMerryGoRound() {
       riders.push(child);
     }
 
+    if (i === 2) {
+      const seatAnchor = new THREE.Group();
+      seatAnchor.name = "animal-round-seat-anchor";
+      seatAnchor.position.set(0, 0.39, -0.06);
+      seat.add(seatAnchor);
+      rotor.userData.playerSeatAnchor = seatAnchor;
+    }
+
     rotor.add(seat);
   }
 
   group.add(rotor);
-  return { group, animated: rotor, riders, type: "merry-go-round" };
+  return {
+    group,
+    animated: rotor,
+    riders,
+    seatAnchor: rotor.userData.playerSeatAnchor,
+    type: "merry-go-round",
+  };
 }
 
 // Globe / Cage Merry-Go-Round ("Đu quay quả cầu") matching image_90da3f0d.png
@@ -1426,8 +1490,15 @@ function createGlobeCageCarousel() {
   const wheelBar = box([0.82, 0.045, 0.05], "#db3526", [0, 1.18, 0]);
   rotor.add(centerStem, wheelRing, wheelBar);
 
+  const seatAnchor = new THREE.Group();
+  seatAnchor.name = "globe-seat-anchor";
+  const openSa = Math.PI + 0.36 + (Math.PI - 0.72) * 0.22;
+  seatAnchor.position.set(Math.cos(openSa) * 1.28, 0.71, Math.sin(openSa) * 1.28);
+  seatAnchor.rotation.y = Math.atan2(-Math.cos(openSa), -Math.sin(openSa));
+  rotor.add(seatAnchor);
+
   group.add(rotor);
-  return { group, animated: rotor, riders, type: "globe-carousel" };
+  return { group, animated: rotor, riders, seatAnchor, type: "globe-carousel" };
 }
 
 // Mini Sun Ferris Wheel ("Đu quay đứng Mặt Trời") for park diversity
@@ -1510,11 +1581,26 @@ function createMiniFerrisWheel() {
       gondola.add(child);
       riders.push(child);
     }
+    if (i === 4) {
+      const seatAnchor = new THREE.Group();
+      seatAnchor.name = "ferris-seat-anchor";
+      seatAnchor.position.set(0, -0.48, 0);
+      seatAnchor.rotation.y = Math.PI / 2;
+      gondola.add(seatAnchor);
+      wheel.userData.playerSeatAnchor = seatAnchor;
+    }
     wheel.add(gondola);
     gondolas.push(gondola);
   }
   group.add(wheel);
-  return { group, animated: wheel, gondolas, riders, type: "ferris-wheel" };
+  return {
+    group,
+    animated: wheel,
+    gondolas,
+    riders,
+    seatAnchor: wheel.userData.playerSeatAnchor,
+    type: "ferris-wheel",
+  };
 }
 
 // Rainbow Geodesic Climbing Dome ("Vòm leo trèo cầu vồng")
@@ -1578,7 +1664,13 @@ function createClimbingDome() {
   group.add(climber2);
   riders.push(climber2);
 
-  return { group, animated: null, riders, type: "climbing-dome" };
+  const seatAnchor = new THREE.Group();
+  seatAnchor.name = "dome-seat-anchor";
+  seatAnchor.position.set(-0.45, 1.98, -0.25);
+  seatAnchor.rotation.y = Math.PI * 0.75;
+  group.add(seatAnchor);
+
+  return { group, animated: null, riders, seatAnchor, type: "climbing-dome" };
 }
 
 // Bouncing Park Trampoline ("Bạt nhún lò xo")
@@ -1628,7 +1720,14 @@ function createTrampoline(color = "#2d9cdb", childIndex = 0) {
   jumper.userData.phase = childIndex * 1.3;
   group.add(jumper);
 
-  return { group, animated: null, riders: [jumper], type: "trampoline" };
+  const seatAnchor = new THREE.Group();
+  seatAnchor.name = "trampoline-seat-anchor";
+  seatAnchor.position.set(0.42, 0.58, 0.25);
+  seatAnchor.userData.baseY = 0.58;
+  seatAnchor.userData.phase = childIndex * 1.3 + 0.9;
+  group.add(seatAnchor);
+
+  return { group, animated: null, riders: [jumper], seatAnchor, type: "trampoline" };
 }
 
 // Spinning Teacup Whirl ("Cốc xoay sắc màu")
@@ -1684,6 +1783,14 @@ function createTeacupWhirl() {
       rotor.add(child);
       riders.push(child);
     }
+    if (i === 2) {
+      const seatAnchor = new THREE.Group();
+      seatAnchor.name = "teacup-seat-anchor";
+      seatAnchor.position.set(cx, 0.46, cz);
+      seatAnchor.rotation.y = Math.atan2(-cx, -cz);
+      rotor.add(seatAnchor);
+      rotor.userData.playerSeatAnchor = seatAnchor;
+    }
   }
   const tablePost = new THREE.Mesh(
     new THREE.CylinderGeometry(0.05, 0.06, 0.72, 8),
@@ -1699,7 +1806,13 @@ function createTeacupWhirl() {
   rotor.add(tablePost, wheel);
 
   group.add(rotor);
-  return { group, animated: rotor, riders, type: "carousel" };
+  return {
+    group,
+    animated: rotor,
+    riders,
+    seatAnchor: rotor.userData.playerSeatAnchor,
+    type: "carousel",
+  };
 }
 
 // Chair Swing Carousel ("Đu quay ghế bay sắc màu") for Front Amusement Plaza
@@ -1810,13 +1923,28 @@ function createChairSwingCarousel() {
       hanger.add(child);
       riders.push(child);
     }
+    if (i === 3) {
+      const seatAnchor = new THREE.Group();
+      seatAnchor.name = "chair-swing-seat-anchor";
+      seatAnchor.position.set(0, -2.04, 0);
+      seatAnchor.rotation.y = Math.PI / 2;
+      hanger.add(seatAnchor);
+      rotor.userData.playerSeatAnchor = seatAnchor;
+    }
     arm.add(hanger);
     rotor.add(arm);
     chairs.push(hanger);
   }
 
   group.add(rotor);
-  return { group, animated: rotor, chairs, riders, type: "chair-swing" };
+  return {
+    group,
+    animated: rotor,
+    chairs,
+    riders,
+    seatAnchor: rotor.userData.playerSeatAnchor,
+    type: "chair-swing",
+  };
 }
 
 // Compact Park Slide ("Cầu trượt thiếu nhi sắc màu") for Front Courtyard
@@ -1884,7 +2012,248 @@ function createCompactParkSlide() {
   group.add(catcher);
   riders.push(catcher);
 
-  return { group, animated: null, riders, type: "slide" };
+  const seatAnchor = new THREE.Group();
+  seatAnchor.name = "front-slide-seat-anchor";
+  seatAnchor.position.set(-0.75, 1.78, 0);
+  seatAnchor.rotation.y = Math.PI / 2;
+  group.add(seatAnchor);
+
+  return { group, animated: null, riders, seatAnchor, slideStyle: "compact", type: "slide" };
+}
+
+// 180-degree Clock-Pendulum Fish ("Cá lắc đồng hồ quả lắc biên độ 180°")
+function createPendulumFishRide(phase = 0.25) {
+  const group = new THREE.Group();
+  group.name = "youth-pendulum-fish";
+
+  // Rubberized circular platform & bright ring pad (8mm+ vertical clearance to avoid z-fighting)
+  const basePad = new THREE.Mesh(
+    new THREE.CylinderGeometry(2.9, 3.02, 0.14, 28),
+    mat("#2484c6", 0.56),
+  );
+  basePad.position.y = 0.07;
+  basePad.receiveShadow = true;
+  const deck = new THREE.Mesh(
+    new THREE.CylinderGeometry(2.58, 2.66, 0.12, 28),
+    mat("#fff2d4", 0.58),
+  );
+  deck.position.y = 0.16;
+  deck.receiveShadow = true;
+  group.add(basePad, deck);
+
+  // Perimeter yellow safety rail leaving boarding gap on -Z facing entrance plaza
+  const railMat = mat("#f3c126", 0.38, 0.25);
+  const gapStart = -Math.PI / 2 + 0.42;
+  const rail = new THREE.Mesh(
+    new THREE.TorusGeometry(2.94, 0.045, 6, 36, Math.PI * 1.62),
+    railMat,
+  );
+  rail.rotation.x = Math.PI / 2;
+  rail.rotation.z = -gapStart;
+  rail.position.y = 0.72;
+  group.add(rail);
+  for (let i = 0; i < 10; i++) {
+    const a = (i * Math.PI * 2) / 10;
+    const diff = Math.atan2(Math.sin(a + Math.PI / 2), Math.cos(a + Math.PI / 2));
+    if (Math.abs(diff) < 0.45) continue;
+    group.add(
+      box([0.08, 0.74, 0.08], "#1f7ab8", [Math.cos(a) * 2.94, 0.38, Math.sin(a) * 2.94]),
+    );
+  }
+
+  // Twin A-frame clock support towers holding high horizontal bearing axle at pivotY = 5.2m
+  const pivotY = 5.2;
+  for (const sz of [-1.18, 1.18]) {
+    group.add(
+      beam([-2.35, 0.16, sz], [0, pivotY, sz], 0.1, "#1f7ab8"),
+      beam([2.35, 0.16, sz], [0, pivotY, sz], 0.1, "#1f7ab8"),
+      box([0.38, 0.24, 0.38], "#f5be2e", [-2.35, 0.22, sz]),
+      box([0.38, 0.24, 0.38], "#f5be2e", [2.35, 0.22, sz]),
+    );
+  }
+  const axle = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.14, 0.14, 2.72, 12),
+    mat("#e5b12e", 0.3, 0.68),
+  );
+  axle.rotation.x = Math.PI / 2;
+  axle.position.y = pivotY;
+  group.add(axle);
+
+  // Front & Back Clock-Face Medallions emphasizing "Đồng hồ quả lắc" motif
+  let minuteHand = null;
+  let hourHand = null;
+  for (const sideSign of [-1, 1]) {
+    const dial = new THREE.Group();
+    dial.position.set(0, pivotY, sideSign * 1.38);
+    if (sideSign < 0) dial.rotation.y = Math.PI;
+    const face = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.78, 0.78, 0.12, 24),
+      mat("#fffdf7", 0.42),
+    );
+    face.rotation.x = Math.PI / 2;
+    const bezel = new THREE.Mesh(
+      new THREE.TorusGeometry(0.78, 0.07, 8, 28),
+      mat("#eab228", 0.3, 0.65),
+    );
+    bezel.position.z = 0.05;
+    dial.add(face, bezel);
+
+    for (let h = 0; h < 12; h++) {
+      const ha = (h * Math.PI * 2) / 12;
+      const tick = box(
+        [0.055, h % 3 === 0 ? 0.16 : 0.1, 0.04],
+        h % 3 === 0 ? "#d94336" : "#22343d",
+        [Math.sin(ha) * 0.6, Math.cos(ha) * 0.6, 0.06],
+      );
+      tick.rotation.z = -ha;
+      dial.add(tick);
+    }
+
+    const hPivot = new THREE.Group();
+    hPivot.position.z = 0.08;
+    hPivot.add(box([0.07, 0.36, 0.03], "#1e2a33", [0, 0.14, 0]));
+    const mPivot = new THREE.Group();
+    mPivot.position.z = 0.1;
+    mPivot.add(box([0.045, 0.54, 0.03], "#e64a3a", [0, 0.22, 0]));
+    const centerCap = new THREE.Mesh(
+      new THREE.SphereGeometry(0.065, 8, 8),
+      mat("#f2b62c", 0.3, 0.7),
+    );
+    centerCap.position.z = 0.11;
+    dial.add(hPivot, mPivot, centerCap);
+    group.add(dial);
+    if (sideSign === -1) {
+      minuteHand = mPivot;
+      hourHand = hPivot;
+    }
+  }
+
+  // Swinging Pendulum Arm & Giant Sculpted Fish Gondola (full -90° to +90° = 180° swing!)
+  const pendulum = new THREE.Group();
+  pendulum.name = "pendulum-fish-arm";
+  pendulum.position.set(0, pivotY, 0);
+
+  const armDrop = 3.58;
+  for (const sz of [-0.52, 0.52]) {
+    pendulum.add(
+      beam([0, 0, sz], [-0.45, -armDrop, sz], 0.055, "#f5be2e"),
+      beam([0, 0, sz], [0.45, -armDrop, sz], 0.055, "#f5be2e"),
+    );
+  }
+  pendulum.add(
+    beam([0, -1.8, -0.52], [0, -1.8, 0.52], 0.045, "#2799d4"),
+  );
+
+  // Giant Coral-Orange & Gold Pendulum Fish Gondola at bottom of pendulum arm
+  const fishPod = new THREE.Group();
+  fishPod.position.set(0, -armDrop, 0);
+
+  const hullMat = mat("#ff6a2e", 0.36, 0.08);
+  const finMat = mat("#ffd147", 0.42, 0.1);
+  const body = new THREE.Mesh(new THREE.SphereGeometry(0.88, 18, 14), hullMat);
+  body.scale.set(1.62, 0.84, 0.78);
+  body.position.set(0, 0.08, 0);
+  body.castShadow = true;
+
+  const belly = new THREE.Mesh(
+    new THREE.SphereGeometry(0.78, 14, 10),
+    mat("#fff4dc", 0.52),
+  );
+  belly.scale.set(1.52, 0.55, 0.74);
+  belly.position.set(0, -0.14, 0);
+
+  // Sculpted Tail Fin (-X), Dorsal Fin (top), Pectoral Fins (±Z), Friendly Eyes (+X head)
+  const tail = new THREE.Mesh(new THREE.ConeGeometry(0.58, 0.85, 4), finMat);
+  tail.rotation.z = Math.PI / 2;
+  tail.scale.set(1, 1.1, 0.34);
+  tail.position.set(-1.55, 0.12, 0);
+
+  const dorsal = new THREE.Mesh(new THREE.ConeGeometry(0.36, 0.62, 4), finMat);
+  dorsal.position.set(-0.18, 0.84, 0);
+  dorsal.rotation.z = 0.38;
+  dorsal.scale.set(1.25, 1, 0.32);
+
+  for (const sz of [-1, 1]) {
+    const pFin = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.5, 4), finMat);
+    pFin.rotation.x = sz * 0.95;
+    pFin.rotation.z = 0.35;
+    pFin.position.set(0.35, -0.1, sz * 0.72);
+    fishPod.add(pFin);
+
+    const eye = new THREE.Mesh(
+      new THREE.SphereGeometry(0.13, 10, 8),
+      mat("#ffffff", 0.2),
+    );
+    eye.position.set(1.06, 0.28, sz * 0.38);
+    const pupil = new THREE.Mesh(
+      new THREE.SphereGeometry(0.068, 8, 8),
+      mat("#131a20", 0.2),
+    );
+    pupil.position.set(1.14, 0.28, sz * 0.42);
+    fishPod.add(eye, pupil);
+  }
+
+  // Twin Cockpit Saddles & Safety Lap Bar + Brass Clock-Pendulum Counterweight Bob underneath
+  const bobStem = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.06, 0.06, 0.48, 8),
+    mat("#e5b12e", 0.3, 0.68),
+  );
+  bobStem.position.set(0, -0.62, 0);
+  const bobDisc = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.42, 0.42, 0.16, 18),
+    mat("#f6c536", 0.26, 0.72),
+  );
+  bobDisc.rotation.x = Math.PI / 2;
+  bobDisc.position.set(0, -0.84, 0);
+
+  fishPod.add(
+    body,
+    belly,
+    tail,
+    dorsal,
+    bobStem,
+    bobDisc,
+    box([1.22, 0.14, 0.76], "#2799d4", [0, 0.62, 0]),
+    box([0.08, 0.08, 0.86], "#f5be2e", [0.64, 0.92, 0]),
+    box([0.08, 0.08, 0.86], "#f5be2e", [-0.14, 0.92, 0]),
+  );
+
+  // Child rider in rear saddle (-X) + open front saddle (+X) seatAnchor for player!
+  const riders = [];
+  const child = createChildNpc({
+    index: 3,
+    seated: true,
+    seatTopY: 0.69,
+    armRaise: -1.35,
+  });
+  child.position.set(-0.4, 0, 0);
+  child.rotation.y = Math.PI / 2;
+  child.userData.playAnim = "wave";
+  child.userData.phase = phase + 0.7;
+  fishPod.add(child);
+  riders.push(child);
+
+  const seatAnchor = new THREE.Group();
+  seatAnchor.name = "pendulum-fish-seat-anchor";
+  seatAnchor.position.set(0.36, 0.69, 0);
+  seatAnchor.rotation.y = Math.PI / 2;
+  fishPod.add(seatAnchor);
+
+  pendulum.add(fishPod);
+  group.add(pendulum);
+
+  return {
+    group,
+    animated: pendulum,
+    pendulum,
+    fishPod,
+    minuteHand,
+    hourHand,
+    riders,
+    seatAnchor,
+    phase,
+    type: "pendulum-fish",
+  };
 }
 
 function createMotorbikeShelter() {
@@ -2010,6 +2379,7 @@ export class YouthPlayground {
     this.equipment = [];
     this.animatedObjects = [];
     this.rockingFish = [];
+    this.pendulumFishes = [];
     this.carTracks = [];
     this.rollerCoasters = [];
     this.carousels = [];
@@ -2017,6 +2387,7 @@ export class YouthPlayground {
     this.playingChildren = [];
     this.flags = [];
     this.solidZones = [];
+    this.interactiveRides = [];
 
     // Scratch vectors for zero-allocation animations
     this._tmpVecA = new THREE.Vector3();
@@ -2314,6 +2685,12 @@ export class YouthPlayground {
     ];
     trees.forEach(([tx, tz, sc], idx) => {
       this.campusGroup.add(createCourtyardTree(tx, tz, sc, idx + 1));
+      this.solidZones.push({
+        kind: "circle",
+        side: tx,
+        fwd: tz,
+        radius: 0.55 * sc,
+      });
     });
 
     // Colorful Park Benches around fountain & amusement promenades (with watching parents)
@@ -2339,6 +2716,14 @@ export class YouthPlayground {
         bench.add(parent);
       }
       this.campusGroup.add(bench);
+      this.solidZones.push({
+        kind: "obb",
+        side: bx,
+        fwd: bz,
+        halfS: 0.98,
+        halfF: 0.42,
+        yaw,
+      });
     });
   }
 
@@ -2595,10 +2980,52 @@ export class YouthPlayground {
     );
   }
 
+  registerInteractiveRide({
+    id,
+    title,
+    subtitle,
+    icon = "🎡",
+    type,
+    seatAnchor,
+    npcToHide = null,
+    standS,
+    standF,
+    exitHeadingLocal = 0,
+    maxDist = 4.6,
+    lockCameraYaw = false,
+    cameraDist = 5.4,
+    cameraHeight = 2.2,
+    standPose = false,
+  }) {
+    if (!seatAnchor) return null;
+    const entry = {
+      id,
+      title,
+      subtitle: subtitle || "Nhấn G để lên chơi · Esc để xuống",
+      icon,
+      type,
+      seatAnchor,
+      npcToHide,
+      standS,
+      standF,
+      exitHeadingLocal,
+      maxDist,
+      lockCameraYaw,
+      cameraDist,
+      cameraHeight,
+      standPose,
+      getStandWorld: () => this.toWorld(standS, standF),
+      getExitHeadingWorld: () => this.frame.ry + exitHeadingLocal,
+    };
+    this.interactiveRides.push(entry);
+    return entry;
+  }
+
   buildAmusementZones() {
     // 1. TÀU LƯỢN SIÊU TỐC MINI (Back-East Amusement Zone: side = +11.0, fwd = 117.5)
     const coaster = createHeroRollerCoaster();
     coaster.group.position.set(11.0, 0.2, 117.5);
+    const coasterLeadKids = [];
     coaster.cars.forEach((car, idx) => {
       const child = createChildNpc({
         index: idx + 1,
@@ -2610,22 +3037,47 @@ export class YouthPlayground {
       child.userData.phase = idx * 0.9;
       car.add(child);
       this.playingChildren.push(child);
+      coasterLeadKids.push(child);
     });
     this.campusGroup.add(coaster.group);
     this.rollerCoasters.push(coaster);
     this.animatedObjects.push(...coaster.cars);
     this.solidZones.push({
       kind: "box",
-      minS: 28.5,
+      minS: 28.4,
       maxS: 33.0,
       minF: 112.5,
       maxF: 122.5,
+    });
+    for (const [px, pz] of coaster.pillarCoords || []) {
+      this.solidZones.push({
+        kind: "circle",
+        side: 11.0 + px,
+        fwd: 117.5 + pz,
+        radius: 0.65,
+      });
+    }
+    this.registerInteractiveRide({
+      id: "youth-roller-coaster",
+      title: "Tàu lượn siêu tốc mini",
+      subtitle: "Ngồi toa đầu lướt vòng ray trên cao quanh sân chơi",
+      icon: "🎢",
+      type: "rollercoaster",
+      seatAnchor: coaster.seatAnchor,
+      npcToHide: coasterLeadKids[0],
+      standS: 26.8,
+      standF: 117.5,
+      exitHeadingLocal: -Math.PI / 2,
+      maxDist: 5.8,
+      cameraDist: 6.2,
+      cameraHeight: 2.35,
     });
 
     // 2. KHU LÁI XE Ô TÔ THIẾU NHI (East-Side Driving Circuit: side = +24.2, fwd = 78.0)
     const carTrack = createHeroKiddieCarTrack();
     carTrack.group.position.set(24.2, 0.2, 78.0);
     carTrack.group.scale.set(0.84, 1, 1.0);
+    const trackKids = [];
     carTrack.cars.forEach((car, idx) => {
       const child = createChildNpc({
         index: idx + 3,
@@ -2637,16 +3089,32 @@ export class YouthPlayground {
       child.userData.phase = idx * 1.2;
       car.add(child);
       this.playingChildren.push(child);
+      trackKids.push(child);
     });
     this.campusGroup.add(carTrack.group);
     this.carTracks.push(carTrack);
     this.animatedObjects.push(...carTrack.cars);
     this.solidZones.push({
-      kind: "box",
-      minS: 19.8,
-      maxS: 28.6,
-      minF: 66.5,
-      maxF: 89.5,
+      kind: "ellipse",
+      side: 24.2,
+      fwd: 78.0,
+      rx: 9.0,
+      rf: 18.4,
+    });
+    this.registerInteractiveRide({
+      id: "youth-kiddie-car-track",
+      title: "Đường đua Ô tô Thiếu nhi",
+      subtitle: "Ngồi vào ô tô mini dạo quanh đường đua bầu dục",
+      icon: "🏎️",
+      type: "kiddie-cars",
+      seatAnchor: carTrack.seatAnchor,
+      npcToHide: trackKids[0],
+      standS: 14.0,
+      standF: 78.0,
+      exitHeadingLocal: -Math.PI / 2,
+      maxDist: 5.5,
+      cameraDist: 5.0,
+      cameraHeight: 2.0,
     });
 
     // 3. TỔ HỢP CẦU TRƯỢT ĐA SẮC (Back-Center Adventure Slides: side = -23.5, fwd = 117.0)
@@ -2672,10 +3140,25 @@ export class YouthPlayground {
     this.animatedObjects.push(slideTower.group);
     this.solidZones.push({
       kind: "box",
-      minS: -28.5,
-      maxS: -18.5,
-      minF: 112.0,
-      maxF: 122.5,
+      minS: -30.5,
+      maxS: -16.8,
+      minF: 111.0,
+      maxF: 123.5,
+    });
+    this.registerInteractiveRide({
+      id: "youth-multi-slide",
+      title: "Tổ hợp Cầu trượt Đa sắc",
+      subtitle: "Leo tháp và trượt sóng xuống sân đệm êm ái",
+      icon: "🛝",
+      type: "slide",
+      seatAnchor: slideTower.seatAnchor,
+      standS: -23.5,
+      standF: 109.2,
+      exitHeadingLocal: Math.PI,
+      maxDist: 6.8,
+      lockCameraYaw: true,
+      cameraDist: 6.0,
+      cameraHeight: 2.3,
     });
 
     // 4. BÃI CÁ LẮC LÒ XO (West-Side Zone: side = -55.5, fwd = 86.0)
@@ -2691,23 +3174,40 @@ export class YouthPlayground {
       const fish = createSpringFishRider(col, acc, phase);
       fish.group.position.set(fx, 0.2, fz);
       fish.group.rotation.y = yaw;
+      let fishChild = null;
       if (hasChild) {
-        const child = createChildNpc({
+        fishChild = createChildNpc({
           index: idx + 2,
           seated: true,
           seatTopY: 0.78,
           armRaise: -0.95,
         });
-        child.position.set(0, 0, 0.05);
-        child.userData.playAnim = "ride-sway";
-        child.userData.phase = phase;
-        fish.rider.add(child);
-        this.playingChildren.push(child);
+        fishChild.position.set(0, 0, 0.05);
+        fishChild.userData.playAnim = "ride-sway";
+        fishChild.userData.phase = phase;
+        fish.rider.add(fishChild);
+        this.playingChildren.push(fishChild);
       }
       this.campusGroup.add(fish.group);
       this.rockingFish.push(fish.rider);
       this.animatedObjects.push(fish.rider);
       this.solidZones.push({ kind: "circle", side: fx, fwd: fz, radius: 1.3 });
+      this.registerInteractiveRide({
+        id: `youth-spring-fish-${idx + 1}`,
+        title: `Cá lắc lò xo #${idx + 1}`,
+        subtitle: "Nhún lắc bập bênh trên lưng chú cá lò xo vui nhộn",
+        icon: "🐠",
+        type: "rocking-fish",
+        seatAnchor: fish.seatAnchor,
+        npcToHide: fishChild,
+        standS: fx,
+        standF: fz - 1.8,
+        exitHeadingLocal: yaw,
+        maxDist: 3.4,
+        lockCameraYaw: true,
+        cameraDist: 4.2,
+        cameraHeight: 1.9,
+      });
     });
 
     // 5. ĐU QUAY NGỰA GỖ HOÀNG GIA (West-Back Corner: side = -56.0, fwd = 118.0)
@@ -2719,6 +3219,20 @@ export class YouthPlayground {
     this.animatedObjects.push(carousel.group);
     this.playingChildren.push(...carousel.riders);
     this.solidZones.push({ kind: "circle", side: -56.0, fwd: 118.0, radius: 6.1 });
+    this.registerInteractiveRide({
+      id: "youth-carnival-carousel",
+      title: "Đu quay Ngựa gỗ Hoàng gia",
+      subtitle: "Cưỡi ngựa gỗ nhún nhịp theo vòng quay rực rỡ",
+      icon: "🎠",
+      type: "carousel",
+      seatAnchor: carousel.seatAnchor,
+      standS: -56.0,
+      standF: 110.6,
+      exitHeadingLocal: Math.PI,
+      maxDist: 7.4,
+      cameraDist: 6.2,
+      cameraHeight: 2.3,
+    });
 
     // 6. ĐU QUAY MÂM XOAY CON THÚ (Central Courtyard North-West: side = -4.5, fwd = 73.0)
     const animalRound = createAnimalMerryGoRound();
@@ -2729,6 +3243,20 @@ export class YouthPlayground {
     this.animatedObjects.push(animalRound.group);
     this.playingChildren.push(...animalRound.riders);
     this.solidZones.push({ kind: "circle", side: -4.5, fwd: 73.0, radius: 3.1 });
+    this.registerInteractiveRide({
+      id: "youth-animal-merry-go-round",
+      title: "Đu quay Mâm xoay Con thú",
+      subtitle: "Ngồi thú cưng xoay tròn giữa sân chơi trung tâm",
+      icon: "🐴",
+      type: "merry-go-round",
+      seatAnchor: animalRound.seatAnchor,
+      standS: -4.5,
+      standF: 77.6,
+      exitHeadingLocal: 0,
+      maxDist: 4.6,
+      cameraDist: 5.0,
+      cameraHeight: 2.1,
+    });
 
     // 7. ĐU QUAY QUẢ CẦU / LỒNG XOAY (Central Courtyard North-East: side = +6.5, fwd = 73.5)
     const globeCarousel = createGlobeCageCarousel();
@@ -2739,6 +3267,20 @@ export class YouthPlayground {
     this.animatedObjects.push(globeCarousel.group);
     this.playingChildren.push(...globeCarousel.riders);
     this.solidZones.push({ kind: "circle", side: 6.5, fwd: 73.5, radius: 2.6 });
+    this.registerInteractiveRide({
+      id: "youth-globe-carousel",
+      title: "Đu quay Quả cầu Xoay",
+      subtitle: "Ngồi trong lồng quả cầu xanh xoay tròn cùng các bạn",
+      icon: "🌐",
+      type: "globe-carousel",
+      seatAnchor: globeCarousel.seatAnchor,
+      standS: 6.5,
+      standF: 77.6,
+      exitHeadingLocal: 0,
+      maxDist: 4.3,
+      cameraDist: 4.8,
+      cameraHeight: 2.0,
+    });
 
     // 8. ĐU QUAY ĐỨNG MẶT TRỜI MINI (Central Courtyard South-East: side = +2.0, fwd = 86.5)
     const ferris = createMiniFerrisWheel();
@@ -2749,6 +3291,21 @@ export class YouthPlayground {
     this.animatedObjects.push(ferris.group);
     this.playingChildren.push(...ferris.riders);
     this.solidZones.push({ kind: "circle", side: 2.0, fwd: 86.5, radius: 3.3 });
+    this.registerInteractiveRide({
+      id: "youth-mini-ferris-wheel",
+      title: "Đu quay Mặt Trời Mini",
+      subtitle: "Ngồi cabin ngắm toàn cảnh Trung tâm Thanh Thiếu Nhi từ trên cao",
+      icon: "🎡",
+      type: "ferris-wheel",
+      seatAnchor: ferris.seatAnchor,
+      standS: 2.0,
+      standF: 82.0,
+      exitHeadingLocal: Math.PI,
+      maxDist: 4.8,
+      lockCameraYaw: true,
+      cameraDist: 6.0,
+      cameraHeight: 2.1,
+    });
 
     // 9. VÒM LEO TRÈO CẦU VỒNG (Central Courtyard South-West: side = -7.5, fwd = 86.5)
     const dome = createClimbingDome();
@@ -2758,12 +3315,27 @@ export class YouthPlayground {
     this.animatedObjects.push(dome.group);
     this.playingChildren.push(...dome.riders);
     this.solidZones.push({ kind: "circle", side: -7.5, fwd: 86.5, radius: 2.8 });
+    this.registerInteractiveRide({
+      id: "youth-climbing-dome",
+      title: "Vòm leo trèo Cầu vồng",
+      subtitle: "Leo lên đỉnh vòm sắc màu nhìn ngắm công viên",
+      icon: "🌈",
+      type: "climbing-dome",
+      seatAnchor: dome.seatAnchor,
+      standS: -7.5,
+      standF: 82.4,
+      exitHeadingLocal: Math.PI,
+      maxDist: 4.4,
+      lockCameraYaw: true,
+      cameraDist: 4.9,
+      cameraHeight: 2.0,
+    });
 
     // 10. KHU BẠT NHÚN LÒ XO SẮC MÀU (West Front Lawn: side = -43.0, fwd = 24.0 & -46.8, 28.2)
-    for (const [tx, tz, col, idx] of [
+    [
       [-43.0, 24.0, "#2d9cdb", 1],
       [-46.8, 28.2, "#ef5b47", 6],
-    ]) {
+    ].forEach(([tx, tz, col, idx], tIdx) => {
       const tramp = createTrampoline(col, idx);
       tramp.group.position.set(tx, 0.2, tz);
       this.campusGroup.add(tramp.group);
@@ -2771,7 +3343,23 @@ export class YouthPlayground {
       this.animatedObjects.push(tramp.group);
       this.playingChildren.push(...tramp.riders);
       this.solidZones.push({ kind: "circle", side: tx, fwd: tz, radius: 2.1 });
-    }
+      this.registerInteractiveRide({
+        id: `youth-trampoline-${tIdx + 1}`,
+        title: `Bạt nhún lò xo #${tIdx + 1}`,
+        subtitle: "Nhảy bật nhún cao trên mặt đệm lò xo êm ái",
+        icon: "🤸",
+        type: "trampoline",
+        seatAnchor: tramp.seatAnchor,
+        standS: tx + 2.6,
+        standF: tz,
+        exitHeadingLocal: Math.PI / 2,
+        maxDist: 3.8,
+        lockCameraYaw: true,
+        standPose: true,
+        cameraDist: 4.6,
+        cameraHeight: 2.0,
+      });
+    });
 
     // 11. CỐC XOAY SẮC MÀU (West Mid Lawn: side = -54.5, fwd = 70.5)
     const teacup = createTeacupWhirl();
@@ -2782,6 +3370,20 @@ export class YouthPlayground {
     this.animatedObjects.push(teacup.group);
     this.playingChildren.push(...teacup.riders);
     this.solidZones.push({ kind: "circle", side: -54.5, fwd: 70.5, radius: 2.2 });
+    this.registerInteractiveRide({
+      id: "youth-teacup-whirl",
+      title: "Cốc xoay Sắc màu",
+      subtitle: "Ngồi trong cốc lớn xoay tít cùng bạn bè",
+      icon: "🫖",
+      type: "teacup",
+      seatAnchor: teacup.seatAnchor,
+      standS: -51.4,
+      standF: 70.5,
+      exitHeadingLocal: Math.PI / 2,
+      maxDist: 4.0,
+      cameraDist: 4.8,
+      cameraHeight: 2.0,
+    });
 
     // 12. XÍCH ĐU, BẬP BÊNH & SÂN CÁT (West Front & Mid Lawns)
     const swing1 = createSwingEquipment();
@@ -2791,6 +3393,30 @@ export class YouthPlayground {
     this.equipment.push(swing1);
     this.animatedObjects.push(swing1.group);
     this.playingChildren.push(...swing1.riders);
+    this.solidZones.push({
+      kind: "obb",
+      side: -48.0,
+      fwd: 52.0,
+      halfS: 2.35,
+      halfF: 1.45,
+      yaw: 0.25,
+    });
+    this.registerInteractiveRide({
+      id: "youth-swing-1",
+      title: "Xích đu đôi #1",
+      subtitle: "Ngồi xích đu đung đưa đón gió mát sân vườn",
+      icon: "🪁",
+      type: "swings",
+      seatAnchor: swing1.seatAnchor,
+      npcToHide: swing1.npcToHide,
+      standS: -45.2,
+      standF: 52.0,
+      exitHeadingLocal: Math.PI / 2,
+      maxDist: 4.0,
+      lockCameraYaw: true,
+      cameraDist: 4.8,
+      cameraHeight: 2.0,
+    });
 
     const swing2 = createSwingEquipment();
     swing2.group.position.set(-52.5, 0.2, 61.0);
@@ -2799,6 +3425,30 @@ export class YouthPlayground {
     this.equipment.push(swing2);
     this.animatedObjects.push(swing2.group);
     this.playingChildren.push(...swing2.riders);
+    this.solidZones.push({
+      kind: "obb",
+      side: -52.5,
+      fwd: 61.0,
+      halfS: 2.35,
+      halfF: 1.45,
+      yaw: -0.2,
+    });
+    this.registerInteractiveRide({
+      id: "youth-swing-2",
+      title: "Xích đu đôi #2",
+      subtitle: "Đung đưa thật cao trên chiếc xích đu đôi",
+      icon: "🪁",
+      type: "swings",
+      seatAnchor: swing2.seatAnchor,
+      npcToHide: swing2.npcToHide,
+      standS: -49.2,
+      standF: 61.0,
+      exitHeadingLocal: Math.PI / 2,
+      maxDist: 4.0,
+      lockCameraYaw: true,
+      cameraDist: 4.8,
+      cameraHeight: 2.0,
+    });
 
     const seesaw1 = createSeesawEquipment();
     seesaw1.group.position.set(-44.0, 0.2, 70.0);
@@ -2806,6 +3456,30 @@ export class YouthPlayground {
     this.equipment.push(seesaw1);
     this.animatedObjects.push(seesaw1.group);
     this.playingChildren.push(...seesaw1.riders);
+    this.solidZones.push({
+      kind: "obb",
+      side: -44.0,
+      fwd: 70.0,
+      halfS: 2.55,
+      halfF: 0.85,
+      yaw: 0,
+    });
+    this.registerInteractiveRide({
+      id: "youth-seesaw-1",
+      title: "Bập bênh Đôi #1",
+      subtitle: "Chơi bập bênh nhún nhịp lên xuống cùng bạn",
+      icon: "⚖️",
+      type: "seesaw",
+      seatAnchor: seesaw1.seatAnchor,
+      npcToHide: seesaw1.npcToHide,
+      standS: -41.0,
+      standF: 68.4,
+      exitHeadingLocal: 0,
+      maxDist: 4.0,
+      lockCameraYaw: true,
+      cameraDist: 4.8,
+      cameraHeight: 1.9,
+    });
 
     const seesaw2 = createSeesawEquipment();
     seesaw2.group.position.set(-68.5, 0.2, 128.0);
@@ -2814,6 +3488,30 @@ export class YouthPlayground {
     this.equipment.push(seesaw2);
     this.animatedObjects.push(seesaw2.group);
     this.playingChildren.push(...seesaw2.riders);
+    this.solidZones.push({
+      kind: "obb",
+      side: -68.5,
+      fwd: 128.0,
+      halfS: 2.55,
+      halfF: 0.85,
+      yaw: 0.6,
+    });
+    this.registerInteractiveRide({
+      id: "youth-seesaw-2",
+      title: "Bập bênh Đôi #2",
+      subtitle: "Nhún bập bênh góc sân vườn sau Nhà Thiếu Nhi",
+      icon: "⚖️",
+      type: "seesaw",
+      seatAnchor: seesaw2.seatAnchor,
+      npcToHide: seesaw2.npcToHide,
+      standS: -65.0,
+      standF: 128.0,
+      exitHeadingLocal: Math.PI / 2,
+      maxDist: 4.2,
+      lockCameraYaw: true,
+      cameraDist: 4.8,
+      cameraHeight: 1.9,
+    });
 
     const sandbox = createSandboxEquipment();
     sandbox.group.position.set(-46.0, 0.2, 36.0);
@@ -2822,6 +3520,21 @@ export class YouthPlayground {
     this.animatedObjects.push(sandbox.group);
     this.playingChildren.push(...sandbox.riders);
     this.solidZones.push({ kind: "circle", side: -46.0, fwd: 36.0, radius: 3.3 });
+    this.registerInteractiveRide({
+      id: "youth-sandbox",
+      title: "Bãi cát Xếp lâu đài",
+      subtitle: "Ngồi chơi xây lâu đài cát cùng các bạn nhỏ",
+      icon: "🏰",
+      type: "sandbox",
+      seatAnchor: sandbox.seatAnchor,
+      standS: -42.2,
+      standF: 36.0,
+      exitHeadingLocal: Math.PI / 2,
+      maxDist: 4.6,
+      lockCameraYaw: true,
+      cameraDist: 4.6,
+      cameraHeight: 1.95,
+    });
 
     // 13. KHU VUI CHƠI CÔNG VIÊN & ĐU QUAY MẶT TRƯỚC (Dọc mặt tiền Lê Lợi dễ quan sát ngay từ ngoài đường)
     // 13a. Đu quay ngựa gỗ mặt trước bên trái (side = -38.5, fwd = 15.0)
@@ -2835,6 +3548,20 @@ export class YouthPlayground {
     this.animatedObjects.push(frontCarousel.group);
     this.playingChildren.push(...frontCarousel.riders);
     this.solidZones.push({ kind: "circle", side: -38.5, fwd: 15.0, radius: 4.7 });
+    this.registerInteractiveRide({
+      id: "youth-front-carnival-carousel",
+      title: "Đu quay Ngựa gỗ (Sân trước)",
+      subtitle: "Lên lưng ngựa gỗ rực rỡ ngay khu vui chơi mặt tiền",
+      icon: "🎠",
+      type: "carousel",
+      seatAnchor: frontCarousel.seatAnchor,
+      standS: -33.0,
+      standF: 15.0,
+      exitHeadingLocal: Math.PI / 2,
+      maxDist: 6.0,
+      cameraDist: 5.6,
+      cameraHeight: 2.2,
+    });
 
     // 13b. Đu quay ghế bay sắc màu mặt trước bên phải (side = +13.5, fwd = 8.8)
     const frontChairSwing = createChairSwingCarousel();
@@ -2845,6 +3572,20 @@ export class YouthPlayground {
     this.animatedObjects.push(frontChairSwing.group);
     this.playingChildren.push(...frontChairSwing.riders);
     this.solidZones.push({ kind: "circle", side: 13.5, fwd: 8.8, radius: 3.3 });
+    this.registerInteractiveRide({
+      id: "youth-front-chair-swing",
+      title: "Đu quay Ghế bay Sắc màu",
+      subtitle: "Ngồi ghế treo bay lượn vòng tròn giữa tán dù rực rỡ",
+      icon: "🎈",
+      type: "chair-swing",
+      seatAnchor: frontChairSwing.seatAnchor,
+      standS: 9.4,
+      standF: 8.8,
+      exitHeadingLocal: -Math.PI / 2,
+      maxDist: 4.8,
+      cameraDist: 5.4,
+      cameraHeight: 2.1,
+    });
 
     // 13c. Đu quay đứng Mặt Trời mặt trước bên phải (side = +24.5, fwd = 19.8)
     const frontFerris = createMiniFerrisWheel();
@@ -2857,6 +3598,21 @@ export class YouthPlayground {
     this.animatedObjects.push(frontFerris.group);
     this.playingChildren.push(...frontFerris.riders);
     this.solidZones.push({ kind: "circle", side: 24.5, fwd: 19.8, radius: 3.3 });
+    this.registerInteractiveRide({
+      id: "youth-front-ferris-wheel",
+      title: "Đu quay Mặt Trời (Sân trước)",
+      subtitle: "Ngắm đường Lê Lợi và dòng sông Hương từ cabin trên cao",
+      icon: "🎡",
+      type: "ferris-wheel",
+      seatAnchor: frontFerris.seatAnchor,
+      standS: 20.6,
+      standF: 19.8,
+      exitHeadingLocal: -Math.PI / 2,
+      maxDist: 4.8,
+      lockCameraYaw: true,
+      cameraDist: 6.0,
+      cameraHeight: 2.1,
+    });
 
     // 13d. Đu quay quả cầu xoay mặt trước bên trái (side = -20.2, fwd = 8.2)
     const frontGlobe = createGlobeCageCarousel();
@@ -2868,6 +3624,20 @@ export class YouthPlayground {
     this.animatedObjects.push(frontGlobe.group);
     this.playingChildren.push(...frontGlobe.riders);
     this.solidZones.push({ kind: "circle", side: -20.2, fwd: 8.2, radius: 2.5 });
+    this.registerInteractiveRide({
+      id: "youth-front-globe-carousel",
+      title: "Đu quay Quả cầu (Sân trước)",
+      subtitle: "Xoay vòng cùng lồng quả cầu xanh trên sân gạch",
+      icon: "🌐",
+      type: "globe-carousel",
+      seatAnchor: frontGlobe.seatAnchor,
+      standS: -16.8,
+      standF: 8.2,
+      exitHeadingLocal: Math.PI / 2,
+      maxDist: 4.0,
+      cameraDist: 4.8,
+      cameraHeight: 2.0,
+    });
 
     // 13e. Đu quay mâm xoay con thú mặt trước (side = -25.8, fwd = 30.8)
     const frontAnimal = createAnimalMerryGoRound();
@@ -2879,6 +3649,20 @@ export class YouthPlayground {
     this.animatedObjects.push(frontAnimal.group);
     this.playingChildren.push(...frontAnimal.riders);
     this.solidZones.push({ kind: "circle", side: -25.8, fwd: 30.8, radius: 2.9 });
+    this.registerInteractiveRide({
+      id: "youth-front-animal-merry-go-round",
+      title: "Mâm xoay Con thú (Sân trước)",
+      subtitle: "Cưỡi cá ngựa & thú bông xoay tròn trước Nhà Thiếu Nhi",
+      icon: "🐴",
+      type: "merry-go-round",
+      seatAnchor: frontAnimal.seatAnchor,
+      standS: -22.2,
+      standF: 30.8,
+      exitHeadingLocal: Math.PI / 2,
+      maxDist: 4.4,
+      cameraDist: 5.0,
+      cameraHeight: 2.05,
+    });
 
     // 13f. Cốc xoay sắc màu mặt trước (side = +15.0, fwd = 32.8)
     const frontTeacup = createTeacupWhirl();
@@ -2890,6 +3674,20 @@ export class YouthPlayground {
     this.animatedObjects.push(frontTeacup.group);
     this.playingChildren.push(...frontTeacup.riders);
     this.solidZones.push({ kind: "circle", side: 15.0, fwd: 32.8, radius: 2.2 });
+    this.registerInteractiveRide({
+      id: "youth-front-teacup-whirl",
+      title: "Cốc xoay Sắc màu (Sân trước)",
+      subtitle: "Ngồi trong chiếc cốc xoay tròn trên sân trước",
+      icon: "🫖",
+      type: "teacup",
+      seatAnchor: frontTeacup.seatAnchor,
+      standS: 15.0,
+      standF: 29.8,
+      exitHeadingLocal: Math.PI,
+      maxDist: 3.9,
+      cameraDist: 4.8,
+      cameraHeight: 2.0,
+    });
 
     // 13g. Xích đu đôi, Bập bênh & Cầu trượt mini mặt trước
     const frontSwings = createSwingEquipment();
@@ -2901,6 +3699,22 @@ export class YouthPlayground {
     this.animatedObjects.push(frontSwings.group);
     this.playingChildren.push(...frontSwings.riders);
     this.solidZones.push({ kind: "circle", side: -38.0, fwd: 33.0, radius: 2.6 });
+    this.registerInteractiveRide({
+      id: "youth-front-swings",
+      title: "Xích đu đôi (Sân trước)",
+      subtitle: "Đung đưa trên chiếc xích đu cạnh bãi cỏ trước",
+      icon: "🪁",
+      type: "swings",
+      seatAnchor: frontSwings.seatAnchor,
+      npcToHide: frontSwings.npcToHide,
+      standS: -34.6,
+      standF: 33.0,
+      exitHeadingLocal: Math.PI / 2,
+      maxDist: 4.0,
+      lockCameraYaw: true,
+      cameraDist: 4.8,
+      cameraHeight: 2.0,
+    });
 
     const frontSeesaw = createSeesawEquipment();
     frontSeesaw.group.name = "youth-front-seesaw";
@@ -2911,6 +3725,22 @@ export class YouthPlayground {
     this.animatedObjects.push(frontSeesaw.group);
     this.playingChildren.push(...frontSeesaw.riders);
     this.solidZones.push({ kind: "circle", side: -14.2, fwd: 32.5, radius: 2.5 });
+    this.registerInteractiveRide({
+      id: "youth-front-seesaw",
+      title: "Bập bênh Đôi (Sân trước)",
+      subtitle: "Nhún bập bênh trước sảnh Nhà Thiếu Nhi",
+      icon: "⚖️",
+      type: "seesaw",
+      seatAnchor: frontSeesaw.seatAnchor,
+      npcToHide: frontSeesaw.npcToHide,
+      standS: -14.2,
+      standF: 29.4,
+      exitHeadingLocal: Math.PI,
+      maxDist: 4.0,
+      lockCameraYaw: true,
+      cameraDist: 4.8,
+      cameraHeight: 1.9,
+    });
 
     const frontSlide = createCompactParkSlide();
     frontSlide.group.position.set(26.8, 0.2, 35.8);
@@ -2920,6 +3750,21 @@ export class YouthPlayground {
     this.animatedObjects.push(frontSlide.group);
     this.playingChildren.push(...frontSlide.riders);
     this.solidZones.push({ kind: "circle", side: 26.8, fwd: 35.8, radius: 2.8 });
+    this.registerInteractiveRide({
+      id: "youth-front-slide",
+      title: "Cầu trượt Thiếu nhi (Sân trước)",
+      subtitle: "Trượt máng cầu vồng xuống thảm cỏ êm ái",
+      icon: "🛝",
+      type: "slide",
+      seatAnchor: frontSlide.seatAnchor,
+      standS: 23.2,
+      standF: 35.8,
+      exitHeadingLocal: -Math.PI / 2,
+      maxDist: 4.2,
+      lockCameraYaw: true,
+      cameraDist: 4.8,
+      cameraHeight: 2.0,
+    });
 
     // 13h. Cá lắc lò xo mặt trước
     const frontFishSpecs = [
@@ -2947,6 +3792,47 @@ export class YouthPlayground {
       this.rockingFish.push(fish.rider);
       this.animatedObjects.push(fish.rider);
       this.solidZones.push({ kind: "circle", side: fx, fwd: fz, radius: 1.3 });
+      this.registerInteractiveRide({
+        id: `youth-front-spring-fish-${idx + 1}`,
+        title: `Cá lắc lò xo Sân trước #${idx + 1}`,
+        subtitle: "Nhún lắc cùng chú cá lò xo rực rỡ mặt tiền",
+        icon: "🐠",
+        type: "rocking-fish",
+        seatAnchor: fish.seatAnchor,
+        npcToHide: child,
+        standS: fx,
+        standF: idx === 2 ? fz - 1.8 : fz + 1.8,
+        exitHeadingLocal: yaw,
+        maxDist: 3.4,
+        lockCameraYaw: true,
+        cameraDist: 4.2,
+        cameraHeight: 1.9,
+      });
+    });
+
+    // 13i. CÁ LẮC ĐỒNG HỒ QUẢ LẮC BIÊN ĐỘ 180° (Front Brick Courtyard: side = +2.8, fwd = 30.8)
+    const pendulumFish = createPendulumFishRide(0.25);
+    pendulumFish.group.position.set(2.8, 0.22, 30.8);
+    this.campusGroup.add(pendulumFish.group);
+    this.equipment.push(pendulumFish);
+    this.pendulumFishes.push(pendulumFish);
+    this.animatedObjects.push(pendulumFish.group);
+    this.playingChildren.push(...pendulumFish.riders);
+    this.solidZones.push({ kind: "circle", side: 2.8, fwd: 30.8, radius: 3.1 });
+    this.registerInteractiveRide({
+      id: "youth-pendulum-fish",
+      title: "Cá lắc Đồng hồ Quả lắc 180°",
+      subtitle: "Ngồi trên chú cá khổng lồ đánh võng biên độ 180° như quả lắc đồng hồ",
+      icon: "🕰️",
+      type: "pendulum-fish",
+      seatAnchor: pendulumFish.seatAnchor,
+      standS: 2.8,
+      standF: 26.8,
+      exitHeadingLocal: Math.PI,
+      maxDist: 5.0,
+      lockCameraYaw: true,
+      cameraDist: 7.4,
+      cameraHeight: 2.5,
     });
 
     // 14. TRẺ EM CHƠI ĐÙA TRÊN SÂN GẠCH, BÃI CỎ VÀ XUNG QUANH HỒ SEN
@@ -3056,6 +3942,20 @@ export class YouthPlayground {
     for (const z of this.solidZones) {
       if (z.kind === "circle") {
         if (Math.hypot(side - z.side, fwd - z.fwd) <= z.radius) return false;
+      } else if (z.kind === "ellipse") {
+        const dx = (side - z.side) / z.rx;
+        const df = (fwd - z.fwd) / z.rf;
+        if (dx * dx + df * df <= 1) return false;
+      } else if (z.kind === "obb") {
+        const dx = side - z.side;
+        const df = fwd - z.fwd;
+        const c = Math.cos(z.yaw || 0);
+        const s = Math.sin(z.yaw || 0);
+        const localS = dx * c - df * s;
+        const localF = dx * s + df * c;
+        if (Math.abs(localS) <= z.halfS && Math.abs(localF) <= z.halfF) {
+          return false;
+        }
       } else {
         if (
           side >= z.minS &&
@@ -3082,6 +3982,30 @@ export class YouthPlayground {
 
   update(time) {
     for (const e of this.equipment) {
+      if (e.type === "trampoline" && e.seatAnchor) {
+        const bounce = Math.abs(
+          Math.sin(time * 4.4 + (e.seatAnchor.userData.phase || 0)),
+        );
+        e.seatAnchor.position.y =
+          (e.seatAnchor.userData.baseY || 0.58) + bounce * 0.68;
+      } else if (e.type === "slide" && e.seatAnchor) {
+        const cycle = (time * 0.34) % 1;
+        const glide = Math.min(1, cycle / 0.68);
+        const ease = glide * glide * (3 - 2 * glide);
+        if (e.slideStyle === "compact") {
+          e.seatAnchor.position.set(
+            -0.35 + ease * 2.55,
+            1.68 - ease * 1.38,
+            0,
+          );
+        } else {
+          e.seatAnchor.position.set(
+            -2.2,
+            2.82 - ease * 2.38,
+            0.35 + ease * 4.45,
+          );
+        }
+      }
       if (!e.animated) continue;
       if (e.type === "carousel") {
         e.animated.rotation.y = time * 0.48;
@@ -3111,6 +4035,11 @@ export class YouthPlayground {
             g.rotation.z = -wheelAngle;
           }
         }
+      } else if (e.type === "pendulum-fish") {
+        // Full 180° clock-pendulum sweep (-90° to +90°)
+        e.animated.rotation.z = (Math.PI / 2) * Math.sin(time * 1.45 + (e.phase || 0));
+        if (e.minuteHand) e.minuteHand.rotation.z = -time * 0.85;
+        if (e.hourHand) e.hourHand.rotation.z = -time * 0.14;
       } else if (e.type === "swings") {
         e.animated.rotation.x = Math.sin(time * 1.45) * 0.34;
       } else {
@@ -3209,5 +4138,7 @@ export class YouthPlayground {
       }
       posAttr.needsUpdate = true;
     }
+
+    this.campusGroup.updateMatrixWorld(true);
   }
 }

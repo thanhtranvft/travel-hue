@@ -1338,6 +1338,7 @@ export function animateChibiActor(
     steer = 0,
     fishState = null,
     snackState = null,
+    rideState = null,
   } = {},
 ) {
   if (!rig || !rig.character) return;
@@ -1350,6 +1351,7 @@ export function animateChibiActor(
   const isCruise = stance === "cruise";
   const isCafe = stance === "cafe";
   const isSnack = stance === "snack";
+  const isRide = stance === "ride";
   const isRun = stance === "run";
   const isWalk = stance === "walk";
   const absSpeed = Math.abs(speed);
@@ -1731,6 +1733,46 @@ export function animateChibiActor(
       return;
     }
 
+    if (isRide) {
+      const cheer = Math.max(0, Math.min(1, Number(rideState?.cheer) || 0));
+      const standing = Boolean(rideState?.standing);
+      const sway = Math.sin(idleTime * 2.8);
+      const wave = Math.sin(idleTime * 6.5);
+      char.bodyPivot.position.set(0, standing ? char.baseBodyY : 0.34, standing ? 0 : -0.01);
+      char.bodyPivot.rotation.set(0, 0, sway * 0.04);
+      char.torsoPivot.rotation.set(-0.04 + sway * 0.04, sway * 0.06, 0);
+      char.headPivot.rotation.set(-0.06 - cheer * 0.08, sway * 0.14, 0);
+
+      char.leftLeg.position.set(-0.105, -0.02, standing ? 0 : 0.03);
+      char.rightLeg.position.set(0.105, -0.02, standing ? 0 : 0.03);
+      if (standing) {
+        char.leftLeg.rotation.set(sway * 0.14, 0, 0.05);
+        char.rightLeg.rotation.set(-sway * 0.14, 0, -0.05);
+        char.leftLeg.shin.rotation.set(0.18, 0, 0);
+        char.rightLeg.shin.rotation.set(0.18, 0, 0);
+      } else {
+        char.leftLeg.rotation.set(-1.32, 0, 0.05);
+        char.rightLeg.rotation.set(-1.32, 0, -0.05);
+        char.leftLeg.shin.rotation.set(1.22 + wave * 0.08, 0, 0);
+        char.rightLeg.shin.rotation.set(1.22 - wave * 0.08, 0, 0);
+      }
+
+      const armRaise = -1.05 - cheer * 1.15;
+      char.leftArm.rotation.set(armRaise + wave * (0.14 + cheer * 0.2), 0.12, -0.15 - cheer * 0.25);
+      char.rightArm.rotation.set(armRaise - wave * (0.14 + cheer * 0.2), -0.12, 0.15 + cheer * 0.25);
+      char.leftArm.forearm.rotation.set(-0.32, 0, 0);
+      char.rightArm.forearm.rotation.set(-0.32, 0, 0);
+
+      const wind = Math.sin(idleTime * 6.5) * (0.08 + cheer * 0.08);
+      char.scarfTailL.rotation.x = 0.22 + wind;
+      char.scarfTailR.rotation.x = 0.22 - wind;
+      if (char.hairPigtailL) {
+        char.hairPigtailL.rotation.x = 0.18 + wind * 1.3;
+        char.hairPigtailR.rotation.x = 0.18 - wind * 1.3;
+      }
+      return;
+    }
+
     // Reset hip X/Z & leg positions for ground standing/walking/running
     char.leftLeg.position.set(-0.095, -0.02, 0);
     char.rightLeg.position.set(0.095, -0.02, 0);
@@ -1956,6 +1998,31 @@ export function animateChibiActor(
     const perk = Math.max(0, Math.sin(idleTime * 3.0) - 0.65) * 0.45;
     char.earL.rotation.z = perk;
     char.earR.rotation.z = -perk;
+    return;
+  }
+
+  if (isRide) {
+    const cheer = Math.max(0, Math.min(1, Number(rideState?.cheer) || 0));
+    const sway = Math.sin(idleTime * 2.8);
+    const wave = Math.sin(idleTime * 6.5);
+    char.bodyPivot.position.set(0, 0.35, 0);
+    char.bodyPivot.rotation.set(0, 0, sway * 0.04);
+    char.spinePivot.rotation.set(-0.92, sway * 0.07, 0);
+    char.headPivot.rotation.set(0.84 - cheer * 0.08, sway * 0.15, 0);
+    char.tailPivot.rotation.set(0.32, Math.sin(idleTime * 7.5) * 0.42, 0);
+
+    char.frontLeftLeg.position.set(-0.14, 0.16, 0.11);
+    char.frontRightLeg.position.set(0.14, 0.16, 0.11);
+    const pawRaise = -0.95 - cheer * 0.9;
+    char.frontLeftLeg.rotation.set(pawRaise + wave * 0.18, 0, -0.18 - cheer * 0.2);
+    char.frontRightLeg.rotation.set(pawRaise - wave * 0.18, 0, 0.18 + cheer * 0.2);
+    char.backLeftLeg.position.set(-0.12, -0.08, 0.06);
+    char.backRightLeg.position.set(0.12, -0.08, 0.06);
+    char.backLeftLeg.rotation.set(-1.18, 0, 0);
+    char.backRightLeg.rotation.set(-1.18, 0, 0);
+    const flap = Math.sin(idleTime * 7.5) * (0.1 + cheer * 0.18);
+    char.earL.rotation.z = flap;
+    char.earR.rotation.z = -flap;
     return;
   }
 

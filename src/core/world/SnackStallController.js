@@ -107,7 +107,8 @@ export class SnackStallController {
     if (
       this.activeSnack ||
       this.game.riverActivities?.isActive?.() ||
-      this.game.cafeLounge?.isActive?.()
+      this.game.cafeLounge?.isActive?.() ||
+      this.game.youthRides?.isActive?.()
     ) {
       return null;
     }
@@ -143,7 +144,11 @@ export class SnackStallController {
   }
 
   handleKeyAction() {
-    if (this.game.riverActivities?.isActive?.() || this.game.cafeLounge?.isActive?.()) {
+    if (
+      this.game.riverActivities?.isActive?.() ||
+      this.game.cafeLounge?.isActive?.() ||
+      this.game.youthRides?.isActive?.()
+    ) {
       return false;
     }
     if (this.activeSnack) {
@@ -167,7 +172,11 @@ export class SnackStallController {
   }
 
   buyNearbySnack(spot = null) {
-    if (this.game.riverActivities?.isActive?.() || this.game.cafeLounge?.isActive?.()) {
+    if (
+      this.game.riverActivities?.isActive?.() ||
+      this.game.cafeLounge?.isActive?.() ||
+      this.game.youthRides?.isActive?.()
+    ) {
       return false;
     }
     const target = spot || this.findNearbyStall();

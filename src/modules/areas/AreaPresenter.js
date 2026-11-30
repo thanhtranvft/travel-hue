@@ -13,6 +13,7 @@ export class AreaPresenter {
     game.riverActivities?.reset?.();
     game.cafeLounge?.reset?.();
     game.snackStalls?.reset?.();
+    game.youthRides?.reset?.();
     game.online?.pauseRegion();
     const previous = game.world.region?.id,
       loading = document.querySelector("#scene-loading");

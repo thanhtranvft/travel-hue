@@ -17,6 +17,8 @@ import {
   nearestPoint,
 } from "../src/core/shared/geography/geometry.js";
 import { hitsCampusWall } from "../src/core/shared/architecture/CampusWalls.js";
+import { TouringBike } from "../src/core/vehicle/TouringBike.js";
+import { YouthRidesController } from "../src/core/world/YouthRidesController.js";
 import schools from "../src/modules/areas/quoc-hoc/data/school-gates.json" with { type: "json" };
 
 test("Hai Ba Trung wall is red matching Quoc Hoc independently of gate color", () => {
@@ -91,7 +93,7 @@ test("YouthPlayground expands grounds cleanly, adds rides and animates train, ca
   };
   const playground = new YouthPlayground(world);
 
-  // Hero building & all requested amusement rides exist
+  // Hero building & all requested amusement rides exist (including 180° pendulum fish)
   assert.ok(playground.campusGroup.getObjectByName("nha-thieu-nhi-hue-building"));
   assert.ok(playground.campusGroup.getObjectByName("youth-roller-coaster"));
   assert.ok(playground.campusGroup.getObjectByName("youth-multi-slide"));
@@ -112,12 +114,18 @@ test("YouthPlayground expands grounds cleanly, adds rides and animates train, ca
   assert.ok(playground.campusGroup.getObjectByName("youth-front-swings"));
   assert.ok(playground.campusGroup.getObjectByName("youth-front-seesaw"));
   assert.ok(playground.campusGroup.getObjectByName("youth-front-slide"));
+  assert.ok(playground.campusGroup.getObjectByName("youth-pendulum-fish"));
+  assert.equal(playground.pendulumFishes.length, 1);
   assert.equal(playground.rockingFish.length, 9);
   assert.equal(playground.rollerCoasters[0].cars.length, 4);
   assert.equal(playground.carTracks[0].cars.length, 4);
   assert.ok(playground.carousels.length >= 9);
   assert.equal(playground.carousels[0].horses.length, 8);
   assert.ok(playground.ferrisWheels.length >= 2);
+  assert.ok(
+    playground.interactiveRides.length >= 30,
+    `Expected >= 30 interactive rides, got ${playground.interactiveRides.length}`,
+  );
   assert.ok(
     playground.playingChildren.length >= 80,
     `Expected >= 80 playing children, got ${playground.playingChildren.length}`,
@@ -126,7 +134,7 @@ test("YouthPlayground expands grounds cleanly, adds rides and animates train, ca
   // Main entrance is open (does not collide with fence segments)
   assert.equal(hitsCampusWall(playground.entrance, playground.segments), false);
 
-  // Courtyard path, central amusement walkway & rear promenade are rideable; rides, hall & pond block riding
+  // Courtyard path, central amusement walkway & coaster/kiddie stand zones are rideable
   const courtyardWalk = playground.toWorld(-4.85, 8.0);
   assert.equal(playground.canRide(courtyardWalk.x, courtyardWalk.z), true);
   assert.equal(playground.groundAt(courtyardWalk.x, courtyardWalk.z, 0.2), 0.22);
@@ -136,23 +144,83 @@ test("YouthPlayground expands grounds cleanly, adds rides and animates train, ca
   const centralCrossWalk = playground.toWorld(11.2, 79.8);
   assert.equal(playground.canRide(centralCrossWalk.x, centralCrossWalk.z), true);
 
-  const frontChairSwingCenter = playground.toWorld(13.5, 8.8);
-  assert.equal(playground.canRide(frontChairSwingCenter.x, frontChairSwingCenter.z), false);
-  const frontCarouselCenter = playground.toWorld(-38.5, 15.0);
-  assert.equal(playground.canRide(frontCarouselCenter.x, frontCarouselCenter.z), false);
-  const frontFerrisCenter = playground.toWorld(24.5, 19.8);
-  assert.equal(playground.canRide(frontFerrisCenter.x, frontFerrisCenter.z), false);
+  // Every ride/structure inside YouthPlayground is solid (cannot walk straight through)
+  const solidSampleCoords = [
+    [-4.85, 20.5, "pond"],
+    [-4.85, 48.0, "main-hall"],
+    [2.8, 30.8, "youth-pendulum-fish"],
+    [13.5, 8.8, "youth-front-chair-swing"],
+    [-38.5, 15.0, "youth-front-carnival-carousel"],
+    [24.5, 19.8, "youth-front-ferris-wheel"],
+    [-20.2, 8.2, "youth-front-globe-carousel"],
+    [-25.8, 30.8, "youth-front-animal-merry-go-round"],
+    [15.0, 32.8, "youth-front-teacup-whirl"],
+    [-38.0, 33.0, "youth-front-swings"],
+    [-14.2, 32.5, "youth-front-seesaw"],
+    [26.8, 35.8, "youth-front-slide"],
+    [-33.8, 5.2, "youth-front-spring-fish-1"],
+    [27.8, 5.8, "youth-front-spring-fish-2"],
+    [21.5, 34.5, "youth-front-spring-fish-3"],
+    [-4.5, 73.0, "youth-animal-merry-go-round"],
+    [6.5, 73.5, "youth-globe-carousel"],
+    [2.0, 86.5, "youth-mini-ferris-wheel"],
+    [-56.0, 118.0, "youth-carnival-carousel"],
+    [-23.5, 117.0, "youth-multi-slide"],
+    [-7.5, 86.5, "youth-climbing-dome"],
+    [-43.0, 24.0, "youth-trampoline-1"],
+    [-46.8, 28.2, "youth-trampoline-2"],
+    [-54.5, 70.5, "youth-teacup-whirl"],
+    [-48.0, 52.0, "youth-swing-1"],
+    [-52.5, 61.0, "youth-swing-2"],
+    [-44.0, 70.0, "youth-seesaw-1"],
+    [-68.5, 128.0, "youth-seesaw-2"],
+    [-46.0, 36.0, "youth-sandbox"],
+    [-60.5, 79.5, "youth-spring-fish-1"],
+    [-54.5, 79.5, "youth-spring-fish-2"],
+    [-49.0, 82.0, "youth-spring-fish-3"],
+    [-61.5, 89.0, "youth-spring-fish-4"],
+    [-55.5, 91.5, "youth-spring-fish-5"],
+    [-49.5, 91.0, "youth-spring-fish-6"],
+    [24.2, 78.0, "youth-kiddie-car-track"],
+    [30.7, 117.5, "youth-roller-coaster-station"],
+  ];
+  for (const [s, f, label] of solidSampleCoords) {
+    const w = playground.toWorld(s, f);
+    assert.equal(
+      playground.canRide(w.x, w.z),
+      false,
+      `Expected solid collision inside ${label} (${s}, ${f})`,
+    );
+  }
 
-  const pondCenter = playground.toWorld(-4.85, 20.5);
-  assert.equal(playground.canRide(pondCenter.x, pondCenter.z), false);
-  const hallCenter = playground.toWorld(-4.85, 48.0);
-  assert.equal(playground.canRide(hallCenter.x, hallCenter.z), false);
-  const animalCenter = playground.toWorld(-4.5, 73.0);
-  assert.equal(playground.canRide(animalCenter.x, animalCenter.z), false);
-  const globeCenter = playground.toWorld(6.5, 73.5);
-  assert.equal(playground.canRide(globeCenter.x, globeCenter.z), false);
-  const ferrisCenter = playground.toWorld(2.0, 86.5);
-  assert.equal(playground.canRide(ferrisCenter.x, ferrisCenter.z), false);
+  // Every interactive ride also exposes a walkable standing/boarding point
+  for (const ride of playground.interactiveRides) {
+    const sw = ride.getStandWorld();
+    assert.equal(
+      playground.canRide(sw.x, sw.z),
+      true,
+      `Expected walkable boarding zone for ${ride.id}`,
+    );
+  }
+
+  // Pendulum fish swings across full 180-degree amplitude (-PI/2 to +PI/2)
+  let minPendulumRot = Infinity;
+  let maxPendulumRot = -Infinity;
+  for (let i = 0; i <= 80; i++) {
+    const t = i * 0.08;
+    playground.update(t);
+    const rz = playground.pendulumFishes[0].animated.rotation.z;
+    minPendulumRot = Math.min(minPendulumRot, rz);
+    maxPendulumRot = Math.max(maxPendulumRot, rz);
+  }
+  assert.ok(
+    minPendulumRot <= -Math.PI * 0.48,
+    `Expected pendulum min <= -86.4°, got ${(minPendulumRot * 180) / Math.PI}°`,
+  );
+  assert.ok(
+    maxPendulumRot >= Math.PI * 0.48,
+    `Expected pendulum max >= +86.4°, got ${(maxPendulumRot * 180) / Math.PI}°`,
+  );
 
   // Update moves roller coaster cars, kiddie cars, rocking fish, carousels, chair swings, ferris wheels, and playing children
   playground.update(0.5);
@@ -202,3 +270,103 @@ test("YouthPlayground expands grounds cleanly, adds rides and animates train, ca
   assert.ok(runnerPosA.distanceTo(runnerPosB) > 0.4);
   assert.notEqual(jumperYA, jumperYB);
 });
+
+test("YouthRidesController lets player board, ride, cheer on, and exit every attraction safely", () => {
+  const buildingPolygons = features
+    .filter(
+      (f) =>
+        f.type === "way" &&
+        f.tags?.building &&
+        f.geometry?.length > 3 &&
+        ![695775618, 695775619].includes(f.id),
+    )
+    .map((f) => ({ points: pointsOf(f) }));
+
+  const world = {
+    scene: new THREE.Scene(),
+    cameraObstacles: [],
+    campusWallSegments: [],
+    renderRoads: roads,
+    buildingPolygons,
+    treePositions: [],
+  };
+  const playground = new YouthPlayground(world);
+  world.youthPlayground = playground;
+  world.canRide = (wx, wz) => playground.canRide(wx, wz) ?? true;
+  world.groundAt = (wx, wz, refY) => playground.groundAt(wx, wz, refY) ?? 0.22;
+
+  const bike = new TouringBike();
+  const mockGame = {
+    world,
+    bike,
+    elapsed: 0,
+    cameraYaw: 0,
+    auto: false,
+    input: {
+      drag: { yaw: 0 },
+      recenterRequested: false,
+      reset() {},
+    },
+    syncMode() {},
+    updateHud() {},
+  };
+
+  const controller = new YouthRidesController(mockGame);
+  let simTime = 0.1;
+  playground.update(simTime);
+
+  // Nearby proximity detection works around pendulum fish
+  const pendulumStand = playground.interactiveRides
+    .find((r) => r.id === "youth-pendulum-fish")
+    .getStandWorld();
+  bike.position.set(pendulumStand.x, pendulumStand.y, pendulumStand.z);
+  assert.equal(controller.findNearbyRide()?.id, "youth-pendulum-fish");
+
+  // Board, animate, cheer, and safely exit EVERY attraction in interactiveRides
+  for (const ride of playground.interactiveRides) {
+    const stand = ride.getStandWorld();
+    bike.position.set(stand.x, stand.y, stand.z);
+    assert.equal(controller.enterRide(ride), true, `Failed to board ${ride.id}`);
+    assert.equal(controller.isActive(), true);
+    assert.equal(bike.stance, "ride");
+    if (ride.npcToHide) {
+      assert.equal(ride.npcToHide.visible, false);
+    }
+
+    const posBefore = bike.position.clone();
+    simTime += 1.4;
+    playground.update(simTime);
+    mockGame.elapsed = simTime;
+    controller.triggerCheer();
+    assert.equal(controller.stepPhysics(0.016), true);
+    controller.update(0.016, mockGame.elapsed);
+
+    assert.ok(Number.isFinite(bike.position.x), `NaN x on ${ride.id}`);
+    assert.ok(Number.isFinite(bike.position.y), `NaN y on ${ride.id}`);
+    assert.ok(Number.isFinite(bike.position.z), `NaN z on ${ride.id}`);
+    assert.ok(Number.isFinite(bike.quaternion.x), `NaN quat on ${ride.id}`);
+
+    if (
+      ride.id === "youth-pendulum-fish" ||
+      ride.id === "youth-roller-coaster" ||
+      ride.id === "youth-kiddie-car-track" ||
+      ride.id === "youth-carnival-carousel" ||
+      ride.id === "youth-mini-ferris-wheel"
+    ) {
+      assert.ok(
+        posBefore.distanceTo(bike.position) > 0.3,
+        `Expected dynamic movement while riding ${ride.id}`,
+      );
+    }
+
+    assert.equal(controller.exitRide(), true, `Failed to exit ${ride.id}`);
+    assert.equal(controller.isActive(), false);
+    assert.equal(bike.rotation.x, 0);
+    assert.equal(bike.rotation.z, 0);
+    assert.equal(playground.canRide(bike.position.x, bike.position.z), true);
+    if (ride.npcToHide) {
+      assert.equal(ride.npcToHide.visible, true);
+    }
+  }
+});
+

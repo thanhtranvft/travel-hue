@@ -14,6 +14,7 @@ const STANCE_LABELS = {
   cruise: "Đang nghe Hò Đối Đáp trên thuyền rồng",
   cafe: "Đang ngồi uống cà phê · Thưởng thơ Huế",
   snack: "Đang thưởng thức ẩm thực sông Hương",
+  ride: "Đang chơi trò chơi · Trung tâm Thanh Thiếu Nhi",
 };
 
 export class GameView {
@@ -53,7 +54,7 @@ export class GameView {
   syncMode(game) {
     const isBike = game.bike.transportMode === "bike";
     const jumpButton=document.querySelector("#touch-jump");
-    if(jumpButton)jumpButton.hidden=isBike || Boolean(game.riverActivities?.isActive?.()) || Boolean(game.cafeLounge?.isActive?.()) || Boolean(game.snackStalls?.isActive?.());
+    if(jumpButton)jumpButton.hidden=isBike || Boolean(game.riverActivities?.isActive?.()) || Boolean(game.cafeLounge?.isActive?.()) || Boolean(game.snackStalls?.isActive?.()) || Boolean(game.youthRides?.isActive?.());
     const stanceText = STANCE_LABELS[game.bike.stance] || "Đi bộ tự do";
     if (game.hud.mode) {
       game.hud.mode.textContent = stanceText;

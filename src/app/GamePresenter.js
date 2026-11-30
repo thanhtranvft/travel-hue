@@ -22,6 +22,7 @@ import { GameModeController } from "../modules/game-modes/GameModeController.js"
 import { RiverActivities } from "../core/world/RiverActivities.js";
 import { CafeLounge } from "../core/world/CafeLounge.js";
 import { SnackStallController } from "../core/world/SnackStallController.js";
+import { YouthRidesController } from "../core/world/YouthRidesController.js";
 import { HUE_POEMS } from "../data/world/hue-poems.js";
 const getDistrict = (id) => districts.find((d) => d.id === id);
 
@@ -159,6 +160,7 @@ export class GamePresenter {
     this.riverActivities = new RiverActivities(this);
     this.cafeLounge = new CafeLounge(this);
     this.snackStalls = new SnackStallController(this);
+    this.youthRides = new YouthRidesController(this);
     const jumpButton=document.querySelector("#touch-jump");
     if(jumpButton)bindMultiTouchAction(jumpButton,()=>this.jump());
     this.travelTo(this.world.region.id);
@@ -200,6 +202,7 @@ export class GamePresenter {
       }
       if (key === "g" || e.code === "KeyG") {
         if (
+          this.youthRides?.handleKeyG?.() ||
           this.cafeLounge?.handleKeyG?.() ||
           this.snackStalls?.handleKeyAction?.() ||
           this.riverActivities?.handleKeyG?.()
@@ -209,6 +212,7 @@ export class GamePresenter {
       }
       if (e.code === "Space" || key === " ") {
         if (
+          this.youthRides?.handleSpaceAction?.() ||
           this.snackStalls?.handleSpaceAction?.() ||
           this.riverActivities?.handleSpaceAction?.() ||
           this.jump()
@@ -217,7 +221,8 @@ export class GamePresenter {
         }
       }
       if (key === "escape") {
-        this.cafeLounge?.handleEscape?.() ||
+        this.youthRides?.handleEscape?.() ||
+          this.cafeLounge?.handleEscape?.() ||
           this.snackStalls?.handleEscape?.() ||
           this.riverActivities?.handleEscape?.();
       }
@@ -330,6 +335,7 @@ export class GamePresenter {
     this.riverActivities?.reset?.();
     this.cafeLounge?.reset?.();
     this.snackStalls?.reset?.();
+    this.youthRides?.reset?.();
     this.view?.resetLandmarkNotice?.();
     const { x, z, heading } = district.spawn;
     this.bike.reset(x, z, heading);
@@ -439,6 +445,9 @@ export class GamePresenter {
     if (this.snackStalls?.isActive?.()) {
       this.snackStalls.exitSnack();
     }
+    if (this.youthRides?.isActive?.()) {
+      this.youthRides.exitRide();
+    }
     const next = this.bike.toggleTransportMode();
     this.syncMode();
     this.updateHud();
@@ -448,7 +457,7 @@ export class GamePresenter {
     this.renderer.setAnimationLoop(() => this.frame());
   }
   jump() {
-    if(this.bike.transportMode !== "foot" || this.sessionActive === false || this.isLoadingRegion || this.stun > 0 || this.riverActivities?.isActive?.() || this.cafeLounge?.isActive?.() || this.snackStalls?.isActive?.() || (this.online && !this.online.canMove))return false;
+    if(this.bike.transportMode !== "foot" || this.sessionActive === false || this.isLoadingRegion || this.stun > 0 || this.riverActivities?.isActive?.() || this.cafeLounge?.isActive?.() || this.snackStalls?.isActive?.() || this.youthRides?.isActive?.() || (this.online && !this.online.canMove))return false;
     this.auto=false;
     return Boolean(this.bike.jump());
   }
@@ -515,6 +524,7 @@ export class GamePresenter {
     const speedMultiplier =
       (this.charms?.speedMultiplier || 1) * (this.gameMode?.speedMultiplier || 1);
     if (
+      this.youthRides?.stepPhysics?.(dt) ||
       this.cafeLounge?.stepPhysics?.(dt) ||
       this.snackStalls?.stepPhysics?.(dt) ||
       this.riverActivities?.stepPhysics?.(dt, {
@@ -654,6 +664,7 @@ export class GamePresenter {
     this.riverActivities?.update?.(dt, this.elapsed);
     this.cafeLounge?.update?.(dt, this.elapsed);
     this.snackStalls?.update?.(dt, this.elapsed);
+    this.youthRides?.update?.(dt, this.elapsed);
     const activeBoost = this.charms?.activeBoost;
     this.speedAura?.update(this.elapsed, {
       active: Boolean(activeBoost && this.charms.speedMultiplier > 1),
@@ -691,7 +702,8 @@ export class GamePresenter {
       vendors?.length &&
       !this.snackStalls?.isActive?.() &&
       !this.cafeLounge?.isActive?.() &&
-      !this.riverActivities?.isActive?.()
+      !this.riverActivities?.isActive?.() &&
+      !this.youthRides?.isActive?.()
     ) {
       const vendor = this.vendorCalls.update(this.elapsed, this.bike, vendors);
       if (vendor) {
@@ -745,9 +757,13 @@ export class GamePresenter {
     }
     const touchVec = !this.auto ? this.input.touchVector : null;
     const onCruise = this.bike.stance === "cruise";
-    let followRate = onCruise ? 4.5 : 12;
+    const onRide = this.bike.stance === "ride";
+    const activeYouthRide = onRide ? this.youthRides?.activeRide : null;
+    const lockRideYaw = Boolean(activeYouthRide?.lockCameraYaw);
+    let followRate = lockRideYaw ? 0 : onCruise ? 4.5 : onRide ? 6.5 : 12;
     let shouldEaseDrag =
       !onCruise &&
+      !lockRideYaw &&
       !this.input.drag.active &&
       Math.abs(this.bike.motion.speed) > 0.25;
     if (touchVec?.active) {
@@ -784,9 +800,9 @@ export class GamePresenter {
       onSnack = this.bike.stance === "snack",
       yaw = this.cameraYaw + dragYaw + (onSnack ? -2.52 : 0),
       speed = Math.abs(this.bike.motion.speed),
-      baseDist = onCruise ? 8.2 : onBoat ? 5.6 : onFish ? 4.35 : onCafe ? 4.2 : onSnack ? 2.65 : onBike ? 4.85 : 3.9,
-      camHeight = onCruise ? 3.2 : onBoat ? 2.35 : onFish ? 2.08 : onCafe ? 1.95 : onSnack ? 1.44 : onBike ? 1.9 : 1.68,
-      lookLift = onCruise ? 1.35 : onBoat ? 1.1 : onFish ? 0.68 : onCafe ? 1.0 : onSnack ? 0.96 : onBike ? 1.15 : 0.98,
+      baseDist = onRide ? (activeYouthRide?.cameraDist || 5.4) : onCruise ? 8.2 : onBoat ? 5.6 : onFish ? 4.35 : onCafe ? 4.2 : onSnack ? 2.65 : onBike ? 4.85 : 3.9,
+      camHeight = onRide ? (activeYouthRide?.cameraHeight || 2.15) : onCruise ? 3.2 : onBoat ? 2.35 : onFish ? 2.08 : onCafe ? 1.95 : onSnack ? 1.44 : onBike ? 1.9 : 1.68,
+      lookLift = onRide ? 0.95 : onCruise ? 1.35 : onBoat ? 1.1 : onFish ? 0.68 : onCafe ? 1.0 : onSnack ? 0.96 : onBike ? 1.15 : 0.98,
       distance = baseDist + speed * 0.07,
       p = this.bike.position;
     if (!Number.isFinite(p.x) || !Number.isFinite(p.y) || !Number.isFinite(p.z))
