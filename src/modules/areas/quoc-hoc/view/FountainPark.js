@@ -959,103 +959,103 @@ export function createFountainPark(world, biaSite, heading, options = {}) {
     brassNozzles,
   );
 
-  // Animated Fountain Water Jets with non-synchronized staggered rise & fall cycles
-  // 1 central geyser + 6 spire collar + 12 inner crown + 24 parabolic arcs + 16 outer rim sprays + 10 side-fountain jets
+  // Animated Fountain Water Jets with non-synchronized staggered rise & fall cycles (strictly non-overlapping tiers)
+  // 1 central geyser + 6 spire collar + 12 inner crown + 24 outer chasing ring + 16 outer rim sprays + 10 side-fountain jets
   const jetCount = 1 + 6 + 12 + 24 + 16 + 10;
-  const jetGeo = new THREE.CylinderGeometry(0.048, 0.115, 1, 8);
+  const jetGeo = new THREE.CylinderGeometry(0.028, 0.088, 1, 8);
   jetGeo.translate(0, 0.5, 0);
   const jetMat = new THREE.MeshStandardMaterial({
-    color: "#f2fcff",
-    emissive: "#a4ecfa",
-    emissiveIntensity: 0.36,
+    color: "#f5fdff",
+    emissive: "#b4f0ff",
+    emissiveIntensity: 0.32,
     transparent: true,
-    opacity: 0.82,
-    roughness: 0.16,
+    opacity: 0.64,
+    roughness: 0.14,
   });
   const jets = new THREE.InstancedMesh(jetGeo, jetMat, jetCount);
   jets.name = "fountain-water-jets";
   const jetSpecs = [];
 
-  // 0: Tall central geyser shooting from upper lotus spire
+  // 0: Tall central geyser shooting straight up from upper lotus spire
   jetSpecs.push({
     x: cx,
-    y: 2.32,
+    y: 2.34,
     z: cz,
     rx: 0,
     rz: 0,
-    minH: 0.65,
-    maxH: 5.1,
-    baseW: 2.15,
-    freq: 0.42,
+    minH: 0.75,
+    maxH: 5.35,
+    baseW: 1.75,
+    freq: 0.41,
     phase: 0.1,
     mode: "surge",
   });
-  // 1..6: Upper lotus collar fan jets
+  // 1..6: Upper lotus collar fan jets (gentle outward fan clear of central geyser)
   for (let i = 0; i < 6; i++) {
     const a = (i * Math.PI * 2) / 6;
     jetSpecs.push({
-      x: cx + Math.cos(a) * 0.72,
+      x: cx + Math.cos(a) * 0.78,
       y: 1.72,
-      z: cz + Math.sin(a) * 0.72,
-      rx: Math.sin(a) * 0.24,
-      rz: -Math.cos(a) * 0.24,
-      minH: 0.35,
-      maxH: 3.15,
-      baseW: 1.05,
-      freq: 0.58,
-      phase: i * 0.33,
+      z: cz + Math.sin(a) * 0.78,
+      rx: Math.sin(a) * 0.16,
+      rz: -Math.cos(a) * 0.16,
+      minH: 0.32,
+      maxH: 2.35,
+      baseW: 0.92,
+      freq: 0.57,
+      phase: (i * 0.37) % 1,
       mode: "pulse",
     });
   }
-  // 7..18: Inner crown jets (alternating rise-and-fall wave)
+  // 7..18: Inner crown jets (alternating rise-and-fall wave, never colliding with outer ring)
   for (let i = 0; i < 12; i++) {
     const a = (i * Math.PI * 2) / 12;
     jetSpecs.push({
       x: cx + Math.cos(a) * 2.7,
       y: 0.58,
       z: cz + Math.sin(a) * 2.7,
-      rx: Math.sin(a) * 0.16,
-      rz: -Math.cos(a) * 0.16,
-      minH: 0.32,
-      maxH: 3.45 + (i % 2) * 0.65,
-      baseW: 1.0,
-      freq: 0.52,
-      phase: (i / 12) * 2.0 + (i % 2) * 0.5,
+      rx: Math.sin(a) * 0.06,
+      rz: -Math.cos(a) * 0.06,
+      minH: 0.3,
+      maxH: 3.15 + (i % 2) * 0.55,
+      baseW: 0.92,
+      freq: 0.49 + (i % 3) * 0.05,
+      phase: (i * 0.381966) % 1,
       mode: "surge",
     });
   }
-  // 19..42: Outer ring of 24 inward-arching parabolic jets (staggered chasing arcs)
+  // 19..42: Outer ring of 24 chasing jets (gentle inward angle 0.22 rad so tips stay at r>=7.4m, well clear of inner crown)
   for (let i = 0; i < 24; i++) {
     const a = (i * Math.PI * 2) / 24;
     jetSpecs.push({
       x: cx + Math.cos(a) * 8.2,
       y: 0.58,
       z: cz + Math.sin(a) * 8.2,
-      rx: -Math.sin(a) * 0.62,
-      rz: Math.cos(a) * 0.62,
-      minH: 0.35,
-      maxH: 4.35,
-      baseW: 0.94,
-      freq: 0.48,
-      phase: i * 0.17,
+      rx: -Math.sin(a) * 0.22,
+      rz: Math.cos(a) * 0.22,
+      minH: 0.28,
+      maxH: 3.55 + (i % 3) * 0.32,
+      baseW: 0.86,
+      freq: 0.46 + (i % 2) * 0.06,
+      phase: (i * 0.21) % 1,
       mode: "pulse",
     });
   }
-  // 43..58: Outer scalloped coping rim sprays shooting up & spilling slightly toward edge
+  // 43..58: Outer scalloped coping rim sprays shooting up & spilling slightly toward perimeter border
   for (let i = 0; i < 16; i++) {
     const a = (i * Math.PI * 2) / 16;
-    const rimR = basinRadius - 1.15 + 0.72 * Math.cos(8 * a);
+    const rimR = basinRadius - 1.12 + 0.72 * Math.cos(8 * a);
     jetSpecs.push({
       x: cx + Math.cos(a) * rimR,
       y: 0.64,
       z: cz + Math.sin(a) * rimR,
-      rx: Math.sin(a) * 0.34,
-      rz: -Math.cos(a) * 0.34,
+      rx: Math.sin(a) * 0.24,
+      rz: -Math.cos(a) * 0.24,
       minH: 0.22,
-      maxH: 1.85,
-      baseW: 0.72,
-      freq: 0.66,
-      phase: i * 0.25 + 0.4,
+      maxH: 1.55,
+      baseW: 0.68,
+      freq: 0.64,
+      phase: (i * 0.31 + 0.4) % 1,
       mode: "surge",
     });
   }
@@ -1071,20 +1071,20 @@ export function createFountainPark(world, biaSite, heading, options = {}) {
         z: fz,
         rx: 0,
         rz: 0,
-        minH: 0.35,
-        maxH: 2.55 + (k === 2 ? 0.75 : 0),
-        baseW: 0.95,
-        freq: 0.56,
-        phase: k * 0.36 + (sx > 0 ? 0.85 : 0),
+        minH: 0.3,
+        maxH: 2.35 + (k === 2 ? 0.65 : 0),
+        baseW: 0.88,
+        freq: 0.55,
+        phase: (k * 0.36 + (sx > 0 ? 0.55 : 0)) % 1,
         mode: "surge",
       });
     }
   }
 
-  const magentaCol = new THREE.Color("#ff7be5");
-  const cyanCol = new THREE.Color("#69ebff");
-  const warmGoldCol = new THREE.Color("#ffd87a");
-  const aquaIceCol = new THREE.Color("#d9f9ff");
+  const mistWhiteCol = new THREE.Color("#ffffff");
+  const aquaIceCol = new THREE.Color("#d9f8ff");
+  const softCyanCol = new THREE.Color("#9ce9ff");
+  const skyTintCol = new THREE.Color("#c5f2ff");
   jetSpecs.forEach((j, i) => {
     const h0 = (j.minH + j.maxH) * 0.5;
     dummy.position.set(j.x, j.y, j.z);
@@ -1093,11 +1093,11 @@ export function createFountainPark(world, biaSite, heading, options = {}) {
     dummy.updateMatrix();
     jets.setMatrixAt(i, dummy.matrix);
     if (i === 0 || (i >= 1 && i <= 6)) {
-      jets.setColorAt?.(i, aquaIceCol);
+      jets.setColorAt?.(i, mistWhiteCol);
     } else if (i >= 19 && i <= 42) {
-      jets.setColorAt?.(i, i % 3 === 0 ? warmGoldCol : magentaCol);
+      jets.setColorAt?.(i, i % 2 === 0 ? aquaIceCol : softCyanCol);
     } else {
-      jets.setColorAt?.(i, cyanCol);
+      jets.setColorAt?.(i, skyTintCol);
     }
   });
   jets.instanceMatrix.needsUpdate = true;
@@ -1105,53 +1105,79 @@ export function createFountainPark(world, biaSite, heading, options = {}) {
   jets.computeBoundingSphere();
   group.add(jets);
 
-  // Individual falling water droplets: central crown bursts + 360° outer basin rim droplets + side fountain rim droplets
+  // Individual falling water droplets:
+  // 1) Central spire & lotus cascade bursts (68)
+  // 2) Outer ring ballistic parabolic arcs shooting UP and curving DOWN into pool (120)
+  // 3) 360° outer scalloped coping rim individual droplets spilling & falling onto apron (144)
+  // 4) West/East side fountain rim falling droplets (24)
   const dropletSpecs = [];
   // Central & lotus crown falling droplets (68)
   for (let i = 0; i < 68; i++) {
     const a = (i * 2.39996) % (Math.PI * 2);
     const tier = i % 3;
-    const r0 = tier === 0 ? 0.18 : tier === 1 ? 1.55 : 2.7;
-    const y0 = tier === 0 ? 4.6 : tier === 1 ? 1.72 : 2.35;
+    const r0 = tier === 0 ? 0.16 : tier === 1 ? 1.55 : 2.7;
+    const y0 = tier === 0 ? 4.8 : tier === 1 ? 1.72 : 2.35;
     dropletSpecs.push({
       x0: cx + Math.cos(a) * r0,
       z0: cz + Math.sin(a) * r0,
       y0,
-      vx: Math.cos(a) * (tier === 0 ? 1.7 + (i % 5) * 0.25 : 1.05 + (i % 4) * 0.22),
-      vz: Math.sin(a) * (tier === 0 ? 1.7 + (i % 5) * 0.25 : 1.05 + (i % 4) * 0.22),
-      vy: tier === 0 ? 4.2 + (i % 4) * 0.65 : 2.4 + (i % 3) * 0.55,
+      vx: Math.cos(a) * (tier === 0 ? 1.55 + (i % 5) * 0.22 : 1.0 + (i % 4) * 0.2),
+      vz: Math.sin(a) * (tier === 0 ? 1.55 + (i % 5) * 0.22 : 1.0 + (i % 4) * 0.2),
+      vy: tier === 0 ? 4.1 + (i % 4) * 0.6 : 2.5 + (i % 3) * 0.5,
       g: 9.8,
       yLand: 0.54,
-      speed: 0.85 + (i % 5) * 0.09,
+      speed: 0.85 + (i % 5) * 0.08,
       phase: (i * 0.137) % 1,
-      size: tier === 0 ? 1.25 : 0.95,
+      size: tier === 0 ? 1.2 : 0.95,
     });
   }
-  // Outer scalloped coping rim falling droplets all around the fountain border (132)
-  for (let i = 0; i < 132; i++) {
-    const a = (i / 132) * Math.PI * 2 + ((i % 3) - 1) * 0.018;
+  // Outer scalloped coping rim falling droplets all around the fountain border (144)
+  for (let i = 0; i < 144; i++) {
+    const a = (i / 144) * Math.PI * 2 + ((i % 3) - 1) * 0.015;
     const rimR = basinRadius - 0.12 + 0.82 * Math.cos(8 * a);
     const cosA = Math.cos(a);
     const sinA = Math.sin(a);
-    const outVel = 0.62 + (i % 4) * 0.22;
+    const outVel = 0.65 + (i % 4) * 0.22;
     dropletSpecs.push({
       x0: cx + cosA * rimR,
       z0: cz + sinA * rimR,
       y0: 0.78 + (i % 3) * 0.14,
       vx: cosA * outVel,
       vz: sinA * outVel,
-      vy: 1.55 + (i % 5) * 0.34,
+      vy: 1.65 + (i % 5) * 0.34,
       g: 9.8,
       yLand: 0.255,
-      speed: 1.15 + (i % 6) * 0.08,
-      phase: ((i * 0.381966) % 1),
-      size: 0.82 + (i % 3) * 0.18,
+      speed: 1.12 + (i % 6) * 0.08,
+      phase: (i * 0.381966) % 1,
+      size: 0.86 + (i % 3) * 0.18,
     });
   }
-  // Side semi-fountain rim falling droplets (20: 10 West + 10 East)
+  // Ballistic parabolic arcs rising from outer ring (r=8.2) & curving gracefully down into the pool (120)
+  for (let i = 0; i < 120; i++) {
+    const nozzleIdx = i % 24;
+    const subIdx = Math.floor(i / 24);
+    const a = (nozzleIdx * Math.PI * 2) / 24;
+    const cosA = Math.cos(a);
+    const sinA = Math.sin(a);
+    const inVel = 2.05 + (subIdx % 3) * 0.25;
+    dropletSpecs.push({
+      x0: cx + cosA * 8.2,
+      z0: cz + sinA * 8.2,
+      y0: 0.62,
+      vx: -cosA * inVel,
+      vz: -sinA * inVel,
+      vy: 5.5 + (nozzleIdx % 3) * 0.45,
+      g: 9.8,
+      yLand: 0.53,
+      speed: 0.72 + (nozzleIdx % 2) * 0.08,
+      phase: ((nozzleIdx * 0.21 + subIdx * 0.2) % 1),
+      size: 0.94,
+    });
+  }
+  // Side semi-fountain rim falling droplets (24: 12 West + 12 East)
   for (const sx of [-1, 1]) {
-    for (let k = 0; k < 10; k++) {
-      const a = -1.15 + (k / 9) * 2.3;
+    for (let k = 0; k < 12; k++) {
+      const a = -1.2 + (k / 11) * 2.4;
       const rimR = 4.65;
       const cosA = Math.cos(a) * sx;
       const sinA = Math.sin(a);
@@ -1159,14 +1185,14 @@ export function createFountainPark(world, biaSite, heading, options = {}) {
         x0: cx + sx * 27.5 + cosA * rimR,
         z0: cz + sinA * rimR,
         y0: 0.74,
-        vx: cosA * 0.75,
-        vz: sinA * 0.75,
-        vy: 1.5 + (k % 3) * 0.3,
+        vx: cosA * 0.78,
+        vz: sinA * 0.78,
+        vy: 1.55 + (k % 3) * 0.32,
         g: 9.8,
         yLand: 0.255,
-        speed: 1.1 + (k % 4) * 0.1,
+        speed: 1.12 + (k % 4) * 0.1,
         phase: (k * 0.29 + (sx > 0 ? 0.45 : 0)) % 1,
-        size: 0.88,
+        size: 0.9,
       });
     }
   }
@@ -1174,11 +1200,11 @@ export function createFountainPark(world, biaSite, heading, options = {}) {
   const dropletGeo = new THREE.SphereGeometry(0.056, 6, 5);
   const dropletMat = new THREE.MeshStandardMaterial({
     color: "#ffffff",
-    emissive: "#9beeff",
-    emissiveIntensity: 0.55,
+    emissive: "#a4f1ff",
+    emissiveIntensity: 0.5,
     transparent: true,
-    opacity: 0.9,
-    roughness: 0.1,
+    opacity: 0.88,
+    roughness: 0.08,
   });
   const droplets = new THREE.InstancedMesh(dropletGeo, dropletMat, dropletSpecs.length);
   droplets.name = "fountain-water-droplets";

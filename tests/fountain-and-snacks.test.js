@@ -89,9 +89,9 @@ test("FountainPark upgrades jets with staggered rise/fall, falling outer-rim dro
     const ripples = fountainPark.group.getObjectByName("fountain-splash-ripples");
 
     assert.ok(jets?.isInstancedMesh, "fountain-water-jets must exist");
-    assert.ok(jets.count >= 60, "upgraded fountain should have multi-ring jets");
+    assert.ok(jets.count >= 65, "upgraded fountain should have multi-ring jets");
     assert.ok(droplets?.isInstancedMesh, "fountain-water-droplets must exist");
-    assert.ok(droplets.count >= 180, "outer rim & crown falling droplets must exist");
+    assert.ok(droplets.count >= 340, "outer rim & ballistic arc falling droplets must exist");
     assert.ok(ripples?.isInstancedMesh, "fountain-splash-ripples must exist");
 
     fountainPark.update(0.35);
@@ -126,6 +126,23 @@ test("FountainPark upgrades jets with staggered rise/fall, falling outer-rim dro
       if (Math.abs(p.y - dropletPosBefore[i - 70]) > 0.02) movedCount++;
     }
     assert.ok(movedCount >= 10, "outer rim water droplets should fall dynamically over time");
+
+    // Parabolic ballistic droplets (indices 212..331) also travel dynamically through the air
+    let arcMoved = 0;
+    fountainPark.update(0.2);
+    const arcBefore = [];
+    for (let i = 215; i < 235; i++) {
+      droplets.getMatrixAt(i, m);
+      m.decompose(p, q, s);
+      arcBefore.push(p.y);
+    }
+    fountainPark.update(0.75);
+    for (let i = 215; i < 235; i++) {
+      droplets.getMatrixAt(i, m);
+      m.decompose(p, q, s);
+      if (Math.abs(p.y - arcBefore[i - 215]) > 0.05) arcMoved++;
+    }
+    assert.ok(arcMoved >= 12, "parabolic outer-ring water droplets should rise and fall");
   });
 });
 

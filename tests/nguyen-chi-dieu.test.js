@@ -136,6 +136,42 @@ test("Đống Đa / Nguyễn Chí Diểu area loads OSM graph, crossings, 10 onl
       assert.ok(v.type === "scooter" || v.type === "bicycle", "lane 3 allows motorbikes & bicycles only");
     }
   }
+
+  // Vehicles distribute across both one-way Đống Đa carriageways and flow smoothly without stalling/jamming
+  const byRoad = new Map();
+  for (const v of dongDaVehs) {
+    byRoad.set(v.road.id, (byRoad.get(v.road.id) || 0) + 1);
+  }
+  assert.ok(byRoad.size >= 2, "vehicles populate both Đống Đa one-way carriageways");
+  for (const cnt of byRoad.values()) {
+    assert.ok(cnt >= 6, `each Đống Đa carriageway receives balanced traffic (got ${cnt})`);
+  }
+
+  const fakeBike = { position: { x: 0, z: 0 }, motion: { heading: 0 }, speed: 0 };
+  for (let step = 0; step < 300; step++) {
+    traffic.step(0.1, fakeBike);
+  }
+  const stalled = dongDaVehs.filter((v) => v.speed <= 0.5).length;
+  assert.equal(stalled, 0, "Đống Đa vehicles keep flowing with zero traffic-jam stalls");
+
+  let minSameLaneDist = Infinity;
+  for (let i = 0; i < dongDaVehs.length; i++) {
+    for (let j = i + 1; j < dongDaVehs.length; j++) {
+      const a = dongDaVehs[i];
+      const b = dongDaVehs[j];
+      if (a.road.id === b.road.id && a.laneIndex === b.laneIndex) {
+        const d = Math.hypot(
+          a.mesh.position.x - b.mesh.position.x,
+          a.mesh.position.z - b.mesh.position.z,
+        );
+        if (d < minSameLaneDist) minSameLaneDist = d;
+      }
+    }
+  }
+  assert.ok(
+    minSameLaneDist >= 4.5,
+    `same-lane Đống Đa vehicles keep safe spacing (min=${minSameLaneDist.toFixed(2)}m)`,
+  );
 });
 
 test("Trường THCS Nguyễn Chí Diểu gate, white picket fence + HLC signboard, 3 buildings, flag, and boy/girl students build cleanly", async () => {
@@ -214,6 +250,15 @@ test("Trường THCS Nguyễn Chí Diểu gate, white picket fence + HLC signboa
         campus.group.getObjectByName("nguyen-chi-dieu-hero-planter"),
       "giant heritage tree with circular stone planter ring is built",
     );
+    let secondaryPlanterCount = 0;
+    campus.group.traverse((o) => {
+      if (o.name?.startsWith("nguyen-chi-dieu-tree-planter-")) secondaryPlanterCount++;
+    });
+    assert.equal(
+      secondaryPlanterCount,
+      8,
+      "all 8 smaller courtyard companion trees sit inside circular stone planters",
+    );
     assert.ok(
       campus.group.getObjectByName("nguyen-chi-dieu-basketball-hoop"),
       "courtyard basketball hoop is built",
@@ -244,9 +289,13 @@ test("Trường THCS Nguyễn Chí Diểu gate, white picket fence + HLC signboa
     assert.ok(sampleStudent.rig.actor.getObjectByName("sky-blue-shirt"));
     assert.ok(sampleStudent.rig.actor.getObjectByName("waist-belt"));
     assert.ok(sampleStudent.rig.actor.getObjectByName("red-scarf"));
+    const seatedStudents = campus.students.students.filter(
+      (s) => s.activity === "seated" || s.activity === "seated-book",
+    );
     assert.ok(
-      campus.students.students.some((s) => s.activity === "seated-book"),
-      "seated students read books around circular tree planters",
+      seatedStudents.length >= 16 &&
+        campus.students.students.some((s) => s.activity === "seated-book"),
+      "multiple friend groups sit around circular tree planters studying and chatting",
     );
 
     const entryPos = campus.toWorld(0, 8);
@@ -559,6 +608,7 @@ test("Đống Đa corridor has Ngã 4 Lý Thường Kiệt traffic signals, wide
     for (const objName of [
       "dong-da-wide-median",
       "dong-da-pedestrian-crossing-ncd",
+      "dong-da-sidewalk-trees",
       "festival-hue-hotel",
       "festival-laporte-cafe",
       "quan-mien-luon-dong-da",
@@ -570,6 +620,12 @@ test("Đống Đa corridor has Ngã 4 Lý Thường Kiệt traffic signals, wide
     ]) {
       assert.ok(corridor.group.getObjectByName(objName), `${objName} built`);
     }
+    assert.ok(corridor.treeTrunks.length >= 16, "Đống Đa sidewalks lined with avenue trees");
+    assert.equal(
+      world.canRide(corridor.treeTrunks[0].x, corridor.treeTrunks[0].z, 0.23),
+      false,
+      "Đống Đa sidewalk tree trunk blocks riding",
+    );
     for (const lmId of [
       "festival-hotel",
       "festival-cafe",

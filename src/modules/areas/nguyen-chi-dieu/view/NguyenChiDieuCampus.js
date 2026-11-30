@@ -763,7 +763,9 @@ export class NguyenChiDieuCampus {
     const plinthMat = mat("#8f887d", 0.86);
     const doorWoodMat = mat("#265934", 0.62);
     const louverMat = mat("#3b7c4d", 0.7);
-    const darkGlassMat = mat("#1d3629", 0.28, 0.15);
+    const darkGlassMat = mat("#2d5a68", 0.22, 0.25);
+    const warmInteriorMat = mat("#efe3b8", 0.78);
+    const brassMat = mat("#e3bf5b", 0.3, 0.78);
     const accentRedMat = mat("#a82c24", 0.68);
 
     const trimGeos = [];
@@ -771,6 +773,8 @@ export class NguyenChiDieuCampus {
     const greenGeos = [];
     const louverGeos = [];
     const glassGeos = [];
+    const interiorGeos = [];
+    const brassGeos = [];
     const plinthGeos = [];
 
     const pushBox = (arr, w, h, d, x, y, z) => {
@@ -798,8 +802,8 @@ export class NguyenChiDieuCampus {
       } else {
         pushBox(plinthGeos, totalW + 0.25, 0.16, 2.2, centerSide, 0.08, -(minFwd + 1.0));
       }
-      // Horizontal wall fascia band across front corridor interior
-      pushBox(trimGeos, totalW + 0.3, 0.2, 0.22, centerSide, fy + floorH - 0.1, -coreMinFwd);
+      // Horizontal wall fascia band across front corridor interior + soffit ceiling trim
+      pushBox(trimGeos, totalW + 0.3, 0.22, 0.26, centerSide, fy + floorH - 0.1, -coreMinFwd);
     }
     // Top roof cornice eave
     pushBox(trimGeos, totalW + 0.6, 0.34, maxFwd - minFwd + 0.55, centerSide, wallH - 0.08, -(minFwd + maxFwd) / 2);
@@ -811,13 +815,13 @@ export class NguyenChiDieuCampus {
     for (let i = 0; i <= bayCount; i++) {
       const sx = minSide + i * bayW;
       pushBox(trimGeos, 0.42, wallH, 0.42, sx, wallH / 2, -pillarFwd);
+      pushBox(plinthGeos, 0.5, 0.48, 0.5, sx, 0.24, -pillarFwd);
     }
     for (let floor = 1; floor < 3; floor++) {
       const fy = floor * floorH + 0.14;
       // Top rail + bottom concrete curb + balusters for each bay
       for (let i = 0; i < bayCount; i++) {
         const bayCx = minSide + (i + 0.5) * bayW;
-        // Leave central portico bay open slightly or framed cleanly
         pushBox(trimGeos, bayW - 0.4, 0.14, 0.18, bayCx, fy + 0.07, -pillarFwd);
         pushBox(trimGeos, bayW - 0.4, 0.1, 0.16, bayCx, fy + 0.96, -pillarFwd);
         for (let b = -5; b <= 5; b++) {
@@ -826,7 +830,7 @@ export class NguyenChiDieuCampus {
       }
     }
 
-    // Crisp recessed classroom doors and large shuttered windows across all 8 bays × 3 floors (24 bays)
+    // Crisp recessed classroom doors, brass handles, transom vents & 3-sash classroom windows across all 8 bays × 3 floors
     const wallFrontZ = -coreMinFwd + 0.05;
     for (let floor = 0; floor < 3; floor++) {
       const fy = floor * floorH;
@@ -837,35 +841,45 @@ export class NguyenChiDieuCampus {
         if (floor === 0 && isCenterLobby) {
           // Grand double main lobby entrance doors in central portico bays
           const doorX = bayCx;
-          pushBox(trimGeos, 1.95, 2.55, 0.14, doorX, fy + 1.32, wallFrontZ);
-          pushBox(greenGeos, 1.72, 2.38, 0.16, doorX, fy + 1.24, wallFrontZ + 0.02);
-          pushBox(darkGlassMat ? glassGeos : greenGeos, 0.65, 1.15, 0.18, doorX - 0.42, fy + 1.65, wallFrontZ + 0.04);
-          pushBox(glassGeos, 0.65, 1.15, 0.18, doorX + 0.42, fy + 1.65, wallFrontZ + 0.04);
-          pushBox(trimGeos, 0.06, 2.36, 0.19, doorX, fy + 1.24, wallFrontZ + 0.04);
-          // Tall adjacent sidelight window
+          pushBox(trimGeos, 2.02, 2.6, 0.16, doorX, fy + 1.34, wallFrontZ);
+          pushBox(greenGeos, 1.76, 2.4, 0.18, doorX, fy + 1.24, wallFrontZ + 0.02);
+          pushBox(interiorGeos, 1.48, 1.05, 0.04, doorX, fy + 1.72, wallFrontZ + 0.08);
+          pushBox(glassGeos, 0.66, 1.15, 0.18, doorX - 0.42, fy + 1.65, wallFrontZ + 0.05);
+          pushBox(glassGeos, 0.66, 1.15, 0.18, doorX + 0.42, fy + 1.65, wallFrontZ + 0.05);
+          pushBox(trimGeos, 0.07, 2.38, 0.2, doorX, fy + 1.24, wallFrontZ + 0.05);
+          pushBox(brassGeos, 0.05, 0.24, 0.08, doorX - 0.12, fy + 1.08, wallFrontZ + 0.15);
+          pushBox(brassGeos, 0.05, 0.24, 0.08, doorX + 0.12, fy + 1.08, wallFrontZ + 0.15);
+          // Tall adjacent lobby window
           const winX = bayCx + (i === 3 ? -1.65 : 1.65);
-          pushBox(trimGeos, 1.45, 1.68, 0.12, winX, fy + 1.62, wallFrontZ);
-          pushBox(glassGeos, 1.22, 1.45, 0.14, winX, fy + 1.62, wallFrontZ + 0.02);
-          pushBox(louverGeos, 0.07, 1.46, 0.16, winX, fy + 1.62, wallFrontZ + 0.04);
+          pushBox(trimGeos, 1.48, 1.74, 0.14, winX, fy + 1.62, wallFrontZ);
+          pushBox(interiorGeos, 1.22, 1.44, 0.04, winX, fy + 1.62, wallFrontZ + 0.06);
+          pushBox(glassGeos, 1.22, 1.44, 0.12, winX, fy + 1.62, wallFrontZ + 0.03);
+          pushBox(louverGeos, 0.07, 1.46, 0.16, winX, fy + 1.62, wallFrontZ + 0.05);
         } else {
-          // Standard classroom bay: 1 tall classroom door + 1 wide 3-pane shuttered window
+          // Standard classroom bay: 1 tall double-leaf classroom door + 1 wide 3-pane shuttered classroom window
           const doorLeftSide = i % 2 === 0;
           const doorX = bayCx + (doorLeftSide ? -1.42 : 1.42);
           const winX = bayCx + (doorLeftSide ? 0.92 : -0.92);
 
-          // Classroom door with upper transom & crisp white surround
-          pushBox(trimGeos, 1.38, 2.52, 0.12, doorX, fy + 1.3, wallFrontZ);
-          pushBox(greenGeos, 1.16, 2.35, 0.14, doorX, fy + 1.22, wallFrontZ + 0.02);
-          pushBox(glassGeos, 0.88, 0.82, 0.16, doorX, fy + 1.84, wallFrontZ + 0.04);
-          pushBox(louverGeos, 0.88, 0.95, 0.16, doorX, fy + 0.88, wallFrontZ + 0.04);
+          // Classroom door with upper glass transom, louvered ventilation & brass handle
+          pushBox(trimGeos, 1.42, 2.58, 0.14, doorX, fy + 1.32, wallFrontZ);
+          pushBox(greenGeos, 1.18, 2.38, 0.16, doorX, fy + 1.22, wallFrontZ + 0.02);
+          pushBox(interiorGeos, 0.88, 0.72, 0.04, doorX, fy + 1.9, wallFrontZ + 0.07);
+          pushBox(glassGeos, 0.88, 0.78, 0.15, doorX, fy + 1.88, wallFrontZ + 0.05);
+          pushBox(louverGeos, 0.88, 0.92, 0.16, doorX, fy + 0.86, wallFrontZ + 0.05);
+          pushBox(brassGeos, 0.05, 0.18, 0.07, doorX + (doorLeftSide ? 0.42 : -0.42), fy + 1.08, wallFrontZ + 0.14);
+          // Classroom door nameplate plaque above door
+          pushBox(brassGeos, 0.56, 0.18, 0.05, doorX, fy + 2.74, wallFrontZ + 0.04);
 
-          // Large 3-sash classroom window with sill & crisp mullions
-          pushBox(trimGeos, 2.38, 1.68, 0.14, winX, fy + 1.62, wallFrontZ);
-          pushBox(trimGeos, 2.5, 0.1, 0.22, winX, fy + 0.78, wallFrontZ + 0.05);
-          pushBox(glassGeos, 2.14, 1.44, 0.16, winX, fy + 1.62, wallFrontZ + 0.02);
-          pushBox(louverGeos, 0.06, 1.45, 0.18, winX - 0.36, fy + 1.62, wallFrontZ + 0.04);
-          pushBox(louverGeos, 0.06, 1.45, 0.18, winX + 0.36, fy + 1.62, wallFrontZ + 0.04);
-          pushBox(louverGeos, 2.15, 0.06, 0.18, winX, fy + 1.62, wallFrontZ + 0.04);
+          // Large 3-sash classroom window with deep projecting sill, warm interior classroom depth & crisp mullions
+          pushBox(trimGeos, 2.46, 1.74, 0.16, winX, fy + 1.62, wallFrontZ);
+          pushBox(trimGeos, 2.58, 0.12, 0.26, winX, fy + 0.76, wallFrontZ + 0.06);
+          pushBox(interiorGeos, 2.16, 1.44, 0.04, winX, fy + 1.62, wallFrontZ + 0.06);
+          pushBox(glassGeos, 2.16, 1.44, 0.13, winX, fy + 1.62, wallFrontZ + 0.04);
+          pushBox(louverGeos, 0.07, 1.46, 0.18, winX - 0.36, fy + 1.62, wallFrontZ + 0.06);
+          pushBox(louverGeos, 0.07, 1.46, 0.18, winX + 0.36, fy + 1.62, wallFrontZ + 0.06);
+          pushBox(louverGeos, 2.18, 0.07, 0.18, winX, fy + 1.62, wallFrontZ + 0.06);
+          pushBox(louverGeos, 2.18, 0.07, 0.18, winX, fy + 2.02, wallFrontZ + 0.06);
         }
       }
     }
@@ -890,6 +904,8 @@ export class NguyenChiDieuCampus {
       [greenGeos, doorWoodMat, true],
       [louverGeos, louverMat, false],
       [glassGeos, darkGlassMat, false],
+      [interiorGeos, warmInteriorMat, false],
+      [brassGeos, brassMat, false],
       [plinthGeos, plinthMat, true],
     ];
     for (const [geos, m, castShadow] of batches) {
@@ -1063,8 +1079,8 @@ export class NguyenChiDieuCampus {
       [-25.5, 8.0, 0.84],
       [18.5, 8.5, 0.82],
       [-26.5, 22.0, 0.78],
-      [20.2, 31.0, 0.76],
-      [-13.5, 56.0, 0.82],
+      [22.8, 28.0, 0.76],
+      [6.0, 51.0, 0.8],
       [19.5, 55.0, 0.8],
       [17.5, 76.0, 0.78],
       [-8.5, 89.0, 0.8],
@@ -1123,12 +1139,12 @@ export class NguyenChiDieuCampus {
       { side: 10.5, fwd: 54.0, members: ["boy", "girl", "boy"], radius: 0.85 },
     ].filter((c) => isWalkSafe(c.side, c.fwd));
 
-    // Middle-school student groups sitting around circular tree planters reading books, studying & relaxing
+    // Multiple middle-school friend groups seated around circular tree planters chatting, studying & relaxing
     const ringSpots = [
       {
         side: -6.5,
         fwd: 14.5,
-        ringRadius: 2.34,
+        ringRadius: 2.42,
         members: ["boy", "girl", "boy", "girl", "boy", "girl", "boy", "girl"],
         activities: [
           "seated-book",
@@ -1143,18 +1159,40 @@ export class NguyenChiDieuCampus {
         facing: "outward",
         angleStart: -Math.PI * 0.9,
         angleSpan: Math.PI * 1.8,
-        seatYOffset: 0.08,
+        seatYOffset: 0.045,
       },
       {
         side: 18.5,
         fwd: 8.5,
-        ringRadius: 1.08,
+        ringRadius: 1.1,
         members: ["girl", "boy", "girl", "boy"],
         activities: ["seated-book", "seated", "seated-book", "seated"],
         facing: "outward",
         angleStart: 0.2,
         angleSpan: Math.PI * 1.65,
-        seatYOffset: 0.04,
+        seatYOffset: -0.01,
+      },
+      {
+        side: -25.5,
+        fwd: 8.0,
+        ringRadius: 1.1,
+        members: ["boy", "girl", "boy", "girl"],
+        activities: ["seated", "seated-book", "seated-book", "seated"],
+        facing: "outward",
+        angleStart: -0.4,
+        angleSpan: Math.PI * 1.6,
+        seatYOffset: -0.01,
+      },
+      {
+        side: -26.5,
+        fwd: 22.0,
+        ringRadius: 1.1,
+        members: ["girl", "boy", "girl"],
+        activities: ["seated-book", "seated", "seated-book"],
+        facing: "outward",
+        angleStart: -0.8,
+        angleSpan: Math.PI * 1.35,
+        seatYOffset: -0.01,
       },
     ];
 

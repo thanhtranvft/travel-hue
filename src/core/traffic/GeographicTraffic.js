@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { TrafficSystem } from "./TrafficSystem.js";
 import { getMainRoads, getRoads } from "../shared/geography/activeGeography.js";
 import { wrapAngle } from "../vehicle/BicycleMotion.js";
-import { animateWalker, makeSocietyPerson } from "../world/People.js";
+import { animateWalker, makePerson, makeSocietyPerson } from "../world/People.js";
 import { roadWidth } from "../world/roadProfile.js";
 import {
   TRUONG_TIEN_ID,
@@ -323,10 +323,17 @@ export class GeographicTraffic extends TrafficSystem {
       });
     }
     const bridgeRoads = vehicleRoads.filter((r) => r.isBridgeRoute);
-    const dongDaCount = vehicleRoads.filter((r) => r.tags?.name === "Đống Đa").length;
+    const preferredRoads = vehicleRoads.filter((r) => r.tags.name === preferredMain);
+    const dongDaRoads = vehicleRoads.filter(
+      (r) => r.tags?.name === "Đống Đa" && r.tags?.oneway === "yes",
+    );
+    const dongDaCount = dongDaRoads.length;
+    let preferredAssignIdx = 0;
+    let fallbackAssignIdx = 0;
     let dongDaCarIdx = 0;
     let dongDaScooterIdx = 0;
     let dongDaPoliceIdx = 0;
+    let dongDaBikeAssignIdx = 0;
     let bicycleAssignIdx = 0;
 
     this.actors.forEach((actor, index) => {
@@ -341,26 +348,31 @@ export class GeographicTraffic extends TrafficSystem {
             ? footpaths
             : actor.type === "pedestrian"
               ? pedVehiclePool
-              : vehicleRoads,
-        road =
-          actor.patrolRoad ||
-          (actor.type === "bicycle" && dongDaCount > 0 && bicycleAssignIdx % 4 !== 3
-            ? vehicleRoads[bicycleAssignIdx % dongDaCount]
-            : actor.type !== "pedestrian" &&
-                bridgeRoads.length &&
-                index % 4 === 1
-              ? bridgeRoads[Math.floor(index / 4) % bridgeRoads.length]
-              : candidates[
-                  actor.type !== "pedestrian" && index % 2 === 0
-                    ? index %
-                      Math.max(
-                        1,
-                        candidates.filter((r) => r.tags.name === preferredMain)
-                          .length,
-                      )
-                    : index % candidates.length
-                ]),
-        points = road.points;
+              : vehicleRoads;
+      let road;
+      if (actor.patrolRoad) {
+        road = actor.patrolRoad;
+      } else if (
+        actor.type === "bicycle" &&
+        dongDaCount > 0 &&
+        bicycleAssignIdx % 5 !== 4
+      ) {
+        road = dongDaRoads[dongDaBikeAssignIdx % dongDaCount];
+        dongDaBikeAssignIdx++;
+      } else if (
+        actor.type !== "pedestrian" &&
+        bridgeRoads.length &&
+        index % 4 === 1
+      ) {
+        road = bridgeRoads[Math.floor(index / 4) % bridgeRoads.length];
+      } else if (actor.type !== "pedestrian" && preferredRoads.length && index % 2 === 0) {
+        road = preferredRoads[preferredAssignIdx % preferredRoads.length];
+        preferredAssignIdx++;
+      } else {
+        road = candidates[fallbackAssignIdx % candidates.length];
+        fallbackAssignIdx++;
+      }
+      const points = road.points;
       if (actor.type === "bicycle") bicycleAssignIdx++;
       actor.road = road;
       actor.track = new THREE.CurvePath();
@@ -415,12 +427,12 @@ export class GeographicTraffic extends TrafficSystem {
         if (!actor.isPolice) {
           actor.baseSpeed =
             laneIndex === 1
-              ? 5.3 + (index % 2) * 0.25
+              ? 5.4 + (index % 2) * 0.25
               : laneIndex === 2
-                ? 5.9 + (index % 2) * 0.25
+                ? 5.9 + (index % 2) * 0.2
                 : actor.type === "bicycle"
-                  ? 3.5
-                  : 4.6;
+                  ? 3.6
+                  : 4.5;
         }
       } else if (road.isBridgeRoute) {
         actor.lane =
@@ -517,7 +529,7 @@ export class GeographicTraffic extends TrafficSystem {
             other === actor ||
             other.type === "pedestrian" ||
             (other.track !== actor.track &&
-              Math.cos(other.heading - actor.heading) < 0.7)
+              Math.cos(other.heading - actor.heading) < 0.78)
           )
             continue;
           if (
@@ -537,25 +549,27 @@ export class GeographicTraffic extends TrafficSystem {
             );
           const desiredGap =
             actor.type === "truck"
-              ? 16
+              ? 18
               : actor.type === "car"
-                ? 14
-                : 10.5;
+                ? 15.5
+                : 11.5;
           const minGap =
             actor.type === "truck"
-              ? 7.5
+              ? 8.5
               : actor.type === "car"
-                ? 6.5
-                : 4.5;
-          if (gap > 0 && gap < desiredGap && lane < 1.35) {
+                ? 7.2
+                : 5.0;
+          if (gap > 0 && gap < desiredGap && lane < 1.3) {
             const headwayRatio = Math.max(
               0,
               (gap - minGap) / Math.max(1, desiredGap - minGap),
             );
             const targetSpeed =
               gap <= minGap
-                ? Math.min(other.speed, 0)
-                : other.speed * (0.78 + 0.22 * headwayRatio) +
+                ? other.speed > 0.25 && gap > minGap * 0.55
+                  ? other.speed * 0.84
+                  : 0
+                : other.speed * (0.8 + 0.2 * headwayRatio) +
                   (gap - minGap) * 0.35;
             speed = Math.min(speed, Math.max(0, targetSpeed));
           }

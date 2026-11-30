@@ -14,11 +14,11 @@ export const DONG_DA_LEFT_FACING_YAW = Math.atan2(DONG_DA_RIGHT.x, DONG_DA_RIGHT
 export const DONG_DA_RIGHT_FACING_YAW = DONG_DA_LEFT_FACING_YAW + Math.PI;
 
 // Narrowed raised center median (right ∈ [-7.35, -5.75], 1.6m wide) leaving:
-// 1) Pedestrian-only gate crossing opposite Trường THCS Nguyễn Chí Diểu (fwd ∈ [122.0, 129.0])
+// 1) Pedestrian-only gate crossing directly opposite Trường THCS Nguyễn Chí Diểu (fwd ≈ 122.54)
 // 2) Full vehicle + pedestrian opening opposite Trường THPT Cao Thắng / ĐHKH (fwd ∈ [188.5, 204.5])
 export const DONG_DA_MEDIAN_SEGMENTS = [
-  { id: "median-seg-1", minFwd: 31.5, maxFwd: 122.0 },
-  { id: "median-seg-2", minFwd: 129.0, maxFwd: 188.5 },
+  { id: "median-seg-1", minFwd: 31.5, maxFwd: 119.5 },
+  { id: "median-seg-2", minFwd: 127.5, maxFwd: 188.5 },
   { id: "median-seg-3", minFwd: 204.5, maxFwd: 281.0 },
   { id: "median-seg-4", minFwd: 304.0, maxFwd: 455.0 },
 ];
@@ -26,9 +26,9 @@ export const DONG_DA_MEDIAN_SEGMENTS = [
 export const DONG_DA_MEDIAN_OPENINGS = [
   {
     id: "opening-nguyen-chi-dieu",
-    centerFwd: 125.5,
-    minFwd: 122.0,
-    maxFwd: 129.0,
+    centerFwd: 123.5,
+    minFwd: 119.5,
+    maxFwd: 127.5,
     pedestrianOnly: true,
   },
   {
@@ -390,11 +390,13 @@ export class DongDaCorridor {
     this.signalControllers = [];
     this.blockingRects = [];
     this.wallSegments = [];
+    this.treeTrunks = [];
     this.universityCourtyardRects = [];
     this.parkingApronRect = null;
 
     this.buildNga4SignalsAndCrosswalks();
     this.buildWideMedian();
+    this.buildAvenueTrees();
     this.buildFestivalHotel();
     this.buildFestivalCafe();
     this.buildMienLuongShop();
@@ -568,7 +570,7 @@ export class DongDaCorridor {
 
         // Steel yellow-black pedestrian bollards at both edges of the median shortcut (blocks cars, lets player pass)
         for (const bx of [-(width / 2 - 0.14), width / 2 - 0.14]) {
-          for (const bz of [-padLen * 0.42, -1.25, 1.25, padLen * 0.42]) {
+          for (const bz of [-padLen * 0.42, -1.35, 1.35, padLen * 0.42]) {
             const post = new THREE.Mesh(
               new THREE.CylinderGeometry(0.11, 0.12, 0.88, 10),
               bollardDark,
@@ -583,6 +585,23 @@ export class DongDaCorridor {
             pedWalk.add(post, band);
           }
         }
+        // Pedestrian-only crossing sign mounted neatly at edge of the median shortcut
+        const signPost = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.045, 0.055, 2.35, 8),
+          mat("#5c646c", 0.4, 0.65),
+        );
+        signPost.position.set(0, 1.22, padLen * 0.42);
+        const signPlate = createSignMesh(
+          "LỐI ĐI BỘ QUA ĐƯỜNG",
+          "CẤM XE Ô TÔ · ĐƯỜNG TẮT CỔNG TRƯỜNG",
+          1.42,
+          0.42,
+          { bg: "#174b87", border: "#f5d472", titleColor: "#ffffff", subColor: "#ffe382" },
+        );
+        signPlate.position.set(0, 2.42, padLen * 0.42);
+        signPlate.rotation.y = Math.PI / 2;
+        pedWalk.add(signPost, signPlate);
+
         medianGroup.add(pedWalk);
       } else {
         const pad = new THREE.Mesh(
@@ -597,6 +616,57 @@ export class DongDaCorridor {
     }
 
     this.group.add(medianGroup);
+  }
+
+  buildAvenueTrees() {
+    const avenue = new THREE.Group();
+    avenue.name = "dong-da-sidewalk-trees";
+    const pitStoneMat = mat("#dcd6ca", 0.84);
+    const soilMat = mat("#3d6131", 0.92);
+    const pitGeo = new THREE.CylinderGeometry(0.86, 0.92, 0.14, 14);
+    const soilGeo = new THREE.CylinderGeometry(0.7, 0.7, 0.155, 12);
+
+    // Widened left sidewalk (right = -21.2) and widened right sidewalk (right = +8.8),
+    // safely clear of road asphalt ([-18.2..-8.0] & [-5.1..+5.1]), sidewalk walkers (-19.6 & +6.55),
+    // campus fences (-23.4 & +11.4), school gates (122.54, 126.0, 197.0), and Kiệt 36 alley (164..179).
+    const treeSpecs = [
+      // Left sidewalk along Hotel, Cafe, Nguyễn Chí Diểu & Cao Thắng
+      [42, -21.2, 1.05],
+      [60, -21.2, 1.02],
+      [90, -21.2, 1.08],
+      [106, -21.2, 1.04],
+      [138, -21.2, 1.06],
+      [156, -21.2, 1.05],
+      [174, -21.2, 1.02],
+      [212, -21.2, 1.08],
+      [222, -21.2, 1.04],
+      [248, -21.2, 1.06],
+      [266, -21.2, 1.02],
+      // Right sidewalk along Miến Lươn, Gahi Cafe & ĐH Khoa học Huế
+      [42, 8.8, 1.06],
+      [78, 8.8, 1.05],
+      [96, 8.8, 1.08],
+      [112, 8.8, 1.04],
+      [140, 8.8, 1.06],
+      [151, 8.8, 1.04],
+      [182, 8.8, 1.02],
+      [210, 8.8, 1.08],
+    ];
+
+    treeSpecs.forEach(([fwd, right, scale], idx) => {
+      const p = dongDaToWorld(fwd, right);
+      const pit = new THREE.Mesh(pitGeo, pitStoneMat);
+      pit.position.set(p.x, 0.22, p.z);
+      pit.receiveShadow = true;
+      const soil = new THREE.Mesh(soilGeo, soilMat);
+      soil.position.set(p.x, 0.222, p.z);
+      soil.receiveShadow = true;
+      avenue.add(pit, soil);
+      avenue.add(createShadeTree(p.x, 0.2, p.z, scale, idx + 11, true));
+      this.treeTrunks.push({ x: p.x, z: p.z, radius: 0.72 });
+    });
+
+    this.group.add(avenue);
   }
 
   buildFestivalHotel() {
@@ -1576,6 +1646,9 @@ export class DongDaCorridor {
   canRide(wx, wz, referenceY) {
     if (Number.isFinite(referenceY) && referenceY >= 1.8) return null;
     if (this.hitsMedian(wx, wz)) return false;
+    if (this.treeTrunks.some((t) => Math.hypot(wx - t.x, wz - t.z) < t.radius)) {
+      return false;
+    }
 
     const { fwd, right } = dongDaToLocal(wx, wz);
     for (const b of this.blockingRects) {
@@ -1617,6 +1690,9 @@ export class DongDaCorridor {
 
   blocksPedestrian(wx, wz) {
     if (this.hitsMedian(wx, wz)) return true;
+    if (this.treeTrunks.some((t) => Math.hypot(wx - t.x, wz - t.z) < t.radius + 0.25)) {
+      return true;
+    }
     const { fwd, right } = dongDaToLocal(wx, wz);
     return this.blockingRects.some(
       (b) =>
@@ -1645,9 +1721,11 @@ export class DongDaCorridor {
 
   blocksGrass(wx, wz) {
     const { fwd, right } = dongDaToLocal(wx, wz);
-    if (fwd >= 28 && fwd <= 458 && right >= DONG_DA_MEDIAN_MIN_RIGHT - 0.4 && right <= DONG_DA_MEDIAN_MAX_RIGHT + 0.4) {
+    if (fwd >= 28 && fwd <= 458 && right >= DONG_DA_MEDIAN_MIN_RIGHT - 0.6 && right <= DONG_DA_MEDIAN_MAX_RIGHT + 0.6) {
       return true;
     }
+    if (fwd >= 30 && fwd <= 275 && right >= -23.5 && right <= -18.0) return true;
+    if (fwd >= 30 && fwd <= 275 && right >= 5.0 && right <= 11.5) return true;
     if (fwd >= 28 && fwd <= 86 && right >= -56 && right <= -23.0) return true;
     if (fwd >= 20 && fwd <= 218 && right >= 10.2 && right <= 62.0) return true;
     if (fwd >= 218 && fwd <= 284 && right >= 7.0 && right <= 20.0) return true;
