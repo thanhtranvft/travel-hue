@@ -524,12 +524,17 @@ test("BiaQuocHoc carp/koi shoal, unobstructed dock signboard, riverward boat hea
       globalThis.addEventListener = origAddEvt;
     }
 
-    // Fishing minigame HUD stays docked off-center so it does not cover the seated fisher
+    // Bottom activity/notification HUD panels stay centered at the bottom across desktop & mobile
     const riverCss = fs.readFileSync(
       path.resolve("src/core/world/river-activities.css"),
       "utf8",
     );
-    assert.match(riverCss, /#fishing-minigame\s*\{[^}]*--panel-tx:\s*0%[^}]*left:\s*16px/);
+    const snackCss = fs.readFileSync(
+      path.resolve("src/core/world/snack-stalls.css"),
+      "utf8",
+    );
+    assert.match(riverCss, /#fishing-minigame\s*\{[^}]*--panel-tx:\s*-50%[^}]*left:\s*50%/);
+    assert.match(snackCss, /#snack-enjoy-panel\s*\{[^}]*left:\s*50%[^}]*transform:\s*translateX\(-50%\)/);
     assert.match(riverCss, /body\[data-river-activity="fishing"\]\s+\.touch-controls/);
   } finally {
     if (origDoc === undefined) delete globalThis.document;

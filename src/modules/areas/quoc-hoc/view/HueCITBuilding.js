@@ -11,6 +11,7 @@ import {
   insetRingClearOfRoads,
 } from "../../../../core/world/streetPlacement.js";
 import { makePerson } from "../../../../core/world/People.js";
+import { createVietnameseCar } from "../../../../core/traffic/VietnameseCars.js";
 
 function createCanvasTex(width, height, draw, repeatX = 1, repeatY = 1) {
   if (typeof document === "undefined") return null;
@@ -221,80 +222,6 @@ function createParkingZoneSignTexture(title, subtitle) {
     ctx.font = "600 24px sans-serif";
     ctx.fillText(subtitle, 134, 126);
   });
-}
-
-function createParkedCar(x, y, z, yaw, bodyColor, isSuv = false) {
-  const g = new THREE.Group();
-  g.position.set(x, y, z);
-  g.rotation.y = yaw;
-
-  const bodyH = isSuv ? 0.76 : 0.64;
-  const cabinH = isSuv ? 0.62 : 0.52;
-  const cabinLen = isSuv ? 2.5 : 2.0;
-  const cabinZ = isSuv ? -0.2 : -0.14;
-
-  const body = new THREE.Mesh(
-    new THREE.BoxGeometry(1.8, bodyH, 4.3),
-    new THREE.MeshStandardMaterial({
-      color: bodyColor,
-      roughness: 0.34,
-      metalness: 0.4,
-    }),
-  );
-  body.position.set(0, 0.3 + bodyH / 2, 0);
-  body.castShadow = body.receiveShadow = true;
-
-  const cabin = new THREE.Mesh(
-    new THREE.BoxGeometry(1.56, cabinH, cabinLen),
-    new THREE.MeshStandardMaterial({
-      color: bodyColor,
-      roughness: 0.36,
-      metalness: 0.36,
-    }),
-  );
-  cabin.position.set(0, 0.3 + bodyH + cabinH / 2 - 0.04, cabinZ);
-  cabin.castShadow = true;
-
-  const glass = new THREE.Mesh(
-    new THREE.BoxGeometry(1.6, cabinH * 0.75, cabinLen - 0.22),
-    new THREE.MeshStandardMaterial({
-      color: "#1b2833",
-      roughness: 0.14,
-      metalness: 0.55,
-    }),
-  );
-  glass.position.copy(cabin.position);
-
-  const frontBumper = box([1.76, 0.2, 0.14], "#23272c", [0, 0.34, 2.15]);
-  const rearBumper = box([1.76, 0.2, 0.14], "#23272c", [0, 0.34, -2.15]);
-  const headMat = mat("#fff6d4", 0.24);
-  const tailMat = mat("#c42828", 0.35, 0.2);
-
-  g.add(body, cabin, glass, frontBumper, rearBumper);
-  for (const sx of [-0.6, 0.6]) {
-    g.add(
-      new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.14, 0.08), headMat).translateX(sx).translateY(0.62).translateZ(2.16),
-      new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.14, 0.08), tailMat).translateX(sx).translateY(0.65).translateZ(-2.16),
-    );
-  }
-
-  const tireMat = mat("#1d2023", 0.88);
-  const rimMat = mat("#c8cdd2", 0.32, 0.75);
-  const tireGeo = new THREE.CylinderGeometry(0.32, 0.32, 0.22, 12);
-  tireGeo.rotateZ(Math.PI / 2);
-  const rimGeo = new THREE.CylinderGeometry(0.18, 0.18, 0.24, 10);
-  rimGeo.rotateZ(Math.PI / 2);
-
-  for (const wx of [-0.85, 0.85]) {
-    for (const wz of [-1.26, 1.3]) {
-      const tire = new THREE.Mesh(tireGeo, tireMat);
-      tire.position.set(wx, 0.32, wz);
-      const rim = new THREE.Mesh(rimGeo, rimMat);
-      rim.position.set(wx, 0.32, wz);
-      g.add(tire, rim);
-    }
-  }
-  return g;
 }
 
 function createParkedMotorbike(x, y, z, yaw, color) {
@@ -894,13 +821,20 @@ export class HueCITBuilding {
       carLot.add(line);
     }
 
-    const carColors = ["#edf1f5", "#35495e", "#b83a34", "#c9d0d6"];
-    for (let i = 0; i < 4; i++) {
+    const carSpecs = [
+      { model: "vf3", color: "#8cd2bc", index: 1 },
+      { model: "kia-seltos", color: "#f1f4f7", twoToneRoof: true, index: 2 },
+      { model: "toyota-vios", color: "#a8262a", index: 3 },
+      { model: "vf5-taxi", color: "#0fd4c6", index: 4 },
+    ];
+    for (let i = 0; i < carSpecs.length; i++) {
       const bz = -5.18 + i * carPitch;
       // Concrete wheel stop curb
       carLot.add(new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.12, 1.8), curbMat).translateX(2.95).translateY(0.08).translateZ(bz));
-      // Detailed parked car backed/nosed cleanly into bay
-      const car = createParkedCar(0.75, 0.02, bz, -Math.PI / 2, carColors[i], i % 2 === 0);
+      // Detailed Vietnamese parked car backed/nosed cleanly into bay
+      const car = createVietnameseCar(carSpecs[i]);
+      car.position.set(0.75, 0.02, bz);
+      car.rotation.y = -Math.PI / 2;
       carLot.add(car);
     }
 

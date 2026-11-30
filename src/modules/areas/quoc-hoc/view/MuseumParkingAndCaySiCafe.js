@@ -3,6 +3,7 @@ import { inside, nearestPoint } from "../../../../core/shared/geography/geometry
 import { box, mat } from "../../../../core/shared/architecture/shared.js";
 import { createManicuredLawnTexture } from "../../../../core/world/turfTextures.js";
 import { createSeatedBenchCouple } from "../../../../core/world/RiversideParkLife.js";
+import { createVietnameseCar } from "../../../../core/traffic/VietnameseCars.js";
 
 function createCanvasTex(width, height, draw, repeatX = 1, repeatY = 1) {
   if (typeof document === "undefined") return null;
@@ -185,87 +186,6 @@ function createGroundStencilTexture(text, bgColor = "#5b6066") {
     ctx.font = "bold 72px sans-serif";
     ctx.fillText(text, w / 2, h / 2);
   });
-}
-
-// Composite parked car (8 parts: chassis, lower body, cabin, glass, bumpers, headlights, taillights, 4 wheels + rims)
-function createParkedCar(x, y, z, yaw, bodyColor, isSuv = false) {
-  const g = new THREE.Group();
-  g.position.set(x, y, z);
-  g.rotation.y = yaw;
-
-  const bodyH = isSuv ? 0.78 : 0.66;
-  const cabinH = isSuv ? 0.64 : 0.54;
-  const cabinLen = isSuv ? 2.55 : 2.05;
-  const cabinZ = isSuv ? -0.22 : -0.15;
-
-  const body = new THREE.Mesh(
-    new THREE.BoxGeometry(1.82, bodyH, 4.35),
-    new THREE.MeshStandardMaterial({
-      color: bodyColor,
-      roughness: 0.34,
-      metalness: 0.42,
-    }),
-  );
-  body.position.set(0, 0.3 + bodyH / 2, 0);
-  body.castShadow = body.receiveShadow = true;
-
-  const cabin = new THREE.Mesh(
-    new THREE.BoxGeometry(1.58, cabinH, cabinLen),
-    new THREE.MeshStandardMaterial({
-      color: bodyColor,
-      roughness: 0.36,
-      metalness: 0.38,
-    }),
-  );
-  cabin.position.set(0, 0.3 + bodyH + cabinH / 2 - 0.04, cabinZ);
-  cabin.castShadow = true;
-
-  const glass = new THREE.Mesh(
-    new THREE.BoxGeometry(1.62, cabinH * 0.76, cabinLen - 0.22),
-    new THREE.MeshStandardMaterial({
-      color: "#1b2833",
-      roughness: 0.14,
-      metalness: 0.55,
-    }),
-  );
-  glass.position.copy(cabin.position);
-
-  const frontBumper = box([1.78, 0.2, 0.14], "#23272c", [0, 0.34, 2.18]);
-  const rearBumper = box([1.78, 0.2, 0.14], "#23272c", [0, 0.34, -2.18]);
-  const headMat = new THREE.MeshStandardMaterial({
-    color: "#fff7dc",
-    emissive: "#ffe49a",
-    emissiveIntensity: 0.28,
-    roughness: 0.2,
-  });
-  const tailMat = mat("#c42828", 0.35, 0.2);
-
-  g.add(body, cabin, glass, frontBumper, rearBumper);
-  for (const sx of [-0.62, 0.62]) {
-    const hl = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.14, 0.08), headMat);
-    hl.position.set(sx, 0.62, 2.19);
-    const tl = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.14, 0.08), tailMat);
-    tl.position.set(sx, 0.66, -2.19);
-    g.add(hl, tl);
-  }
-
-  const tireMat = mat("#1d2023", 0.88);
-  const rimMat = mat("#c8cdd2", 0.32, 0.75);
-  const tireGeo = new THREE.CylinderGeometry(0.33, 0.33, 0.22, 12);
-  tireGeo.rotateZ(Math.PI / 2);
-  const rimGeo = new THREE.CylinderGeometry(0.19, 0.19, 0.24, 10);
-  rimGeo.rotateZ(Math.PI / 2);
-
-  for (const wx of [-0.86, 0.86]) {
-    for (const wz of [-1.28, 1.32]) {
-      const tire = new THREE.Mesh(tireGeo, tireMat);
-      tire.position.set(wx, 0.33, wz);
-      const rim = new THREE.Mesh(rimGeo, rimMat);
-      rim.position.set(wx, 0.33, wz);
-      g.add(tire, rim);
-    }
-  }
-  return g;
 }
 
 // Composite parked motorbike / scooter (7 parts: main body, front apron, seat, handlebars + mirrors, headlight, 2 wheels)
@@ -887,13 +807,13 @@ export class MuseumParkingAndCaySiCafe {
       line.position.set(bx, 0.245, 14.3);
       g.add(line);
     }
-    // Concrete wheel-stop curbs & parked cars in 5 of the 7 car bays
+    // Concrete wheel-stop curbs & parked Vietnamese cars in 5 of the 7 car bays
     const carSpecs = [
-      { bay: 0, color: "#eceff2", suv: true, yaw: 0.04 },
-      { bay: 1, color: "#425263", suv: false, yaw: -0.03 },
-      { bay: 3, color: "#cfd5dc", suv: false, yaw: 0.02 },
-      { bay: 4, color: "#282e35", suv: true, yaw: -0.05 },
-      { bay: 6, color: "#a83333", suv: false, yaw: 0.03 },
+      { bay: 0, model: "kia-seltos", color: "#b82228", yaw: 0.04, index: 0 },
+      { bay: 1, model: "vf2", color: "#f5c524", yaw: -0.03, index: 1 },
+      { bay: 3, model: "vf5-taxi", color: "#0fd4c6", yaw: 0.02, index: 2 },
+      { bay: 4, model: "vf3", color: "#f2f4f6", yaw: -0.05, index: 3 },
+      { bay: 6, model: "toyota-vios", color: "#555a60", yaw: 0.03, index: 4 },
     ];
     for (let i = 0; i < carBayCount; i++) {
       const cx = carStartX + (i + 0.5) * carPitch;
@@ -904,7 +824,9 @@ export class MuseumParkingAndCaySiCafe {
     for (const spec of carSpecs) {
       const cx = carStartX + (spec.bay + 0.5) * carPitch;
       const cz = 14.5;
-      const car = createParkedCar(cx, 0.23, cz, spec.yaw, spec.color, spec.suv);
+      const car = createVietnameseCar(spec);
+      car.position.set(cx, 0.23, cz);
+      car.rotation.y = spec.yaw;
       g.add(car);
       this.obstacles.push({ type: "box", cx, cz, hw: 1.15, hd: 2.35 });
     }

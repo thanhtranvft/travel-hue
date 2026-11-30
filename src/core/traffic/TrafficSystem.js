@@ -3,44 +3,10 @@ import { box, mat } from "../shared/architecture/shared.js";
 import { makePerson, makeSocietyPerson, animateWalker } from "../world/People.js";
 import { CITY, BRIDGE } from "../world/cityLayout.js";
 import { sweptContact } from "./collision.js";
-import { loadSharedModel } from "../shared/resources/sceneResources.js";
+import { createVietnameseCar } from "./VietnameseCars.js";
 
-export function car(color) {
-  const g = new THREE.Group();
-  g.add(box([1.8, 0.65, 3.8], color, [0, 0.8, 0]));
-  const cabin = new THREE.Mesh(
-    new THREE.CapsuleGeometry(0.7, 1.1, 4, 12),
-    mat(color, 0.3, 0.3),
-  );
-  cabin.rotation.x = Math.PI / 2;
-  cabin.scale.set(1, 0.8, 0.8);
-  cabin.position.set(0, 1.16, -0.1);
-  g.add(cabin);
-  g.add(
-    box([1.45, 0.65, 1.55], "#506d78", [0, 1.27, -0.08]),
-    box([1.65, 0.08, 1.6], color, [0, 1.64, -0.1]),
-  );
-  for (const x of [-0.9, 0.9])
-    for (const z of [-1.15, 1.15]) {
-      const wheel = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.34, 0.34, 0.16, 16),
-        mat("#242a28"),
-      );
-      wheel.rotation.z = Math.PI / 2;
-      wheel.position.set(x, 0.42, z);
-      g.add(wheel);
-    }
-  for (const x of [-0.6, 0.6]) {
-    g.add(
-      box([0.38, 0.18, 0.06], "#fff0bf", [x, 0.87, 1.93]),
-      box([0.38, 0.18, 0.06], "#a73f32", [x, 0.87, -1.93]),
-    );
-  }
-  g.add(box([1.55, 0.12, 0.12], "#919b95", [0, 0.55, 1.97]));
-  g.traverse((o) => {
-    if (o.isMesh) o.castShadow = true;
-  });
-  return g;
+export function car(colorOrOptions, fallbackIndex = 0) {
+  return createVietnameseCar(colorOrOptions, fallbackIndex);
 }
 export function scooter(colorOrOptions = "#65878a") {
   const opts =
@@ -148,13 +114,14 @@ export class TrafficSystem {
     this.actors = [];
     this.time = 0;
     this.enabled = true;
+    let carIdx = 0;
     for (const side of [-1, 1])
       for (const direction of [-1, 1])
         for (let i = 0; i < 3; i++) {
           const type = i === 1 ? "scooter" : "car",
             mesh =
               type === "car"
-                ? car(["#d8d3bb", "#688b83", "#a75e4f"][i])
+                ? car({ index: carIdx++ })
                 : scooter("#8f6d4d");
           this.add(
             type,
@@ -172,7 +139,7 @@ export class TrafficSystem {
     for (const direction of [-1, 1])
       this.add(
         "car",
-        car("#a6b5af"),
+        car({ index: carIdx++ }),
         { x: BRIDGE.x - direction * 3.5, z: direction > 0 ? -40 : 40 },
         direction > 0 ? 0 : Math.PI,
         4.2,
@@ -287,34 +254,17 @@ export class TrafficSystem {
     return null;
   }
   async loadDetailedCars() {
-    const gltf = await loadSharedModel(
-      new URL("../../assets/models/waymo_gen6_v4.glb", import.meta.url).href,
-    );
     if (this.world?.disposed) return;
-    const bounds = new THREE.Box3().setFromObject(gltf.scene),
-      size = bounds.getSize(new THREE.Vector3()),
-      center = bounds.getCenter(new THREE.Vector3()),
-      scale = 4.2 / size.z;
     for (const actor of this.actors.filter((a) => a.type === "car")) {
-      for (const child of actor.mesh.children) child.visible = false;
-      const wrapper = new THREE.Group(),
-        model = gltf.scene.clone(true);
-      model.scale.setScalar(scale);
-      model.position.set(
-        -center.x * scale,
-        -bounds.min.y * scale,
-        -center.z * scale,
-      );
-      wrapper.add(model);
-      actor.cameraMeshes = [];
-      wrapper.traverse((o) => {
+      const meshes = [];
+      actor.mesh.traverse((o) => {
         if (o.isMesh) {
           o.castShadow = true;
           o.receiveShadow = true;
-          actor.cameraMeshes.push(o);
+          meshes.push(o);
         }
       });
-      actor.mesh.add(wrapper);
+      actor.cameraMeshes = meshes;
     }
   }
   cameraObstacles(position) {

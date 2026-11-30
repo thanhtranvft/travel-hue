@@ -190,16 +190,18 @@ export class GeographicTraffic extends TrafficSystem {
       { color: "#c26c48", variant: "xe-so", riderRole: "man", riderShirt: "#e4dec9", hasPassenger: false },
       { color: "#5e8378", variant: "tay-ga", riderRole: "woman", riderShirt: "#f0c869", hasPassenger: true, passengerRole: "boy" },
     ];
-    for (let i = 0; i < 12; i++) {
+    for (let i = 0; i < 15; i++) {
       this.add(
         "car",
-        car(["#b7c4c1", "#a26951", "#eee7d4"][i % 3]),
+        car({ index: i + 10 }),
         { x: 0, z: 0 },
         0,
         4.5 + (i % 3),
         "x",
         1,
       );
+    }
+    for (let i = 0; i < 12; i++) {
       this.add(
         "scooter",
         scooter(scooterSpecs[i % scooterSpecs.length]),

@@ -4,6 +4,7 @@ import { box, mat } from "../../../../core/shared/architecture/shared.js";
 import { createManicuredLawnMaterial } from "../../../../core/world/turfTextures.js";
 import { createSeatedCafePatron } from "../../quang-trung/view/QuangTrungCafes.js";
 import { CampusStudents } from "../../../../core/world/CampusStudents.js";
+import { createVietnameseCar } from "../../../../core/traffic/VietnameseCars.js";
 
 // Đống Đa reference coordinate system anchored at Ngã 4 Đống Đa × Lý Thường Kiệt
 export const DONG_DA_ORIGIN = { x: 1442.8, z: -396.3 };
@@ -236,92 +237,6 @@ function createArchFacadeTexture({
       }
     }
   });
-}
-
-function createParkedCar(bodyColor = "#e8ecef", style = "sedan") {
-  const car = new THREE.Group();
-  const isSuv = style === "suv";
-  const isHatch = style === "hatch";
-  const len = isHatch ? 3.7 : isSuv ? 4.35 : 4.45;
-  const width = isHatch ? 1.68 : 1.82;
-  const bodyH = isSuv ? 0.88 : 0.72;
-  const cabinH = isSuv ? 0.68 : 0.56;
-  const cabinLen = isHatch ? len * 0.64 : isSuv ? len * 0.6 : len * 0.52;
-
-  const paintMat = mat(bodyColor, 0.28, 0.45);
-  const darkTrim = mat("#23282d", 0.68, 0.2);
-  const glassMat = mat("#243949", 0.14, 0.72);
-  const rimMat = mat("#cfd6dc", 0.25, 0.8);
-  const tireMat = mat("#1d2024", 0.85, 0.05);
-
-  // Lower chassis + wheel well skirt
-  const lower = new THREE.Mesh(
-    new THREE.BoxGeometry(width, bodyH, len),
-    paintMat,
-  );
-  lower.position.y = 0.28 + bodyH / 2;
-  lower.castShadow = lower.receiveShadow = true;
-  car.add(lower);
-
-  // Front & rear black bumper strips
-  car.add(
-    box([width * 0.98, 0.18, 0.12], "#25292e", [0, 0.34, len / 2 + 0.02]),
-    box([width * 0.98, 0.18, 0.12], "#25292e", [0, 0.34, -len / 2 - 0.02]),
-  );
-
-  // Cabin greenhouse
-  const cabinZ = isHatch ? -0.22 : -0.18;
-  const cabin = new THREE.Mesh(
-    new THREE.BoxGeometry(width * 0.86, cabinH, cabinLen),
-    paintMat,
-  );
-  cabin.position.set(0, 0.28 + bodyH + cabinH / 2 - 0.03, cabinZ);
-  cabin.castShadow = true;
-  car.add(cabin);
-
-  // Windshield + rear + side windows
-  const glass = new THREE.Mesh(
-    new THREE.BoxGeometry(width * 0.88, cabinH * 0.74, cabinLen * 0.94),
-    glassMat,
-  );
-  glass.position.set(0, 0.28 + bodyH + cabinH * 0.45, cabinZ);
-  car.add(glass);
-
-  // Side mirrors
-  for (const sx of [-1, 1]) {
-    car.add(box([0.16, 0.1, 0.18], bodyColor, [sx * (width / 2 + 0.06), 0.28 + bodyH + 0.04, cabinZ + cabinLen * 0.25]));
-  }
-
-  // Headlights & taillights
-  for (const sx of [-width * 0.34, width * 0.34]) {
-    car.add(
-      box([0.3, 0.14, 0.05], "#fff5cf", [sx, 0.62, len / 2 + 0.02]),
-      box([0.32, 0.14, 0.05], "#c92b28", [sx, 0.64, -len / 2 - 0.02]),
-    );
-  }
-
-  // 4 grounded wheels with rims
-  const wheelZ = len * 0.31;
-  const wheelR = isSuv ? 0.34 : 0.3;
-  for (const wx of [-width * 0.46, width * 0.46]) {
-    for (const wz of [-wheelZ, wheelZ]) {
-      const tire = new THREE.Mesh(
-        new THREE.CylinderGeometry(wheelR, wheelR, 0.22, 14),
-        tireMat,
-      );
-      tire.rotation.z = Math.PI / 2;
-      tire.position.set(wx, wheelR, wz);
-      const rim = new THREE.Mesh(
-        new THREE.CylinderGeometry(wheelR * 0.58, wheelR * 0.58, 0.235, 10),
-        rimMat,
-      );
-      rim.rotation.z = Math.PI / 2;
-      rim.position.set(wx, wheelR, wz);
-      car.add(tire, rim);
-    }
-  }
-
-  return car;
 }
 
 function createShadeTree(x, y, z, scale = 1, seed = 1, withStakes = false) {
@@ -1561,17 +1476,17 @@ export class DongDaCorridor {
       this.addBlockingBox(worldFwd - 0.8, worldFwd + 0.8, 13.4, 15.1);
     });
 
-    // 6 Parked cars angled in the bays
+    // 6 Parked Vietnamese cars angled in the bays (diverse models & colors)
     const carConfigs = [
-      { lx: -22.5, color: "#4d5257", style: "suv" },
-      { lx: -13.8, color: "#be242c", style: "hatch" },
-      { lx: -5.2, color: "#f2f4f7", style: "sedan" },
-      { lx: 3.6, color: "#1d2228", style: "sedan" },
-      { lx: 12.4, color: "#eef1f5", style: "sedan" },
-      { lx: 21.2, color: "#aeb6be", style: "suv" },
+      { lx: -22.5, model: "kia-seltos", color: "#5c646d", twoToneRoof: true, index: 0 },
+      { lx: -13.8, model: "vf2", color: "#cf2a22", index: 1 },
+      { lx: -5.2, model: "vf3", color: "#f4c92d", index: 2 },
+      { lx: 3.6, model: "toyota-vios", color: "#1d2126", index: 3 },
+      { lx: 12.4, model: "vf5-taxi", color: "#0fd4c6", index: 4 },
+      { lx: 21.2, model: "kia-seltos", color: "#b82228", twoToneRoof: false, index: 5 },
     ];
     for (const cc of carConfigs) {
-      const car = createParkedCar(cc.color, cc.style);
+      const car = createVietnameseCar(cc);
       car.position.set(cc.lx, 0.08, 0.65);
       car.rotation.y = 0.56;
       bay.add(car);

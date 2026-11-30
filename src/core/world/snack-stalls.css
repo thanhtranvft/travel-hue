@@ -85,9 +85,10 @@
 }
 
 #snack-enjoy-panel {
-  left: 16px;
-  bottom: 16px;
-  width: min(372px, calc(100vw - 32px));
+  left: 50%;
+  bottom: clamp(16px, 3vh, 28px);
+  transform: translateX(-50%);
+  width: min(392px, calc(100vw - 24px));
   padding: 13px 15px;
   background: linear-gradient(160deg, rgba(31, 24, 19, 0.95), rgba(20, 32, 30, 0.94));
   border-color: rgba(248, 212, 140, 0.56);
@@ -144,9 +145,9 @@ body[data-snack-stall="active"] .ride-panel {
   }
 
   #snack-enjoy-panel {
-    left: max(12px, env(safe-area-inset-left));
-    transform: none;
+    left: 50%;
+    transform: translateX(-50%);
     bottom: max(10px, calc(env(safe-area-inset-bottom) + 6px));
-    width: min(336px, calc(100vw - 24px));
+    width: min(360px, calc(100vw - 24px));
   }
 }

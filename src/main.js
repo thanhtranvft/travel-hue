@@ -140,9 +140,6 @@ const prefetchRegionAssets = (regionId) => {
           void loadSharedModel(
             new URL("./assets/models/trees_v4.glb", import.meta.url).href,
           ).catch(() => {});
-          void loadSharedModel(
-            new URL("./assets/models/waymo_gen6_v4.glb", import.meta.url).href,
-          ).catch(() => {});
         })
         .catch(() => {});
     }

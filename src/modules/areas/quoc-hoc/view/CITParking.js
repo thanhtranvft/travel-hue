@@ -155,8 +155,8 @@ export class CITParking {
         center.z - property.gate.z,
       );
     for (const [i, p] of this.plan.slots.entries()) {
-      const mesh = car(["#eee8d7", "#789ca8", "#a96f59"][i % 3]);
-      mesh.position.set(p.x, 0.17, p.z);
+      const mesh = car({ index: i });
+      mesh.position.set(p.x, 0.08, p.z);
       mesh.rotation.y = heading;
       world.scene.add(mesh);
       this.cars.push(mesh);
@@ -200,7 +200,7 @@ export class CITParking {
       v = Math.max(0, Math.min(1, (distance - segment.start) / segment.length));
     this.cars[0].position.set(
       segment.a.x + (segment.b.x - segment.a.x) * v,
-      0.17,
+      0.08,
       segment.a.z + (segment.b.z - segment.a.z) * v,
     );
     this.cars[0].rotation.y =
