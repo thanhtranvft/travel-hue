@@ -238,26 +238,91 @@ test("Trường THCS Nguyễn Chí Diểu gate, white picket fence + HLC signboa
     const campus = new NguyenChiDieuCampus(world, site, gate.placement);
     assert.equal(
       campus.campusBuildingPolygons.length,
-      3,
-      "all 3 OSM buildings inside Nguyễn Chí Diểu campus are styled",
+      6,
+      "all 6 Nguyễn Chí Diểu campus buildings (3-story main, 2-story left, right staff parking, horizontally rotated computer lab, 2 rear 2-story wings) are styled",
+    );
+    const mainBldg = campus.group.getObjectByName("nguyen-chi-dieu-main-building");
+    const leftBldg = campus.group.getObjectByName("nguyen-chi-dieu-left-building");
+    const staffParking = campus.group.getObjectByName("nguyen-chi-dieu-staff-parking");
+    const computerLab = campus.group.getObjectByName("nguyen-chi-dieu-computer-lab");
+    const rearLeft = campus.group.getObjectByName("nguyen-chi-dieu-rear-left-building");
+    const rearRight = campus.group.getObjectByName("nguyen-chi-dieu-rear-right-building");
+    assert.ok(mainBldg, "detailed 3-story centerpiece main school building is built");
+    assert.ok(leftBldg, "2-story left wing classroom building is built");
+    assert.ok(staffParking, "right-side staff parking shed is built");
+    assert.ok(computerLab, "horizontally rotated Computer Practice Lab is built");
+    assert.ok(rearLeft && rearRight, "two rear 2-story classroom wings are built");
+    assert.ok(
+      drawnTexts.some((t) => t.includes("PHÒNG THỰC HÀNH MÁY TÍNH")),
+      "Computer Practice Lab signboard reads PHÒNG THỰC HÀNH MÁY TÍNH",
+    );
+    assert.equal(
+      drawnTexts.some((t) => t.includes("TẬP THỂ DỤC HỌC SINH")),
+      false,
+      "old PE hall signboard is replaced",
     );
     assert.ok(
-      campus.group.getObjectByName("nguyen-chi-dieu-main-building"),
-      "detailed 3-story centerpiece main school building is built",
+      Math.abs(computerLab.rotation.y - campus.facingGateYaw) < 0.01,
+      "Computer Practice Lab is rotated horizontally facing the front courtyard",
     );
+
+    const leftLocal = campus.toLocal(leftBldg.position.x, leftBldg.position.z);
+    const parkingLocal = campus.toLocal(staffParking.position.x, staffParking.position.z);
+    const labLocal = campus.toLocal(computerLab.position.x, computerLab.position.z);
+    assert.ok(leftLocal.side < -20, "2-story left wing sits on the left of the gate");
+    assert.ok(parkingLocal.side > 14, "staff parking sits on the right of the gate");
+    assert.ok(labLocal.side > 12 && labLocal.fwd > parkingLocal.fwd, "Computer Practice Lab sits behind staff parking");
+
+    const walkwayPos = campus.toWorld(7.25, 34);
     assert.ok(
-      campus.group.getObjectByName("nguyen-chi-dieu-giant-tree") &&
-        campus.group.getObjectByName("nguyen-chi-dieu-hero-planter"),
-      "giant heritage tree with circular stone planter ring is built",
+      campus.group.getObjectByName("nguyen-chi-dieu-rear-walkway"),
+      "paved rear walkway leads between the 3-story main building and Computer Practice Lab",
     );
+    assert.equal(
+      campus.canRide(walkwayPos.x, walkwayPos.z),
+      true,
+      "walkway between the two front buildings stays passable into the rear campus",
+    );
+
+    const rearYardPos = campus.toWorld(4, 132);
+    assert.equal(
+      campus.canRide(rearYardPos.x, rearYardPos.z),
+      true,
+      "expanded deep rear courtyard extends beyond 130m and remains open",
+    );
+
+    const leftTree = campus.group.getObjectByName("nguyen-chi-dieu-giant-tree-left");
+    const rightTree = campus.group.getObjectByName("nguyen-chi-dieu-giant-tree-right");
+    const rearTree = campus.group.getObjectByName("nguyen-chi-dieu-giant-tree-rear");
+    assert.ok(
+      leftTree &&
+        rightTree &&
+        rearTree &&
+        campus.group.getObjectByName("nguyen-chi-dieu-hero-planter-left") &&
+        campus.group.getObjectByName("nguyen-chi-dieu-hero-planter-right") &&
+        campus.group.getObjectByName("nguyen-chi-dieu-hero-planter-rear"),
+      "two large heritage trees flank the front courtyard and one large heritage tree anchors the wide rear courtyard",
+    );
+    const leftTreeLocal = campus.toLocal(leftTree.position.x, leftTree.position.z);
+    const rightTreeLocal = campus.toLocal(rightTree.position.x, rightTree.position.z);
+    assert.ok(leftTreeLocal.side < -14, "left giant tree sits on left side of front courtyard");
+    assert.ok(rightTreeLocal.side > 5, "right giant tree sits on right side of front courtyard");
+
+    const centerYardPos = campus.toWorld(-5, 14);
+    assert.equal(
+      campus.canRide(centerYardPos.x, centerYardPos.z),
+      true,
+      "center of the front schoolyard remains open and unobstructed",
+    );
+
     let secondaryPlanterCount = 0;
     campus.group.traverse((o) => {
       if (o.name?.startsWith("nguyen-chi-dieu-tree-planter-")) secondaryPlanterCount++;
     });
     assert.equal(
       secondaryPlanterCount,
-      8,
-      "all 8 smaller courtyard companion trees sit inside circular stone planters",
+      3,
+      "rear companion trees sit inside circular stone planters",
     );
     assert.ok(
       campus.group.getObjectByName("nguyen-chi-dieu-basketball-hoop"),
