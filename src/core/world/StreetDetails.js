@@ -118,24 +118,32 @@ export function addStreetDetails(world, features) {
       const surface = (d) =>
         world.roadHeight(road, i - 1) * (1 - d / len) +
         (world.roadHeight(road, i) * d) / len;
-      if (paintSurface)
+      if (paintSurface) {
+        const wRoad = roadWidth(road);
+        const isDongDa3Lane = road.tags?.name === "Đống Đa" && road.tags?.oneway === "yes";
+        const dividerOffsets = isDongDa3Lane ? [-wRoad / 6, wRoad / 6] : [0];
         for (let d = 1; d < len; d += 2) {
           const length = Math.min(2, len - d),
-            mid = d + length / 2,
-            p = roadsidePoint(a, b, mid, 0);
-          if (onOtherCarriageway(p, road, renderRoads, 1)) continue;
+            mid = d + length / 2;
           if (Math.floor((distance + d) / 3) % 2) {
-            const dash = new THREE.Mesh(
-              new THREE.PlaneGeometry(0.15, length),
-              material,
-            );
-            dash.rotation.set(-Math.PI / 2, 0, Math.atan2(dx, dz));
-            dash.position.set(p.x, surface(mid) + 0.035, p.z);
-            addPaint(dash);
-            markers++;
+            for (const divOff of dividerOffsets) {
+              const p =
+                divOff === 0
+                  ? roadsidePoint(a, b, mid, 0)
+                  : roadsidePoint(a, b, mid, Math.abs(divOff), Math.sign(divOff));
+              if (onOtherCarriageway(p, road, renderRoads, 1)) continue;
+              const dash = new THREE.Mesh(
+                new THREE.PlaneGeometry(0.14, length),
+                material,
+              );
+              dash.rotation.set(-Math.PI / 2, 0, Math.atan2(dx, dz));
+              dash.position.set(p.x, surface(mid) + 0.035, p.z);
+              addPaint(dash);
+              markers++;
+            }
           }
           for (const side of [-1, 1]) {
-            const e = roadsidePoint(a, b, mid, roadWidth(road) / 2 - 0.4, side);
+            const e = roadsidePoint(a, b, mid, wRoad / 2 - (isDongDa3Lane ? 0.28 : 0.4), side);
             if (onOtherCarriageway(e, road, renderRoads, 1)) continue;
             const edge = new THREE.Mesh(
               new THREE.PlaneGeometry(0.12, length),
@@ -146,6 +154,7 @@ export function addStreetDetails(world, features) {
             addPaint(edge);
           }
         }
+      }
       const blockedProp = (p) =>
         world.quocHocPark?.blocksTree(p.x, p.z) ||
         world.quocHocCampus?.blocksTree(p.x, p.z) ||
@@ -410,9 +419,13 @@ export function addStreetDetails(world, features) {
         dx = b.x - a.x,
         dz = b.z - a.z,
         len = Math.hypot(dx, dz);
-      for (let d = 6; d < len; d += 16)
+      for (let d = 6; d < len; d += road.tags?.name === "Đống Đa" ? 18 : 16)
         for (const side of [-1, 1]) {
-          const p = roadsidePoint(a, b, d, roadWidth(road) / 2 + 3, side);
+          const treeOffset =
+            road.tags?.name === "Đống Đa"
+              ? roadWidth(road) / 2 + 2.75
+              : roadWidth(road) / 2 + 3;
+          const p = roadsidePoint(a, b, d, treeOffset, side);
           if (
             world.isTreePositionSafe
               ? !world.isTreePositionSafe(p)

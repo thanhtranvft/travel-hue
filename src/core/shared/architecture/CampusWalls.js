@@ -877,7 +877,7 @@ export function createCampusWalls(site, gate, extraGates = [], roads = null) {
   const effectiveRoads =
     roads || getRoads().filter((r) => !SUPPRESSED_WALL_ROAD_IDS.has(r.id));
   const minClearance = ["nguyen-chi-dieu", "cao-thang"].includes(site.id)
-    ? 2.75
+    ? 5.2
     : 2.25;
   const insetRings = rings.map((ring) =>
     insetRingClearOfRoads(ring, effectiveRoads, minClearance),

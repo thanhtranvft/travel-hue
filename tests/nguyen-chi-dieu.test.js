@@ -19,7 +19,11 @@ import {
 import { NguyenChiDieuCampus } from "../src/modules/areas/nguyen-chi-dieu/view/NguyenChiDieuCampus.js";
 import { CaoThangCampus } from "../src/modules/areas/nguyen-chi-dieu/view/CaoThangCampus.js";
 import { VincomPlazaHue } from "../src/modules/areas/nguyen-chi-dieu/view/VincomPlazaHue.js";
-import { dongDaToWorld } from "../src/modules/areas/nguyen-chi-dieu/view/DongDaCorridor.js";
+import {
+  dongDaToWorld,
+  DONG_DA_MEDIAN_MIN_RIGHT,
+  DONG_DA_MEDIAN_MAX_RIGHT,
+} from "../src/modules/areas/nguyen-chi-dieu/view/DongDaCorridor.js";
 import { GeographicTraffic } from "../src/core/traffic/GeographicTraffic.js";
 import { GeographicWorld } from "../src/core/world/GeographicWorld.js";
 import { roadWidth, isFootway } from "../src/core/world/roadProfile.js";
@@ -29,6 +33,7 @@ import { CityAudio } from "../src/core/audio/CityAudio.js";
 function withMockDocument(fn) {
   const prev = globalThis.document;
   const noop = () => {};
+  const drawnTexts = [];
   const gradient = { addColorStop: noop };
   const ctx = {
     fillStyle: "",
@@ -47,7 +52,7 @@ function withMockDocument(fn) {
     stroke: noop,
     fill: noop,
     arc: noop,
-    fillText: noop,
+    fillText: (text) => drawnTexts.push(String(text)),
     save: noop,
     restore: noop,
     scale: noop,
@@ -61,7 +66,7 @@ function withMockDocument(fn) {
     createElement: () => ({ width: 256, height: 256, getContext: () => ctx }),
   };
   try {
-    return fn();
+    return fn(drawnTexts);
   } finally {
     globalThis.document = prev;
   }
@@ -112,17 +117,41 @@ test("Đống Đa / Nguyễn Chí Diểu area loads OSM graph, crossings, 10 onl
     traffic.actors.length > 0 && roadNames.has("Đống Đa"),
     "Đống Đa traffic spawns vehicles and pedestrians on Đống Đa / Hùng Vương / Lý Thường Kiệt",
   );
+
+  // Check strict 3-lane rules on Đống Đa one-way carriageways:
+  // Lane 1 (median side): cars & trucks only
+  // Lane 2 (middle): cars & scooters only
+  // Lane 3 (sidewalk side): scooters & bicycles only
+  const dongDaVehs = traffic.actors.filter(
+    (a) => a.type !== "pedestrian" && a.road?.tags?.name === "Đống Đa" && a.road?.tags?.oneway === "yes",
+  );
+  assert.ok(dongDaVehs.some((a) => a.type === "bicycle"), "bicycles spawn on Đống Đa");
+  for (const v of dongDaVehs) {
+    assert.ok([1, 2, 3].includes(v.laneIndex), "Đống Đa vehicle assigned to lane 1, 2, or 3");
+    if (v.laneIndex === 1) {
+      assert.ok(v.type === "car" || v.type === "truck", "lane 1 allows cars & trucks only");
+    } else if (v.laneIndex === 2) {
+      assert.ok(v.type === "car" || v.type === "scooter", "lane 2 allows cars & motorbikes only");
+    } else if (v.laneIndex === 3) {
+      assert.ok(v.type === "scooter" || v.type === "bicycle", "lane 3 allows motorbikes & bicycles only");
+    }
+  }
 });
 
 test("Trường THCS Nguyễn Chí Diểu gate, white picket fence + HLC signboard, 3 buildings, flag, and boy/girl students build cleanly", async () => {
   await loadGeography("nguyen-chi-dieu");
-  withMockDocument(() => {
+  withMockDocument((drawnTexts) => {
     const site = sites.find((s) => s.id === "nguyen-chi-dieu");
     assert.ok(site, "nguyen-chi-dieu site exists");
 
     const gate = createSchoolGate(site);
     assert.ok(gate, "Nguyễn Chí Diểu gate is built");
     assert.equal(gate.object.name, "nguyen-chi-dieu-gate");
+    assert.equal(
+      drawnTexts.some((t) => t.toUpperCase().includes("PHÒNG GIÁO DỤC")),
+      false,
+      "Nguyễn Chí Diểu gate sign omits PHÒNG GIÁO DỤC header",
+    );
 
     gate.object.position.set(gate.placement.x, 0.17, gate.placement.z);
     gate.object.rotation.y = gate.placement.heading;
@@ -177,6 +206,19 @@ test("Trường THCS Nguyễn Chí Diểu gate, white picket fence + HLC signboa
       "all 3 OSM buildings inside Nguyễn Chí Diểu campus are styled",
     );
     assert.ok(
+      campus.group.getObjectByName("nguyen-chi-dieu-main-building"),
+      "detailed 3-story centerpiece main school building is built",
+    );
+    assert.ok(
+      campus.group.getObjectByName("nguyen-chi-dieu-giant-tree") &&
+        campus.group.getObjectByName("nguyen-chi-dieu-hero-planter"),
+      "giant heritage tree with circular stone planter ring is built",
+    );
+    assert.ok(
+      campus.group.getObjectByName("nguyen-chi-dieu-basketball-hoop"),
+      "courtyard basketball hoop is built",
+    );
+    assert.ok(
       campus.group.getObjectByName("nguyen-chi-dieu-flagpole"),
       "flagpole is present",
     );
@@ -192,6 +234,19 @@ test("Trường THCS Nguyễn Chí Diểu gate, white picket fence + HLC signboa
     assert.ok(
       counts.boys > 0 && counts.girls > 0,
       "Nguyễn Chí Diểu campus has boy and girl students",
+    );
+    const sampleStudent = campus.students.students[0];
+    assert.equal(sampleStudent.rig.actor.userData.schoolLevel, "middle-school");
+    assert.equal(
+      sampleStudent.rig.actor.userData.uniform,
+      "sky-blue-shirt-blue-trousers-red-scarf",
+    );
+    assert.ok(sampleStudent.rig.actor.getObjectByName("sky-blue-shirt"));
+    assert.ok(sampleStudent.rig.actor.getObjectByName("waist-belt"));
+    assert.ok(sampleStudent.rig.actor.getObjectByName("red-scarf"));
+    assert.ok(
+      campus.students.students.some((s) => s.activity === "seated-book"),
+      "seated students read books around circular tree planters",
     );
 
     const entryPos = campus.toWorld(0, 8);
@@ -341,11 +396,11 @@ test("Trường Nguyễn Chí Diểu area has sidewalks on both sides, no trees 
     world.quality = { shadows: false, grassSamples: 200 };
     world.build();
 
-    // 1. Both sides of Đống Đa have clear pedestrian sidewalks (roadWidth=8 -> halfW=4.0m, fence=6.5m -> 2.5m sidewalk)
+    // 1. Both sides of Đống Đa have 3-lane carriageways (roadWidth=10.2) & wide pedestrian sidewalks (>= 5.2m)
     const dongDaWays = world.renderRoads.filter((r) => r.tags?.name === "Đống Đa");
     assert.ok(dongDaWays.length >= 2, "Đống Đa divided carriageways loaded");
     for (const r of dongDaWays) {
-      assert.equal(roadWidth(r), 8, "one-way Đống Đa lane uses 8m carriageway width");
+      assert.equal(roadWidth(r), 10.2, "one-way Đống Đa lane uses 10.2m 3-lane carriageway width");
     }
     const ncdGate = world.schoolGates.find((g) => g.id === "nguyen-chi-dieu");
     assert.ok(ncdGate, "Nguyễn Chí Diểu gate placement present");
@@ -353,8 +408,8 @@ test("Trường Nguyễn Chí Diểu area has sidewalks on both sides, no trees 
       ...dongDaWays.map((r) => nearestPoint(ncdGate, r.points).distance),
     );
     assert.ok(
-      gateDistToDongDa >= 6.0,
-      `Trường Nguyễn Chí Diểu fence/gate keeps >= 2m sidewalk clearance from 4m road edge (dist=${gateDistToDongDa.toFixed(2)})`,
+      gateDistToDongDa >= 9.5,
+      `Trường Nguyễn Chí Diểu fence/gate keeps >= 5m wide sidewalk clearance from 5.1m road edge (dist=${gateDistToDongDa.toFixed(2)})`,
     );
     const dongDaWalkers = world.pedestrianLife.people.filter(
       (p) => p.road?.tags?.name === "Đống Đa",
@@ -496,9 +551,14 @@ test("Đống Đa corridor has Ngã 4 Lý Thường Kiệt traffic signals, wide
     assert.notEqual(sig0Green, 0x10361e, "phase 0 green lit at t=1s");
     assert.notEqual(sig0Red, 0x3b1210, "phase 0 red lit at t=7s");
 
-    // 2. Left & right street frontages + landmarks
+    // 2. Narrow median + pedestrian-only gate crossing + left & right street frontages + landmarks
+    assert.ok(
+      DONG_DA_MEDIAN_MAX_RIGHT - DONG_DA_MEDIAN_MIN_RIGHT <= 1.7,
+      "center median narrowed to <= 1.7m",
+    );
     for (const objName of [
       "dong-da-wide-median",
+      "dong-da-pedestrian-crossing-ncd",
       "festival-hue-hotel",
       "festival-laporte-cafe",
       "quan-mien-luon-dong-da",
@@ -560,7 +620,7 @@ test("Đống Đa corridor has Ngã 4 Lý Thường Kiệt traffic signals, wide
       false,
       "ĐH Khoa học perimeter wall blocks riding outside gates",
     );
-    const parkedCar = dongDaToWorld(227.5, 7.8);
+    const parkedCar = dongDaToWorld(227.5, 10.8);
     assert.equal(
       world.canRide(parkedCar.x, parkedCar.z, 0.27),
       false,

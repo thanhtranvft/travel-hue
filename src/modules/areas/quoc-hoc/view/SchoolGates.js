@@ -351,7 +351,7 @@ export function schoolGatePlacement(site) {
     let gatePt = { ...precomputed.gate };
     if (precomputed.ring) {
       const dongDaRoads = getRoads().filter((r) => r.tags?.name === "Đống Đa");
-      const inset = insetRingClearOfRoads(precomputed.ring, dongDaRoads, 2.75);
+      const inset = insetRingClearOfRoads(precomputed.ring, dongDaRoads, 5.2);
       gatePt = nearestPoint(precomputed.gate, inset);
     }
     return {
@@ -543,12 +543,9 @@ function createNguyenChiDieuSignPanel(width = 6.35, height = 0.94) {
 
     c.textAlign = "center";
     c.textBaseline = "middle";
-    c.fillStyle = "#fff5d2";
-    c.font = "700 32px 'Be Vietnam Pro', Arial, sans-serif";
-    c.fillText("PHÒNG GIÁO DỤC VÀ ĐÀO TẠO THÀNH PHỐ HUẾ", w / 2, h * 0.28);
     c.fillStyle = "#ffe55e";
-    c.font = "bold 76px 'Be Vietnam Pro', Arial, sans-serif";
-    c.fillText("TRƯỜNG THCS NGUYỄN CHÍ DIỂU", w / 2, h * 0.66, w - 80);
+    c.font = "bold 88px 'Be Vietnam Pro', Arial, sans-serif";
+    c.fillText("TRƯỜNG THCS NGUYỄN CHÍ DIỂU", w / 2, h * 0.52, w - 80);
   });
   const panel = new THREE.Mesh(
     new THREE.PlaneGeometry(width, height),

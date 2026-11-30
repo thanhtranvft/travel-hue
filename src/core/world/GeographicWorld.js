@@ -548,7 +548,12 @@ export class GeographicWorld {
         sidewalks.push(
           ribbon(
             road.points,
-            width + (this.region?.id === "nguyen-chi-dieu" ? 5 : 4),
+            width +
+              (road.tags?.name === "Đống Đa"
+                ? 11
+                : this.region?.id === "nguyen-chi-dieu"
+                  ? 6
+                  : 4),
             0.16,
           ),
         );
@@ -642,6 +647,10 @@ export class GeographicWorld {
         continue;
       }
       if (CUSTOM_LANDMARK_BUILDING_IDS.has(feature.id)) {
+        if (this.region?.id === "nguyen-chi-dieu" && feature.id === 732304130) {
+          rendered++;
+          continue;
+        }
         this.buildingPolygons.push({
           points,
           minX: Math.min(...points.map((p) => p.x)),

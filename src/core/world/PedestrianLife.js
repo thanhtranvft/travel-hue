@@ -349,7 +349,9 @@ export class PedestrianLife {
                     ? roadWidth(road) / 2 + 1.2
                     : bridge
                       ? roadWidth(road) / 2 - 1.5
-                      : roadWidth(road) / 2 + 1.1,
+                      : road.tags?.name === "Đống Đa"
+                        ? roadWidth(road) / 2 + 1.45
+                        : roadWidth(road) / 2 + 1.1,
               start = roadsidePoint(a, b, d, offset, side),
               end = roadsidePoint(
                 a,

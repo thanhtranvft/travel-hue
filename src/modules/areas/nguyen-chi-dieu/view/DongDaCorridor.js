@@ -13,23 +13,35 @@ export const DONG_DA_ROAD_YAW = Math.atan2(DONG_DA_FWD.x, DONG_DA_FWD.z);
 export const DONG_DA_LEFT_FACING_YAW = Math.atan2(DONG_DA_RIGHT.x, DONG_DA_RIGHT.z);
 export const DONG_DA_RIGHT_FACING_YAW = DONG_DA_LEFT_FACING_YAW + Math.PI;
 
-// Raised median geometry spans (right ∈ [-8.85, -4.25]) leaving ONLY 2 mid-corridor crossings:
-// 1) Opposite Trường THCS Nguyễn Chí Diểu (fwd ∈ [117.5, 133.5])
-// 2) Opposite Trường THPT Cao Thắng / Cổng phụ sau ĐH Khoa học (fwd ∈ [188.5, 204.5])
+// Narrowed raised center median (right ∈ [-7.35, -5.75], 1.6m wide) leaving:
+// 1) Pedestrian-only gate crossing opposite Trường THCS Nguyễn Chí Diểu (fwd ∈ [122.0, 129.0])
+// 2) Full vehicle + pedestrian opening opposite Trường THPT Cao Thắng / ĐHKH (fwd ∈ [188.5, 204.5])
 export const DONG_DA_MEDIAN_SEGMENTS = [
-  { id: "median-seg-1", minFwd: 31.5, maxFwd: 117.5 },
-  { id: "median-seg-2", minFwd: 133.5, maxFwd: 188.5 },
+  { id: "median-seg-1", minFwd: 31.5, maxFwd: 122.0 },
+  { id: "median-seg-2", minFwd: 129.0, maxFwd: 188.5 },
   { id: "median-seg-3", minFwd: 204.5, maxFwd: 281.0 },
   { id: "median-seg-4", minFwd: 304.0, maxFwd: 455.0 },
 ];
 
 export const DONG_DA_MEDIAN_OPENINGS = [
-  { id: "opening-nguyen-chi-dieu", centerFwd: 125.5, minFwd: 117.5, maxFwd: 133.5 },
-  { id: "opening-dhkh-secondary", centerFwd: 196.5, minFwd: 188.5, maxFwd: 204.5 },
+  {
+    id: "opening-nguyen-chi-dieu",
+    centerFwd: 125.5,
+    minFwd: 122.0,
+    maxFwd: 129.0,
+    pedestrianOnly: true,
+  },
+  {
+    id: "opening-dhkh-secondary",
+    centerFwd: 196.5,
+    minFwd: 188.5,
+    maxFwd: 204.5,
+    pedestrianOnly: false,
+  },
 ];
 
-export const DONG_DA_MEDIAN_MIN_RIGHT = -8.85;
-export const DONG_DA_MEDIAN_MAX_RIGHT = -4.25;
+export const DONG_DA_MEDIAN_MIN_RIGHT = -7.35;
+export const DONG_DA_MEDIAN_MAX_RIGHT = -5.75;
 
 // OSM generic building IDs replaced by bespoke architectural landmarks on Đống Đa
 export const DONG_DA_CUSTOM_BUILDING_IDS = new Set([
@@ -356,14 +368,14 @@ function createStreetLamp(x, y, z) {
   const g = new THREE.Group();
   g.position.set(x, y, z);
   const poleMat = mat("#2e3a38", 0.45, 0.65);
-  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.11, 5.4, 8), poleMat);
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.095, 5.4, 8), poleMat);
   pole.position.y = 2.7;
   pole.castShadow = true;
   g.add(pole);
   for (const dir of [-1, 1]) {
     g.add(
-      box([0.08, 0.08, 1.15], "#2e3a38", [0, 5.25, dir * 0.55]),
-      box([0.24, 0.09, 0.48], "#fff4cf", [0, 5.18, dir * 1.05]),
+      box([0.07, 0.07, 0.72], "#2e3a38", [0, 5.25, dir * 0.34]),
+      box([0.22, 0.08, 0.42], "#fff4cf", [0, 5.18, dir * 0.64]),
     );
   }
   return g;
@@ -424,19 +436,21 @@ export class DongDaCorridor {
       }
     };
 
-    // Ngã 4 Đống Đa - Lý Thường Kiệt 4 arms
-    addCrosswalk(28.3, 0.0, 6.8, 0, 6);
-    addCrosswalk(28.5, -13.1, 6.8, 0, 6);
-    addCrosswalk(-22.0, -0.4, 6.8, 0, 6);
-    addCrosswalk(-22.1, -13.1, 6.8, 0, 6);
-    addCrosswalk(0.0, 8.2, 8.5, Math.PI / 2, 7);
-    addCrosswalk(11.5, -20.8, 8.5, Math.PI / 2, 7);
+    // Ngã 4 Đống Đa - Lý Thường Kiệt 4 arms (widened 10.2m carriageways)
+    addCrosswalk(28.3, 0.04, 8.6, 0, 7);
+    addCrosswalk(28.5, -13.12, 8.6, 0, 7);
+    addCrosswalk(-22.0, -0.4, 8.6, 0, 7);
+    addCrosswalk(-22.1, -13.12, 8.6, 0, 7);
+    addCrosswalk(0.0, 9.5, 8.5, Math.PI / 2, 7);
+    addCrosswalk(11.5, -22.2, 8.5, Math.PI / 2, 7);
 
-    // Mid-corridor median crossings (only 2 openings along Đống Đa!)
+    // Mid-corridor crossings: pedestrian-only crosswalk at NCD gate + vehicle/pedestrian opening at ĐHKH
     for (const op of DONG_DA_MEDIAN_OPENINGS) {
-      addCrosswalk(op.centerFwd, 0.0, 6.6, 0, 6);
-      addCrosswalk(op.centerFwd, -6.55, 4.2, 0, 4);
-      addCrosswalk(op.centerFwd, -13.1, 6.6, 0, 6);
+      addCrosswalk(op.centerFwd, 0.04, 8.4, 0, 7);
+      if (!op.pedestrianOnly) {
+        addCrosswalk(op.centerFwd, -6.55, 1.4, 0, 2);
+      }
+      addCrosswalk(op.centerFwd, -13.12, 8.4, 0, 7);
     }
 
     const stripesMesh = new THREE.Mesh(mergeGeometries(stripes), zebraMat);
@@ -444,13 +458,13 @@ export class DongDaCorridor {
     stripesMesh.receiveShadow = true;
     holder.add(stripesMesh);
 
-    // 4-corner animated traffic signal poles at Ngã 4 Đống Đa – Lý Thường Kiệt
-    const center = dongDaToWorld(3.0, -6.5);
+    // 4-corner animated traffic signal poles at Ngã 4 Đống Đa – Lý Thường Kiệt (on widened sidewalks)
+    const center = dongDaToWorld(3.0, -6.55);
     const signalSpecs = [
-      { id: "dd-ltk-sig-festival", fwd: 27.5, right: -18.5, phaseGroup: 0 },
-      { id: "dd-ltk-sig-mienluon", fwd: 19.5, right: 6.0, phaseGroup: 0 },
-      { id: "dd-ltk-sig-sw", fwd: -15.5, right: -18.8, phaseGroup: 1 },
-      { id: "dd-ltk-sig-nw", fwd: -18.5, right: 6.0, phaseGroup: 1 },
+      { id: "dd-ltk-sig-festival", fwd: 27.5, right: -20.2, phaseGroup: 0 },
+      { id: "dd-ltk-sig-mienluon", fwd: 19.5, right: 6.8, phaseGroup: 0 },
+      { id: "dd-ltk-sig-sw", fwd: -15.5, right: -20.2, phaseGroup: 1 },
+      { id: "dd-ltk-sig-nw", fwd: -18.5, right: 6.8, phaseGroup: 1 },
     ];
     for (const sp of signalSpecs) {
       const pos = dongDaToWorld(sp.fwd, sp.right);
@@ -474,7 +488,7 @@ export class DongDaCorridor {
     medianGroup.name = "dong-da-wide-median";
 
     const curbMat = mat("#d5cfc1", 0.8);
-    const lawnMat = createManicuredLawnMaterial(4, 18, { striped: true, rich: true });
+    const lawnMat = createManicuredLawnMaterial(2, 18, { striped: true, rich: true });
     const shrubMat = mat("#3d7533", 0.85);
     const flowerMat = mat("#d64b67", 0.72);
     const centerR = (DONG_DA_MEDIAN_MIN_RIGHT + DONG_DA_MEDIAN_MAX_RIGHT) / 2;
@@ -490,27 +504,30 @@ export class DongDaCorridor {
       segGroup.position.set(p.x, 0.16, p.z);
       segGroup.rotation.y = DONG_DA_ROAD_YAW;
 
-      // Raised concrete curb box + lush turf cap
+      // Narrowed raised concrete curb box + lush turf cap (1.6m wide)
       const curb = new THREE.Mesh(new THREE.BoxGeometry(width, 0.34, len), curbMat);
       curb.position.y = 0.17;
       curb.receiveShadow = curb.castShadow = true;
 
-      const turf = new THREE.Mesh(new THREE.BoxGeometry(width - 0.56, 0.38, len - 0.56), lawnMat);
+      const turf = new THREE.Mesh(
+        new THREE.BoxGeometry(Math.max(0.4, width - 0.36), 0.38, Math.max(0.4, len - 0.36)),
+        lawnMat,
+      );
       turf.position.y = 0.19;
       turf.receiveShadow = true;
       segGroup.add(curb, turf);
 
-      // Ornamental trimmed shrubs, flower clusters & streetlamps along median spine
+      // Trim ornamental shrubs, flowers & slim double-arm streetlamps inside narrow 1.6m spine
       const step = 11.5;
       for (let zOff = -len / 2 + 3.5; zOff <= len / 2 - 3.5; zOff += step) {
-        const bush = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.56, 3.2), shrubMat);
+        const bush = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.54, 3.0), shrubMat);
         bush.position.set(0, 0.62, zOff);
         bush.castShadow = true;
         segGroup.add(bush);
 
-        const bloom = new THREE.Mesh(new THREE.DodecahedronGeometry(0.42, 0), flowerMat);
-        bloom.position.set(0, 0.92, zOff + 2.4);
-        bloom.scale.set(1.2, 0.75, 1.2);
+        const bloom = new THREE.Mesh(new THREE.DodecahedronGeometry(0.28, 0), flowerMat);
+        bloom.position.set(0, 0.9, zOff + 2.3);
+        bloom.scale.set(1.1, 0.72, 1.1);
         segGroup.add(bloom);
       }
 
@@ -521,27 +538,72 @@ export class DongDaCorridor {
       medianGroup.add(segGroup);
     }
 
-    // Paved asphalt connector deck across the 2 legal median crossing openings
+    // Build median openings: pedestrian-only raised brick walkway + steel bollards outside Nguyễn Chí Diểu gate,
+    // and full vehicle-passable asphalt connector at ĐHKH Gate 2.
+    const bollardDark = mat("#22262b", 0.55, 0.4);
+    const bollardBand = mat("#f0c430", 0.4, 0.25);
     for (const op of DONG_DA_MEDIAN_OPENINGS) {
       const p = dongDaToWorld(op.centerFwd, centerR);
-      const pad = new THREE.Mesh(
-        new THREE.BoxGeometry(width + 0.8, 0.08, op.maxFwd - op.minFwd),
-        mat("#414749", 0.9),
-      );
-      pad.position.set(p.x, 0.19, p.z);
-      pad.rotation.y = DONG_DA_ROAD_YAW;
-      pad.receiveShadow = true;
-      medianGroup.add(pad);
+      if (op.pedestrianOnly) {
+        const pedWalk = new THREE.Group();
+        pedWalk.name = "dong-da-pedestrian-crossing-ncd";
+        pedWalk.position.set(p.x, 0.19, p.z);
+        pedWalk.rotation.y = DONG_DA_ROAD_YAW;
+
+        const padLen = op.maxFwd - op.minFwd;
+        // Raised textured stone-brick pedestrian pathway through the median (keeps vehicles out visually)
+        const basePad = new THREE.Mesh(
+          new THREE.BoxGeometry(width + 0.35, 0.1, padLen),
+          mat("#c8846c", 0.85),
+        );
+        basePad.receiveShadow = true;
+        pedWalk.add(basePad);
+
+        const stripeGeo = new THREE.BoxGeometry(width + 0.37, 0.02, 0.7);
+        for (let z = -padLen * 0.34; z <= padLen * 0.35; z += 1.45) {
+          const st = new THREE.Mesh(stripeGeo, mat("#f1ede2", 0.75));
+          st.position.set(0, 0.055, z);
+          pedWalk.add(st);
+        }
+
+        // Steel yellow-black pedestrian bollards at both edges of the median shortcut (blocks cars, lets player pass)
+        for (const bx of [-(width / 2 - 0.14), width / 2 - 0.14]) {
+          for (const bz of [-padLen * 0.42, -1.25, 1.25, padLen * 0.42]) {
+            const post = new THREE.Mesh(
+              new THREE.CylinderGeometry(0.11, 0.12, 0.88, 10),
+              bollardDark,
+            );
+            post.position.set(bx, 0.49, bz);
+            post.castShadow = true;
+            const band = new THREE.Mesh(
+              new THREE.CylinderGeometry(0.116, 0.116, 0.18, 10),
+              bollardBand,
+            );
+            band.position.set(bx, 0.76, bz);
+            pedWalk.add(post, band);
+          }
+        }
+        medianGroup.add(pedWalk);
+      } else {
+        const pad = new THREE.Mesh(
+          new THREE.BoxGeometry(width + 0.6, 0.08, op.maxFwd - op.minFwd),
+          mat("#414749", 0.9),
+        );
+        pad.position.set(p.x, 0.19, p.z);
+        pad.rotation.y = DONG_DA_ROAD_YAW;
+        pad.receiveShadow = true;
+        medianGroup.add(pad);
+      }
     }
 
     this.group.add(medianGroup);
   }
 
   buildFestivalHotel() {
-    // Left side immediately at Ngã 4 Lý Thường Kiệt: fwd 32.5..62.5, right -51.5..-21.5
+    // Left side at Ngã 4 Lý Thường Kiệt, set back cleanly for wide sidewalk: fwd 32.5..62.5, right -54.25..-23.75
     const hotel = new THREE.Group();
     hotel.name = "festival-hue-hotel";
-    const center = dongDaToWorld(47.5, -36.5);
+    const center = dongDaToWorld(47.5, -39.0);
     hotel.position.set(center.x, 0.23, center.z);
     hotel.rotation.y = DONG_DA_LEFT_FACING_YAW;
     // Note: in this frame (+Y up, rotation.y = DONG_DA_LEFT_FACING_YAW):
@@ -678,12 +740,12 @@ export class DongDaCorridor {
     hotel.add(roofSign);
 
     this.group.add(hotel);
-    this.addBlockingBox(32.5, 62.5, -51.5, -21.5);
+    this.addBlockingBox(32.5, 62.5, -54.25, -23.75);
 
     this.world.landmarks?.set("festival-hotel", {
       id: "festival-hotel",
       title: "Khách sạn Festival Huế",
-      position: dongDaToWorld(44.0, -23.0),
+      position: dongDaToWorld(44.0, -23.2),
       radius: 42,
       description:
         "Khách sạn Festival Huế 3 sao ngay góc Ngã 4 Đống Đa – Lý Thường Kiệt với mái đón vòm cột trắng và bảng hiệu xanh trên tầng thượng.",
@@ -691,19 +753,19 @@ export class DongDaCorridor {
   }
 
   buildFestivalCafe() {
-    // Immediately after Khách sạn Festival: fwd 63.5..83.5, right -36.5..-20.0
+    // Immediately after Khách sạn Festival, set back cleanly for wide sidewalk: fwd 63.5..83.5, right -39.6..-23.4
     const cafe = new THREE.Group();
     cafe.name = "festival-laporte-cafe";
-    const center = dongDaToWorld(73.5, -28.0);
+    const center = dongDaToWorld(73.5, -31.5);
     cafe.position.set(center.x, 0.23, center.z);
     cafe.rotation.y = DONG_DA_LEFT_FACING_YAW;
 
-    // Terracotta-brick tiled patio extending toward Đống Đa (clear of -17.1 road edge)
+    // Terracotta-brick tiled patio extending toward Đống Đa (clear of -18.22 road edge)
     const patio = new THREE.Mesh(
-      new THREE.BoxGeometry(19.6, 0.08, 15.8),
+      new THREE.BoxGeometry(19.6, 0.08, 16.2),
       mat("#b76d5d", 0.85),
     );
-    patio.position.set(0, 0.04, 0.4);
+    patio.position.set(0, 0.04, 0.0);
     patio.receiveShadow = true;
     cafe.add(patio);
 
@@ -786,7 +848,7 @@ export class DongDaCorridor {
       cafe.add(tbl);
 
       const tblFwd = 73.5 + tx;
-      const tblRight = -28.0 + tz;
+      const tblRight = -31.5 + tz;
       this.addBlockingBox(tblFwd - 0.34, tblFwd + 0.92, tblRight - 0.34, tblRight + 0.34);
 
       const tblWorld = dongDaToWorld(tblFwd, tblRight);
@@ -816,17 +878,17 @@ export class DongDaCorridor {
 
     this.group.add(cafe);
     // Block main Cafe Festival building behind its sidewalk table apron
-    this.addBlockingBox(63.5, 83.5, -36.5, -25.8);
+    this.addBlockingBox(63.5, 83.5, -40.5, -29.2);
 
     this.world.venues?.push({
       id: "festival-cafe",
       title: "Cafe Festival · La Porte",
-      ...dongDaToWorld(73.5, -23.0),
+      ...dongDaToWorld(73.5, -24.5),
     });
     this.world.landmarks?.set("festival-cafe", {
       id: "festival-cafe",
       title: "Cafe Festival · La Porte",
-      position: dongDaToWorld(73.5, -23.0),
+      position: dongDaToWorld(73.5, -24.5),
       radius: 30,
       description:
         "Quán La Porte Cafe & Milktea nằm ngay giữa Khách sạn Festival và Trường THCS Nguyễn Chí Diểu với giàn cờ đỏ rợp bóng và bàn cà phê vỉa hè.",
@@ -834,10 +896,10 @@ export class DongDaCorridor {
   }
 
   buildMienLuongShop() {
-    // Right side at Ngã 4 Lý Thường Kiệt corner: fwd 22.0..44.5, right +9.2..+22.5
+    // Right side at Ngã 4 Lý Thường Kiệt corner, set back for wide sidewalk: fwd 22.0..44.5, right +10.7..+23.7
     const shop = new THREE.Group();
     shop.name = "quan-mien-luon-dong-da";
-    const center = dongDaToWorld(33.25, 15.8);
+    const center = dongDaToWorld(33.25, 17.2);
     shop.position.set(center.x, 0.23, center.z);
     shop.rotation.y = DONG_DA_RIGHT_FACING_YAW;
 
@@ -926,17 +988,17 @@ export class DongDaCorridor {
     }
 
     this.group.add(shop);
-    this.addBlockingBox(22.0, 44.5, 9.2, 22.5);
+    this.addBlockingBox(22.0, 44.5, 10.7, 23.7);
 
     this.world.venues?.push({
       id: "mien-luon-dong-da",
       title: "Quán Miến Lươn Đống Đa",
-      ...dongDaToWorld(33.25, 11.5),
+      ...dongDaToWorld(33.25, 12.2),
     });
     this.world.landmarks?.set("mien-luon-dong-da", {
       id: "mien-luon-dong-da",
       title: "Quán Miến Lươn Đống Đa",
-      position: dongDaToWorld(33.25, 11.5),
+      position: dongDaToWorld(33.25, 12.2),
       radius: 30,
       description:
         "Quán Miến Lươn đặc sản xứ Huế nằm ngay góc bên phải Ngã 4 Đống Đa – Lý Thường Kiệt.",
@@ -944,10 +1006,10 @@ export class DongDaCorridor {
   }
 
   buildGahiCafe() {
-    // Right side next to Quán Miến Lươn: fwd 45.5..75.5, right +9.2..+22.8
+    // Right side next to Quán Miến Lươn, set back for wide sidewalk: fwd 45.5..75.5, right +10.7..+24.1
     const gahi = new THREE.Group();
     gahi.name = "gahi-cafe-36-dong-da";
-    const center = dongDaToWorld(60.5, 16.0);
+    const center = dongDaToWorld(60.5, 17.4);
     gahi.position.set(center.x, 0.23, center.z);
     gahi.rotation.y = DONG_DA_RIGHT_FACING_YAW;
 
@@ -1078,7 +1140,7 @@ export class DongDaCorridor {
       gahi.add(tbl);
 
       const tblFwd = 60.5 - tx;
-      const tblRight = 16.0 - tz;
+      const tblRight = 17.4 - tz;
       this.addBlockingBox(tblFwd - 0.92, tblFwd + 0.34, tblRight - 0.34, tblRight + 0.34);
 
       const tblWorld = dongDaToWorld(tblFwd, tblRight);
@@ -1098,17 +1160,17 @@ export class DongDaCorridor {
 
     this.group.add(gahi);
     // Block main Gahi Cafe building behind its sidewalk patio apron
-    this.addBlockingBox(45.5, 75.5, 12.6, 22.8);
+    this.addBlockingBox(45.5, 75.5, 13.9, 24.1);
 
     this.world.venues?.push({
       id: "gahi-cafe",
       title: "Gahi Cafe · 36 Đống Đa",
-      ...dongDaToWorld(60.5, 11.5),
+      ...dongDaToWorld(60.5, 12.2),
     });
     this.world.landmarks?.set("gahi-cafe", {
       id: "gahi-cafe",
       title: "Gahi Cafe (36 Đống Đa)",
-      position: dongDaToWorld(60.5, 11.5),
+      position: dongDaToWorld(60.5, 12.2),
       radius: 32,
       description:
         "Quán Gahi Cafe 36 Đống Đa với không gian 2 tầng gỗ ấm cúng, ban công tầng trên nhìn xuống đường Đống Đa và quầy Trường Trinh kế bên.",
@@ -1350,17 +1412,17 @@ export class DongDaCorridor {
   }
 
   buildParkingBay40DongDa() {
-    // Immediately following ĐH Khoa học along right side: fwd 220..280, right +4.4..+12.5
+    // Immediately following ĐH Khoa học along right side, set back cleanly outside widened 5.14m road edge: fwd 220..280, right +7.4..+15.2
     const bay = new THREE.Group();
     bay.name = "dong-da-40-parking-bay";
-    const center = dongDaToWorld(250.0, 8.3);
+    const center = dongDaToWorld(250.0, 11.3);
     bay.position.set(center.x, 0.23, center.z);
     bay.rotation.y = DONG_DA_RIGHT_FACING_YAW;
-    // Frame note: +X_local -> +FWD, +Z_local -> -RIGHT (toward Đống Đa road at z = +4.1), -Z_local -> +RIGHT (toward fence at z = -3.9)
+    // Frame note: +X_local -> +FWD, +Z_local -> -RIGHT (toward sidewalk at right=+7.4), -Z_local -> +RIGHT (toward fence at right=+15.1)
 
-    this.parkingApronRect = { minFwd: 220.0, maxFwd: 280.0, minRight: 4.4, maxRight: 12.2 };
+    this.parkingApronRect = { minFwd: 220.0, maxFwd: 280.0, minRight: 7.4, maxRight: 15.2 };
 
-    // Concrete roadside parking apron flush with Đống Đa right edge
+    // Concrete roadside parking apron set back behind clear pedestrian sidewalk edge
     const apron = new THREE.Mesh(
       new THREE.BoxGeometry(60.0, 0.08, 7.8),
       mat("#9ea09d", 0.88),
@@ -1369,7 +1431,7 @@ export class DongDaCorridor {
     apron.receiveShadow = true;
     bay.add(apron);
 
-    // Dashed white edge line along Đống Đa asphalt border (z_local = +3.75) + angled stall paint lines
+    // Dashed white edge line + angled stall paint lines
     const lineMat = new THREE.MeshStandardMaterial({
       color: "#f4f2ec",
       roughness: 0.72,
@@ -1382,7 +1444,6 @@ export class DongDaCorridor {
       dash.position.set(lx, 0.09, 3.75);
       bay.add(dash);
     }
-    const carCentersFwd = [-22.5, -13.8, -5.2, 3.6, 12.4, 21.2];
     for (let sx = -26.8; sx <= 26.8; sx += 8.8) {
       const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.02, 5.4), lineMat);
       stripe.position.set(sx, 0.09, 0.8);
@@ -1390,11 +1451,11 @@ export class DongDaCorridor {
       bay.add(stripe);
     }
 
-    // Tall green-roofed campus/lot fence behind the parking bay (z_local = -3.85 -> right = +12.15)
+    // Tall green-roofed campus/lot fence behind the parking bay (z_local = -3.85 -> right = +15.15)
     bay.add(
       box([60.0, 0.72, 0.36], "#8c867b", [0, 0.4, -3.85]),
       box([60.0, 1.55, 0.12], "#253139", [0, 1.54, -3.85]),
-      box([60.4, 0.18, 2.2], "#3c6942", [0, 2.52, -4.3]), // signature corrugated green awning roof behind fence
+      box([60.4, 0.18, 2.2], "#3c6942", [0, 2.52, -4.3]),
     );
     for (let px = -29.0; px <= 29.0; px += 6.44) {
       bay.add(
@@ -1403,7 +1464,7 @@ export class DongDaCorridor {
       );
     }
 
-    // 3 Roadside fence banners matching b_i____xe_d_c____ng_40___ng__a_de034322.jpg
+    // 3 Roadside fence banners
     const bannerSpecs = [
       [-16.1, "BÃI ĐỖ XE 40 ĐỐNG ĐA", "GIỮ XE Ô TÔ · XE MÁY", "#184f8c"],
       [0.0, "ĐẠI HỌC KHOA HỌC HUẾ", "TUYẾN ĐỖ XE VĂN MINH", "#eff3f6"],
@@ -1425,10 +1486,10 @@ export class DongDaCorridor {
     [-25.5, -9.2, 8.2, 24.8].forEach((tx, idx) => {
       bay.add(createShadeTree(tx, 0.08, -2.9, 1.28, idx + 7, true));
       const worldFwd = 250 + tx;
-      this.addBlockingBox(worldFwd - 0.8, worldFwd + 0.8, 10.4, 12.1);
+      this.addBlockingBox(worldFwd - 0.8, worldFwd + 0.8, 13.4, 15.1);
     });
 
-    // 6 Parked cars angled in the bays matching the photo colors (grey SUV, red hatchback, white sedan, black sedan, white sedan, silver SUV)
+    // 6 Parked cars angled in the bays
     const carConfigs = [
       { lx: -22.5, color: "#4d5257", style: "suv" },
       { lx: -13.8, color: "#be242c", style: "hatch" },
@@ -1443,14 +1504,14 @@ export class DongDaCorridor {
       car.rotation.y = 0.56;
       bay.add(car);
       const worldFwd = 250 + cc.lx;
-      // Car hull collision (right ∈ [5.4, 10.2])
-      this.addBlockingBox(worldFwd - 2.3, worldFwd + 2.3, 5.4, 10.2);
+      // Car hull collision (right ∈ [8.4, 13.2])
+      this.addBlockingBox(worldFwd - 2.3, worldFwd + 2.3, 8.4, 13.2);
     }
 
     // Fence line collision
     this.wallSegments.push({
-      a: dongDaToWorld(220.0, 12.1),
-      b: dongDaToWorld(280.0, 12.1),
+      a: dongDaToWorld(220.0, 15.1),
+      b: dongDaToWorld(280.0, 15.1),
     });
 
     this.group.add(bay);
@@ -1458,7 +1519,7 @@ export class DongDaCorridor {
     this.world.landmarks?.set("dong-da-40-parking", {
       id: "dong-da-40-parking",
       title: "Bãi đỗ xe dọc đường (40 Đống Đa)",
-      position: dongDaToWorld(250.0, 8.0),
+      position: dongDaToWorld(250.0, 9.5),
       radius: 42,
       description:
         "Bãi đỗ xe ô tô dọc vỉa hè 40 Đống Đa với vạch đỗ xe chéo, hàng rào mái xanh và bóng cây mát rợp.",
@@ -1488,7 +1549,7 @@ export class DongDaCorridor {
     if (Number.isFinite(referenceY) && referenceY >= 1.8) return null;
     const { fwd, right } = dongDaToLocal(wx, wz);
     if (this.hitsMedian(wx, wz)) return 0.38;
-    if (this.onMedianOpening(fwd, right)) return 0.23;
+    if (this.onMedianOpening(fwd, right)) return 0.24;
     for (const r of this.universityCourtyardRects) {
       if (fwd >= r.minFwd && fwd <= r.maxFwd && right >= r.minRight && right <= r.maxRight) {
         return 0.26;
@@ -1504,8 +1565,8 @@ export class DongDaCorridor {
       return 0.27;
     }
     if (
-      (fwd >= 63.5 && fwd <= 83.5 && right > -25.8 && right <= -20.0) ||
-      (fwd >= 45.5 && fwd <= 75.5 && right >= 9.2 && right < 12.6)
+      (fwd >= 63.5 && fwd <= 83.5 && right > -29.2 && right <= -23.4) ||
+      (fwd >= 45.5 && fwd <= 75.5 && right >= 10.7 && right < 13.9)
     ) {
       return 0.31;
     }
@@ -1546,8 +1607,8 @@ export class DongDaCorridor {
       }
     }
     if (
-      (fwd >= 63.5 && fwd <= 83.5 && right > -25.8 && right <= -20.0) ||
-      (fwd >= 45.5 && fwd <= 75.5 && right >= 9.2 && right < 12.6)
+      (fwd >= 63.5 && fwd <= 83.5 && right > -29.2 && right <= -23.4) ||
+      (fwd >= 45.5 && fwd <= 75.5 && right >= 10.7 && right < 13.9)
     ) {
       return true;
     }
@@ -1568,13 +1629,17 @@ export class DongDaCorridor {
 
   blocksTree(wx, wz) {
     const { fwd, right } = dongDaToLocal(wx, wz);
-    // Keep Ngã 4 signals, median strip, left frontages (Hotel/Cafe), right frontages (Miến Lươn/Gahi/ĐH Khoa học/40 Đống Đa) clear of random street trees
+    // Keep Ngã 4 signals, narrow median, pedestrian/gate crossings, left frontages (<-22.8), and right frontages (>+10.0) clear,
+    // while leaving widened left/right Đống Đa sidewalks ([-22.8..-18.2] and [+5.14..+10.0]) open for street shade trees!
     if (fwd >= -26 && fwd <= 34 && right >= -26 && right <= 26) return true;
     if (fwd >= 26 && fwd <= 460 && right >= DONG_DA_MEDIAN_MIN_RIGHT - 1.4 && right <= DONG_DA_MEDIAN_MAX_RIGHT + 1.4) {
       return true;
     }
-    if (fwd >= 28 && fwd <= 86 && right >= -54 && right <= -17.0) return true;
-    if (fwd >= 18 && fwd <= 284 && right >= 4.2 && right <= 65.0) return true;
+    if (fwd >= 114 && fwd <= 137 && right >= -26 && right <= 16) return true;
+    if (fwd >= 186 && fwd <= 207 && right >= -26 && right <= 16) return true;
+    if (fwd >= 28 && fwd <= 86 && right >= -56 && right <= -22.8) return true;
+    if (fwd >= 18 && fwd <= 218 && right >= 10.0 && right <= 65.0) return true;
+    if (fwd >= 218 && fwd <= 284 && right >= 6.8 && right <= 20.0) return true;
     return false;
   }
 
@@ -1583,8 +1648,9 @@ export class DongDaCorridor {
     if (fwd >= 28 && fwd <= 458 && right >= DONG_DA_MEDIAN_MIN_RIGHT - 0.4 && right <= DONG_DA_MEDIAN_MAX_RIGHT + 0.4) {
       return true;
     }
-    if (fwd >= 28 && fwd <= 86 && right >= -54 && right <= -19.0) return true;
-    if (fwd >= 20 && fwd <= 284 && right >= 4.4 && right <= 62.0) return true;
+    if (fwd >= 28 && fwd <= 86 && right >= -56 && right <= -23.0) return true;
+    if (fwd >= 20 && fwd <= 218 && right >= 10.2 && right <= 62.0) return true;
+    if (fwd >= 218 && fwd <= 284 && right >= 7.0 && right <= 20.0) return true;
     return false;
   }
 

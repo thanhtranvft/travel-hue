@@ -39,6 +39,55 @@ function truck() {
   return g;
 }
 
+function bicycle({ color = "#2f6b9a", riderRole = "girl", riderShirt = "#72b4e6", hat = "cap" } = {}) {
+  const g = new THREE.Group();
+  g.name = "traffic-bicycle";
+  const frameMat = mat(color, 0.42, 0.55);
+  const darkMat = mat("#23292e", 0.72, 0.25);
+  const chromeMat = mat("#c8cfd4", 0.25, 0.85);
+
+  for (const z of [-0.52, 0.54]) {
+    const tire = new THREE.Mesh(
+      new THREE.TorusGeometry(0.31, 0.032, 8, 18),
+      darkMat,
+    );
+    tire.rotation.y = Math.PI / 2;
+    tire.position.set(0, 0.34, z);
+    const rim = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.04, 0.04, 0.06, 10),
+      chromeMat,
+    );
+    rim.rotation.z = Math.PI / 2;
+    rim.position.set(0, 0.34, z);
+    g.add(tire, rim);
+  }
+
+  g.add(
+    box([0.045, 0.48, 0.045], frameMat, [0, 0.61, -0.1]),
+    box([0.045, 0.045, 0.62], frameMat, [0, 0.74, 0.14]),
+    box([0.045, 0.52, 0.045], chromeMat, [0, 0.68, 0.44]),
+    box([0.52, 0.035, 0.04], chromeMat, [0, 0.94, 0.41]),
+    box([0.15, 0.06, 0.24], darkMat, [0, 0.88, -0.14]),
+    box([0.24, 0.18, 0.2], "#9a7445", [0, 0.76, 0.58]),
+  );
+
+  const rider = makePerson({
+    role: riderRole,
+    shirt: riderShirt,
+    pants: "#1d3254",
+    hairStyle: riderRole === "woman" || riderRole === "girl" ? "ponytail" : "short",
+    hat,
+    seated: true,
+  });
+  rider.position.set(0, 0.32, -0.08);
+  rider.scale.multiplyScalar(0.84);
+  for (const arm of rider.userData.limbs.arms) {
+    arm.rotation.x = -0.82;
+  }
+  g.add(rider);
+  return g;
+}
+
 const PHU_XUAN_RAMP_SOUTH = 39420686;
 const PHU_XUAN_SPAN = 39419121;
 const PHU_XUAN_RAMP_NORTH = 39453301;
@@ -162,8 +211,27 @@ export class GeographicTraffic extends TrafficSystem {
       );
     }
     for (let i = 0; i < 5; i++) {
-      this.add("truck", truck(), { x: 0, z: 0 }, 0, 3.8 + i * 0.15, "x", 1);
+      this.add("truck", truck(), { x: 0, z: 0 }, 0, 5.2 + (i % 2) * 0.2, "x", 1);
       this.actors.at(-1).radius = 2.1;
+    }
+    const bicycleSpecs = [
+      { color: "#2d6ea3", riderRole: "girl", riderShirt: "#74b7e8", hat: "none" },
+      { color: "#b5483d", riderRole: "boy", riderShirt: "#74b7e8", hat: "cap" },
+      { color: "#3d8259", riderRole: "woman", riderShirt: "#f0d479", hat: "non-la" },
+      { color: "#c28836", riderRole: "girl", riderShirt: "#74b7e8", hat: "none" },
+      { color: "#4e6478", riderRole: "man", riderShirt: "#e6e2d3", hat: "cap" },
+    ];
+    for (let i = 0; i < 10; i++) {
+      this.add(
+        "bicycle",
+        bicycle(bicycleSpecs[i % bicycleSpecs.length]),
+        { x: 0, z: 0 },
+        0,
+        3.5 + (i % 3) * 0.15,
+        "x",
+        1,
+      );
+      this.actors.at(-1).radius = 0.5;
     }
     for (let i = 0; i < 38; i++)
       this.add(
@@ -255,6 +323,12 @@ export class GeographicTraffic extends TrafficSystem {
       });
     }
     const bridgeRoads = vehicleRoads.filter((r) => r.isBridgeRoute);
+    const dongDaCount = vehicleRoads.filter((r) => r.tags?.name === "Đống Đa").length;
+    let dongDaCarIdx = 0;
+    let dongDaScooterIdx = 0;
+    let dongDaPoliceIdx = 0;
+    let bicycleAssignIdx = 0;
+
     this.actors.forEach((actor, index) => {
       const pedVehiclePool = pedestrianVehicleRoads.length
           ? pedestrianVehicleRoads
@@ -270,21 +344,24 @@ export class GeographicTraffic extends TrafficSystem {
               : vehicleRoads,
         road =
           actor.patrolRoad ||
-          (actor.type !== "pedestrian" &&
-          bridgeRoads.length &&
-          index % 4 === 1
-            ? bridgeRoads[Math.floor(index / 4) % bridgeRoads.length]
-            : candidates[
-                actor.type !== "pedestrian" && index % 2 === 0
-                  ? index %
-                    Math.max(
-                      1,
-                      candidates.filter((r) => r.tags.name === preferredMain)
-                        .length,
-                    )
-                  : index % candidates.length
-              ]),
+          (actor.type === "bicycle" && dongDaCount > 0 && bicycleAssignIdx % 4 !== 3
+            ? vehicleRoads[bicycleAssignIdx % dongDaCount]
+            : actor.type !== "pedestrian" &&
+                bridgeRoads.length &&
+                index % 4 === 1
+              ? bridgeRoads[Math.floor(index / 4) % bridgeRoads.length]
+              : candidates[
+                  actor.type !== "pedestrian" && index % 2 === 0
+                    ? index %
+                      Math.max(
+                        1,
+                        candidates.filter((r) => r.tags.name === preferredMain)
+                          .length,
+                      )
+                    : index % candidates.length
+                ]),
         points = road.points;
+      if (actor.type === "bicycle") bicycleAssignIdx++;
       actor.road = road;
       actor.track = new THREE.CurvePath();
       for (let i = 1; i < points.length; i++) {
@@ -300,26 +377,87 @@ export class GeographicTraffic extends TrafficSystem {
         );
       }
       actor.trackLength = actor.track.getLength();
-      actor.progress = actor.isPolice
-        ? 0.07 + actor.patrolIndex * 0.5
-        : (index * 0.173) % 1;
       actor.direction = road.tags.oneway === "yes" ? 1 : index % 2 ? 1 : -1;
-      actor.lane =
-        actor.type === "pedestrian"
-          ? pavement
-            ? road.id === TRUONG_TIEN_ID
-              ? 8.55
+
+      const isDongDaOneway =
+        road.tags?.name === "Đống Đa" && road.tags?.oneway === "yes";
+
+      if (actor.type === "pedestrian") {
+        actor.lane = pavement
+          ? road.id === TRUONG_TIEN_ID
+            ? 8.55
+            : isDongDaOneway
+              ? roadWidth(road) / 2 + 1.45
               : roadWidth(road) / 2 + 1.1
-            : 0
-          : road.isBridgeRoute
-            ? roadWidth(road) *
-              (actor.type === "scooter" ||
-              (actor.type === "car" && index % 2 === 1)
-                ? 0.355
-                : 0.135)
+          : 0;
+      } else if (isDongDaOneway) {
+        // Đống Đa 3-lane rules (from median outward to sidewalk):
+        // Lane 1 (-3.35): cars & trucks only
+        // Lane 2 ( 0.00): cars & motorbikes
+        // Lane 3 (+3.35): motorbikes & bicycles
+        let laneIndex = 2;
+        if (actor.type === "truck") {
+          laneIndex = 1;
+        } else if (actor.type === "car") {
+          laneIndex = dongDaCarIdx % 2 === 0 ? 1 : 2;
+          dongDaCarIdx++;
+        } else if (actor.isPolice) {
+          laneIndex = dongDaPoliceIdx % 2 === 0 ? 2 : 3;
+          dongDaPoliceIdx++;
+        } else if (actor.type === "scooter") {
+          laneIndex = dongDaScooterIdx % 2 === 0 ? 2 : 3;
+          dongDaScooterIdx++;
+        } else if (actor.type === "bicycle") {
+          laneIndex = 3;
+        }
+        actor.laneIndex = laneIndex;
+        actor.lane = laneIndex === 1 ? -3.35 : laneIndex === 2 ? 0 : 3.35;
+        if (!actor.isPolice) {
+          actor.baseSpeed =
+            laneIndex === 1
+              ? 5.3 + (index % 2) * 0.25
+              : laneIndex === 2
+                ? 5.9 + (index % 2) * 0.25
+                : actor.type === "bicycle"
+                  ? 3.5
+                  : 4.6;
+        }
+      } else if (road.isBridgeRoute) {
+        actor.lane =
+          roadWidth(road) *
+          (actor.type === "scooter" ||
+          actor.type === "bicycle" ||
+          (actor.type === "car" && index % 2 === 1)
+            ? 0.355
+            : 0.135);
+      } else {
+        actor.lane =
+          actor.type === "bicycle"
+            ? roadWidth(road) * 0.38
             : roadWidth(road) * 0.25;
-      this.place(actor);
+      }
     });
+
+    // Distribute actors evenly within each (road, laneIndex, direction, category) bucket so vehicles don't spawn bunched
+    const buckets = new Map();
+    for (const actor of this.actors) {
+      if (actor.isPolice) continue;
+      const key = `${actor.road.id}|${actor.laneIndex || 0}|${actor.direction}|${actor.type === "pedestrian" ? "ped" : "veh"}`;
+      if (!buckets.has(key)) buckets.set(key, []);
+      buckets.get(key).push(actor);
+    }
+    for (const list of buckets.values()) {
+      const count = list.length;
+      list.forEach((actor, idx) => {
+        actor.progress = (idx + 0.25) / count;
+      });
+    }
+    for (const actor of this.actors) {
+      if (actor.isPolice) {
+        actor.progress = 0.07 + actor.patrolIndex * 0.5;
+      }
+      this.place(actor);
+    }
   }
   place(actor) {
     const p = actor.track.getPointAt(actor.progress),
@@ -382,6 +520,14 @@ export class GeographicTraffic extends TrafficSystem {
               Math.cos(other.heading - actor.heading) < 0.7)
           )
             continue;
+          if (
+            actor.laneIndex &&
+            other.laneIndex &&
+            actor.road === other.road &&
+            actor.laneIndex !== other.laneIndex
+          ) {
+            continue;
+          }
           const gap =
               (other.mesh.position.x - old.x) * Math.sin(actor.heading) +
               (other.mesh.position.z - old.z) * Math.cos(actor.heading),
@@ -389,8 +535,30 @@ export class GeographicTraffic extends TrafficSystem {
               (other.mesh.position.x - old.x) * Math.cos(actor.heading) -
                 (other.mesh.position.z - old.z) * Math.sin(actor.heading),
             );
-          if (gap > 0 && gap < (actor.type === "truck" ? 10 : 7) && lane < 2)
-            speed = Math.min(speed, Math.max(0, (gap - 4) * 0.7));
+          const desiredGap =
+            actor.type === "truck"
+              ? 16
+              : actor.type === "car"
+                ? 14
+                : 10.5;
+          const minGap =
+            actor.type === "truck"
+              ? 7.5
+              : actor.type === "car"
+                ? 6.5
+                : 4.5;
+          if (gap > 0 && gap < desiredGap && lane < 1.35) {
+            const headwayRatio = Math.max(
+              0,
+              (gap - minGap) / Math.max(1, desiredGap - minGap),
+            );
+            const targetSpeed =
+              gap <= minGap
+                ? Math.min(other.speed, 0)
+                : other.speed * (0.78 + 0.22 * headwayRatio) +
+                  (gap - minGap) * 0.35;
+            speed = Math.min(speed, Math.max(0, targetSpeed));
+          }
         }
       actor.speed = speed;
       const next =

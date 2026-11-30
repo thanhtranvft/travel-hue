@@ -5,11 +5,12 @@ import {
 import * as THREE from "three";
 import {
   buildHighSchoolStudent,
+  buildMiddleSchoolStudent,
   animateHighSchoolStudent,
 } from "./HighSchoolStudent.js";
 
 function animateChibiActor(rig, state) {
-  if (rig.highSchool) animateHighSchoolStudent(rig, state);
+  if (rig.highSchool || rig.middleSchool) animateHighSchoolStudent(rig, state);
   else animatePrimaryStudent(rig, state);
 }
 
@@ -30,6 +31,7 @@ export class CampusStudents {
     includeBike = false,
     schoolLevel = "primary",
     benchSpots = [],
+    ringSpots = [],
   } = {}) {
     this.target = parent || scene;
     this.toWorld = toWorld || ((side, fwd) => ({ x: side, z: fwd }));
@@ -42,7 +44,9 @@ export class CampusStudents {
     const buildStudent = (gender) =>
       schoolLevel === "high-school"
         ? buildHighSchoolStudent(gender)
-        : buildChibiActor(gender, { includeBike });
+        : schoolLevel === "middle-school"
+          ? buildMiddleSchoolStudent(gender)
+          : buildChibiActor(gender, { includeBike });
 
     let seed = 1;
 
@@ -220,6 +224,83 @@ export class CampusStudents {
           count: members.length,
         });
       }
+      seed++;
+    }
+
+    for (const ring of ringSpots) {
+      const center = this.toWorld(ring.side, ring.fwd);
+      const members = ring.members || ["boy", "girl", "boy", "girl"];
+      const count = members.length;
+      const ringRadius = ring.ringRadius ?? 2.2;
+      const angleStart = ring.angleStart ?? 0;
+      const angleSpan = ring.angleSpan ?? Math.PI * 2;
+      const fullCircle = Math.abs(angleSpan - Math.PI * 2) < 0.05;
+      const facingInward = ring.facing === "inward";
+      const seatYOffset = ring.seatYOffset ?? 0.08;
+
+      members.forEach((rawGender, idx) => {
+        const gender = rawGender === "girl" ? "girl" : "boy";
+        const frac = fullCircle
+          ? idx / Math.max(1, count)
+          : count > 1
+            ? idx / (count - 1)
+            : 0.5;
+        const localAngle = angleStart + frac * angleSpan;
+        const pos = this.toWorld(
+          ring.side + Math.cos(localAngle) * ringRadius,
+          ring.fwd + Math.sin(localAngle) * ringRadius,
+        );
+        const y = (this.groundAt(pos.x, pos.z) ?? 0.34) + seatYOffset;
+        const activity =
+          (ring.activities && ring.activities[idx]) ||
+          ring.activity ||
+          "seated-book";
+
+        const rig = buildStudent(gender);
+        rig.actor.name = `campus-student-${gender}`;
+        rig.actor.userData.studentGender = gender;
+        rig.actor.scale.setScalar(ring.scale || scale);
+        rig.actor.position.set(pos.x, y, pos.z);
+        rig.actor.rotation.y = facingInward
+          ? yawFromDelta(center.x - pos.x, center.z - pos.z)
+          : yawFromDelta(pos.x - center.x, pos.z - center.z);
+
+        this.target?.add(rig.actor);
+        this.animatedObjects.push(rig.actor);
+
+        const animState = {
+          stance: "idle",
+          speed: 0,
+          phase: 0,
+          idleTime: seed * 1.15 + idx * 0.85,
+          steer: 0,
+          activity,
+        };
+        animateChibiActor(rig, animState);
+
+        this.students.push({
+          type: "pedestrian",
+          isStudent: true,
+          kind: "chat",
+          activity,
+          kickIndex: idx,
+          kickMembers: count,
+          gender,
+          rig,
+          mesh: rig.actor,
+          radius: 0.38,
+          baseSpeed: 0,
+          speed: 0,
+          heading: rig.actor.rotation.y,
+          previous: { x: pos.x, z: pos.z },
+          pause: 0,
+          baseX: pos.x,
+          baseZ: pos.z,
+          baseYaw: rig.actor.rotation.y,
+          phaseSeed: seed * 0.91 + idx * 1.17,
+          animState,
+        });
+      });
       seed++;
     }
 

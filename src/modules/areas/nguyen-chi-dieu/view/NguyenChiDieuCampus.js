@@ -252,14 +252,200 @@ function createHipRoofMesh(length, depth, ridgeHeight, material) {
   return mesh;
 }
 
-function createBroadShadeTree(x, y, z, scale = 1, seed = 1) {
+function createCircularPlanter(outerR, height = 0.44) {
   const g = new THREE.Group();
+  const wallT = 0.24;
+  const innerR = Math.max(0.45, outerR - wallT);
+  const profile = [
+    new THREE.Vector2(innerR, 0.02),
+    new THREE.Vector2(outerR, 0.02),
+    new THREE.Vector2(outerR, height - 0.08),
+    new THREE.Vector2(outerR + 0.07, height - 0.08),
+    new THREE.Vector2(outerR + 0.07, height),
+    new THREE.Vector2(innerR - 0.04, height),
+    new THREE.Vector2(innerR - 0.04, height - 0.14),
+    new THREE.Vector2(innerR, height - 0.16),
+  ];
+  const stoneRing = new THREE.Mesh(
+    new THREE.LatheGeometry(profile, 28),
+    mat("#e5dfd2", 0.82),
+  );
+  stoneRing.castShadow = stoneRing.receiveShadow = true;
+
+  const soilDisk = new THREE.Mesh(
+    new THREE.CylinderGeometry(innerR - 0.02, innerR - 0.02, height - 0.16, 22),
+    mat("#3e6a32", 0.92),
+  );
+  soilDisk.position.y = (height - 0.16) / 2 + 0.02;
+  soilDisk.receiveShadow = true;
+
+  g.add(stoneRing, soilDisk);
+  return g;
+}
+
+function createGiantHeritageTree(x, y, z) {
+  const g = new THREE.Group();
+  g.name = "nguyen-chi-dieu-giant-tree";
+  g.position.set(x, y, z);
+
+  const barkMat = mat("#5b4634", 0.92);
+
+  // Sculptural flared root buttresses & gnarled limbs using smooth CatmullRomCurve3 tubes
+  const buildLimb = (pts, rStart, rEnd, tubularSegs = 12) => {
+    const curve = new THREE.CatmullRomCurve3(
+      pts.map(([px, py, pz]) => new THREE.Vector3(px, py, pz)),
+    );
+    const geo = new THREE.TubeGeometry(curve, tubularSegs, rStart, 9, false);
+    // Taper radius along the curve
+    const pos = geo.attributes.position;
+    const v = new THREE.Vector3();
+    for (let i = 0; i < pos.count; i++) {
+      const ringIdx = Math.floor(i / 10);
+      const t = Math.min(1, ringIdx / tubularSegs);
+      const center = curve.getPointAt(t);
+      v.fromBufferAttribute(pos, i).sub(center);
+      const scale = (rStart * (1 - t) + rEnd * t) / Math.max(0.01, rStart);
+      v.multiplyScalar(scale).add(center);
+      pos.setXYZ(i, v.x, v.y, v.z);
+    }
+    geo.computeVertexNormals();
+    const mesh = new THREE.Mesh(geo, barkMat);
+    mesh.castShadow = mesh.receiveShadow = true;
+    g.add(mesh);
+  };
+
+  // Main trunk rising upward and branching
+  buildLimb(
+    [
+      [0, 0.15, 0],
+      [0.05, 1.4, 0.05],
+      [0.2, 2.8, 0.0],
+      [0.45, 4.4, -0.15],
+      [0.35, 6.4, -0.2],
+      [0.1, 8.6, 0.1],
+    ],
+    0.72,
+    0.22,
+    14,
+  );
+
+  // Iconic dramatic low horizontal limb sweeping leftward over the courtyard (matching reference photo)
+  buildLimb(
+    [
+      [-0.1, 1.65, 0.0],
+      [-1.5, 2.05, 0.18],
+      [-3.3, 2.28, 0.25],
+      [-5.2, 2.48, 0.12],
+      [-6.8, 2.85, -0.15],
+      [-7.9, 3.45, -0.35],
+    ],
+    0.42,
+    0.11,
+    14,
+  );
+  buildLimb(
+    [
+      [-4.1, 2.35, 0.2],
+      [-5.3, 3.3, 1.2],
+      [-6.4, 4.4, 1.8],
+    ],
+    0.18,
+    0.07,
+    8,
+  );
+
+  // Sweeping upper-left fork limb
+  buildLimb(
+    [
+      [0.15, 2.9, -0.05],
+      [-1.3, 4.3, -0.45],
+      [-2.8, 5.7, -0.8],
+      [-4.1, 7.2, -0.4],
+    ],
+    0.3,
+    0.09,
+    10,
+  );
+
+  // Sweeping rightward canopy limb
+  buildLimb(
+    [
+      [0.3, 3.2, 0.05],
+      [1.8, 4.1, 0.45],
+      [3.6, 5.0, 0.7],
+      [5.3, 6.2, 0.3],
+    ],
+    0.34,
+    0.09,
+    10,
+  );
+
+  // Back-crown limb for balanced 360-degree lush foliage
+  buildLimb(
+    [
+      [0.25, 3.4, -0.1],
+      [0.5, 4.9, -1.8],
+      [0.9, 6.4, -3.4],
+    ],
+    0.26,
+    0.08,
+    8,
+  );
+
+  // Root buttress flares hugging the circular planter soil
+  for (let r = 0; r < 5; r++) {
+    const a = (r * Math.PI * 2) / 5 + 0.2;
+    buildLimb(
+      [
+        [Math.cos(a) * 0.25, 1.0, Math.sin(a) * 0.25],
+        [Math.cos(a) * 0.85, 0.38, Math.sin(a) * 0.85],
+        [Math.cos(a) * 1.45, 0.16, Math.sin(a) * 1.45],
+      ],
+      0.22,
+      0.08,
+      6,
+    );
+  }
+
+  // Lush layered bright-to-deep emerald canopy domes ("tán sum suê")
+  const foliageGreens = ["#39752e", "#4b8c38", "#61a646", "#74b852"];
+  const canopyClusters = [
+    [0.2, 8.9, 0.1, 3.3, 0.56],
+    [-2.5, 7.6, -0.4, 2.75, 0.54],
+    [2.7, 7.1, 0.5, 2.65, 0.55],
+    [0.6, 6.9, -2.9, 2.55, 0.56],
+    [0.2, 7.4, 2.5, 2.45, 0.54],
+    [-5.2, 5.4, 0.4, 2.45, 0.52],
+    [-7.3, 4.4, -0.2, 2.15, 0.52],
+    [-5.9, 4.9, 1.8, 1.9, 0.52],
+    [4.9, 6.4, 0.3, 2.25, 0.54],
+    [1.8, 9.6, -0.8, 2.35, 0.55],
+    [-1.4, 9.4, 1.1, 2.25, 0.54],
+    [-3.8, 6.6, -1.9, 2.1, 0.54],
+  ];
+  canopyClusters.forEach(([cx, cy, cz, r, sy], i) => {
+    const foliage = new THREE.Mesh(
+      new THREE.DodecahedronGeometry(r, 1),
+      mat(foliageGreens[i % foliageGreens.length], 0.88),
+    );
+    foliage.position.set(cx, cy, cz);
+    foliage.scale.set(1.26, sy, 1.2);
+    foliage.castShadow = foliage.receiveShadow = true;
+    g.add(foliage);
+  });
+
+  return g;
+}
+
+function createCompactCourtyardTree(x, y, z, scale = 0.82, seed = 1) {
+  const g = new THREE.Group();
+  g.name = "nguyen-chi-dieu-courtyard-tree";
   g.position.set(x, y, z);
   g.rotation.y = seed * 1.618;
   const trunkMat = mat("#64513d", 0.9);
-  const trunkH = 3.1 * scale;
+  const trunkH = 2.65 * scale;
   const trunk = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.18 * scale, 0.31 * scale, trunkH, 7),
+    new THREE.CylinderGeometry(0.16 * scale, 0.25 * scale, trunkH, 7),
     trunkMat,
   );
   trunk.position.y = trunkH / 2;
@@ -269,27 +455,25 @@ function createBroadShadeTree(x, y, z, scale = 1, seed = 1) {
   for (let b = 0; b < 3; b++) {
     const a = (b * Math.PI * 2) / 3 + 0.35;
     const branch = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.08 * scale, 0.14 * scale, 2.0 * scale, 6),
+      new THREE.CylinderGeometry(0.07 * scale, 0.12 * scale, 1.7 * scale, 6),
       trunkMat,
     );
     branch.position.set(
-      Math.cos(a) * 0.65 * scale,
-      trunkH + 0.48 * scale,
-      Math.sin(a) * 0.65 * scale,
+      Math.cos(a) * 0.52 * scale,
+      trunkH + 0.38 * scale,
+      Math.sin(a) * 0.52 * scale,
     );
-    branch.rotation.z = -Math.cos(a) * 0.56;
-    branch.rotation.x = Math.sin(a) * 0.56;
+    branch.rotation.z = -Math.cos(a) * 0.52;
+    branch.rotation.x = Math.sin(a) * 0.52;
     g.add(branch);
   }
 
   const greens = ["#346b2c", "#427e36", "#539242", "#629f4d"];
   const crowns = [
-    [0, trunkH + 1.95 * scale, 0, 2.25 * scale, 0.6],
-    [1.5 * scale, trunkH + 1.45 * scale, 0.9 * scale, 1.65 * scale, 0.58],
-    [-1.45 * scale, trunkH + 1.5 * scale, 0.8 * scale, 1.68 * scale, 0.58],
-    [0.25 * scale, trunkH + 1.38 * scale, -1.5 * scale, 1.62 * scale, 0.6],
-    [-0.95 * scale, trunkH + 2.1 * scale, -0.8 * scale, 1.48 * scale, 0.56],
-    [1.0 * scale, trunkH + 2.05 * scale, -0.55 * scale, 1.44 * scale, 0.56],
+    [0, trunkH + 1.65 * scale, 0, 1.95 * scale, 0.62],
+    [1.2 * scale, trunkH + 1.25 * scale, 0.7 * scale, 1.38 * scale, 0.58],
+    [-1.18 * scale, trunkH + 1.28 * scale, 0.65 * scale, 1.42 * scale, 0.58],
+    [0.2 * scale, trunkH + 1.2 * scale, -1.2 * scale, 1.35 * scale, 0.6],
   ];
   crowns.forEach(([cx, cy, cz, r, sy], i) => {
     const c = new THREE.Mesh(
@@ -297,10 +481,49 @@ function createBroadShadeTree(x, y, z, scale = 1, seed = 1) {
       mat(greens[i % greens.length], 0.86),
     );
     c.position.set(cx, cy, cz);
-    c.scale.set(1.22, sy, 1.18);
+    c.scale.set(1.18, sy, 1.16);
     c.castShadow = c.receiveShadow = true;
     g.add(c);
   });
+  return g;
+}
+
+function createBasketballHoop(x, y, z, yaw = 0) {
+  const g = new THREE.Group();
+  g.name = "nguyen-chi-dieu-basketball-hoop";
+  g.position.set(x, y, z);
+  g.rotation.y = yaw;
+
+  const teal = mat("#1f7ea6", 0.45, 0.55);
+  const plinth = new THREE.Mesh(
+    new THREE.BoxGeometry(0.65, 0.22, 0.65),
+    mat("#cfd4d8", 0.82),
+  );
+  plinth.position.y = 0.11;
+  const mast = new THREE.Mesh(new THREE.BoxGeometry(0.16, 3.25, 0.16), teal);
+  mast.position.set(0, 1.72, 0);
+  mast.castShadow = true;
+  const boom = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.12, 0.82), teal);
+  boom.position.set(0, 3.18, 0.42);
+  const board = new THREE.Mesh(
+    new THREE.BoxGeometry(1.55, 1.02, 0.06),
+    mat("#f7f9fa", 0.48),
+  );
+  board.position.set(0, 3.28, 0.85);
+  board.castShadow = true;
+  const targetBox = new THREE.Mesh(
+    new THREE.BoxGeometry(0.54, 0.42, 0.02),
+    mat("#1f7ea6", 0.5),
+  );
+  targetBox.position.set(0, 3.16, 0.885);
+  const rim = new THREE.Mesh(
+    new THREE.TorusGeometry(0.24, 0.024, 8, 16),
+    mat("#d9542b", 0.4, 0.6),
+  );
+  rim.rotation.x = Math.PI / 2;
+  rim.position.set(0, 2.98, 1.14);
+
+  g.add(plinth, mast, boom, board, targetBox, rim);
   return g;
 }
 
@@ -378,7 +601,7 @@ export class NguyenChiDieuCampus {
     this.world = world;
     this.site = site;
     const cfg = dongDaCampuses["nguyen-chi-dieu"];
-    this.campusRings = [insetRingClearOfRoads(cfg.ring, world?.renderRoads, 2.75)];
+    this.campusRings = [insetRingClearOfRoads(cfg.ring, world?.renderRoads, 5.2)];
     this.buildingIds = cfg.buildings || [732304130, 732304131, 1416873568];
     this.gate = { x: gatePlacement.x, z: gatePlacement.z };
     this.facingGateYaw = gatePlacement.heading;
@@ -426,7 +649,6 @@ export class NguyenChiDieuCampus {
   buildCourtyard() {
     const yardTex = createSchoolyardBrickStripeTexture();
     const flagTex = createVietnamFlagTexture();
-    // 6 brick columns (2 rose + 1 grey repeated twice) over 1.92m -> ~0.32m per paver column
     const tileMeters = 1.92;
 
     const yardMat = new THREE.MeshStandardMaterial({
@@ -441,7 +663,6 @@ export class NguyenChiDieuCampus {
       rich: true,
     });
 
-    // Paved courtyard matching exact campus footprint polygon with campus-aligned UVs
     const yardGeo = polygonGeometry(this.campusRings[0], 0.14);
     if (yardGeo.attributes.uv && yardGeo.attributes.position) {
       const uv = yardGeo.attributes.uv;
@@ -461,8 +682,8 @@ export class NguyenChiDieuCampus {
     yard.position.set(this.gate.x, 0, this.gate.z);
     yard.rotation.y = this.facingGateYaw;
 
-    // Entry plaza drive connecting Đống Đa gate into courtyard with matching metric UVs
-    const entryGeo = new THREE.BoxGeometry(10.4, 0.05, 22);
+    // Wide entry plaza drive connecting Đống Đa gate into spacious front schoolyard
+    const entryGeo = new THREE.BoxGeometry(11.0, 0.05, 22);
     if (entryGeo.attributes.uv && entryGeo.attributes.position) {
       const uv = entryGeo.attributes.uv;
       const pos = entryGeo.attributes.position;
@@ -476,10 +697,10 @@ export class NguyenChiDieuCampus {
     entryDrive.receiveShadow = true;
     yard.add(entryDrive);
 
-    // Side garden beds flanking the gate interior
+    // Side garden beds flanking gate interior
     for (const [lx, lz, w, d] of [
-      [-14.5, -5.5, 9.5, 4.2],
-      [13.5, -5.5, 11.5, 4.2],
+      [-15.5, -4.5, 9.0, 3.8],
+      [14.5, -4.5, 10.5, 3.8],
     ]) {
       const bed = new THREE.Mesh(new THREE.BoxGeometry(w, 0.14, d), lawnMat);
       bed.position.set(lx, 0.29, lz);
@@ -488,17 +709,20 @@ export class NguyenChiDieuCampus {
     }
 
     // Ceremonial flagpole visible straight ahead behind the open sky-blue gate
-    const fp = createFlagpole(4.5, 0.3, -15.5, flagTex);
+    const fp = createFlagpole(6.5, 0.3, -11.5, flagTex);
     yard.add(fp.group);
     this.flags.push(fp.flagMesh);
     this.animatedObjects.push(fp.flagMesh);
-    this.obstacles.push({ side: 4.5, fwd: 15.5, radius: 1.15 });
+    this.obstacles.push({ side: 6.5, fwd: 11.5, radius: 1.15 });
 
-    // Courtyard stone benches (placed clear of main drive & buildings)
+    // Courtyard basketball hoop on right court (matching reference photo)
+    yard.add(createBasketballHoop(17.2, 0.3, -18.5, -Math.PI / 2));
+    this.obstacles.push({ side: 17.2, fwd: 18.5, radius: 1.05 });
+
+    // Courtyard stone benches along edge zones
     const benchSpecs = [
-      [-10.5, 10.5, Math.PI * 0.25],
-      [11.5, 11.5, -Math.PI * 0.25],
-      [15.5, 22.0, -Math.PI * 0.5],
+      [-17.5, 9.5, Math.PI * 0.25],
+      [17.5, 22.8, -Math.PI * 0.5],
       [13.5, 58.0, -Math.PI * 0.5],
     ];
     for (const [bx, bf, yaw] of benchSpecs) {
@@ -507,6 +731,219 @@ export class NguyenChiDieuCampus {
     }
 
     this.group.add(yard);
+  }
+
+  buildMainThreeStoryBuilding(wallMat, roofMat, trimMat) {
+    // Detailed 3-story centerpiece classroom block shifted back for a spacious 29.5m courtyard
+    const minSide = -24.0;
+    const maxSide = 18.0;
+    const minFwd = 29.5;
+    const maxFwd = 41.0;
+    const centerSide = (minSide + maxSide) / 2; // -3.0
+    const totalW = maxSide - minSide; // 42.0
+    const coreMinFwd = 31.5;
+    const coreDepth = maxFwd - coreMinFwd; // 9.5
+    const coreCenterFwd = (coreMinFwd + maxFwd) / 2; // 36.25
+    const floorH = 3.55;
+    const wallH = floorH * 3; // 10.65m (3 stories)
+
+    this.campusBuildingPolygons.push([
+      this.toWorld(minSide, minFwd),
+      this.toWorld(maxSide, minFwd),
+      this.toWorld(maxSide, maxFwd),
+      this.toWorld(minSide, maxFwd),
+    ]);
+
+    const bldg = new THREE.Group();
+    bldg.name = "nguyen-chi-dieu-main-building";
+    bldg.position.set(this.gate.x, 0.28, this.gate.z);
+    bldg.rotation.y = this.facingGateYaw;
+
+    const creamWallMat = mat("#f2e59f", 0.78);
+    const plinthMat = mat("#8f887d", 0.86);
+    const doorWoodMat = mat("#265934", 0.62);
+    const louverMat = mat("#3b7c4d", 0.7);
+    const darkGlassMat = mat("#1d3629", 0.28, 0.15);
+    const accentRedMat = mat("#a82c24", 0.68);
+
+    const trimGeos = [];
+    const creamGeos = [];
+    const greenGeos = [];
+    const louverGeos = [];
+    const glassGeos = [];
+    const plinthGeos = [];
+
+    const pushBox = (arr, w, h, d, x, y, z) => {
+      const g = new THREE.BoxGeometry(w, h, d);
+      g.translate(x, y, z);
+      arr.push(g);
+    };
+
+    // Classroom rear core + side walls
+    const coreMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(totalW, wallH, coreDepth),
+      wallMat,
+    );
+    coreMesh.position.set(centerSide, wallH / 2, -coreCenterFwd);
+    coreMesh.castShadow = coreMesh.receiveShadow = true;
+    bldg.add(coreMesh);
+    this.world.cameraObstacles.push(coreMesh);
+
+    // Full-footprint plinth & projecting 3-story open corridor floor slabs
+    pushBox(plinthGeos, totalW + 0.3, 0.36, maxFwd - minFwd + 0.2, centerSide, 0.18, -(minFwd + maxFwd) / 2);
+    for (let floor = 0; floor < 3; floor++) {
+      const fy = floor * floorH;
+      if (floor > 0) {
+        pushBox(trimGeos, totalW + 0.25, 0.24, 2.25, centerSide, fy + 0.04, -(minFwd + 1.0));
+      } else {
+        pushBox(plinthGeos, totalW + 0.25, 0.16, 2.2, centerSide, 0.08, -(minFwd + 1.0));
+      }
+      // Horizontal wall fascia band across front corridor interior
+      pushBox(trimGeos, totalW + 0.3, 0.2, 0.22, centerSide, fy + floorH - 0.1, -coreMinFwd);
+    }
+    // Top roof cornice eave
+    pushBox(trimGeos, totalW + 0.6, 0.34, maxFwd - minFwd + 0.55, centerSide, wallH - 0.08, -(minFwd + maxFwd) / 2);
+
+    // 9 architectural colonnade pillars along open front corridor + railings on floors 2 & 3
+    const bayCount = 8;
+    const bayW = totalW / bayCount; // 5.25m
+    const pillarFwd = minFwd + 0.25;
+    for (let i = 0; i <= bayCount; i++) {
+      const sx = minSide + i * bayW;
+      pushBox(trimGeos, 0.42, wallH, 0.42, sx, wallH / 2, -pillarFwd);
+    }
+    for (let floor = 1; floor < 3; floor++) {
+      const fy = floor * floorH + 0.14;
+      // Top rail + bottom concrete curb + balusters for each bay
+      for (let i = 0; i < bayCount; i++) {
+        const bayCx = minSide + (i + 0.5) * bayW;
+        // Leave central portico bay open slightly or framed cleanly
+        pushBox(trimGeos, bayW - 0.4, 0.14, 0.18, bayCx, fy + 0.07, -pillarFwd);
+        pushBox(trimGeos, bayW - 0.4, 0.1, 0.16, bayCx, fy + 0.96, -pillarFwd);
+        for (let b = -5; b <= 5; b++) {
+          pushBox(creamGeos, 0.08, 0.78, 0.08, bayCx + b * 0.41, fy + 0.52, -pillarFwd);
+        }
+      }
+    }
+
+    // Crisp recessed classroom doors and large shuttered windows across all 8 bays × 3 floors (24 bays)
+    const wallFrontZ = -coreMinFwd + 0.05;
+    for (let floor = 0; floor < 3; floor++) {
+      const fy = floor * floorH;
+      for (let i = 0; i < bayCount; i++) {
+        const bayCx = minSide + (i + 0.5) * bayW;
+        const isCenterLobby = i === 3 || i === 4;
+
+        if (floor === 0 && isCenterLobby) {
+          // Grand double main lobby entrance doors in central portico bays
+          const doorX = bayCx;
+          pushBox(trimGeos, 1.95, 2.55, 0.14, doorX, fy + 1.32, wallFrontZ);
+          pushBox(greenGeos, 1.72, 2.38, 0.16, doorX, fy + 1.24, wallFrontZ + 0.02);
+          pushBox(darkGlassMat ? glassGeos : greenGeos, 0.65, 1.15, 0.18, doorX - 0.42, fy + 1.65, wallFrontZ + 0.04);
+          pushBox(glassGeos, 0.65, 1.15, 0.18, doorX + 0.42, fy + 1.65, wallFrontZ + 0.04);
+          pushBox(trimGeos, 0.06, 2.36, 0.19, doorX, fy + 1.24, wallFrontZ + 0.04);
+          // Tall adjacent sidelight window
+          const winX = bayCx + (i === 3 ? -1.65 : 1.65);
+          pushBox(trimGeos, 1.45, 1.68, 0.12, winX, fy + 1.62, wallFrontZ);
+          pushBox(glassGeos, 1.22, 1.45, 0.14, winX, fy + 1.62, wallFrontZ + 0.02);
+          pushBox(louverGeos, 0.07, 1.46, 0.16, winX, fy + 1.62, wallFrontZ + 0.04);
+        } else {
+          // Standard classroom bay: 1 tall classroom door + 1 wide 3-pane shuttered window
+          const doorLeftSide = i % 2 === 0;
+          const doorX = bayCx + (doorLeftSide ? -1.42 : 1.42);
+          const winX = bayCx + (doorLeftSide ? 0.92 : -0.92);
+
+          // Classroom door with upper transom & crisp white surround
+          pushBox(trimGeos, 1.38, 2.52, 0.12, doorX, fy + 1.3, wallFrontZ);
+          pushBox(greenGeos, 1.16, 2.35, 0.14, doorX, fy + 1.22, wallFrontZ + 0.02);
+          pushBox(glassGeos, 0.88, 0.82, 0.16, doorX, fy + 1.84, wallFrontZ + 0.04);
+          pushBox(louverGeos, 0.88, 0.95, 0.16, doorX, fy + 0.88, wallFrontZ + 0.04);
+
+          // Large 3-sash classroom window with sill & crisp mullions
+          pushBox(trimGeos, 2.38, 1.68, 0.14, winX, fy + 1.62, wallFrontZ);
+          pushBox(trimGeos, 2.5, 0.1, 0.22, winX, fy + 0.78, wallFrontZ + 0.05);
+          pushBox(glassGeos, 2.14, 1.44, 0.16, winX, fy + 1.62, wallFrontZ + 0.02);
+          pushBox(louverGeos, 0.06, 1.45, 0.18, winX - 0.36, fy + 1.62, wallFrontZ + 0.04);
+          pushBox(louverGeos, 0.06, 1.45, 0.18, winX + 0.36, fy + 1.62, wallFrontZ + 0.04);
+          pushBox(louverGeos, 2.15, 0.06, 0.18, winX, fy + 1.62, wallFrontZ + 0.04);
+        }
+      }
+    }
+
+    // Central projecting portico & stepped granite front stairs facing courtyard
+    const porticoSide = centerSide; // -3.0
+    const porticoFrontFwd = minFwd - 2.1; // 27.4
+    pushBox(plinthGeos, 9.2, 0.14, 2.8, porticoSide, 0.07, -(minFwd - 1.05));
+    pushBox(plinthGeos, 8.6, 0.14, 2.1, porticoSide, 0.21, -(minFwd - 0.75));
+    pushBox(plinthGeos, 8.0, 0.14, 1.4, porticoSide, 0.35, -(minFwd - 0.45));
+    for (const px of [porticoSide - 3.6, porticoSide + 3.6]) {
+      pushBox(trimGeos, 0.54, wallH, 0.54, px, wallH / 2, -porticoFrontFwd);
+    }
+    pushBox(trimGeos, 8.2, 0.34, 2.4, porticoSide, floorH, -(minFwd - 1.05));
+    pushBox(trimGeos, 8.2, 0.34, 2.4, porticoSide, floorH * 2, -(minFwd - 1.05));
+    pushBox(trimGeos, 8.4, 0.5, 2.6, porticoSide, wallH - 0.12, -(minFwd - 1.05));
+
+    // Merge geometry batches into minimal draw calls
+    const batches = [
+      [trimGeos, trimMat, true],
+      [creamGeos, creamWallMat, true],
+      [greenGeos, doorWoodMat, true],
+      [louverGeos, louverMat, false],
+      [glassGeos, darkGlassMat, false],
+      [plinthGeos, plinthMat, true],
+    ];
+    for (const [geos, m, castShadow] of batches) {
+      if (!geos.length) continue;
+      const merged = mergeGeometries(geos);
+      const mesh = new THREE.Mesh(merged, m);
+      mesh.castShadow = castShadow;
+      mesh.receiveShadow = true;
+      bldg.add(mesh);
+      geos.forEach((g) => g.dispose());
+    }
+
+    // Central terracotta hip roof + front portico gable roof
+    const mainRoof = createHipRoofMesh(totalW + 1.4, maxFwd - minFwd + 1.4, 3.1, roofMat);
+    mainRoof.position.set(centerSide, wallH, -(minFwd + maxFwd) / 2);
+    bldg.add(mainRoof);
+
+    const porticoRoof = createHipRoofMesh(8.8, 3.2, 1.55, roofMat);
+    porticoRoof.position.set(porticoSide, wallH, -(minFwd - 0.9));
+    bldg.add(porticoRoof);
+
+    // School header plaque mounted prominently on 2nd-floor portico fascia
+    const plaqueTex = createCanvasTexture(768, 156, (ctx, w, h) => {
+      ctx.fillStyle = "#bc1e1e";
+      ctx.fillRect(0, 0, w, h);
+      ctx.strokeStyle = "#f7df78";
+      ctx.lineWidth = 7;
+      ctx.strokeRect(7, 7, w - 14, h - 14);
+      ctx.fillStyle = "#ffe55e";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.font = "bold 38px 'Be Vietnam Pro', Arial, sans-serif";
+      ctx.fillText("TRƯỜNG THCS NGUYỄN CHÍ DIỂU", w / 2, h * 0.38);
+      ctx.fillStyle = "#fff7cf";
+      ctx.font = "600 26px 'Be Vietnam Pro', Arial, sans-serif";
+      ctx.fillText("DẠY TỐT · HỌC TỐT", w / 2, h * 0.74);
+    });
+    const plaqueFrame = new THREE.Mesh(
+      new THREE.BoxGeometry(6.8, 1.38, 0.14),
+      accentRedMat,
+    );
+    plaqueFrame.position.set(porticoSide, floorH + 0.45, -(porticoFrontFwd - 0.25));
+    const mottoBoard = new THREE.Mesh(
+      new THREE.PlaneGeometry(6.6, 1.28),
+      new THREE.MeshStandardMaterial({
+        color: "#ffffff",
+        map: plaqueTex,
+        roughness: 0.48,
+      }),
+    );
+    mottoBoard.position.set(porticoSide, floorH + 0.45, -(porticoFrontFwd - 0.34));
+    bldg.add(plaqueFrame, mottoBoard);
+
+    this.group.add(bldg);
   }
 
   buildBuildings() {
@@ -531,14 +968,18 @@ export class NguyenChiDieuCampus {
     const midBands = [];
 
     for (const id of this.buildingIds) {
+      if (id === 732304130) {
+        this.buildMainThreeStoryBuilding(wallMat, roofMat, trimMat);
+        continue;
+      }
+
       const feature = getById(id);
       if (!feature) continue;
       const pts = getPointsOf(feature);
       this.campusBuildingPolygons.push(pts);
 
-      const isMain = id === 732304130;
       const isRearGym = id === 1416873568;
-      const wallHeight = isMain ? 10.4 : isRearGym ? 7.6 : 6.8;
+      const wallHeight = isRearGym ? 7.6 : 6.8;
 
       const bodyGeo = polygonGeometry(pts, wallHeight);
       if (bodyGeo.attributes.uv) {
@@ -574,12 +1015,10 @@ export class NguyenChiDieuCampus {
         topCornice.applyMatrix4(matRot);
         cornices.push(topCornice);
 
-        for (const bandH of isMain ? [3.4, 6.8] : [3.4]) {
-          const band = new THREE.BoxGeometry(len + 0.22, 0.2, 0.34);
-          band.translate(0, bandH, 0);
-          band.applyMatrix4(matRot);
-          midBands.push(band);
-        }
+        const band = new THREE.BoxGeometry(len + 0.22, 0.2, 0.34);
+        band.translate(0, 3.4, 0);
+        band.applyMatrix4(matRot);
+        midBands.push(band);
       }
 
       const ob = orientedBounds(pts);
@@ -593,39 +1032,6 @@ export class NguyenChiDieuCampus {
       roofObj.position.set(ob.cx, 0.28 + wallHeight, ob.cz);
       roofObj.rotation.y = ob.yaw;
       this.group.add(roofObj);
-
-      // Add a crisp central gabled portico porch on main school block facing courtyard
-      if (isMain) {
-        const mainCenter = getCentroid(feature);
-        const plaqueTex = createCanvasTexture(512, 112, (ctx, w, h) => {
-          ctx.fillStyle = "#bc1e1e";
-          ctx.fillRect(0, 0, w, h);
-          ctx.strokeStyle = "#f7df78";
-          ctx.lineWidth = 6;
-          ctx.strokeRect(6, 6, w - 12, h - 12);
-          ctx.fillStyle = "#ffe55e";
-          ctx.textAlign = "center";
-          ctx.textBaseline = "middle";
-          ctx.font = "bold 30px 'Be Vietnam Pro', Arial, sans-serif";
-          ctx.fillText("DẠY TỐT · HỌC TỐT", w / 2, h / 2);
-        });
-        const mottoBoard = new THREE.Mesh(
-          new THREE.PlaneGeometry(5.2, 1.15),
-          new THREE.MeshStandardMaterial({
-            color: "#ffffff",
-            map: plaqueTex,
-            roughness: 0.5,
-          }),
-        );
-        const toYard = this.toWorld(4, 24);
-        mottoBoard.position.set(
-          (mainCenter.x + toYard.x) / 2,
-          4.1,
-          (mainCenter.z + toYard.z) / 2,
-        );
-        mottoBoard.rotation.y = this.facingGateYaw;
-        this.group.add(mottoBoard);
-      }
     }
 
     for (const batch of [cornices, midBands]) {
@@ -638,77 +1044,128 @@ export class NguyenChiDieuCampus {
   }
 
   buildGreenery() {
-    // Lush shade trees matching reference photo (rising behind gate & shading campus yard)
-    const candidateSpecs = [
-      [-12.8, 7.5, 1.45],
-      [11.5, 9.0, 1.48],
-      [-23.5, 4.5, 1.38],
-      [19.2, 6.2, 1.4],
-      [19.8, 22.0, 1.42],
-      [-7.5, 22.5, 1.32],
-      [19.5, 36.0, 1.35],
-      [-10.5, 58.0, 1.34],
-      [20.2, 54.0, 1.38],
-      [18.5, 76.0, 1.36],
-      [-8.0, 90.0, 1.32],
+    // 1 massive heritage shade tree in a wide circular stone planter ring (centerpiece matching reference photo)
+    const heroSide = -6.5;
+    const heroFwd = 14.5;
+    const heroWorld = this.toWorld(heroSide, heroFwd);
+    const heroPlanter = createCircularPlanter(2.45, 0.46);
+    heroPlanter.name = "nguyen-chi-dieu-hero-planter";
+    heroPlanter.position.set(heroWorld.x, 0.3, heroWorld.z);
+    this.group.add(heroPlanter);
+
+    const heroTree = createGiantHeritageTree(heroWorld.x, 0.3, heroWorld.z);
+    heroTree.rotation.y = this.facingGateYaw;
+    this.group.add(heroTree);
+    this.obstacles.push({ side: heroSide, fwd: heroFwd, radius: 2.65 });
+
+    // Other courtyard trees are noticeably smaller/moderate and EVERY tree sits in a circular stone planter ring
+    const secondarySpecs = [
+      [-25.5, 8.0, 0.84],
+      [18.5, 8.5, 0.82],
+      [-26.5, 22.0, 0.78],
+      [20.2, 31.0, 0.76],
+      [-13.5, 56.0, 0.82],
+      [19.5, 55.0, 0.8],
+      [17.5, 76.0, 0.78],
+      [-8.5, 89.0, 0.8],
     ];
 
-    candidateSpecs.forEach(([side, fwd, scale], idx) => {
+    secondarySpecs.forEach(([side, fwd, scale], idx) => {
       const w = this.toWorld(side, fwd);
       if (!this.inCampus(w.x, w.z)) return;
+      if (Math.hypot(side - heroSide, fwd - heroFwd) < 9.0) return;
       const hitsBuilding = this.campusBuildingPolygons.some(
         (poly) =>
-          inside(w, poly) || nearestPoint(w, poly).distance < 2.8,
+          inside(w, poly) || nearestPoint(w, poly).distance < 2.9,
       );
       if (hitsBuilding) return;
 
-      const planter = new THREE.Mesh(
-        new THREE.CylinderGeometry(1.1, 1.15, 0.22, 12),
-        mat("#e5dfd2", 0.8),
-      );
-      planter.position.set(w.x, 0.32, w.z);
+      const planter = createCircularPlanter(1.12, 0.4);
+      planter.name = `nguyen-chi-dieu-tree-planter-${idx + 1}`;
+      planter.position.set(w.x, 0.3, w.z);
       this.group.add(planter);
       this.obstacles.push({ side, fwd, radius: 1.25 });
 
-      this.group.add(createBroadShadeTree(w.x, 0.3, w.z, scale, idx + 1));
+      this.group.add(createCompactCourtyardTree(w.x, 0.3, w.z, scale, idx + 1));
     });
   }
 
   buildStudents() {
     const isWalkSafe = (side, fwd) => {
       const w = this.toWorld(side, fwd);
-      return (
-        this.inCampus(w.x, w.z) &&
-        !this.campusBuildingPolygons.some(
+      if (!this.inCampus(w.x, w.z)) return false;
+      if (
+        this.campusBuildingPolygons.some(
           (poly) => inside(w, poly) || nearestPoint(w, poly).distance < 1.2,
         )
+      ) {
+        return false;
+      }
+      return !this.obstacles.some(
+        (o) => Math.hypot(side - o.side, fwd - o.fwd) < o.radius + 0.35,
       );
     };
 
     const walkers = [
-      { gender: "girl", points: [[-2.0, 3], [-2.0, 20]], speed: 1.28, offset: 0.1 },
-      { gender: "boy", points: [[1.6, 21], [1.6, 4]], speed: 1.36, offset: 0.45 },
-      { gender: "girl", points: [[-10, 12], [11, 12]], speed: 1.22, offset: 0.25 },
-      { gender: "boy", points: [[15.5, 10], [16.5, 42]], speed: 1.34, offset: 0.6 },
-      { gender: "girl", points: [[16.5, 44], [15.5, 68]], speed: 1.26, offset: 0.35 },
-      { gender: "boy", points: [[12, 62], [-2, 62]], speed: 1.3, offset: 0.5 },
-      { gender: "girl", points: [[2.5, 58], [14, 58]], speed: 1.2, offset: 0.2 },
-      { gender: "boy", points: [[14, 16], [19, 16]], speed: 1.25, offset: 0.7 },
+      { gender: "girl", points: [[-1.6, 3.0], [-1.6, 23.0]], speed: 1.26, offset: 0.1 },
+      { gender: "boy", points: [[1.8, 24.0], [1.8, 3.5]], speed: 1.34, offset: 0.45 },
+      { gender: "girl", points: [[-18.0, 23.8], [13.0, 23.8]], speed: 1.22, offset: 0.25 },
+      { gender: "boy", points: [[19.5, 13.0], [19.5, 44.0]], speed: 1.32, offset: 0.6 },
+      { gender: "girl", points: [[16.5, 45.0], [15.5, 68.0]], speed: 1.26, offset: 0.35 },
+      { gender: "boy", points: [[12.0, 62.0], [-2.0, 62.0]], speed: 1.3, offset: 0.5 },
+      { gender: "girl", points: [[2.5, 58.0], [14.0, 58.0]], speed: 1.2, offset: 0.2 },
     ].filter((w) => w.points.every(([s, f]) => isWalkSafe(s, f)));
 
     const chatSpots = [
-      { side: -6.2, fwd: 15.5, members: ["girl", "boy", "girl"], radius: 0.85 },
-      { side: 9.2, fwd: 19.5, members: ["boy", "girl", "boy"], radius: 0.85 },
-      { side: 13.8, fwd: 27.5, members: ["girl", "boy"], radius: 0.75 },
+      { side: -1.8, fwd: 10.6, members: ["girl", "girl", "boy"], radius: 0.72 },
+      { side: 12.8, fwd: 19.2, members: ["boy", "girl", "boy"], radius: 0.8 },
+      { side: 5.5, fwd: 25.0, members: ["girl", "boy"], radius: 0.72 },
       { side: 10.5, fwd: 54.0, members: ["boy", "girl", "boy"], radius: 0.85 },
     ].filter((c) => isWalkSafe(c.side, c.fwd));
+
+    // Middle-school student groups sitting around circular tree planters reading books, studying & relaxing
+    const ringSpots = [
+      {
+        side: -6.5,
+        fwd: 14.5,
+        ringRadius: 2.34,
+        members: ["boy", "girl", "boy", "girl", "boy", "girl", "boy", "girl"],
+        activities: [
+          "seated-book",
+          "seated-book",
+          "seated",
+          "seated-book",
+          "seated",
+          "seated-book",
+          "seated-book",
+          "seated",
+        ],
+        facing: "outward",
+        angleStart: -Math.PI * 0.9,
+        angleSpan: Math.PI * 1.8,
+        seatYOffset: 0.08,
+      },
+      {
+        side: 18.5,
+        fwd: 8.5,
+        ringRadius: 1.08,
+        members: ["girl", "boy", "girl", "boy"],
+        activities: ["seated-book", "seated", "seated-book", "seated"],
+        facing: "outward",
+        angleStart: 0.2,
+        angleSpan: Math.PI * 1.65,
+        seatYOffset: 0.04,
+      },
+    ];
 
     this.students = new CampusStudents({
       parent: this.group,
       toWorld: (side, fwd) => this.toWorld(side, fwd),
       groundAt: () => 0.3,
+      schoolLevel: "middle-school",
       walkers,
       chatSpots,
+      ringSpots,
     });
     this.animatedObjects.push(...this.students.animatedObjects);
   }

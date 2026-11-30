@@ -330,7 +330,7 @@ export class CaoThangCampus {
     this.world = world;
     this.site = site;
     const cfg = dongDaCampuses["cao-thang"];
-    this.campusRings = [insetRingClearOfRoads(cfg.ring, world?.renderRoads, 2.75)];
+    this.campusRings = [insetRingClearOfRoads(cfg.ring, world?.renderRoads, 5.2)];
     this.buildingIds = cfg.buildings || [
       732304133, 732304134, 732304135, 732304136, 732304137, 732304138,
     ];
