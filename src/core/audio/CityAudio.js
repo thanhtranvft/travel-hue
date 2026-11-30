@@ -7,7 +7,10 @@ import {
   countrysideFishingBass,
   cafeLoungeMelody,
   cafeLoungeBass,
+  youthParkMelody,
+  youthParkBass,
   pluck,
+  marimba,
   flute,
   frequency,
 } from "./music.js";
@@ -48,6 +51,10 @@ export class CityAudio {
     this.cafeStep = 0;
     this.cafeStepSeconds = 0.68;
     this.nextCafeNote = 0;
+    this.youthParkMode = false;
+    this.youthParkStep = 0;
+    this.youthParkStepSeconds = 0.25;
+    this.nextYouthParkNote = 0;
     this.poemBuffers = new Map();
     this.poemSequence = 0;
     this.poemSource = null;
@@ -57,20 +64,22 @@ export class CityAudio {
     this.keepAliveInBackground = false;
     this.onStatus = () => {};
     this.onStateChange = () => {};
-    document.addEventListener?.("visibilitychange", () => {
-      if (!this.ctx) return;
-      if (document.hidden && !this.keepAliveInBackground) {
-        this.ctx.suspend().catch(() => {});
-      } else if (this.enabled) {
-        this.ctx
-          .resume()
-          .then(() => {
-            this.onStatus("");
-            this.onStateChange?.();
-          })
-          .catch(() => this.onStatus("Chạm màn hình để phát tiếp âm thanh."));
-      }
-    });
+    if (typeof document !== "undefined") {
+      document.addEventListener?.("visibilitychange", () => {
+        if (!this.ctx) return;
+        if (document.hidden && !this.keepAliveInBackground) {
+          this.ctx.suspend().catch(() => {});
+        } else if (this.enabled) {
+          this.ctx
+            .resume()
+            .then(() => {
+              this.onStatus("");
+              this.onStateChange?.();
+            })
+            .catch(() => this.onStatus("Chạm màn hình để phát tiếp âm thanh."));
+        }
+      });
+    }
     globalThis.addEventListener?.("pagehide", () => this.ctx?.suspend().catch(() => {}));
   }
   initialize() {
@@ -102,7 +111,10 @@ export class CityAudio {
     };
     this.background = bus();
     this.background.gain.value =
-      this.musicEnabled && !this.cafeMode && !this.dragonCruiseMode
+      this.musicEnabled &&
+      !this.cafeMode &&
+      !this.dragonCruiseMode &&
+      !this.youthParkMode
         ? this.fishingMode
           ? 0.04
           : 0.65
@@ -179,11 +191,20 @@ export class CityAudio {
 
     this.fishingBus = bus();
     this.fishingBus.gain.value = 0;
+    this.youthParkBus = bus();
+    this.youthParkBus.gain.value =
+      this.musicEnabled &&
+      this.youthParkMode &&
+      !this.cafeMode &&
+      !this.dragonCruiseMode
+        ? 0.78
+        : 0;
     this.timer = setInterval(() => this.schedule(), 100);
     this.nextNote = ctx.currentTime + 0.08;
     this.nextCaHueNote = ctx.currentTime + 0.1;
     this.nextFishingNote = ctx.currentTime + 0.08;
     this.nextCafeNote = ctx.currentTime + 0.08;
+    this.nextYouthParkNote = ctx.currentTime + 0.08;
   }
   registerCaHueAudioUrl(songId, url) {
     if (!songId) return;
@@ -313,6 +334,7 @@ export class CityAudio {
       this.nextNote = this.ctx.currentTime + 0.08;
       this.nextFishingNote = this.ctx.currentTime + 0.08;
       this.nextCafeNote = this.ctx.currentTime + 0.08;
+      this.nextYouthParkNote = this.ctx.currentTime + 0.08;
       this.onStatus("");
       this.onStateChange?.();
       this.schedule();
@@ -378,7 +400,7 @@ export class CityAudio {
     if (this.ctx) {
       const now = this.ctx.currentTime;
       this.background.gain.setTargetAtTime(
-        this.dragonCruiseMode || this.cafeMode
+        this.dragonCruiseMode || this.cafeMode || this.youthParkMode
           ? 0
           : enabled
             ? this.fishingMode
@@ -388,9 +410,22 @@ export class CityAudio {
         now,
         0.05,
       );
+      if (this.youthParkBus) {
+        this.youthParkBus.gain.setTargetAtTime(
+          !this.dragonCruiseMode && !this.cafeMode && enabled && this.youthParkMode
+            ? 0.78
+            : 0,
+          now,
+          0.08,
+        );
+      }
       if (this.fishingBus) {
         this.fishingBus.gain.setTargetAtTime(
-          !this.dragonCruiseMode && !this.cafeMode && enabled && this.fishingMode
+          !this.dragonCruiseMode &&
+            !this.cafeMode &&
+            !this.youthParkMode &&
+            enabled &&
+            this.fishingMode
             ? 0.78
             : 0,
           now,
@@ -412,6 +447,7 @@ export class CityAudio {
       this.nextNote = now + 0.08;
       this.nextFishingNote = now + 0.08;
       this.nextCafeNote = now + 0.08;
+      this.nextYouthParkNote = now + 0.08;
     }
     return this.musicEnabled;
   }
@@ -434,7 +470,7 @@ export class CityAudio {
       const now = this.ctx.currentTime;
       this.nextCafeNote = now + 0.06;
       this.background?.gain?.setTargetAtTime(
-        !this.musicEnabled || this.dragonCruiseMode || next
+        !this.musicEnabled || this.dragonCruiseMode || next || this.youthParkMode
           ? 0
           : this.fishingMode
             ? 0.04
@@ -442,8 +478,19 @@ export class CityAudio {
         now,
         0.18,
       );
+      this.youthParkBus?.gain?.setTargetAtTime(
+        this.musicEnabled && this.youthParkMode && !this.dragonCruiseMode && !next
+          ? 0.78
+          : 0,
+        now,
+        0.18,
+      );
       this.fishingBus?.gain?.setTargetAtTime(
-        this.musicEnabled && this.fishingMode && !this.dragonCruiseMode && !next
+        this.musicEnabled &&
+          this.fishingMode &&
+          !this.dragonCruiseMode &&
+          !next &&
+          !this.youthParkMode
           ? 0.78
           : 0,
         now,
@@ -609,7 +656,7 @@ export class CityAudio {
     if (this.ctx) {
       const now = this.ctx.currentTime;
       this.background?.gain?.setTargetAtTime(
-        !this.musicEnabled || next || this.cafeMode
+        !this.musicEnabled || next || this.cafeMode || this.youthParkMode
           ? 0
           : this.fishingMode
             ? 0.04
@@ -622,8 +669,19 @@ export class CityAudio {
         now,
         0.15,
       );
+      this.youthParkBus?.gain?.setTargetAtTime(
+        this.musicEnabled && this.youthParkMode && !next && !this.cafeMode
+          ? 0.78
+          : 0,
+        now,
+        0.18,
+      );
       this.fishingBus?.gain?.setTargetAtTime(
-        this.musicEnabled && this.fishingMode && !next && !this.cafeMode
+        this.musicEnabled &&
+          this.fishingMode &&
+          !next &&
+          !this.cafeMode &&
+          !this.youthParkMode
           ? 0.78
           : 0,
         now,
@@ -642,6 +700,37 @@ export class CityAudio {
     }
     return this.dragonCruiseMode;
   }
+  setYouthParkMode(enabled) {
+    const next = Boolean(enabled);
+    const changed = this.youthParkMode !== next;
+    if (!changed) return this.youthParkMode;
+    this.youthParkMode = next;
+    if (next) this.youthParkStep = 0;
+    if (this.ctx) {
+      const now = this.ctx.currentTime;
+      this.nextYouthParkNote = now + 0.05;
+      this.background?.gain?.setTargetAtTime(
+        !this.musicEnabled || this.dragonCruiseMode || this.cafeMode || next
+          ? 0
+          : this.fishingMode
+            ? 0.04
+            : 0.65,
+        now,
+        0.2,
+      );
+      this.youthParkBus?.gain?.setTargetAtTime(
+        this.musicEnabled && next && !this.dragonCruiseMode && !this.cafeMode
+          ? 0.78
+          : 0,
+        now,
+        0.22,
+      );
+    }
+    if (next && this.enabled && this.ctx?.state === "running") {
+      this.schedule();
+    }
+    return this.youthParkMode;
+  }
   setFishingMode(enabled) {
     const next = Boolean(enabled);
     if (this.fishingMode === next) return this.fishingMode;
@@ -651,7 +740,10 @@ export class CityAudio {
       const now = this.ctx.currentTime;
       this.nextFishingNote = now + 0.06;
       this.background.gain.setTargetAtTime(
-        !this.musicEnabled || this.dragonCruiseMode || this.cafeMode
+        !this.musicEnabled ||
+          this.dragonCruiseMode ||
+          this.cafeMode ||
+          this.youthParkMode
           ? 0
           : next
             ? 0.04
@@ -661,7 +753,11 @@ export class CityAudio {
       );
       if (this.fishingBus) {
         this.fishingBus.gain.setTargetAtTime(
-          this.musicEnabled && next && !this.dragonCruiseMode && !this.cafeMode
+          this.musicEnabled &&
+            next &&
+            !this.dragonCruiseMode &&
+            !this.cafeMode &&
+            !this.youthParkMode
             ? 0.78
             : 0,
           now,
@@ -688,7 +784,10 @@ export class CityAudio {
       old.gain.setTargetAtTime(0, now, 0.035);
       this.background = this.ctx.createGain();
       this.background.gain.value =
-        this.musicEnabled && !this.dragonCruiseMode && !this.cafeMode
+        this.musicEnabled &&
+        !this.dragonCruiseMode &&
+        !this.cafeMode &&
+        !this.youthParkMode
           ? this.fishingMode
             ? 0.04
             : 0.65
@@ -709,7 +808,13 @@ export class CityAudio {
       return;
     const ctx = this.ctx,
       now = ctx.currentTime;
-    if (this.musicEnabled && !this.dragonCruiseMode && !this.cafeMode && this.track) {
+    if (
+      this.musicEnabled &&
+      !this.dragonCruiseMode &&
+      !this.cafeMode &&
+      !this.youthParkMode &&
+      this.track
+    ) {
       if (this.nextNote < now - 0.25) this.nextNote = now + 0.05;
     for (let count = 0; this.nextNote < now + 0.25 && count < 4; count++) {
       const index = this.step % this.track.melody.length,
@@ -740,6 +845,44 @@ export class CityAudio {
     }
     }
 
+    if (
+      this.musicEnabled &&
+      !this.dragonCruiseMode &&
+      !this.cafeMode &&
+      this.youthParkMode &&
+      this.youthParkBus
+    ) {
+      if (this.nextYouthParkNote < now - 0.35) this.nextYouthParkNote = now + 0.05;
+      for (let count = 0; this.nextYouthParkNote < now + 0.26 && count < 4; count++) {
+        const idx = this.youthParkStep % youthParkMelody.length;
+        const note = youthParkMelody[idx];
+        const t = this.nextYouthParkNote;
+        if (note !== null) {
+          marimba(ctx, this.youthParkBus, note, t, 0.15, 0.42);
+          if (idx % 4 === 0) {
+            pluck(ctx, this.youthParkBus, note + 12, t + 0.015, 0.055, 0.32);
+          }
+          if (idx % 8 === 0) {
+            flute(ctx, this.youthParkBus, note, t + 0.02, 0.05, 0.45);
+          }
+        }
+        if (idx % 2 === 0) {
+          const bassNote =
+            youthParkBass[Math.floor(idx / 2) % youthParkBass.length];
+          pluck(
+            ctx,
+            this.youthParkBus,
+            bassNote + (idx % 4 === 2 ? 7 : 0),
+            t,
+            0.09,
+            0.42,
+          );
+        }
+        this.youthParkStep++;
+        this.nextYouthParkNote += this.youthParkStepSeconds;
+      }
+    }
+
     if (this.musicEnabled && !this.dragonCruiseMode && this.cafeMode && this.venue) {
       if (this.nextCafeNote < now - 0.35) this.nextCafeNote = now + 0.05;
       for (let count = 0; this.nextCafeNote < now + 0.25 && count < 4; count++) {
@@ -762,7 +905,14 @@ export class CityAudio {
       }
     }
 
-    if (this.musicEnabled && !this.dragonCruiseMode && !this.cafeMode && this.fishingMode && this.fishingBus) {
+    if (
+      this.musicEnabled &&
+      !this.dragonCruiseMode &&
+      !this.cafeMode &&
+      !this.youthParkMode &&
+      this.fishingMode &&
+      this.fishingBus
+    ) {
       if (this.nextFishingNote < now - 0.35) this.nextFishingNote = now + 0.05;
       for (let count = 0; this.nextFishingNote < now + 0.25 && count < 4; count++) {
         const idx = this.fishingStep % countrysideFishingMelody.length;
@@ -881,7 +1031,11 @@ export class CityAudio {
       t = ctx.currentTime,
       speed = Math.abs(bike.motion.speed);
     this.background.gain.setTargetAtTime(
-      !this.musicEnabled || !this.track || this.dragonCruiseMode || this.cafeMode
+      !this.musicEnabled ||
+        !this.track ||
+        this.dragonCruiseMode ||
+        this.cafeMode ||
+        this.youthParkMode
         ? 0
         : this.fishingMode
           ? 0.04
@@ -892,9 +1046,25 @@ export class CityAudio {
       t,
       0.5,
     );
+    if (this.youthParkBus) {
+      this.youthParkBus.gain.setTargetAtTime(
+        this.musicEnabled &&
+          this.youthParkMode &&
+          !this.dragonCruiseMode &&
+          !this.cafeMode
+          ? Math.max(0.45, 0.78 - this.caHueLevel * 0.3)
+          : 0,
+        t,
+        0.3,
+      );
+    }
     if (this.fishingBus) {
       this.fishingBus.gain.setTargetAtTime(
-        this.musicEnabled && this.fishingMode && !this.dragonCruiseMode && !this.cafeMode
+        this.musicEnabled &&
+          this.fishingMode &&
+          !this.dragonCruiseMode &&
+          !this.cafeMode &&
+          !this.youthParkMode
           ? Math.max(0.28, 0.78 - this.caHueLevel * 0.44)
           : 0,
         t,

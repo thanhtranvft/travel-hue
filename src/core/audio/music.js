@@ -124,6 +124,42 @@ export const cafeLoungeMelody = [
   null,
 ];
 export const cafeLoungeBass = [48, 45, 50, 43];
+// Bright, cheerful children's amusement park motif (C major upbeat carousel tune)
+export const youthParkMelody = [
+  72,
+  76,
+  79,
+  84,
+  79,
+  76,
+  74,
+  77,
+  76,
+  72,
+  74,
+  79,
+  76,
+  null,
+  72,
+  null,
+  77,
+  81,
+  84,
+  81,
+  79,
+  76,
+  74,
+  76,
+  79,
+  81,
+  83,
+  84,
+  84,
+  null,
+  79,
+  null,
+];
+export const youthParkBass = [48, 55, 53, 55, 48, 55, 50, 55];
 export const frequency = (midi) => 440 * 2 ** ((midi - 69) / 12);
 export function pluck(ctx, output, midi, time, volume = 0.12, duration = 1.8) {
   for (const [harmonic, amplitude] of [
@@ -156,6 +192,40 @@ export function pluck(ctx, output, midi, time, volume = 0.12, duration = 1.8) {
       envelope.disconnect();
     };
   }
+}
+export function marimba(ctx, output, midi, time, volume = 0.14, duration = 0.42) {
+  const hz = frequency(midi);
+  const body = ctx.createOscillator();
+  const overtone = ctx.createOscillator();
+  const bodyGain = ctx.createGain();
+  const overtoneGain = ctx.createGain();
+
+  body.type = "triangle";
+  body.frequency.setValueAtTime(hz, time);
+  overtone.type = "sine";
+  overtone.frequency.setValueAtTime(hz * 2, time);
+
+  bodyGain.gain.setValueAtTime(0.0001, time);
+  bodyGain.gain.linearRampToValueAtTime(volume, time + 0.006);
+  bodyGain.gain.exponentialRampToValueAtTime(0.0001, time + duration);
+
+  overtoneGain.gain.setValueAtTime(0.0001, time);
+  overtoneGain.gain.linearRampToValueAtTime(volume * 0.34, time + 0.004);
+  overtoneGain.gain.exponentialRampToValueAtTime(0.0001, time + duration * 0.45);
+
+  body.connect(bodyGain).connect(output);
+  overtone.connect(overtoneGain).connect(output);
+  body.start(time);
+  overtone.start(time);
+  const stopAt = time + duration + 0.03;
+  body.stop(stopAt);
+  overtone.stop(stopAt);
+  body.onended = () => {
+    body.disconnect();
+    overtone.disconnect();
+    bodyGain.disconnect();
+    overtoneGain.disconnect();
+  };
 }
 export function flute(ctx, output, midi, time, volume = 0.07, duration = 1.4) {
   const oscillator = ctx.createOscillator(),

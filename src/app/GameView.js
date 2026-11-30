@@ -124,11 +124,13 @@ export class GameView {
           ? `🐉 Thuyền rồng: ${game.audio.activeCaHueBoat.song.shortTitle}`
           : game.audio.cafeMode
             ? `☕ ${game.audio.activeCafeSpot?.title || "Nhạc quán Cà phê Huế"}`
-            : game.audio.venueLevel > 0.07
-              ? `Nhạc ven quán · ${game.audio.nearbyVenue.title}`
-              : game.audio.caHueLevel > 0.03 && game.audio.activeCaHueBoat?.song
-                ? `🚤 Ca Huế: ${game.audio.activeCaHueBoat.song.shortTitle}`
-                : "Giai điệu bên sông Hương";
+            : game.audio.youthParkMode
+              ? "🎡 Nhạc Thiếu nhi rộn rã · Trung tâm Thanh Thiếu Nhi"
+              : game.audio.venueLevel > 0.07
+                ? `Nhạc ven quán · ${game.audio.nearbyVenue.title}`
+                : game.audio.caHueLevel > 0.03 && game.audio.activeCaHueBoat?.song
+                  ? `🚤 Ca Huế: ${game.audio.activeCaHueBoat.song.shortTitle}`
+                  : "Giai điệu bên sông Hương";
     let near = null,
       distance = Infinity;
     for (const lm of game.world.landmarks.values()) {

@@ -322,27 +322,37 @@ export class YouthRidesController {
       return world.canRide(x, z, y) !== false;
     };
 
+    const hasWalkClearance = (x, z, y, pad = 0.55) =>
+      canWalk(x, z, y) &&
+      canWalk(x + pad, z, y) &&
+      canWalk(x - pad, z, y) &&
+      canWalk(x, z + pad, y) &&
+      canWalk(x, z - pad, y);
+
     if (stand) {
       const sy = world?.groundAt?.(stand.x, stand.z, stand.y ?? 0.22) ?? stand.y ?? 0.22;
-      if (canWalk(stand.x, stand.z, sy)) {
+      if (hasWalkClearance(stand.x, stand.z, sy)) {
         return { x: stand.x, y: sy, z: stand.z, heading: exitHeading };
       }
-      for (const radius of [0.9, 1.8, 2.7, 3.6]) {
+      for (const radius of [0.8, 1.5, 2.3, 3.2]) {
         for (let i = 0; i < 8; i++) {
           const ang = (i * Math.PI) / 4;
           const cx = stand.x + Math.cos(ang) * radius;
           const cz = stand.z + Math.sin(ang) * radius;
           const cy = world?.groundAt?.(cx, cz, sy) ?? sy;
-          if (canWalk(cx, cz, cy)) {
+          if (hasWalkClearance(cx, cz, cy)) {
             return { x: cx, y: cy, z: cz, heading: exitHeading };
           }
         }
+      }
+      if (canWalk(stand.x, stand.z, sy)) {
+        return { x: stand.x, y: sy, z: stand.z, heading: exitHeading };
       }
     }
 
     if (
       this.previousPose &&
-      canWalk(this.previousPose.x, this.previousPose.z, this.previousPose.y)
+      hasWalkClearance(this.previousPose.x, this.previousPose.z, this.previousPose.y)
     ) {
       const py =
         world?.groundAt?.(
@@ -361,10 +371,22 @@ export class YouthRidesController {
     }
 
     const bikePos = this.game.bike?.position;
+    const fx = stand?.x ?? bikePos?.x ?? 0;
+    const fz = stand?.z ?? bikePos?.z ?? 0;
+    const fy = world?.groundAt?.(fx, fz, 0.22) ?? 0.22;
+    const unstuck = world?.resolveUnstuck?.(fx, fz, fy);
+    if (unstuck && canWalk(unstuck.x, unstuck.z, fy)) {
+      return {
+        x: unstuck.x,
+        y: world?.groundAt?.(unstuck.x, unstuck.z, fy) ?? fy,
+        z: unstuck.z,
+        heading: exitHeading,
+      };
+    }
     return {
-      x: stand?.x ?? bikePos?.x ?? 0,
-      y: world?.groundAt?.(stand?.x ?? bikePos?.x ?? 0, stand?.z ?? bikePos?.z ?? 0, 0.22) ?? 0.22,
-      z: stand?.z ?? bikePos?.z ?? 0,
+      x: fx,
+      y: fy,
+      z: fz,
       heading: exitHeading,
     };
   }

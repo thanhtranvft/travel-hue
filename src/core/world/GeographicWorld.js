@@ -1894,6 +1894,37 @@ export class GeographicWorld {
         inside({ x, z }, b.points),
     );
   }
+  resolveUnstuck(x, z, referenceY, out = null) {
+    if (!Number.isFinite(x) || !Number.isFinite(z)) return null;
+    if (this.canRide(x, z, referenceY)) {
+      if (out) {
+        out.x = x;
+        out.z = z;
+        return out;
+      }
+      return { x, z };
+    }
+    const yp = this.youthPlayground?.resolveUnstuck?.(x, z, 0.45, out);
+    if (yp && this.canRide(yp.x, yp.z, referenceY)) return yp;
+    const radii = [0.4, 0.85, 1.4, 2.1, 3.0, 4.2];
+    for (let rIdx = 0; rIdx < radii.length; rIdx++) {
+      const r = radii[rIdx];
+      for (let aIdx = 0; aIdx < 12; aIdx++) {
+        const a = (aIdx * Math.PI) / 6;
+        const cx = x + Math.cos(a) * r;
+        const cz = z + Math.sin(a) * r;
+        if (this.canRide(cx, cz, referenceY)) {
+          if (out) {
+            out.x = cx;
+            out.z = cz;
+            return out;
+          }
+          return { x: cx, z: cz };
+        }
+      }
+    }
+    return null;
+  }
   canPlaceCharm(x, z) {
     if (!regionContains(this.region, x, z)) return false;
     if (

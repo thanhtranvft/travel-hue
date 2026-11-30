@@ -19,6 +19,7 @@ import {
 import { hitsCampusWall } from "../src/core/shared/architecture/CampusWalls.js";
 import { TouringBike } from "../src/core/vehicle/TouringBike.js";
 import { YouthRidesController } from "../src/core/world/YouthRidesController.js";
+import { CityAudio } from "../src/core/audio/CityAudio.js";
 import schools from "../src/modules/areas/quoc-hoc/data/school-gates.json" with { type: "json" };
 
 test("Hai Ba Trung wall is red matching Quoc Hoc independently of gate color", () => {
@@ -131,8 +132,29 @@ test("YouthPlayground expands grounds cleanly, adds rides and animates train, ca
     `Expected >= 80 playing children, got ${playground.playingChildren.length}`,
   );
 
-  // Main entrance is open (does not collide with fence segments)
+  // Main entrance & Trần Thúc Nhẫn side gate are open (do not collide with fence segments)
   assert.equal(hitsCampusWall(playground.entrance, playground.segments), false);
+  assert.ok(playground.sideEntrance, "Missing Trần Thúc Nhẫn sideEntrance");
+  assert.equal(hitsCampusWall(playground.sideEntrance, playground.segments), false);
+  assert.ok(playground.campusGroup || playground.sideGate?.name === "youth-center-side-gate");
+
+  // Corridor straight through Trần Thúc Nhẫn side gate onto Back Boulevard is walkable & inside campus
+  const insideSideGate = playground.toWorld(-66.5, 99.0);
+  const rearBoulevard = playground.toWorld(-56.0, 99.0);
+  assert.equal(playground.isPlayerInside(insideSideGate.x, insideSideGate.z), true);
+  assert.equal(playground.canRide(insideSideGate.x, insideSideGate.z), true);
+  assert.equal(playground.canRide(rearBoulevard.x, rearBoulevard.z), true);
+  assert.equal(
+    hitsCampusWall(
+      {
+        x: (playground.sideEntrance.x + insideSideGate.x) / 2,
+        z: (playground.sideEntrance.z + insideSideGate.z) / 2,
+      },
+      playground.segments,
+      0.45,
+    ),
+    false,
+  );
 
   // Courtyard path, central amusement walkway & coaster/kiddie stand zones are rideable
   const courtyardWalk = playground.toWorld(-4.85, 8.0);
@@ -193,7 +215,7 @@ test("YouthPlayground expands grounds cleanly, adds rides and animates train, ca
     );
   }
 
-  // Every interactive ride also exposes a walkable standing/boarding point
+  // Every interactive ride also exposes a walkable standing/boarding point with >= 0.55m clearance
   for (const ride of playground.interactiveRides) {
     const sw = ride.getStandWorld();
     assert.equal(
@@ -201,6 +223,18 @@ test("YouthPlayground expands grounds cleanly, adds rides and animates train, ca
       true,
       `Expected walkable boarding zone for ${ride.id}`,
     );
+    for (const [ox, oz] of [
+      [0.55, 0],
+      [-0.55, 0],
+      [0, 0.55],
+      [0, -0.55],
+    ]) {
+      assert.equal(
+        playground.canRide(sw.x + ox, sw.z + oz),
+        true,
+        `Expected 0.55m walk clearance around boarding zone for ${ride.id}`,
+      );
+    }
   }
 
   // Pendulum fish swings across full 180-degree amplitude (-PI/2 to +PI/2)
@@ -368,5 +402,60 @@ test("YouthRidesController lets player board, ride, cheer on, and exit every att
       assert.equal(ride.npcToHide.visible, true);
     }
   }
+});
+
+test("YouthPlayground resolves stuck poses and slides smoothly around rides without trapping player", () => {
+  const world = {
+    scene: new THREE.Scene(),
+    cameraObstacles: [],
+    campusWallSegments: [],
+    renderRoads: roads,
+    buildingPolygons: [],
+    treePositions: [],
+  };
+  const playground = new YouthPlayground(world);
+
+  // Player stuck near edge/step inside youth-front-chair-swing (side=13.5, fwd=8.8)
+  const stuckChair = playground.toWorld(10.6, 8.8);
+  assert.equal(playground.canRide(stuckChair.x, stuckChair.z), false);
+  const unstuckOut = { x: 0, z: 0 };
+  const resolved = playground.resolveUnstuck(stuckChair.x, stuckChair.z, 0.45, unstuckOut);
+  assert.ok(resolved);
+  assert.equal(playground.canRide(unstuckOut.x, unstuckOut.z), true);
+
+  // Player driving diagonally into circular ride slides smoothly around perimeter
+  const before = playground.toWorld(9.4, 8.8);
+  const stepInto = playground.toWorld(10.2, 9.2);
+  assert.equal(playground.canRide(before.x, before.z), true);
+  assert.equal(playground.canRide(stepInto.x, stepInto.z), false);
+  const slideOut = { x: 0, z: 0 };
+  assert.equal(
+    playground.slidePosition(before.x, before.z, stepInto.x, stepInto.z, slideOut),
+    true,
+  );
+  assert.equal(playground.canRide(slideOut.x, slideOut.z), true);
+
+  // Outside coordinates report not inside playground
+  const outsidePos = playground.toWorld(-4.85, -18.0);
+  assert.equal(playground.isPlayerInside(outsidePos.x, outsidePos.z), false);
+});
+
+test("CityAudio activates lively youth park music inside playground and respects music toggle & higher priority modes", () => {
+  const audio = new CityAudio();
+  assert.equal(audio.youthParkMode, false);
+
+  audio.setYouthParkMode(true);
+  assert.equal(audio.youthParkMode, true);
+
+  // Toggling music off and back on preserves youthParkMode state cleanly
+  audio.setMusicEnabled(false);
+  assert.equal(audio.musicEnabled, false);
+  audio.setMusicEnabled(true);
+  assert.equal(audio.musicEnabled, true);
+  assert.equal(audio.youthParkMode, true);
+
+  // Leaving playground turns youthParkMode off
+  audio.setYouthParkMode(false);
+  assert.equal(audio.youthParkMode, false);
 });
 

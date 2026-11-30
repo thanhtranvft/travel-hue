@@ -161,6 +161,8 @@ export class GamePresenter {
     this.cafeLounge = new CafeLounge(this);
     this.snackStalls = new SnackStallController(this);
     this.youthRides = new YouthRidesController(this);
+    this._slideOut = { x: 0, z: 0 };
+    this._unstuckOut = { x: 0, z: 0 };
     const jumpButton=document.querySelector("#touch-jump");
     if(jumpButton)bindMultiTouchAction(jumpButton,()=>this.jump());
     this.travelTo(this.world.region.id);
@@ -379,6 +381,9 @@ export class GamePresenter {
       );
     if (Array.isArray(this.world.trail)) this.world.trail = [];
     this.charms?.onRegionChanged?.();
+    this.audio?.setYouthParkMode?.(
+      Boolean(this.world?.youthPlayground?.isPlayerInside?.(x, z)),
+    );
     this.syncMode();
     this.updateHud();
     this.drawMap();
@@ -537,6 +542,22 @@ export class GamePresenter {
     ) {
       return;
     }
+    let curX = oldX,
+      curZ = oldZ;
+    if (
+      !this.world.canRide(curX, curZ, this.bike.position.y) &&
+      this.world.resolveUnstuck?.(
+        curX,
+        curZ,
+        this.bike.position.y,
+        this._unstuckOut,
+      )
+    ) {
+      curX = this._unstuckOut.x;
+      curZ = this._unstuckOut.z;
+      this.bike.position.x = curX;
+      this.bike.position.z = curZ;
+    }
     this.bike.update(dt, throttle, steer, brake, { sprint, speedMultiplier });
     const nextX = this.bike.position.x,
       nextZ = this.bike.position.z;
@@ -548,17 +569,36 @@ export class GamePresenter {
       if (
         Number.isFinite(nextX) &&
         Number.isFinite(nextZ) &&
-        this.world.canRide(nextX, oldZ, this.bike.position.y)
+        this.world.youthPlayground?.slidePosition?.(
+          curX,
+          curZ,
+          nextX,
+          nextZ,
+          this._slideOut,
+        ) &&
+        this.world.canRide(
+          this._slideOut.x,
+          this._slideOut.z,
+          this.bike.position.y,
+        )
+      ) {
+        this.bike.position.x = this._slideOut.x;
+        this.bike.position.z = this._slideOut.z;
+        this.bike.motion.speed *= 0.96;
+      } else if (
+        Number.isFinite(nextX) &&
+        Number.isFinite(nextZ) &&
+        this.world.canRide(nextX, curZ, this.bike.position.y)
       ) {
         this.bike.position.x = nextX;
-        this.bike.position.z = oldZ;
+        this.bike.position.z = curZ;
         this.bike.motion.speed *= 0.92;
       } else if (
         Number.isFinite(nextX) &&
         Number.isFinite(nextZ) &&
-        this.world.canRide(oldX, nextZ, this.bike.position.y)
+        this.world.canRide(curX, nextZ, this.bike.position.y)
       ) {
-        this.bike.position.x = oldX;
+        this.bike.position.x = curX;
         this.bike.position.z = nextZ;
         this.bike.motion.speed *= 0.92;
       } else {
@@ -570,8 +610,8 @@ export class GamePresenter {
           this.boundaryHint.hidden = false;
           this.boundaryHintUntil = this.elapsed + 2;
         }
-        this.bike.position.x = oldX;
-        this.bike.position.z = oldZ;
+        this.bike.position.x = curX;
+        this.bike.position.z = curZ;
         this.bike.motion.speed = 0;
       }
     }
@@ -584,10 +624,10 @@ export class GamePresenter {
       this.bike.position.y = damp(this.bike.position.y, targetY, 15, dt);
     }
     if (this.collisionCooldown === 0) {
-      const actor = this.traffic.contact({ x: oldX, z: oldZ }, this.bike);
+      const actor = this.traffic.contact({ x: curX, z: curZ }, this.bike);
       if (actor && Math.abs(this.bike.motion.speed) + actor.speed > 0.5) {
-        if (!this.gameMode?.handleTrafficContact?.(actor, oldX, oldZ)) {
-          this.crash(actor, oldX, oldZ);
+        if (!this.gameMode?.handleTrafficContact?.(actor, curX, curZ)) {
+          this.crash(actor, curX, curZ);
         }
       }
     }
@@ -682,6 +722,14 @@ export class GamePresenter {
       if (this.stun === 0) this.impact.visible = false;
     }
     this.updateCamera(dt);
+    this.audio.setYouthParkMode?.(
+      Boolean(
+        this.world.youthPlayground?.isPlayerInside?.(
+          this.bike.position.x,
+          this.bike.position.z,
+        ),
+      ),
+    );
     this.audio.update(
       this.bike,
       this.traffic.actors,

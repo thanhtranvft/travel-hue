@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import config from "../data/youth-playground.json" with { type: "json" };
-import { byId, pointsOf } from "../../../../core/shared/geography/map.js";
+import { byId, pointsOf, roads } from "../../../../core/shared/geography/map.js";
 import {
   inside,
   nearestPoint,
@@ -186,6 +186,24 @@ function createGateSignTexture() {
     ctx.fillStyle = "#ffe382";
     ctx.font = "bold 48px 'Be Vietnam Pro', Arial, sans-serif";
     ctx.fillText("8 LÊ LỢI · KHU VUI CHƠI THIẾU NHI", w / 2, h * 0.78);
+  });
+}
+
+function createSideGateSignTexture() {
+  return createCanvasTex(1280, 224, (ctx, w, h) => {
+    ctx.fillStyle = "#166d85";
+    ctx.fillRect(0, 0, w, h);
+    ctx.strokeStyle = "#ffe066";
+    ctx.lineWidth = 9;
+    ctx.strokeRect(9, 9, w - 18, h - 18);
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "bold 62px 'Be Vietnam Pro', Arial, sans-serif";
+    ctx.fillText("CỔNG PHỤ · TRẦN THÚC NHẪN", w / 2, h * 0.4);
+    ctx.fillStyle = "#ffe680";
+    ctx.font = "bold 40px 'Be Vietnam Pro', Arial, sans-serif";
+    ctx.fillText("VÀO KHU VUI CHƠI THIẾU NHI HUẾ", w / 2, h * 0.76);
   });
 }
 
@@ -2367,11 +2385,37 @@ export class YouthPlayground {
       heading: Math.atan2(-this.frame.inAxis.x, -this.frame.inAxis.z),
     };
 
+    // Secondary gate on Trần Thúc Nhẫn street opening straight into Back Main Park Boulevard (fwd ≈ 99)
+    const sideGateTarget = this.frame.toWorld(-69.0, 99.0);
+    const sideGateHit = nearestPoint(sideGateTarget, this.expandedRing);
+    const roadList = world?.renderRoads?.length ? world.renderRoads : roads;
+    const tranThucNhan = roadList.find(
+      (r) => r.id === 39413124 || r.tags?.name === "Trần Thúc Nhẫn",
+    );
+    const roadHit = tranThucNhan?.points?.length
+      ? nearestPoint(sideGateHit, tranThucNhan.points)
+      : null;
+    const outX = roadHit
+      ? roadHit.x - sideGateHit.x
+      : -this.frame.uAxis.x;
+    const outZ = roadHit
+      ? roadHit.z - sideGateHit.z
+      : -this.frame.uAxis.z;
+    this.sideEntrance = {
+      id: "youth-center-side-gate",
+      label: "Cổng phụ Trần Thúc Nhẫn",
+      x: sideGateHit.x,
+      z: sideGateHit.z,
+      gap: 8.4,
+      heading: Math.atan2(outX, outZ),
+    };
+
     this.segments = filterSegmentsClearOfRoads(
       campusWallSegments(
         this.expandedRing,
         this.entrance,
         config.entranceWidth,
+        [this.sideEntrance],
       ),
       world?.renderRoads,
       2.2,
@@ -2398,8 +2442,9 @@ export class YouthPlayground {
     // 1. Expanded Perimeter Fence (turquoise steel pickets over brick plinth)
     this.buildFence(world);
 
-    // 2. Modern Entrance Gate along Lê Lợi
+    // 2. Modern Entrance Gate along Lê Lợi & Side Gate along Trần Thúc Nhẫn
     this.buildGate(world);
+    this.buildSideGate(world);
 
     // 3. Root Campus Local Group aligned with Lê Lợi frontage (+X = side, +Z = fwd)
     this.campusGroup = new THREE.Group();
@@ -2547,6 +2592,54 @@ export class YouthPlayground {
     ];
   }
 
+  buildSideGate(world) {
+    if (!this.sideEntrance) return;
+    this.sideGate = new THREE.Group();
+    this.sideGate.name = "youth-center-side-gate";
+    const gap = this.sideEntrance.gap || 8.4;
+    const halfW = gap / 2;
+    for (const side of [-1, 1]) {
+      this.sideGate.add(
+        box([0.78, 0.42, 0.78], "#a64c43", [side * halfW, 0.21, 0]),
+        box([0.6, 3.85, 0.6], "#f4f6f7", [side * halfW, 2.1, 0]),
+        box([0.82, 0.2, 0.82], "#1f7d8c", [side * halfW, 4.12, 0]),
+      );
+    }
+    this.sideGate.add(
+      box([gap + 1.0, 0.3, 0.64], "#1f7d8c", [0, 3.96, 0]),
+      box([gap + 1.25, 0.14, 0.84], "#f4f6f7", [0, 4.22, 0]),
+      // Paved walkway apron bridging Trần Thúc Nhẫn street directly onto the rear playground boulevard
+      box([gap - 0.8, 0.08, 12.2], "#d5cab3", [0, 0.01, 0.6]),
+    );
+
+    const signTex = createSideGateSignTexture();
+    const panel = new THREE.Mesh(
+      new THREE.PlaneGeometry(7.2, 1.18),
+      new THREE.MeshStandardMaterial({
+        map: signTex,
+        side: THREE.DoubleSide,
+        roughness: 0.45,
+      }),
+    );
+    panel.name = "side-gate-name-panel";
+    panel.position.set(0, 3.72, 0.38);
+    this.sideGate.add(panel);
+
+    const backPanel = panel.clone();
+    backPanel.position.z = -0.38;
+    backPanel.rotation.y = Math.PI;
+    this.sideGate.add(backPanel);
+
+    this.sideGate.position.set(this.sideEntrance.x, 0.17, this.sideEntrance.z);
+    this.sideGate.rotation.y = this.sideEntrance.heading;
+    world.scene.add(this.sideGate);
+
+    world.entranceClearances = [
+      ...(world.entranceClearances || []),
+      { ...this.sideEntrance, width: gap },
+    ];
+  }
+
   buildCourtyardAndPaths() {
     const brickTex = createBrickPaverTexture();
     const brickMat = new THREE.MeshStandardMaterial({
@@ -2678,7 +2771,7 @@ export class YouthPlayground {
       [25.5, 27.5, 1.1],
       [30.5, 42.0, 1.05],
       [-48.0, 44.0, 1.1],
-      [-64.5, 102.0, 1.15],
+      [-64.5, 105.5, 1.15],
       [31.8, 104.0, 1.1],
       [-36.0, 134.0, 1.05],
       [32.0, 134.0, 1.05],
@@ -3044,8 +3137,8 @@ export class YouthPlayground {
     this.animatedObjects.push(...coaster.cars);
     this.solidZones.push({
       kind: "box",
-      minS: 28.4,
-      maxS: 33.0,
+      minS: 28.2,
+      maxS: 33.2,
       minF: 112.5,
       maxF: 122.5,
     });
@@ -3054,7 +3147,7 @@ export class YouthPlayground {
         kind: "circle",
         side: 11.0 + px,
         fwd: 117.5 + pz,
-        radius: 0.65,
+        radius: 0.85,
       });
     }
     this.registerInteractiveRide({
@@ -3065,10 +3158,10 @@ export class YouthPlayground {
       type: "rollercoaster",
       seatAnchor: coaster.seatAnchor,
       npcToHide: coasterLeadKids[0],
-      standS: 26.8,
+      standS: 26.6,
       standF: 117.5,
       exitHeadingLocal: -Math.PI / 2,
-      maxDist: 5.8,
+      maxDist: 6.0,
       cameraDist: 6.2,
       cameraHeight: 2.35,
     });
@@ -3098,8 +3191,8 @@ export class YouthPlayground {
       kind: "ellipse",
       side: 24.2,
       fwd: 78.0,
-      rx: 9.0,
-      rf: 18.4,
+      rx: 9.5,
+      rf: 19.0,
     });
     this.registerInteractiveRide({
       id: "youth-kiddie-car-track",
@@ -3109,10 +3202,10 @@ export class YouthPlayground {
       type: "kiddie-cars",
       seatAnchor: carTrack.seatAnchor,
       npcToHide: trackKids[0],
-      standS: 14.0,
+      standS: 13.6,
       standF: 78.0,
       exitHeadingLocal: -Math.PI / 2,
-      maxDist: 5.5,
+      maxDist: 5.8,
       cameraDist: 5.0,
       cameraHeight: 2.0,
     });
@@ -3140,10 +3233,10 @@ export class YouthPlayground {
     this.animatedObjects.push(slideTower.group);
     this.solidZones.push({
       kind: "box",
-      minS: -30.5,
-      maxS: -16.8,
-      minF: 111.0,
-      maxF: 123.5,
+      minS: -31.7,
+      maxS: -15.3,
+      minF: 109.8,
+      maxF: 124.2,
     });
     this.registerInteractiveRide({
       id: "youth-multi-slide",
@@ -3153,9 +3246,9 @@ export class YouthPlayground {
       type: "slide",
       seatAnchor: slideTower.seatAnchor,
       standS: -23.5,
-      standF: 109.2,
+      standF: 109.0,
       exitHeadingLocal: Math.PI,
-      maxDist: 6.8,
+      maxDist: 7.0,
       lockCameraYaw: true,
       cameraDist: 6.0,
       cameraHeight: 2.3,
@@ -3191,7 +3284,7 @@ export class YouthPlayground {
       this.campusGroup.add(fish.group);
       this.rockingFish.push(fish.rider);
       this.animatedObjects.push(fish.rider);
-      this.solidZones.push({ kind: "circle", side: fx, fwd: fz, radius: 1.3 });
+      this.solidZones.push({ kind: "circle", side: fx, fwd: fz, radius: 1.55 });
       this.registerInteractiveRide({
         id: `youth-spring-fish-${idx + 1}`,
         title: `Cá lắc lò xo #${idx + 1}`,
@@ -3201,9 +3294,9 @@ export class YouthPlayground {
         seatAnchor: fish.seatAnchor,
         npcToHide: fishChild,
         standS: fx,
-        standF: fz - 1.8,
+        standF: fz - 2.2,
         exitHeadingLocal: yaw,
-        maxDist: 3.4,
+        maxDist: 3.8,
         lockCameraYaw: true,
         cameraDist: 4.2,
         cameraHeight: 1.9,
@@ -3218,7 +3311,7 @@ export class YouthPlayground {
     this.carousels.push(carousel);
     this.animatedObjects.push(carousel.group);
     this.playingChildren.push(...carousel.riders);
-    this.solidZones.push({ kind: "circle", side: -56.0, fwd: 118.0, radius: 6.1 });
+    this.solidZones.push({ kind: "circle", side: -56.0, fwd: 118.0, radius: 6.45 });
     this.registerInteractiveRide({
       id: "youth-carnival-carousel",
       title: "Đu quay Ngựa gỗ Hoàng gia",
@@ -3227,9 +3320,9 @@ export class YouthPlayground {
       type: "carousel",
       seatAnchor: carousel.seatAnchor,
       standS: -56.0,
-      standF: 110.6,
+      standF: 110.8,
       exitHeadingLocal: Math.PI,
-      maxDist: 7.4,
+      maxDist: 7.8,
       cameraDist: 6.2,
       cameraHeight: 2.3,
     });
@@ -3242,7 +3335,7 @@ export class YouthPlayground {
     this.carousels.push(animalRound);
     this.animatedObjects.push(animalRound.group);
     this.playingChildren.push(...animalRound.riders);
-    this.solidZones.push({ kind: "circle", side: -4.5, fwd: 73.0, radius: 3.1 });
+    this.solidZones.push({ kind: "circle", side: -4.5, fwd: 73.0, radius: 3.35 });
     this.registerInteractiveRide({
       id: "youth-animal-merry-go-round",
       title: "Đu quay Mâm xoay Con thú",
@@ -3253,7 +3346,7 @@ export class YouthPlayground {
       standS: -4.5,
       standF: 77.6,
       exitHeadingLocal: 0,
-      maxDist: 4.6,
+      maxDist: 4.8,
       cameraDist: 5.0,
       cameraHeight: 2.1,
     });
@@ -3266,7 +3359,7 @@ export class YouthPlayground {
     this.carousels.push(globeCarousel);
     this.animatedObjects.push(globeCarousel.group);
     this.playingChildren.push(...globeCarousel.riders);
-    this.solidZones.push({ kind: "circle", side: 6.5, fwd: 73.5, radius: 2.6 });
+    this.solidZones.push({ kind: "circle", side: 6.5, fwd: 73.5, radius: 2.85 });
     this.registerInteractiveRide({
       id: "youth-globe-carousel",
       title: "Đu quay Quả cầu Xoay",
@@ -3277,7 +3370,7 @@ export class YouthPlayground {
       standS: 6.5,
       standF: 77.6,
       exitHeadingLocal: 0,
-      maxDist: 4.3,
+      maxDist: 4.5,
       cameraDist: 4.8,
       cameraHeight: 2.0,
     });
@@ -3290,7 +3383,7 @@ export class YouthPlayground {
     this.ferrisWheels.push(ferris);
     this.animatedObjects.push(ferris.group);
     this.playingChildren.push(...ferris.riders);
-    this.solidZones.push({ kind: "circle", side: 2.0, fwd: 86.5, radius: 3.3 });
+    this.solidZones.push({ kind: "circle", side: 2.0, fwd: 86.5, radius: 3.75 });
     this.registerInteractiveRide({
       id: "youth-mini-ferris-wheel",
       title: "Đu quay Mặt Trời Mini",
@@ -3301,7 +3394,7 @@ export class YouthPlayground {
       standS: 2.0,
       standF: 82.0,
       exitHeadingLocal: Math.PI,
-      maxDist: 4.8,
+      maxDist: 5.0,
       lockCameraYaw: true,
       cameraDist: 6.0,
       cameraHeight: 2.1,
@@ -3314,7 +3407,7 @@ export class YouthPlayground {
     this.equipment.push(dome);
     this.animatedObjects.push(dome.group);
     this.playingChildren.push(...dome.riders);
-    this.solidZones.push({ kind: "circle", side: -7.5, fwd: 86.5, radius: 2.8 });
+    this.solidZones.push({ kind: "circle", side: -7.5, fwd: 86.5, radius: 3.2 });
     this.registerInteractiveRide({
       id: "youth-climbing-dome",
       title: "Vòm leo trèo Cầu vồng",
@@ -3323,9 +3416,9 @@ export class YouthPlayground {
       type: "climbing-dome",
       seatAnchor: dome.seatAnchor,
       standS: -7.5,
-      standF: 82.4,
+      standF: 82.2,
       exitHeadingLocal: Math.PI,
-      maxDist: 4.4,
+      maxDist: 4.7,
       lockCameraYaw: true,
       cameraDist: 4.9,
       cameraHeight: 2.0,
@@ -3342,7 +3435,7 @@ export class YouthPlayground {
       this.equipment.push(tramp);
       this.animatedObjects.push(tramp.group);
       this.playingChildren.push(...tramp.riders);
-      this.solidZones.push({ kind: "circle", side: tx, fwd: tz, radius: 2.1 });
+      this.solidZones.push({ kind: "circle", side: tx, fwd: tz, radius: 2.35 });
       this.registerInteractiveRide({
         id: `youth-trampoline-${tIdx + 1}`,
         title: `Bạt nhún lò xo #${tIdx + 1}`,
@@ -3350,10 +3443,10 @@ export class YouthPlayground {
         icon: "🤸",
         type: "trampoline",
         seatAnchor: tramp.seatAnchor,
-        standS: tx + 2.6,
+        standS: tx + 3.05,
         standF: tz,
         exitHeadingLocal: Math.PI / 2,
-        maxDist: 3.8,
+        maxDist: 4.2,
         lockCameraYaw: true,
         standPose: true,
         cameraDist: 4.6,
@@ -3369,7 +3462,7 @@ export class YouthPlayground {
     this.carousels.push(teacup);
     this.animatedObjects.push(teacup.group);
     this.playingChildren.push(...teacup.riders);
-    this.solidZones.push({ kind: "circle", side: -54.5, fwd: 70.5, radius: 2.2 });
+    this.solidZones.push({ kind: "circle", side: -54.5, fwd: 70.5, radius: 2.5 });
     this.registerInteractiveRide({
       id: "youth-teacup-whirl",
       title: "Cốc xoay Sắc màu",
@@ -3377,10 +3470,10 @@ export class YouthPlayground {
       icon: "🫖",
       type: "teacup",
       seatAnchor: teacup.seatAnchor,
-      standS: -51.4,
+      standS: -51.2,
       standF: 70.5,
       exitHeadingLocal: Math.PI / 2,
-      maxDist: 4.0,
+      maxDist: 4.2,
       cameraDist: 4.8,
       cameraHeight: 2.0,
     });
@@ -3397,8 +3490,8 @@ export class YouthPlayground {
       kind: "obb",
       side: -48.0,
       fwd: 52.0,
-      halfS: 2.35,
-      halfF: 1.45,
+      halfS: 2.65,
+      halfF: 1.75,
       yaw: 0.25,
     });
     this.registerInteractiveRide({
@@ -3409,10 +3502,10 @@ export class YouthPlayground {
       type: "swings",
       seatAnchor: swing1.seatAnchor,
       npcToHide: swing1.npcToHide,
-      standS: -45.2,
+      standS: -44.4,
       standF: 52.0,
       exitHeadingLocal: Math.PI / 2,
-      maxDist: 4.0,
+      maxDist: 4.4,
       lockCameraYaw: true,
       cameraDist: 4.8,
       cameraHeight: 2.0,
@@ -3429,8 +3522,8 @@ export class YouthPlayground {
       kind: "obb",
       side: -52.5,
       fwd: 61.0,
-      halfS: 2.35,
-      halfF: 1.45,
+      halfS: 2.65,
+      halfF: 1.75,
       yaw: -0.2,
     });
     this.registerInteractiveRide({
@@ -3441,10 +3534,10 @@ export class YouthPlayground {
       type: "swings",
       seatAnchor: swing2.seatAnchor,
       npcToHide: swing2.npcToHide,
-      standS: -49.2,
+      standS: -49.0,
       standF: 61.0,
       exitHeadingLocal: Math.PI / 2,
-      maxDist: 4.0,
+      maxDist: 4.4,
       lockCameraYaw: true,
       cameraDist: 4.8,
       cameraHeight: 2.0,
@@ -3460,8 +3553,8 @@ export class YouthPlayground {
       kind: "obb",
       side: -44.0,
       fwd: 70.0,
-      halfS: 2.55,
-      halfF: 0.85,
+      halfS: 2.85,
+      halfF: 1.15,
       yaw: 0,
     });
     this.registerInteractiveRide({
@@ -3473,9 +3566,9 @@ export class YouthPlayground {
       seatAnchor: seesaw1.seatAnchor,
       npcToHide: seesaw1.npcToHide,
       standS: -41.0,
-      standF: 68.4,
+      standF: 68.1,
       exitHeadingLocal: 0,
-      maxDist: 4.0,
+      maxDist: 4.4,
       lockCameraYaw: true,
       cameraDist: 4.8,
       cameraHeight: 1.9,
@@ -3492,8 +3585,8 @@ export class YouthPlayground {
       kind: "obb",
       side: -68.5,
       fwd: 128.0,
-      halfS: 2.55,
-      halfF: 0.85,
+      halfS: 2.85,
+      halfF: 1.15,
       yaw: 0.6,
     });
     this.registerInteractiveRide({
@@ -3504,10 +3597,10 @@ export class YouthPlayground {
       type: "seesaw",
       seatAnchor: seesaw2.seatAnchor,
       npcToHide: seesaw2.npcToHide,
-      standS: -65.0,
+      standS: -64.8,
       standF: 128.0,
       exitHeadingLocal: Math.PI / 2,
-      maxDist: 4.2,
+      maxDist: 4.6,
       lockCameraYaw: true,
       cameraDist: 4.8,
       cameraHeight: 1.9,
@@ -3519,7 +3612,7 @@ export class YouthPlayground {
     this.equipment.push(sandbox);
     this.animatedObjects.push(sandbox.group);
     this.playingChildren.push(...sandbox.riders);
-    this.solidZones.push({ kind: "circle", side: -46.0, fwd: 36.0, radius: 3.3 });
+    this.solidZones.push({ kind: "circle", side: -46.0, fwd: 36.0, radius: 3.75 });
     this.registerInteractiveRide({
       id: "youth-sandbox",
       title: "Bãi cát Xếp lâu đài",
@@ -3527,10 +3620,10 @@ export class YouthPlayground {
       icon: "🏰",
       type: "sandbox",
       seatAnchor: sandbox.seatAnchor,
-      standS: -42.2,
+      standS: -41.5,
       standF: 36.0,
       exitHeadingLocal: Math.PI / 2,
-      maxDist: 4.6,
+      maxDist: 4.8,
       lockCameraYaw: true,
       cameraDist: 4.6,
       cameraHeight: 1.95,
@@ -3547,7 +3640,7 @@ export class YouthPlayground {
     this.carousels.push(frontCarousel);
     this.animatedObjects.push(frontCarousel.group);
     this.playingChildren.push(...frontCarousel.riders);
-    this.solidZones.push({ kind: "circle", side: -38.5, fwd: 15.0, radius: 4.7 });
+    this.solidZones.push({ kind: "circle", side: -38.5, fwd: 15.0, radius: 5.15 });
     this.registerInteractiveRide({
       id: "youth-front-carnival-carousel",
       title: "Đu quay Ngựa gỗ (Sân trước)",
@@ -3555,10 +3648,10 @@ export class YouthPlayground {
       icon: "🎠",
       type: "carousel",
       seatAnchor: frontCarousel.seatAnchor,
-      standS: -33.0,
+      standS: -32.6,
       standF: 15.0,
       exitHeadingLocal: Math.PI / 2,
-      maxDist: 6.0,
+      maxDist: 6.2,
       cameraDist: 5.6,
       cameraHeight: 2.2,
     });
@@ -3571,7 +3664,7 @@ export class YouthPlayground {
     this.carousels.push(frontChairSwing);
     this.animatedObjects.push(frontChairSwing.group);
     this.playingChildren.push(...frontChairSwing.riders);
-    this.solidZones.push({ kind: "circle", side: 13.5, fwd: 8.8, radius: 3.3 });
+    this.solidZones.push({ kind: "circle", side: 13.5, fwd: 8.8, radius: 3.95 });
     this.registerInteractiveRide({
       id: "youth-front-chair-swing",
       title: "Đu quay Ghế bay Sắc màu",
@@ -3579,10 +3672,10 @@ export class YouthPlayground {
       icon: "🎈",
       type: "chair-swing",
       seatAnchor: frontChairSwing.seatAnchor,
-      standS: 9.4,
+      standS: 8.8,
       standF: 8.8,
       exitHeadingLocal: -Math.PI / 2,
-      maxDist: 4.8,
+      maxDist: 5.2,
       cameraDist: 5.4,
       cameraHeight: 2.1,
     });
@@ -3597,7 +3690,7 @@ export class YouthPlayground {
     this.ferrisWheels.push(frontFerris);
     this.animatedObjects.push(frontFerris.group);
     this.playingChildren.push(...frontFerris.riders);
-    this.solidZones.push({ kind: "circle", side: 24.5, fwd: 19.8, radius: 3.3 });
+    this.solidZones.push({ kind: "circle", side: 24.5, fwd: 19.8, radius: 3.75 });
     this.registerInteractiveRide({
       id: "youth-front-ferris-wheel",
       title: "Đu quay Mặt Trời (Sân trước)",
@@ -3605,10 +3698,10 @@ export class YouthPlayground {
       icon: "🎡",
       type: "ferris-wheel",
       seatAnchor: frontFerris.seatAnchor,
-      standS: 20.6,
+      standS: 20.0,
       standF: 19.8,
       exitHeadingLocal: -Math.PI / 2,
-      maxDist: 4.8,
+      maxDist: 5.1,
       lockCameraYaw: true,
       cameraDist: 6.0,
       cameraHeight: 2.1,
@@ -3623,7 +3716,7 @@ export class YouthPlayground {
     this.carousels.push(frontGlobe);
     this.animatedObjects.push(frontGlobe.group);
     this.playingChildren.push(...frontGlobe.riders);
-    this.solidZones.push({ kind: "circle", side: -20.2, fwd: 8.2, radius: 2.5 });
+    this.solidZones.push({ kind: "circle", side: -20.2, fwd: 8.2, radius: 2.85 });
     this.registerInteractiveRide({
       id: "youth-front-globe-carousel",
       title: "Đu quay Quả cầu (Sân trước)",
@@ -3631,10 +3724,10 @@ export class YouthPlayground {
       icon: "🌐",
       type: "globe-carousel",
       seatAnchor: frontGlobe.seatAnchor,
-      standS: -16.8,
+      standS: -16.6,
       standF: 8.2,
       exitHeadingLocal: Math.PI / 2,
-      maxDist: 4.0,
+      maxDist: 4.2,
       cameraDist: 4.8,
       cameraHeight: 2.0,
     });
@@ -3648,7 +3741,7 @@ export class YouthPlayground {
     this.carousels.push(frontAnimal);
     this.animatedObjects.push(frontAnimal.group);
     this.playingChildren.push(...frontAnimal.riders);
-    this.solidZones.push({ kind: "circle", side: -25.8, fwd: 30.8, radius: 2.9 });
+    this.solidZones.push({ kind: "circle", side: -25.8, fwd: 30.8, radius: 3.3 });
     this.registerInteractiveRide({
       id: "youth-front-animal-merry-go-round",
       title: "Mâm xoay Con thú (Sân trước)",
@@ -3656,10 +3749,10 @@ export class YouthPlayground {
       icon: "🐴",
       type: "merry-go-round",
       seatAnchor: frontAnimal.seatAnchor,
-      standS: -22.2,
+      standS: -21.8,
       standF: 30.8,
       exitHeadingLocal: Math.PI / 2,
-      maxDist: 4.4,
+      maxDist: 4.7,
       cameraDist: 5.0,
       cameraHeight: 2.05,
     });
@@ -3673,7 +3766,7 @@ export class YouthPlayground {
     this.carousels.push(frontTeacup);
     this.animatedObjects.push(frontTeacup.group);
     this.playingChildren.push(...frontTeacup.riders);
-    this.solidZones.push({ kind: "circle", side: 15.0, fwd: 32.8, radius: 2.2 });
+    this.solidZones.push({ kind: "circle", side: 15.0, fwd: 32.8, radius: 2.5 });
     this.registerInteractiveRide({
       id: "youth-front-teacup-whirl",
       title: "Cốc xoay Sắc màu (Sân trước)",
@@ -3682,9 +3775,9 @@ export class YouthPlayground {
       type: "teacup",
       seatAnchor: frontTeacup.seatAnchor,
       standS: 15.0,
-      standF: 29.8,
+      standF: 29.5,
       exitHeadingLocal: Math.PI,
-      maxDist: 3.9,
+      maxDist: 4.2,
       cameraDist: 4.8,
       cameraHeight: 2.0,
     });
@@ -3698,7 +3791,7 @@ export class YouthPlayground {
     this.equipment.push(frontSwings);
     this.animatedObjects.push(frontSwings.group);
     this.playingChildren.push(...frontSwings.riders);
-    this.solidZones.push({ kind: "circle", side: -38.0, fwd: 33.0, radius: 2.6 });
+    this.solidZones.push({ kind: "circle", side: -38.0, fwd: 33.0, radius: 2.95 });
     this.registerInteractiveRide({
       id: "youth-front-swings",
       title: "Xích đu đôi (Sân trước)",
@@ -3707,10 +3800,10 @@ export class YouthPlayground {
       type: "swings",
       seatAnchor: frontSwings.seatAnchor,
       npcToHide: frontSwings.npcToHide,
-      standS: -34.6,
+      standS: -34.2,
       standF: 33.0,
       exitHeadingLocal: Math.PI / 2,
-      maxDist: 4.0,
+      maxDist: 4.4,
       lockCameraYaw: true,
       cameraDist: 4.8,
       cameraHeight: 2.0,
@@ -3724,7 +3817,7 @@ export class YouthPlayground {
     this.equipment.push(frontSeesaw);
     this.animatedObjects.push(frontSeesaw.group);
     this.playingChildren.push(...frontSeesaw.riders);
-    this.solidZones.push({ kind: "circle", side: -14.2, fwd: 32.5, radius: 2.5 });
+    this.solidZones.push({ kind: "circle", side: -14.2, fwd: 32.5, radius: 2.85 });
     this.registerInteractiveRide({
       id: "youth-front-seesaw",
       title: "Bập bênh Đôi (Sân trước)",
@@ -3734,9 +3827,9 @@ export class YouthPlayground {
       seatAnchor: frontSeesaw.seatAnchor,
       npcToHide: frontSeesaw.npcToHide,
       standS: -14.2,
-      standF: 29.4,
+      standF: 29.0,
       exitHeadingLocal: Math.PI,
-      maxDist: 4.0,
+      maxDist: 4.3,
       lockCameraYaw: true,
       cameraDist: 4.8,
       cameraHeight: 1.9,
@@ -3749,7 +3842,7 @@ export class YouthPlayground {
     this.equipment.push(frontSlide);
     this.animatedObjects.push(frontSlide.group);
     this.playingChildren.push(...frontSlide.riders);
-    this.solidZones.push({ kind: "circle", side: 26.8, fwd: 35.8, radius: 2.8 });
+    this.solidZones.push({ kind: "circle", side: 26.8, fwd: 35.8, radius: 3.25 });
     this.registerInteractiveRide({
       id: "youth-front-slide",
       title: "Cầu trượt Thiếu nhi (Sân trước)",
@@ -3757,10 +3850,10 @@ export class YouthPlayground {
       icon: "🛝",
       type: "slide",
       seatAnchor: frontSlide.seatAnchor,
-      standS: 23.2,
-      standF: 35.8,
-      exitHeadingLocal: -Math.PI / 2,
-      maxDist: 4.2,
+      standS: 26.8,
+      standF: 31.5,
+      exitHeadingLocal: Math.PI,
+      maxDist: 5.0,
       lockCameraYaw: true,
       cameraDist: 4.8,
       cameraHeight: 2.0,
@@ -3791,7 +3884,7 @@ export class YouthPlayground {
       this.campusGroup.add(fish.group);
       this.rockingFish.push(fish.rider);
       this.animatedObjects.push(fish.rider);
-      this.solidZones.push({ kind: "circle", side: fx, fwd: fz, radius: 1.3 });
+      this.solidZones.push({ kind: "circle", side: fx, fwd: fz, radius: 1.55 });
       this.registerInteractiveRide({
         id: `youth-front-spring-fish-${idx + 1}`,
         title: `Cá lắc lò xo Sân trước #${idx + 1}`,
@@ -3801,9 +3894,9 @@ export class YouthPlayground {
         seatAnchor: fish.seatAnchor,
         npcToHide: child,
         standS: fx,
-        standF: idx === 2 ? fz - 1.8 : fz + 1.8,
+        standF: idx === 2 ? fz - 2.2 : fz + 2.2,
         exitHeadingLocal: yaw,
-        maxDist: 3.4,
+        maxDist: 3.8,
         lockCameraYaw: true,
         cameraDist: 4.2,
         cameraHeight: 1.9,
@@ -3818,7 +3911,7 @@ export class YouthPlayground {
     this.pendulumFishes.push(pendulumFish);
     this.animatedObjects.push(pendulumFish.group);
     this.playingChildren.push(...pendulumFish.riders);
-    this.solidZones.push({ kind: "circle", side: 2.8, fwd: 30.8, radius: 3.1 });
+    this.solidZones.push({ kind: "circle", side: 2.8, fwd: 30.8, radius: 3.55 });
     this.registerInteractiveRide({
       id: "youth-pendulum-fish",
       title: "Cá lắc Đồng hồ Quả lắc 180°",
@@ -3827,9 +3920,9 @@ export class YouthPlayground {
       type: "pendulum-fish",
       seatAnchor: pendulumFish.seatAnchor,
       standS: 2.8,
-      standF: 26.8,
+      standF: 26.6,
       exitHeadingLocal: Math.PI,
-      maxDist: 5.0,
+      maxDist: 5.2,
       lockCameraYaw: true,
       cameraDist: 7.4,
       cameraHeight: 2.5,
@@ -3915,7 +4008,7 @@ export class YouthPlayground {
       { s: 20.4, f: 19.8, yaw: Math.PI / 2, anim: "wave", idx: 4, baseY: 0.22 },
       { s: -32.8, f: 15.2, yaw: -Math.PI / 2, anim: "wave", idx: 7, baseY: 0.22 },
       { s: -49.5, f: 42.0, yaw: 0.5, anim: "jump", idx: 2, baseY: 0.2 },
-      { s: -57.5, f: 96.5, yaw: 0.1, anim: "wave", idx: 5, baseY: 0.2 },
+      { s: -57.5, f: 94.8, yaw: 0.1, anim: "wave", idx: 5, baseY: 0.2 },
     ];
     for (const k of staticPlayKids) {
       const child = createChildNpc({ index: k.idx });
@@ -3936,9 +4029,22 @@ export class YouthPlayground {
     return 0.22;
   }
 
+  isPlayerInside(wx, wz) {
+    return this.inCampus(wx, wz);
+  }
+
   canRide(wx, wz) {
     if (!this.inCampus(wx, wz)) return null;
-    const { side, fwd } = this.toLocal(wx, wz);
+    const ox = this.frame.origin.x;
+    const oz = this.frame.origin.z;
+    const ux = this.frame.uAxis.x;
+    const uz = this.frame.uAxis.z;
+    const ix = this.frame.inAxis.x;
+    const iz = this.frame.inAxis.z;
+    const vx = wx - ox;
+    const vz = wz - oz;
+    const side = vx * ux + vz * uz;
+    const fwd = vx * ix + vz * iz;
     for (const z of this.solidZones) {
       if (z.kind === "circle") {
         if (Math.hypot(side - z.side, fwd - z.fwd) <= z.radius) return false;
@@ -3970,6 +4076,164 @@ export class YouthPlayground {
     return true;
   }
 
+  _pushLocalOutOfZones(side, fwd, pad = 0.08) {
+    let curS = side;
+    let curF = fwd;
+    let pushed = false;
+    for (let pass = 0; pass < 3; pass++) {
+      let anyHit = false;
+      for (const z of this.solidZones) {
+        if (z.kind === "circle") {
+          const dx = curS - z.side;
+          const df = curF - z.fwd;
+          const dist = Math.hypot(dx, df);
+          const target = z.radius + pad;
+          if (dist < target) {
+            if (dist > 1e-4) {
+              curS = z.side + (dx / dist) * target;
+              curF = z.fwd + (df / dist) * target;
+            } else {
+              curS = z.side;
+              curF = z.fwd - target;
+            }
+            pushed = true;
+            anyHit = true;
+          }
+        } else if (z.kind === "ellipse") {
+          const rx = z.rx + pad;
+          const rf = z.rf + pad;
+          const nx = (curS - z.side) / rx;
+          const nf = (curF - z.fwd) / rf;
+          const mag = Math.hypot(nx, nf);
+          if (mag < 1) {
+            if (mag > 1e-4) {
+              curS = z.side + (nx / mag) * rx;
+              curF = z.fwd + (nf / mag) * rf;
+            } else {
+              curS = z.side - rx;
+              curF = z.fwd;
+            }
+            pushed = true;
+            anyHit = true;
+          }
+        } else if (z.kind === "obb") {
+          const dx = curS - z.side;
+          const df = curF - z.fwd;
+          const c = Math.cos(z.yaw || 0);
+          const s = Math.sin(z.yaw || 0);
+          let localS = dx * c - df * s;
+          let localF = dx * s + df * c;
+          const limitS = z.halfS + pad;
+          const limitF = z.halfF + pad;
+          const penS = limitS - Math.abs(localS);
+          const penF = limitF - Math.abs(localF);
+          if (penS > 0 && penF > 0) {
+            if (penS < penF) {
+              localS = (localS >= 0 ? 1 : -1) * limitS;
+            } else {
+              localF = (localF >= 0 ? 1 : -1) * limitF;
+            }
+            curS = z.side + localS * c + localF * s;
+            curF = z.fwd - localS * s + localF * c;
+            pushed = true;
+            anyHit = true;
+          }
+        } else {
+          const minS = z.minS - pad;
+          const maxS = z.maxS + pad;
+          const minF = z.minF - pad;
+          const maxF = z.maxF + pad;
+          if (curS > minS && curS < maxS && curF > minF && curF < maxF) {
+            const dMinS = curS - minS;
+            const dMaxS = maxS - curS;
+            const dMinF = curF - minF;
+            const dMaxF = maxF - curF;
+            const best = Math.min(dMinS, dMaxS, dMinF, dMaxF);
+            if (best === dMinS) curS = minS;
+            else if (best === dMaxS) curS = maxS;
+            else if (best === dMinF) curF = minF;
+            else curF = maxF;
+            pushed = true;
+            anyHit = true;
+          }
+        }
+      }
+      if (!anyHit) break;
+    }
+    this._tmpPushS = curS;
+    this._tmpPushF = curF;
+    return pushed;
+  }
+
+  slidePosition(oldX, oldZ, nextX, nextZ, out = null) {
+    if (!this.inCampus(nextX, nextZ)) return false;
+    const ox = this.frame.origin.x;
+    const oz = this.frame.origin.z;
+    const ux = this.frame.uAxis.x;
+    const uz = this.frame.uAxis.z;
+    const ix = this.frame.inAxis.x;
+    const iz = this.frame.inAxis.z;
+    const vx = nextX - ox;
+    const vz = nextZ - oz;
+    const side = vx * ux + vz * uz;
+    const fwd = vx * ix + vz * iz;
+    if (!this._pushLocalOutOfZones(side, fwd, 0.08)) return false;
+    const wx = ox + this._tmpPushS * ux + this._tmpPushF * ix;
+    const wz = oz + this._tmpPushS * uz + this._tmpPushF * iz;
+    if (this.canRide(wx, wz) !== true) return false;
+    const stepDist = Math.hypot(nextX - oldX, nextZ - oldZ);
+    if (Math.hypot(wx - oldX, wz - oldZ) > stepDist + 0.7) return false;
+    if (out) {
+      out.x = wx;
+      out.z = wz;
+      return true;
+    }
+    return { x: wx, z: wz };
+  }
+
+  resolveUnstuck(wx, wz, pad = 0.45, out = null) {
+    if (!this.inCampus(wx, wz)) return null;
+    const ox = this.frame.origin.x;
+    const oz = this.frame.origin.z;
+    const ux = this.frame.uAxis.x;
+    const uz = this.frame.uAxis.z;
+    const ix = this.frame.inAxis.x;
+    const iz = this.frame.inAxis.z;
+    const vx = wx - ox;
+    const vz = wz - oz;
+    const side = vx * ux + vz * uz;
+    const fwd = vx * ix + vz * iz;
+    this._pushLocalOutOfZones(side, fwd, pad);
+    const cx = ox + this._tmpPushS * ux + this._tmpPushF * ix;
+    const cz = oz + this._tmpPushS * uz + this._tmpPushF * iz;
+    if (this.canRide(cx, cz) === true) {
+      if (out) {
+        out.x = cx;
+        out.z = cz;
+        return out;
+      }
+      return { x: cx, z: cz };
+    }
+    const radii = [0.5, 1.0, 1.6, 2.3, 3.2, 4.4];
+    for (let rIdx = 0; rIdx < radii.length; rIdx++) {
+      const r = radii[rIdx];
+      for (let aIdx = 0; aIdx < 12; aIdx++) {
+        const a = (aIdx * Math.PI) / 6;
+        const rx = wx + Math.cos(a) * r;
+        const rz = wz + Math.sin(a) * r;
+        if (this.canRide(rx, rz) === true) {
+          if (out) {
+            out.x = rx;
+            out.z = rz;
+            return out;
+          }
+          return { x: rx, z: rz };
+        }
+      }
+    }
+    return null;
+  }
+
   blocksGrass(wx, wz) {
     return this.inCampus(wx, wz);
   }
@@ -3977,6 +4241,11 @@ export class YouthPlayground {
   blocksTree(wx, wz) {
     if (this.inCampus(wx, wz)) return true;
     if (Math.hypot(wx - this.entrance.x, wz - this.entrance.z) < 16.5) return true;
+    if (
+      this.sideEntrance &&
+      Math.hypot(wx - this.sideEntrance.x, wz - this.sideEntrance.z) < 15.0
+    )
+      return true;
     return hitsCampusWall({ x: wx, z: wz }, this.segments, 2.6);
   }
 
