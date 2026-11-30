@@ -44,7 +44,7 @@ import { areaIsEnabled, defaultArea } from "./app/catalog.js";
 document.querySelector("#app").innerHTML = `
   <canvas id="game"></canvas>
   <div id="speed-vignette" aria-hidden="true"></div>
-  <div id="scene-loading" role="status"><div class="loading-box"><span data-loading-text>Đang chuẩn bị hành trình bên sông Hương…</span><span class="loading-track"><i class="loading-fill" data-loading-bar></i></span><small class="loading-pct" data-loading-pct>6%</small></div></div><div id="asset-notice" role="status" hidden>Một số cảnh vật chưa tải được. Đang dùng mô hình dự phòng.</div>
+  <div id="scene-loading" role="status"><div class="loading-box"><span data-loading-text>Đang chuẩn bị hành trình bên sông Hương…</span><span class="loading-track"><i class="loading-fill" data-loading-bar></i></span><small class="loading-pct" data-loading-pct>6%</small><div class="loading-actions" data-loading-actions hidden></div></div></div><div id="asset-notice" role="status" hidden>Một số cảnh vật chưa tải được. Đang dùng mô hình dự phòng.</div>
   <div class="hud">
     <div class="topbar">
       <div class="brand"><div><small>Huế · City Tour</small><h1 id="brand-area-title">${defaultArea?.title || "Huế · City Tour"}</h1><div class="map-note">Tọa độ OSM · kiến trúc ước lượng</div></div><div class="brand-account" id="brand-account" hidden><span id="current-user-name"></span><div class="brand-actions"><button id="home-btn" type="button" title="Về Trang chủ / Đổi chế độ">Về Trang chủ / Đổi chế độ</button><button id="logout-btn" type="button" title="Đăng xuất để đổi tên">Đăng xuất</button></div></div></div>
@@ -220,9 +220,48 @@ if (defaultArea) {
       pose: null,
     });
   }
+  const loadRegionWithRecovery = async (regionId) => {
+    try {
+      await loadGeography(regionId);
+      return regionId;
+    } catch (firstErr) {
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      try {
+        await loadGeography(regionId);
+        return regionId;
+      } catch (retryErr) {
+        if (defaultArea?.id && regionId !== defaultArea.id) {
+          await loadGeography(defaultArea.id);
+          return defaultArea.id;
+        }
+        throw retryErr || firstErr;
+      }
+    }
+  };
   try {
     setSceneLoading("Đang tải dữ liệu bản đồ Huế…", 8);
-    await loadGeography(initialSession.region || defaultArea.id);
+    const loadedRegion = await loadRegionWithRecovery(
+      initialSession.region || defaultArea.id,
+    );
+    if (loadedRegion && loadedRegion !== initialSession.region) {
+      const fallbackGameMode = cleanGameModeId(
+        initialSession.gameMode || initialSession.activity || DEFAULT_GAME_MODE_ID,
+        loadedRegion,
+      );
+      initialSession = {
+        ...initialSession,
+        region: loadedRegion,
+        gameMode: fallbackGameMode,
+        activity: fallbackGameMode,
+        pose: null,
+      };
+      saveActiveSession({
+        region: loadedRegion,
+        gameMode: fallbackGameMode,
+        activity: fallbackGameMode,
+        pose: null,
+      });
+    }
   } catch (err) {
     startupError = err;
     console.error("Failed to load region geography:", err);
@@ -474,17 +513,39 @@ if (game) {
     void primeAudio({ notifyOnBlock: Boolean(initialSession?.restored) });
   }
 } else if (startupError) {
-  setSceneLoading(
-    "Không thể tải dữ liệu khu vực. Vui lòng tải lại trang để thử lại.",
-    100,
-  );
+  if (initialSession?.restored) {
+    markSessionInactive();
+  }
+  const errorMessage =
+    startupError?.code === "WEBGL_UNAVAILABLE"
+      ? "Thiết bị hoặc trình duyệt tạm chưa khởi tạo được đồ họa 3D. Vui lòng thử tải lại trang."
+      : "Không thể tải dữ liệu khu vực. Vui lòng tải lại trang hoặc chọn lại khu vực.";
+  setSceneLoading(errorMessage, 100);
   document
-    .querySelectorAll("button")
+    .querySelectorAll(".hud button")
     .forEach((button) => (button.disabled = true));
+  const actionsEl = sceneLoadingEl?.querySelector("[data-loading-actions]");
+  if (actionsEl) {
+    actionsEl.innerHTML =
+      '<button type="button" class="loading-retry-btn" data-loading-retry>Tải lại trang</button>' +
+      '<button type="button" class="loading-home-btn" data-loading-home>Chọn lại khu vực</button>';
+    actionsEl.hidden = false;
+    actionsEl
+      .querySelector("[data-loading-retry]")
+      ?.addEventListener("click", () => {
+        window.location.reload();
+      });
+    actionsEl
+      .querySelector("[data-loading-home]")
+      ?.addEventListener("click", () => {
+        clearActiveSession();
+        window.location.reload();
+      });
+  }
 } else {
   setSceneLoading("Hiện chưa có khu vực tham quan được mở.", 100);
   document
-    .querySelectorAll("button")
+    .querySelectorAll(".hud button")
     .forEach((button) => (button.disabled = true));
 }
 

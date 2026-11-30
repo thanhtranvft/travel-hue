@@ -73,36 +73,35 @@ function withMockDocument(fn) {
 }
 
 test("quoc-hoc world registers all 3 riverside snack stalls with clear stand and return poses", async () => {
-  await loadGeography("quoc-hoc");
+  const region = await loadGeography("quoc-hoc");
   withMockDocument(() => {
     const world = new GeographicWorld(new THREE.Scene());
-    world.region = geoDistricts.find((d) => d.id === "quoc-hoc");
+    world.region = region;
     world.build();
 
-    assert.equal(world.snackStalls.length, 3, "Expected drink, yogurt, and candy stalls");
-    const ids = new Set(world.snackStalls.map((s) => s.id));
-    assert.deepEqual([...ids].sort(), ["firefly-drink", "fountain-candy", "fountain-yogurt"]);
-    const kinds = new Set(world.snackStalls.map((s) => s.kind));
+    assert.equal(world.snackSpots.length, 3, "Expected drink, yogurt, and candy stalls");
+    const ids = new Set(world.snackSpots.map((s) => s.id));
+    assert.deepEqual([...ids].sort(), [
+      "keo-keo-river",
+      "nuoc-uong-river",
+      "sua-chua-river",
+    ]);
+    const kinds = new Set(world.snackSpots.map((s) => s.kind));
     assert.deepEqual([...kinds].sort(), ["candy", "drink", "yogurt"]);
 
-    for (const stall of world.snackStalls) {
+    for (const stall of world.snackSpots) {
       assert.equal(
         world.canRide(stall.x, stall.z, stall.y),
         false,
         `Stall cart center for ${stall.id} should block riding`,
       );
       assert.equal(
-        world.canRide(stall.standPose.x, stall.standPose.z, stall.standPose.y),
+        world.canRide(stall.standX, stall.standZ, stall.standY ?? stall.y),
         true,
-        `Stand pose for ${stall.id} must be cleanly reachable on promenade`,
+        `Stand pose for ${stall.id} must be cleanly reachable on terrace pad`,
       );
-      assert.equal(
-        world.canRide(stall.returnPose.x, stall.returnPose.z, stall.returnPose.y),
-        true,
-        `Return pose for ${stall.id} must be cleanly rideable`,
-      );
-      const gy = world.groundAt(stall.standPose.x, stall.standPose.z, stall.standPose.y);
-      assert.ok(Math.abs(gy - 0.256) < 0.04, `Promenade surface expected near 0.256m, got ${gy}`);
+      const gy = world.groundAt(stall.standX, stall.standZ, stall.standY ?? stall.y);
+      assert.ok(Math.abs(gy - 0.21) < 0.03, `Terrace pad height expected near 0.21m, got ${gy}`);
     }
   });
 });

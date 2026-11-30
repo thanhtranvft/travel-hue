@@ -248,19 +248,50 @@ export class GamePresenter {
     });
   }
   createRenderer(canvas) {
-    const renderer = new THREE.WebGLRenderer({
-      canvas,
-      antialias: true,
-      powerPreference: "high-performance",
-    });
-    renderer.setPixelRatio(this.quality.pixelRatio);
+    const configs = [
+      { canvas, antialias: true, powerPreference: "high-performance" },
+      { canvas, antialias: false, powerPreference: "high-performance" },
+      {
+        canvas,
+        antialias: false,
+        powerPreference: "default",
+        failIfMajorPerformanceCaveat: false,
+      },
+      { canvas, antialias: false, failIfMajorPerformanceCaveat: false },
+    ];
+    let renderer = null;
+    let lastError = null;
+    for (const opts of configs) {
+      try {
+        const candidate = new THREE.WebGLRenderer(opts);
+        const gl = candidate.getContext?.();
+        if (gl && typeof gl.isContextLost === "function" && gl.isContextLost()) {
+          candidate.dispose?.();
+          continue;
+        }
+        renderer = candidate;
+        break;
+      } catch (err) {
+        lastError = err;
+      }
+    }
+    if (!renderer) {
+      const webglErr = new Error(
+        lastError?.message || "WebGL 3D context could not be initialized.",
+      );
+      webglErr.code = "WEBGL_UNAVAILABLE";
+      throw webglErr;
+    }
+    renderer.setPixelRatio(Math.max(1, this.quality?.pixelRatio || 1));
     if (innerWidth > 0 && innerHeight > 0) {
       renderer.setSize(innerWidth, innerHeight);
     }
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.05;
-    renderer.shadowMap.enabled = this.quality.shadows;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    if (renderer.shadowMap) {
+      renderer.shadowMap.enabled = Boolean(this.quality?.shadows);
+      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    }
     return renderer;
   }
   bindContextEvents(canvas) {

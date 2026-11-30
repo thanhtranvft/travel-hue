@@ -626,7 +626,12 @@ function buildSnackProps() {
   }
   group.add(candy);
 
-  return { group, items: { yogurt, drink, candy } };
+  const mouthTip = new THREE.Object3D();
+  mouthTip.name = "snack-mouth-tip";
+  mouthTip.position.set(0.012, 0.136, 0.006);
+  group.add(mouthTip);
+
+  return { group, items: { yogurt, drink, candy }, mouthTip };
 }
 
 function buildHumanRig(avatarId, { includeFishingRod = true } = {}) {
@@ -1359,15 +1364,19 @@ export function animateChibiActor(
   const sKind =
     typeof snackState === "string"
       ? snackState
-      : snackState?.kind || "yogurt";
+      : snackState?.kind || snackState?.item || "yogurt";
   const sBitePulse =
     typeof snackState === "object" && Number.isFinite(snackState?.bitePulse)
       ? snackState.bitePulse
       : 0;
-  const snackEatCycle = Math.pow(
-    0.5 - 0.5 * Math.cos(idleTime * 2.6 + sBitePulse * 1.45),
-    0.72,
-  );
+  const hasExplicitPhase =
+    typeof snackState === "object" && Number.isFinite(snackState?.phase);
+  const snackEatCycle = hasExplicitPhase
+    ? Math.pow(0.5 - 0.5 * Math.cos(snackState.phase * 2), 0.72)
+    : Math.pow(
+        0.5 - 0.5 * Math.cos(idleTime * 2.6 + sBitePulse * 1.45),
+        0.72,
+      );
   const snackChew = Math.abs(Math.sin(idleTime * 11.5 + sBitePulse));
   if (char.snackProps?.group) {
     char.snackProps.group.visible = isSnack;
@@ -1375,10 +1384,28 @@ export function animateChibiActor(
       for (const [key, mesh] of Object.entries(char.snackProps.items || {})) {
         mesh.visible = key === sKind;
       }
+      if (char.snackProps.mouthTip) {
+        if (sKind === "drink") {
+          char.snackProps.mouthTip.position.set(0.015, 0.203, 0.006);
+        } else if (sKind === "candy") {
+          char.snackProps.mouthTip.position.set(0, 0.142, -0.004);
+        } else {
+          char.snackProps.mouthTip.position.set(0.012, 0.136, 0.006);
+        }
+      }
+      const basePitch = char.kind === "animal" ? 0.36 : 1.32;
       if (sKind === "drink") {
-        char.snackProps.group.rotation.set(0.28 + snackEatCycle * 0.24, 0, -0.08);
+        char.snackProps.group.rotation.set(
+          basePitch + snackEatCycle * 0.36,
+          0,
+          0.08,
+        );
       } else {
-        char.snackProps.group.rotation.set(0.42 + snackEatCycle * 0.22, 0, -0.1);
+        char.snackProps.group.rotation.set(
+          basePitch + 0.12 + snackEatCycle * 0.38,
+          0,
+          0.08,
+        );
       }
     }
   }
@@ -1718,11 +1745,15 @@ export function animateChibiActor(
       char.leftArm.forearm.rotation.set(-0.48, 0, 0);
       // Raise right hand holding yogurt / drink / pulled candy directly toward mouth
       char.rightArm.rotation.set(
-        -0.96 - snackEatCycle * 0.52,
-        -0.32 - snackEatCycle * 0.12,
-        -0.12,
+        -0.88 - snackEatCycle * 0.22,
+        -0.34 - snackEatCycle * 0.26,
+        -0.04,
       );
-      char.rightArm.forearm.rotation.set(-0.88 - snackEatCycle * 0.34, 0, 0);
+      char.rightArm.forearm.rotation.set(
+        -0.42 - snackEatCycle * 0.22,
+        0,
+        -0.30 - snackEatCycle * 0.36,
+      );
 
       char.scarfTailL.rotation.x = 0.1 + breathe * 0.03;
       char.scarfTailR.rotation.x = 0.1 - breathe * 0.03;
@@ -1990,7 +2021,11 @@ export function animateChibiActor(
     char.frontLeftLeg.position.set(-0.14, 0.14, 0.1);
     char.frontRightLeg.position.set(0.14, 0.16, 0.12);
     char.frontLeftLeg.rotation.set(-0.52, 0, -0.1);
-    char.frontRightLeg.rotation.set(-1.02 - snackEatCycle * 0.56, -0.22, 0.18);
+    char.frontRightLeg.rotation.set(
+      -1.08 - snackEatCycle * 0.62,
+      -0.12,
+      -0.28 - snackEatCycle * 0.22,
+    );
     char.backLeftLeg.position.set(-0.12, -0.08, 0.06);
     char.backRightLeg.position.set(0.12, -0.08, 0.06);
     char.backLeftLeg.rotation.set(-1.18, 0, 0);

@@ -67,9 +67,10 @@ test("FireflyTreePark aligns opposite Hai Ba Trung gate and animates wish ribbon
     assert.ok(fireflyPark.group.getObjectByName("cay-dom-dom-wishing-tree"));
     assert.ok(fireflyPark.group.getObjectByName("wish-ribbons"));
     assert.ok(fireflyPark.group.getObjectByName("firefly-lights"));
-    assert.ok(fireflyPark.group.getObjectByName("snack-stall-drink"));
-    assert.ok(fireflyPark.group.getObjectByName("river-lawn-corridor-0"));
-    assert.ok(fireflyPark.group.getObjectByName("river-lawn-corridor-3"));
+    assert.ok(fireflyPark.group.getObjectByName("snack-stall-keo-keo-river"));
+    assert.ok(fireflyPark.group.getObjectByName("snack-stall-nuoc-uong-river"));
+    assert.ok(fireflyPark.group.getObjectByName("river-lawn-family-0"));
+    assert.ok(fireflyPark.group.getObjectByName("river-lawn-family-3"));
     for (const crowd of fireflyPark.group.children.filter(c => c.name.startsWith("river-lawn-"))) {
       const p = biaPark.toWorld(crowd.position.x, crowd.position.z);
       assert.equal(fireflyPark.canRide(p.x,p.z),true, crowd.name+" must stay clear of park structures");
@@ -132,8 +133,7 @@ test("FountainPark aligns opposite UBND Hue and animates staggered water jets & 
     assert.ok(jets);
     assert.ok(droplets);
     assert.ok(droplets.count >= 84);
-    assert.ok(fountainPark.group.getObjectByName("snack-stall-yogurt"));
-    assert.ok(fountainPark.group.getObjectByName("snack-stall-candy"));
+    assert.ok(fountainPark.group.getObjectByName("snack-stall-sua-chua-river"));
     for (const crowd of fountainPark.group.children.filter(c => c.name.startsWith("river-lawn-"))) {
       const p = biaPark.toWorld(crowd.position.x, crowd.position.z);
       assert.equal(fountainPark.canRide(p.x,p.z),true,crowd.name+" must stay clear of fountain and structures");

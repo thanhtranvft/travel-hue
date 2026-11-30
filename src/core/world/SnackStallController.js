@@ -10,6 +10,7 @@ export class SnackStallController {
     this.declinedStallId = null;
     this.declinedUntil = -Infinity;
     this.bitePulse = 0;
+    this.enjoyCount = 0;
     this.nextAutoSoundAt = 0;
     this.ui = null;
     if (typeof document !== "undefined" && typeof document.querySelector === "function") {
@@ -96,11 +97,27 @@ export class SnackStallController {
     this.declinedUntil = -Infinity;
     this.previousPose = null;
     this.bitePulse = 0;
+    this.enjoyCount = 0;
     this.nextAutoSoundAt = 0;
     if (typeof document !== "undefined") {
       delete document.body.dataset.snackStall;
     }
     this.refreshUi();
+  }
+
+  getStallStandPose(spot) {
+    return {
+      x: Number.isFinite(spot.standX)
+        ? spot.standX
+        : spot.standPose?.x ?? spot.x,
+      y: spot.standY ?? spot.standPose?.y ?? spot.y,
+      z: Number.isFinite(spot.standZ)
+        ? spot.standZ
+        : spot.standPose?.z ?? spot.z,
+      heading: Number.isFinite(spot.heading)
+        ? spot.heading
+        : spot.standPose?.heading,
+    };
   }
 
   findNearbyStall(maxDist = 4.2) {
@@ -112,17 +129,17 @@ export class SnackStallController {
     ) {
       return null;
     }
-    const spots = this.game.world?.snackSpots;
+    const spots =
+      this.game.world?.snackSpots || this.game.world?.snackStalls;
     if (!Array.isArray(spots) || !spots.length) return null;
     const p = this.game.bike?.position;
     if (!p) return null;
     let best = null;
     let bestDist = maxDist;
     for (const spot of spots) {
-      const refX = Number.isFinite(spot.standX) ? spot.standX : spot.x;
-      const refZ = Number.isFinite(spot.standZ) ? spot.standZ : spot.z;
+      const stand = this.getStallStandPose(spot);
       const d = Math.min(
-        Math.hypot(refX - p.x, refZ - p.z),
+        Math.hypot(stand.x - p.x, stand.z - p.z),
         Math.hypot(spot.x - p.x, spot.z - p.z),
       );
       const dy = Math.abs((spot.y ?? 0) - (p.y ?? 0));
@@ -141,6 +158,10 @@ export class SnackStallController {
       this.declinedUntil = (this.game.elapsed || 0) + 5;
     }
     this.refreshUi();
+  }
+
+  handleKeyG() {
+    return this.handleKeyAction();
   }
 
   handleKeyAction() {
@@ -199,18 +220,24 @@ export class SnackStallController {
     this.declinedStallId = null;
     this.declinedUntil = -Infinity;
     this.bitePulse = 0.6;
+    this.enjoyCount = 1;
     this.nextAutoSoundAt = (this.game.elapsed || 0) + 2.4;
     this.game.auto = false;
 
-    const standX = Number.isFinite(target.standX) ? target.standX : target.x;
-    const standZ = Number.isFinite(target.standZ) ? target.standZ : target.z;
+    const stand = this.getStallStandPose(target);
+    const standX = stand.x;
+    const standZ = stand.z;
     const standY =
-      this.game.world?.groundAt?.(standX, standZ, target.standY ?? target.y) ??
-      target.standY ??
-      target.y ??
+      this.game.world?.groundAt?.(standX, standZ, stand.y) ??
+      stand.y ??
       0.21;
-    const heading = Number.isFinite(target.heading) ? target.heading : bike.motion.heading;
+    const heading = Number.isFinite(stand.heading)
+      ? stand.heading
+      : bike.motion.heading;
 
+    if (bike.transportMode !== "foot") {
+      bike.setTransportMode("foot");
+    }
     bike.position.set(standX, standY, standZ);
     bike.motion.heading = heading;
     bike.motion.speed = 0;
@@ -228,6 +255,7 @@ export class SnackStallController {
 
     void this.game.audio?.tryUnlock?.();
     this.game.audio?.playSnackAction?.(spec.id, true);
+    this.game.audio?.playSnackPurchase?.(spec.id);
 
     if (typeof document !== "undefined") {
       document.body.dataset.snackStall = "active";
@@ -241,12 +269,14 @@ export class SnackStallController {
   triggerBite() {
     if (!this.activeSnack) return false;
     this.bitePulse += 1.25;
+    this.enjoyCount += 1;
     this.nextAutoSoundAt = (this.game.elapsed || 0) + 2.4;
     const bike = this.game.bike;
     bike.setActivityStance("snack", {
       snackState: { kind: this.activeSnack.kind, bitePulse: this.bitePulse },
     });
     this.game.audio?.playSnackAction?.(this.activeSnack.kind, false);
+    this.game.audio?.playSnackEnjoy?.(this.activeSnack.kind);
     return true;
   }
 
@@ -257,16 +287,21 @@ export class SnackStallController {
 
     const bike = this.game.bike;
     const world = this.game.world;
-    const rp = this.previousPose || {
-      x: snack.standX ?? snack.x,
-      y: snack.standY ?? snack.y,
-      z: snack.standZ ?? snack.z,
-      heading: snack.heading ?? bike.motion.heading,
-    };
+    const stand = this.getStallStandPose(snack);
+    const rp = snack.returnPose ||
+      this.previousPose || {
+        x: stand.x,
+        y: stand.y,
+        z: stand.z,
+        heading: stand.heading ?? bike.motion.heading,
+      };
     const safeY =
       world?.groundAt?.(rp.x, rp.z, rp.y ?? snack.y) ?? rp.y ?? snack.y ?? 0.21;
     const heading = Number.isFinite(rp.heading) ? rp.heading : bike.motion.heading;
 
+    if (this.previousTransportMode && bike.transportMode !== this.previousTransportMode) {
+      bike.setTransportMode(this.previousTransportMode);
+    }
     bike.setActivityStance(null);
     bike.position.set(rp.x, safeY, rp.z);
     bike.motion.heading = heading;
@@ -299,10 +334,13 @@ export class SnackStallController {
     if (!this.activeSnack) return false;
     const bike = this.game.bike;
     const s = this.activeSnack;
-    const standX = Number.isFinite(s.standX) ? s.standX : s.x;
-    const standZ = Number.isFinite(s.standZ) ? s.standZ : s.z;
-    const standY = s.standY ?? s.y ?? bike.position.y;
-    const heading = Number.isFinite(s.heading) ? s.heading : bike.motion.heading;
+    const stand = this.getStallStandPose(s);
+    const standX = stand.x;
+    const standZ = stand.z;
+    const standY = stand.y ?? bike.position.y;
+    const heading = Number.isFinite(stand.heading)
+      ? stand.heading
+      : bike.motion.heading;
     bike.position.set(standX, standY, standZ);
     bike.motion.heading = heading;
     bike.motion.speed = 0;
@@ -320,6 +358,7 @@ export class SnackStallController {
     if (this.activeSnack && elapsed >= this.nextAutoSoundAt) {
       this.nextAutoSoundAt = elapsed + 2.55;
       this.game.audio?.playSnackAction?.(this.activeSnack.kind, false);
+      this.game.audio?.playSnackEnjoy?.(this.activeSnack.kind);
     }
     this.refreshUi();
   }
