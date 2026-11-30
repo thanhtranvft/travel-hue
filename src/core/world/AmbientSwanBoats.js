@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { createPedalBoat } from "../../modules/areas/quoc-hoc/view/FountainPark.js";
+import { createPedalBoat } from "./PedalBoatBuilder.js";
 import {
   animateChibiActor,
   buildChibiActor,

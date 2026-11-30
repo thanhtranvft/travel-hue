@@ -7,10 +7,6 @@ export const truongTien = {
   title: "Cầu Trường Tiền",
   position: { x: BRIDGE.x, z: BRIDGE.z },
   radius: 30,
-  referenceImage: new URL(
-    "../../../../assets/cau truong tien.jpg",
-    import.meta.url,
-  ).href,
   description:
     "Sáu khoang vòm thép cao, mặt cầu rộng với hai làn xe và lối đi bộ riêng. Hãy đi bên phải và chú ý xe ngược chiều.",
   create() {

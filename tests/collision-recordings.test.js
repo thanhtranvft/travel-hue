@@ -6,7 +6,16 @@ import {
   collisionRecordingURLs,
 } from "../src/core/audio/CollisionVoice.js";
 
-test("all collision and vendor recordings exist and have WAV headers", async () => {
+function hasValidAudioHeader(bytes) {
+  const isWav =
+    bytes.toString("ascii", 0, 4) === "RIFF" &&
+    bytes.toString("ascii", 8, 12) === "WAVE";
+  const isId3Mp3 = bytes.toString("ascii", 0, 3) === "ID3";
+  const isRawMp3 = bytes[0] === 0xff && (bytes[1] & 0xe0) === 0xe0;
+  return isWav || isId3Mp3 || isRawMp3;
+}
+
+test("all collision and vendor recordings exist and have valid audio headers", async () => {
   for (const type of [
     "pedestrian",
     "scooter",
@@ -15,18 +24,17 @@ test("all collision and vendor recordings exist and have WAV headers", async () 
     "car",
     "xoi-vendor",
     "hawker-vendor",
+    "snack-vendor",
   ]) {
     const bytes = await readFile(new URL(collisionRecordingURLs[type]));
-    assert.equal(bytes.toString("ascii", 0, 4), "RIFF");
-    assert.equal(bytes.toString("ascii", 8, 12), "WAVE");
+    assert.ok(hasValidAudioHeader(bytes), `Invalid audio header for ${type}`);
     assert.ok(bytes.length > 1000);
   }
   assert.equal(Array.isArray(collisionRecordingURLs.student), true);
   assert.equal(collisionRecordingURLs.student.length, 2);
   for (const url of collisionRecordingURLs.student) {
     const bytes = await readFile(new URL(url));
-    assert.equal(bytes.toString("ascii", 0, 4), "RIFF");
-    assert.equal(bytes.toString("ascii", 8, 12), "WAVE");
+    assert.ok(hasValidAudioHeader(bytes), `Invalid audio header for ${url}`);
     assert.ok(bytes.length > 1000);
   }
   assert.ok(decodeURIComponent(collisionRecordingURLs.student[0]).includes("08-10-28"));
@@ -39,6 +47,11 @@ test("all collision and vendor recordings exist and have WAV headers", async () 
   assert.ok(
     decodeURIComponent(collisionRecordingURLs["hawker-vendor"]).includes(
       "Ăn sáng con ơi",
+    ),
+  );
+  assert.ok(
+    decodeURIComponent(collisionRecordingURLs["snack-vendor"]).includes(
+      "Mại dô mại dô",
     ),
   );
 });

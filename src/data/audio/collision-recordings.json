@@ -1,13 +1,14 @@
 {
-  "pedestrian": "Đi đứng kiểu chi rứa hả (2026-11-18 21-11-47).wav",
-  "scooter": "Bị đui hay răng mà không thấy (2026-11-18 21-12-11).wav",
-  "police": "Chạy xe cẩn thận đi! (2026-11-19 15-24-17).wav",
-  "player": "Ui cha mạ ơi ! (2026-11-19 15-19-26).wav",
-  "car": "Chạy xe như ri là thôi xong rồi (2026-11-19 15-36-01).wav",
+  "pedestrian": "Đi đứng kiểu chi rứa hả (2026-11-18 21-11-47).mp3",
+  "scooter": "Bị đui hay răng mà không thấy (2026-11-18 21-12-11).mp3",
+  "police": "Chạy xe cẩn thận đi! (2026-11-19 15-24-17).mp3",
+  "player": "Ui cha mạ ơi ! (2026-11-19 15-19-26).mp3",
+  "car": "Chạy xe như ri là thôi xong rồi (2026-11-19 15-36-01).mp3",
   "student": [
-    "Cẩn thận bạn ơi (2026-11-23 08-10-28).wav",
-    "Cẩn thận bạn ơi (2026-11-23 08-10-36).wav"
+    "Cẩn thận bạn ơi (2026-11-23 08-10-28).mp3",
+    "Cẩn thận bạn ơi (2026-11-23 08-10-36).mp3"
   ],
-  "xoi-vendor": "Làm tí xôi cho nóng con (2026-11-23 08-09-19).wav",
-  "hawker-vendor": "Ăn sáng con ơi (2026-11-23 08-09-59).wav"
+  "xoi-vendor": "Làm tí xôi cho nóng con (2026-11-23 08-09-19).mp3",
+  "hawker-vendor": "Ăn sáng con ơi (2026-11-23 08-09-59).mp3",
+  "snack-vendor": "Mại dô mại dô (2026-11-29 13-51-49).mp3"
 }

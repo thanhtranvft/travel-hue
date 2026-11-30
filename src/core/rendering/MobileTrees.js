@@ -2,37 +2,9 @@ import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { loadSharedModel } from "../shared/resources/sceneResources.js";
 
-export async function loadMobileTrees(world) {
-  const gltf = await loadSharedModel(
-      new URL("../../assets/models/trees_v4.glb", import.meta.url).href,
-    ),
-    template = gltf.scene.getObjectByName("Tree_CoastLiveOak_V4");
-  gltf.scene.updateMatrixWorld(true);
-  const inverse = template.matrixWorld.clone().invert(),
-    probe = template.clone(true);
-  probe.position.set(0, 0, 0);
-  probe.rotation.set(0, 0, 0);
-  probe.scale.setScalar(1);
-  probe.updateMatrixWorld(true);
-  const bounds = new THREE.Box3().setFromObject(probe),
-    height = bounds.max.y - bounds.min.y,
-    center = bounds.getCenter(new THREE.Vector3()),
-    parts = [],
-    isMobile = Boolean(world.quality?.mobile),
-    capacity = isMobile ? 42 : 76,
-    nearRadiusSq = (isMobile ? 115 : 150) ** 2,
-    farRadiusSq = (isMobile ? 700 : 950) ** 2,
-    castShadow = Boolean(world.quality?.shadows);
-
-  template.traverse((o) => {
-    if (!o.isMesh) return;
-    const mesh = new THREE.InstancedMesh(o.geometry, o.material, capacity);
-    mesh.frustumCulled = false;
-    mesh.castShadow = castShadow;
-    world.scene.add(mesh);
-    parts.push({ mesh, local: inverse.clone().multiply(o.matrixWorld) });
-  });
-
+export function initFallbackTrees(world) {
+  if (world._fallbackTrees) return world._fallbackTrees;
+  const countTotal = world.treePositions?.length || 0;
   const trunkGeometry = new THREE.CylinderGeometry(0.12, 0.2, 2, 5);
   trunkGeometry.translate(0, 1, 0);
   const crowns = [];
@@ -50,23 +22,101 @@ export async function loadMobileTrees(world) {
   const farTrunks = new THREE.InstancedMesh(
       trunkGeometry,
       new THREE.MeshStandardMaterial({ color: "#806c51" }),
-      world.treePositions.length,
+      Math.max(1, countTotal),
     ),
     farCrowns = new THREE.InstancedMesh(
       crownGeometry,
       new THREE.MeshStandardMaterial({ color: "#64844b" }),
-      world.treePositions.length,
+      Math.max(1, countTotal),
     );
+  farTrunks.count = farCrowns.count = 0;
   farTrunks.frustumCulled = farCrowns.frustumCulled = false;
   farTrunks.computeBoundingSphere();
   farCrowns.computeBoundingSphere();
   world.scene.add(farTrunks, farCrowns);
+
+  const isMobile = Boolean(world.quality?.mobile);
+  const farRadiusSq = (isMobile ? 700 : 950) ** 2;
+  const dummy = new THREE.Object3D();
+  let last = { x: Infinity, z: Infinity };
+
+  const updateFallback = (position) => {
+    if (!position || !countTotal) return;
+    world._lastTreePos = { x: position.x, z: position.z };
+    const moveDx = position.x - last.x;
+    const moveDz = position.z - last.z;
+    if (moveDx * moveDx + moveDz * moveDz < 64) return;
+    last = { x: position.x, z: position.z };
+    let count = 0;
+    for (let i = 0; i < countTotal; i++) {
+      const p = world.treePositions[i];
+      const dx = p.x - position.x;
+      const dz = p.z - position.z;
+      if (dx * dx + dz * dz >= farRadiusSq) continue;
+      dummy.position.set(p.x, 0, p.z);
+      dummy.rotation.set(0, i * 2.4, 0);
+      dummy.scale.setScalar((i % 5 === 0 ? 3 : 6 + (i % 6)) / 4);
+      dummy.updateMatrix();
+      farTrunks.setMatrixAt(count, dummy.matrix);
+      farCrowns.setMatrixAt(count, dummy.matrix);
+      count++;
+    }
+    farTrunks.count = farCrowns.count = count;
+    farTrunks.instanceMatrix.needsUpdate =
+      farCrowns.instanceMatrix.needsUpdate = true;
+  };
+
+  world._fallbackTrees = { farTrunks, farCrowns };
+  world.mobileTrees = { update: updateFallback };
+  const spawn = world.region?.spawn || (world.region?.path?.[0] ? { x: world.region.path[0][0], z: world.region.path[0][1] } : null);
+  if (spawn) updateFallback(spawn);
+  return world._fallbackTrees;
+}
+
+export async function loadMobileTrees(world) {
+  const fallback = initFallbackTrees(world);
+  const gltf = await loadSharedModel(
+    new URL("../../assets/models/trees_v4.glb", import.meta.url).href,
+  );
+  if (world.disposed) return;
+  const template =
+    gltf.scene.getObjectByName("Tree_CoastLiveOak_V4") || gltf.scene;
+  gltf.scene.updateMatrixWorld(true);
+  const inverse = template.matrixWorld.clone().invert(),
+    probe = template.clone(true);
+  probe.position.set(0, 0, 0);
+  probe.rotation.set(0, 0, 0);
+  probe.scale.setScalar(1);
+  probe.updateMatrixWorld(true);
+  const bounds = new THREE.Box3().setFromObject(probe),
+    height = bounds.max.y - bounds.min.y || 1,
+    center = bounds.getCenter(new THREE.Vector3()),
+    parts = [],
+    isMobile = Boolean(world.quality?.mobile),
+    capacity = isMobile ? 42 : 76,
+    nearRadiusSq = (isMobile ? 115 : 150) ** 2,
+    farRadiusSq = (isMobile ? 700 : 950) ** 2,
+    castShadow = Boolean(world.quality?.shadows);
+
+  template.traverse((o) => {
+    if (!o.isMesh) return;
+    const mesh = new THREE.InstancedMesh(o.geometry, o.material, capacity);
+    mesh.count = 0;
+    mesh.frustumCulled = false;
+    mesh.castShadow = castShadow;
+    world.scene.add(mesh);
+    parts.push({ mesh, local: inverse.clone().multiply(o.matrixWorld) });
+  });
+
+  const { farTrunks, farCrowns } = fallback;
 
   let last = { x: Infinity, z: Infinity };
   const dummy = new THREE.Object3D(),
     matrix = new THREE.Matrix4();
   world.mobileTrees = {
     update(position) {
+      if (!position) return;
+      world._lastTreePos = { x: position.x, z: position.z };
       const moveDx = position.x - last.x;
       const moveDz = position.z - last.z;
       if (moveDx * moveDx + moveDz * moveDz < 64) return;
@@ -121,6 +171,7 @@ export async function loadMobileTrees(world) {
         farCrowns.instanceMatrix.needsUpdate = true;
     },
   };
-  const [x, z] = world.region.path[0];
-  world.mobileTrees.update({ x, z });
+  const fallbackPos = world._lastTreePos ||
+    (world.region?.path?.[0] ? { x: world.region.path[0][0], z: world.region.path[0][1] } : null);
+  if (fallbackPos) world.mobileTrees.update(fallbackPos);
 }

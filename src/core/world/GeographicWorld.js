@@ -1,24 +1,11 @@
 import * as THREE from "three";
-import {
-  addTruongTienBridge,
-  TRUONG_TIEN_ROAD_HALF,
-  TRUONG_TIEN_WALK_INNER,
-  TRUONG_TIEN_WALK_OUTER,
-  truongTienDeckQuery,
-} from "../../modules/areas/truong-tien/view/BridgeView.js";
-import { addPhuXuanBridge } from "../../modules/areas/quoc-hoc/view/PhuXuanBridgeView.js";
-import {
-  addLimWoodBoardwalk,
-  BOARDWALK_EXTENSION_POINTS,
-  LATERAL_BRIDGE_IDS,
-  lateralBridgeHeight,
-  stitchMainBoardwalk,
-} from "../../modules/areas/south-bank/view/BoardwalkView.js";
-import { TruongTienSurroundings } from "../../modules/areas/truong-tien/view/TruongTienSurroundings.js";
 import { CaHueBoats } from "./CaHueBoats.js";
 import { AmbientSwanBoats } from "./AmbientSwanBoats.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { SharedModelLoader as GLTFLoader } from "../shared/resources/sceneResources.js";
+import {
+  loadSharedModel,
+  markSharedResource,
+} from "../shared/resources/sceneResources.js";
 import {
   getFeatures,
   getRoads,
@@ -59,46 +46,16 @@ import {
 import { placeTrafficSignal } from "./TrafficSignalPlacement.js";
 import { PedestrianLife } from "./PedestrianLife.js";
 import { routeTrafficSign, civicPlaqueBoard, mountSignPanel } from "./TrafficBoard.js";
-import { createSchoolGate } from "../../modules/areas/quoc-hoc/view/SchoolGates.js";
 import { buildingFrontage } from "./BuildingFrontage.js";
 import {
   createCampusWalls,
   hitsCampusWall,
 } from "../shared/architecture/CampusWalls.js";
-import { YouthPlayground } from "../../modules/areas/quoc-hoc/view/YouthPlayground.js";
-import { UbndHuePalace } from "../../modules/areas/quoc-hoc/view/UbndHuePalace.js";
-import { HoChiMinhMuseum } from "../../modules/areas/quoc-hoc/view/HoChiMinhMuseum.js";
-import { BenTrangCafe } from "../../modules/areas/quoc-hoc/view/BenTrangCafe.js";
-import { MuseumParkingAndCaySiCafe } from "../../modules/areas/quoc-hoc/view/MuseumParkingAndCaySiCafe.js";
-import { HueCITBuilding } from "../../modules/areas/quoc-hoc/view/HueCITBuilding.js";
-import { HueCentralHospital } from "../../modules/areas/quoc-hoc/view/HueCentralHospital.js";
-import { HueStation } from "../../modules/areas/quoc-hoc/view/HueStation.js";
 import { PropertyEnclosures } from "./PropertyEnclosures.js";
 import { campusWallIndex, nearbyWalls } from "./CampusWallIndex.js";
 import { regionContains } from "../../modules/areas/AreaModel.js";
-import { loadSharedModel } from "../shared/resources/sceneResources.js";
+import { getAreaViewModules } from "../../modules/areas/areaViewModules.js";
 export { roadWidth } from "./roadProfile.js";
-import { landmarkModules } from "../shared/architecture/registry.js";
-import { createBiaQuocHocPark } from "../../modules/areas/quoc-hoc/view/BiaQuocHocPark.js";
-import { createFireflyTreePark } from "../../modules/areas/quoc-hoc/view/FireflyTreePark.js";
-import { createFountainPark } from "../../modules/areas/quoc-hoc/view/FountainPark.js";
-import { createPhuXuanParkWalk } from "../../modules/areas/quoc-hoc/view/PhuXuanParkWalk.js";
-import { createNorthBankVista } from "../../modules/areas/quoc-hoc/view/NorthBankVista.js";
-import { QuocHocSchoolCampus } from "../../modules/areas/quoc-hoc/view/QuocHocSchoolCampus.js";
-import { HaiBaTrungSchoolCampus } from "../../modules/areas/quoc-hoc/view/HaiBaTrungSchoolCampus.js";
-import { NguyenChiDieuCampus } from "../../modules/areas/nguyen-chi-dieu/view/NguyenChiDieuCampus.js";
-import { CaoThangCampus } from "../../modules/areas/nguyen-chi-dieu/view/CaoThangCampus.js";
-import { VincomPlazaHue } from "../../modules/areas/nguyen-chi-dieu/view/VincomPlazaHue.js";
-import { QuangTrungCampus } from "../../modules/areas/quang-trung/view/QuangTrungCampus.js";
-import { BenhVienRhmHue } from "../../modules/areas/quang-trung/view/BenhVienRhmHue.js";
-import { DongChuaCuuTheChurch } from "../../modules/areas/quang-trung/view/DongChuaCuuTheChurch.js";
-import { QuangTrungEastPrecinct } from "../../modules/areas/quang-trung/view/QuangTrungEastPrecinct.js";
-import {
-  DongDaCorridor,
-  DONG_DA_CUSTOM_BUILDING_IDS,
-  dongDaToWorld,
-} from "../../modules/areas/nguyen-chi-dieu/view/DongDaCorridor.js";
-import quangTrungCampuses from "../../modules/areas/quang-trung/data/campuses.json" with { type: "json" };
 import {
   applyWorldPlanarUVs,
   createManicuredLawnMaterial,
@@ -153,9 +110,32 @@ const QUANG_TRUNG_SUPPRESSED_ROAD_IDS = new Set([
   895576841,
 ]);
 
-function isQuangTrungEastPrecinctBuilding(center) {
-  const gate = quangTrungCampuses["quang-trung"]?.gate;
-  const h = quangTrungCampuses.gateHeading;
+const SKIPPED_BOARD_SITE_IDS = new Set([
+  "truong-tien",
+  "quoc-hoc",
+  "vincom-hue",
+  "benh-vien-rhm-hue",
+  "nha-tho-dong-chua-cuu-the",
+  "youth-center",
+  "ubnd",
+  "ho-chi-minh-museum",
+  "hue-cit",
+  "hospital",
+]);
+
+function nextPaintFrame() {
+  return new Promise((resolve) => {
+    if (typeof requestAnimationFrame === "function") {
+      requestAnimationFrame(() => setTimeout(resolve, 0));
+    } else {
+      setTimeout(resolve, 0);
+    }
+  });
+}
+
+function isQuangTrungEastPrecinctBuilding(center, quangTrungCampuses) {
+  const gate = quangTrungCampuses?.["quang-trung"]?.gate;
+  const h = quangTrungCampuses?.gateHeading;
   if (!gate || !Number.isFinite(h)) return false;
   const fx = -Math.sin(h);
   const fz = -Math.cos(h);
@@ -206,29 +186,33 @@ function polygonGeometry(points, height = 0) {
   g.rotateX(-Math.PI / 2);
   return g;
 }
-function board(title, subtitle) {
+function board(title, subtitle, compact = false) {
+  const width = compact ? 512 : 1024;
+  const height = compact ? 128 : 256;
+  const s = compact ? 0.5 : 1;
   const canvas = document.createElement("canvas");
-  canvas.width = 1024;
-  canvas.height = 256;
+  canvas.width = width;
+  canvas.height = height;
   const ctx = canvas.getContext("2d");
   ctx.fillStyle = "#143c35";
-  ctx.fillRect(0, 0, 1024, 256);
+  ctx.fillRect(0, 0, width, height);
   ctx.strokeStyle = "#dfc78c";
-  ctx.lineWidth = 9;
-  ctx.strokeRect(12, 12, 1000, 232);
+  ctx.lineWidth = 9 * s;
+  ctx.strokeRect(12 * s, 12 * s, 1000 * s, 232 * s);
   ctx.textAlign = "center";
   ctx.fillStyle = "#fff0ce";
-  let size = 64;
+  let size = 64 * s;
+  const minSize = 22 * s;
   do {
     ctx.font = `bold ${size--}px sans-serif`;
-  } while (ctx.measureText(title).width > 960 && size > 22);
-  ctx.fillText(title, 512, 115);
-  ctx.font = "32px sans-serif";
+  } while (ctx.measureText(title).width > 960 * s && size > minSize);
+  ctx.fillText(title, width / 2, 115 * s);
+  ctx.font = `${32 * s}px sans-serif`;
   ctx.fillStyle = "#c9ddcd";
-  ctx.fillText(subtitle, 512, 182);
+  ctx.fillText(subtitle, width / 2, 182 * s);
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
-  texture.anisotropy = 4;
+  texture.anisotropy = compact ? 2 : 4;
   const mesh = new THREE.Mesh(
     new THREE.PlaneGeometry(7, 1.75),
     new THREE.MeshStandardMaterial({
@@ -239,7 +223,9 @@ function board(title, subtitle) {
   );
   return mountSignPanel(mesh, 3, [-2.7, 2.7], "#4e5c50");
 }
+let cachedFacadeTexture = null;
 function facade() {
+  if (cachedFacadeTexture) return cachedFacadeTexture;
   const canvas = document.createElement("canvas");
   canvas.width = 256;
   canvas.height = 256;
@@ -269,6 +255,8 @@ function facade() {
   texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.repeat.set(0.16, 0.26);
+  markSharedResource(texture);
+  cachedFacadeTexture = texture;
   return texture;
 }
 export class GeographicWorld {
@@ -297,6 +285,53 @@ export class GeographicWorld {
     this.bounds = { minX: -350, maxX: 1700, minZ: -1900, maxZ: 200 };
   }
   build() {
+    const ctx = this._prepareBuildContext();
+    this._buildTerrainAndWater(ctx);
+    this._buildParksAndRoads(ctx);
+    this._buildGenericBuildings(ctx);
+    this._buildSitesAndLandmarks(ctx);
+    this._buildSignalsAndGreenery(ctx);
+    this._buildDetailsAndLighting(ctx);
+  }
+  async buildAsync(onProgress) {
+    onProgress?.("Chuẩn bị bản đồ Huế…", 10);
+    const ctx = this._prepareBuildContext();
+    if (this.disposed) return false;
+    await nextPaintFrame();
+
+    onProgress?.("Dựng mặt đất & sông Hương…", 24);
+    this._buildTerrainAndWater(ctx);
+    if (this.disposed) return false;
+    await nextPaintFrame();
+
+    onProgress?.("Dựng đường phố & công viên…", 42);
+    this._buildParksAndRoads(ctx);
+    if (this.disposed) return false;
+    await nextPaintFrame();
+
+    onProgress?.("Dựng kiến trúc khu vực…", 58);
+    this._buildGenericBuildings(ctx);
+    if (this.disposed) return false;
+    await nextPaintFrame();
+
+    onProgress?.("Dựng địa danh & trường học…", 74);
+    this._buildSitesAndLandmarks(ctx);
+    if (this.disposed) return false;
+    await nextPaintFrame();
+
+    onProgress?.("Bố trí cây xanh & tường rào…", 88);
+    this._buildSignalsAndGreenery(ctx);
+    if (this.disposed) return false;
+    await nextPaintFrame();
+
+    onProgress?.("Hoàn thiện cảnh quan & ánh sáng…", 95);
+    this._buildDetailsAndLighting(ctx);
+    return !this.disposed;
+  }
+  _prepareBuildContext() {
+    const regionId = this.region?.id || "quoc-hoc";
+    const mods = getAreaViewModules(regionId);
+    this._areaMods = mods;
     const activeFeatures = getFeatures();
     const activeRoads = getRoads();
     const activeMainRoads = getMainRoads();
@@ -321,7 +356,63 @@ export class GeographicWorld {
         title: f.tags.name || "Quán ăn",
         ...getCentroid(f),
       }));
-    const scene = this.scene;
+
+    const quocHocSite = activeSites.find((s) => s.id === "quoc-hoc");
+    let quocHocClosest = null;
+    if (quocHocSite) {
+      quocHocClosest = activeMainRoads
+        .map((r) => nearestPoint(quocHocSite.sign, r.points))
+        .sort((a, b) => a.distance - b.distance)[0];
+    }
+    const quocHocHeading =
+      quocHocSite && quocHocClosest
+        ? Math.atan2(
+            quocHocClosest.x - quocHocSite.sign.x,
+            quocHocClosest.z - quocHocSite.sign.z,
+          )
+        : 0;
+    const qhCos = Math.cos(quocHocHeading);
+    const qhSin = Math.sin(quocHocHeading);
+    const isInsideBespokePark = (p) => {
+      if (
+        this.region?.id === "quang-trung" &&
+        isQuangTrungEastPrecinctBuilding(p, mods.quangTrungCampuses)
+      ) {
+        return true;
+      }
+      if (!quocHocSite) return false;
+      const dx = p.x - quocHocSite.center.x;
+      const dz = p.z - quocHocSite.center.z;
+      const lx = dx * qhCos - dz * qhSin;
+      const lz = dx * qhSin + dz * qhCos;
+      return lx >= -74 && lx <= 538 && lz >= -62 && lz <= 40.5;
+    };
+    const addMerged = (geometries, color) => {
+      if (!geometries.length) return;
+      const geometry = mergeGeometries(geometries),
+        mesh = new THREE.Mesh(geometry, mat(color));
+      mesh.material.side = THREE.DoubleSide;
+      mesh.receiveShadow = true;
+      this.scene.add(mesh);
+      geometries.forEach((g) => g.dispose());
+    };
+    return {
+      mods,
+      scene: this.scene,
+      activeFeatures,
+      activeRoads,
+      activeMainRoads,
+      activeRiver,
+      activeSites,
+      activeBoardwalkWayIds,
+      activeMappedSignals,
+      activeCorridorCrossings,
+      isInsideBespokePark,
+      addMerged,
+    };
+  }
+  _buildTerrainAndWater(ctx) {
+    const { scene, activeRiver } = ctx;
     scene.background = new THREE.Color(POETIC_BG_COLOR);
     scene.fog = new THREE.Fog(POETIC_HORIZON_COLOR, 520, 2000);
     this.poeticSky = createPoeticSky({
@@ -344,33 +435,19 @@ export class GeographicWorld {
       water.position.y = 0.02;
       scene.add(water);
     }
-    const quocHocSite = activeSites.find((s) => s.id === "quoc-hoc");
-    let quocHocClosest = null;
-    if (quocHocSite) {
-      quocHocClosest = activeMainRoads
-        .map((r) => nearestPoint(quocHocSite.sign, r.points))
-        .sort((a, b) => a.distance - b.distance)[0];
-    }
-    const quocHocHeading =
-      quocHocSite && quocHocClosest
-        ? Math.atan2(
-            quocHocClosest.x - quocHocSite.sign.x,
-            quocHocClosest.z - quocHocSite.sign.z,
-          )
-        : 0;
-    const qhCos = Math.cos(quocHocHeading);
-    const qhSin = Math.sin(quocHocHeading);
-    const isInsideBespokePark = (p) => {
-      if (this.region?.id === "quang-trung" && isQuangTrungEastPrecinctBuilding(p)) {
-        return true;
-      }
-      if (!quocHocSite) return false;
-      const dx = p.x - quocHocSite.center.x;
-      const dz = p.z - quocHocSite.center.z;
-      const lx = dx * qhCos - dz * qhSin;
-      const lz = dx * qhSin + dz * qhCos;
-      return lx >= -74 && lx <= 538 && lz >= -62 && lz <= 40.5;
-    };
+  }
+  _buildParksAndRoads(ctx) {
+    const {
+      mods,
+      scene,
+      activeFeatures,
+      activeRoads,
+      activeBoardwalkWayIds,
+      isInsideBespokePark,
+      addMerged,
+    } = ctx;
+    const boardwalkMod = mods.BoardwalkView;
+    const lateralBridgeIds = boardwalkMod?.LATERAL_BRIDGE_IDS || [];
 
     this.parkPolygons = [];
     const parkGeos = [];
@@ -430,10 +507,12 @@ export class GeographicWorld {
             p.z <= this.bounds.maxZ,
         ),
     );
-    this.boardwalkMainPoints = stitchMainBoardwalk(activeRoads);
+    this.boardwalkMainPoints = boardwalkMod?.stitchMainBoardwalk
+      ? boardwalkMod.stitchMainBoardwalk(activeRoads)
+      : [];
     const customSurfaceIds = new Set([
       ...activeBoardwalkWayIds,
-      ...LATERAL_BRIDGE_IDS,
+      ...lateralBridgeIds,
       TRUONG_TIEN_ID,
       ...TRUONG_TIEN_SIDEWALK_IDS,
       39420686,
@@ -502,21 +581,23 @@ export class GeographicWorld {
             this.roadGrid.get(key).push(segment);
           }
       }
-    const addMerged = (geometries, color) => {
-      if (!geometries.length) return;
-      const geometry = mergeGeometries(geometries),
-        mesh = new THREE.Mesh(geometry, mat(color));
-      mesh.material.side = THREE.DoubleSide;
-      mesh.receiveShadow = true;
-      scene.add(mesh);
-      geometries.forEach((g) => g.dispose());
-    };
     addMerged(sidewalks, "#c9c1ad");
     addMerged(paved, "#414749");
     addMerged(walkways, "#b4a78b");
     this.truongTienRoad = activeRoads.find((r) => r.id === TRUONG_TIEN_ID) || null;
-    addTruongTienBridge(this, this.truongTienRoad);
-    addPhuXuanBridge(this, activeRoads);
+    mods.BridgeView?.addTruongTienBridge?.(this, this.truongTienRoad);
+    mods.addPhuXuanBridge?.(this, activeRoads);
+  }
+  _buildGenericBuildings(ctx) {
+    const {
+      mods,
+      scene,
+      activeFeatures,
+      activeMainRoads,
+      activeSites,
+      addMerged,
+    } = ctx;
+    const dongDaCustomIds = mods.DongDaCorridor?.DONG_DA_CUSTOM_BUILDING_IDS;
     const buildingGroups = [[], [], []],
       roofGroups = [];
     let rendered = 0;
@@ -546,13 +627,16 @@ export class GeographicWorld {
         )
       )
         continue;
-      if (this.region?.id === "quang-trung" && isQuangTrungEastPrecinctBuilding(center))
+      if (
+        this.region?.id === "quang-trung" &&
+        isQuangTrungEastPrecinctBuilding(center, mods.quangTrungCampuses)
+      )
         continue;
       if (YOUTH_CENTER_LEGACY_SHED_IDS.has(feature.id))
         continue;
       if (
         this.region?.id === "nguyen-chi-dieu" &&
-        DONG_DA_CUSTOM_BUILDING_IDS.has(feature.id)
+        dongDaCustomIds?.has(feature.id)
       ) {
         rendered++;
         continue;
@@ -662,11 +746,14 @@ export class GeographicWorld {
     });
     addMerged(roofGroups, "#927760");
     this.buildingCount = rendered;
+  }
+  _buildSitesAndLandmarks(ctx) {
+    const { mods, scene, activeMainRoads, activeSites } = ctx;
     this.schoolGates = [];
     this.campusWallSegments = [];
     for (const site of activeSites) {
-      if (site.kind === "school") {
-        const gate = createSchoolGate(site);
+      if (site.kind === "school" && mods.createSchoolGate) {
+        const gate = mods.createSchoolGate(site);
         if (gate) {
           gate.object.position.set(gate.placement.x, 0.17, gate.placement.z);
           gate.object.rotation.y = gate.placement.heading;
@@ -696,32 +783,32 @@ export class GeographicWorld {
             this.cameraObstacles.push(...walls.object.children);
             this.campusWallSegments.push(...walls.segments);
           }
-          if (site.id === "quoc-hoc-school") {
-            this.quocHocCampus = new QuocHocSchoolCampus(
+          if (site.id === "quoc-hoc-school" && mods.QuocHocSchoolCampus) {
+            this.quocHocCampus = new mods.QuocHocSchoolCampus(
               this,
               site,
               gate.placement,
             );
-          } else if (site.id === "hai-ba-trung") {
-            this.haiBaTrungCampus = new HaiBaTrungSchoolCampus(
+          } else if (site.id === "hai-ba-trung" && mods.HaiBaTrungSchoolCampus) {
+            this.haiBaTrungCampus = new mods.HaiBaTrungSchoolCampus(
               this,
               site,
               gate.placement,
             );
-          } else if (site.id === "nguyen-chi-dieu") {
-            this.nguyenChiDieuCampus = new NguyenChiDieuCampus(
+          } else if (site.id === "nguyen-chi-dieu" && mods.NguyenChiDieuCampus) {
+            this.nguyenChiDieuCampus = new mods.NguyenChiDieuCampus(
               this,
               site,
               gate.placement,
             );
-          } else if (site.id === "cao-thang") {
-            this.caoThangCampus = new CaoThangCampus(
+          } else if (site.id === "cao-thang" && mods.CaoThangCampus) {
+            this.caoThangCampus = new mods.CaoThangCampus(
               this,
               site,
               gate.placement,
             );
-          } else if (site.id === "quang-trung") {
-            this.quangTrungCampus = new QuangTrungCampus(
+          } else if (site.id === "quang-trung" && mods.QuangTrungCampus) {
+            this.quangTrungCampus = new mods.QuangTrungCampus(
               this,
               site,
               gate.placement,
@@ -729,12 +816,12 @@ export class GeographicWorld {
           }
         }
       }
-      if (site.id === "vincom-hue") {
-        this.vincomPlaza = new VincomPlazaHue(this, site);
-      } else if (site.id === "benh-vien-rhm-hue") {
-        this.benhVienRhmHue = new BenhVienRhmHue(this, site);
-      } else if (site.id === "nha-tho-dong-chua-cuu-the") {
-        this.dongChuaCuuTheChurch = new DongChuaCuuTheChurch(this, site);
+      if (site.id === "vincom-hue" && mods.VincomPlazaHue) {
+        this.vincomPlaza = new mods.VincomPlazaHue(this, site);
+      } else if (site.id === "benh-vien-rhm-hue" && mods.BenhVienRhmHue) {
+        this.benhVienRhmHue = new mods.BenhVienRhmHue(this, site);
+      } else if (site.id === "nha-tho-dong-chua-cuu-the" && mods.DongChuaCuuTheChurch) {
+        this.dongChuaCuuTheChurch = new mods.DongChuaCuuTheChurch(this, site);
       }
       if (
         !["bridge", "boardwalk", "school", "youth", "commercial"].includes(site.kind) &&
@@ -752,55 +839,37 @@ export class GeographicWorld {
           scene.add(post);
         }
       }
-      const isArea = site.anchor.kind === "area-label",
-        sign = board(
+      const isArea = site.anchor.kind === "area-label";
+      const closest = activeMainRoads
+        .map((r) => nearestPoint(site.sign, r.points))
+        .sort((a, b) => a.distance - b.distance)[0];
+      const siteHeading = closest
+        ? Math.atan2(closest.x - site.sign.x, closest.z - site.sign.z)
+        : 0;
+      const skipBoard =
+        site.kind === "school" ||
+        site.kind === "station" ||
+        SKIPPED_BOARD_SITE_IDS.has(site.id);
+      if (!skipBoard) {
+        const sign = board(
           site.title,
           isArea ? `${site.address} · khuôn viên` : site.address,
           Boolean(this.quality?.mobile),
         );
-      sign.position.set(site.sign.x, 0.23, site.sign.z);
-      const closest = activeMainRoads
-        .map((r) => nearestPoint(site.sign, r.points))
-        .sort((a, b) => a.distance - b.distance)[0];
-      if (closest) {
-        sign.rotation.y = Math.atan2(
-          closest.x - site.sign.x,
-          closest.z - site.sign.z,
-        );
+        sign.position.set(site.sign.x, 0.23, site.sign.z);
+        sign.rotation.y = siteHeading;
+        if (isArea) {
+          sign.children.slice(1).forEach((child) => (child.visible = false));
+          const height =
+            Number.parseFloat(site.feature.tags?.height) ||
+            Number(site.feature.tags?.["building:levels"] || 3) * 3.2;
+          sign.position.y = Math.min(45, height) + 2;
+          sign.scale.setScalar(1.7);
+          this.areaLabels.push(sign);
+        }
+        scene.add(sign);
       }
-      if (isArea) {
-        sign.children.slice(1).forEach((child) => (child.visible = false));
-        sign.position.y = 6;
-        this.areaLabels.push(sign);
-      }
-      scene.add(sign);
-      if (isArea) {
-        const height =
-          Number.parseFloat(site.feature.tags?.height) ||
-          Number(site.feature.tags?.["building:levels"] || 3) * 3.2;
-        sign.position.y = Math.min(45, height) + 2;
-        sign.scale.setScalar(1.7);
-      }
-      if (
-        site.kind === "school" ||
-        site.kind === "station" ||
-        [
-          "truong-tien",
-          "quoc-hoc",
-          "vincom-hue",
-          "benh-vien-rhm-hue",
-          "nha-tho-dong-chua-cuu-the",
-          "youth-center",
-          "ubnd",
-          "ho-chi-minh-museum",
-          "hue-cit",
-          "hospital",
-        ].includes(site.id)
-      ) {
-        sign.removeFromParent();
-        this.areaLabels = this.areaLabels.filter((label) => label !== sign);
-      }
-      const module = landmarkModules.find((m) => m.id === site.id);
+      const module = mods.landmarks?.find((m) => m.id === site.id);
       this.landmarks.set(site.id, {
         id: site.id,
         title: site.title,
@@ -840,28 +909,36 @@ export class GeographicWorld {
           site.id === "quoc-hoc" ? 1.55 : 0.23,
           site.center.z,
         );
-        object.rotation.y = sign.rotation.y;
+        object.rotation.y = siteHeading;
         scene.add(object);
         if (site.id === "quoc-hoc") {
           const haiBaTrungSite = activeSites.find((s) => s.id === "hai-ba-trung");
           const ubndSite = activeSites.find((s) => s.id === "ubnd");
-          this.biaPark = createBiaQuocHocPark(this, site, sign.rotation.y);
-          this.fireflyPark = createFireflyTreePark(this, site, sign.rotation.y, {
-            haiBaTrung: haiBaTrungSite
-              ? {
-                  ...haiBaTrungSite,
-                  sign:
-                    this.schoolGates.find((g) => g.id === "hai-ba-trung") ||
-                    haiBaTrungSite.sign,
-                }
-              : null,
-          });
-          this.fountainPark = createFountainPark(this, site, sign.rotation.y, {
-            ubnd: ubndSite,
-          });
-          this.phuXuanParkWalk = createPhuXuanParkWalk(this, site, sign.rotation.y);
+          this.biaPark = mods.createBiaQuocHocPark?.(this, site, siteHeading) || null;
+          this.fireflyPark = mods.createFireflyTreePark
+            ? mods.createFireflyTreePark(this, site, siteHeading, {
+                haiBaTrung: haiBaTrungSite
+                  ? {
+                      ...haiBaTrungSite,
+                      sign:
+                        this.schoolGates.find((g) => g.id === "hai-ba-trung") ||
+                        haiBaTrungSite.sign,
+                    }
+                  : null,
+              })
+            : null;
+          this.fountainPark = mods.createFountainPark
+            ? mods.createFountainPark(this, site, siteHeading, {
+                ubnd: ubndSite,
+              })
+            : null;
+          this.phuXuanParkWalk = mods.createPhuXuanParkWalk
+            ? mods.createPhuXuanParkWalk(this, site, siteHeading)
+            : null;
           if (!activeSites.some((s) => s.id === "ky-dai")) {
-            this.northBankVista = createNorthBankVista(this, this.biaPark);
+            this.northBankVista = mods.createNorthBankVista
+              ? mods.createNorthBankVista(this, this.biaPark)
+              : null;
             if (this.northBankVista) {
               if (!this.landmarks.has("nghenh-luong-dinh")) {
                 this.landmarks.set("nghenh-luong-dinh", {
@@ -900,7 +977,7 @@ export class GeographicWorld {
             this.fireflyPark,
             this.fountainPark,
             this.phuXuanParkWalk,
-          ];
+          ].filter(Boolean);
           this.snackSpots = [
             ...(this.fireflyPark?.snackSpots || []),
             ...(this.fountainPark?.snackSpots || []),
@@ -927,7 +1004,7 @@ export class GeographicWorld {
             hitsTree: (wx, wz) =>
               this.riversideParks.some((park) => park.hitsTree?.(wx, wz)),
           };
-          if (haiBaTrungSite && this.fireflyPark?.treeCenterLocal) {
+          if (haiBaTrungSite && this.fireflyPark?.treeCenterLocal && this.biaPark) {
             const c = this.biaPark.toWorld(
               this.fireflyPark.treeCenterLocal.lx,
               this.fireflyPark.treeCenterLocal.lz,
@@ -941,7 +1018,7 @@ export class GeographicWorld {
                 "Đối diện cổng Trường Hai Bà Trưng · Cây đa ước nguyện với hàng trăm dải lụa đỏ và đèn đom đóm lung linh bên bờ sông Hương.",
             });
           }
-          if (ubndSite && this.fountainPark?.fountainCenterLocal) {
+          if (ubndSite && this.fountainPark?.fountainCenterLocal && this.biaPark) {
             const f = this.biaPark.toWorld(
               this.fountainPark.fountainCenterLocal.lx,
               this.fountainPark.fountainCenterLocal.lz,
@@ -955,7 +1032,7 @@ export class GeographicWorld {
                 "Đối diện UBND Thành phố Huế · Quảng trường đài phun nước trung tâm, thảm hoa cúc vàng và hàng cọ ven sông Hương.",
             });
           }
-          if (this.phuXuanParkWalk?.circleCenterLocal) {
+          if (this.phuXuanParkWalk?.circleCenterLocal && this.biaPark) {
             const pw = this.biaPark.toWorld(
               this.phuXuanParkWalk.circleCenterLocal.lx,
               this.phuXuanParkWalk.circleCenterLocal.lz,
@@ -973,20 +1050,23 @@ export class GeographicWorld {
         }
       }
     }
-    if (this.region?.id === "quang-trung") {
-      this.quangTrungEastPrecinct = new QuangTrungEastPrecinct(this);
+    if (this.region?.id === "quang-trung" && mods.QuangTrungEastPrecinct) {
+      this.quangTrungEastPrecinct = new mods.QuangTrungEastPrecinct(this);
     }
-    if (this.region?.id === "nguyen-chi-dieu") {
-      this.dongDaCorridor = new DongDaCorridor(this);
+    if (this.region?.id === "nguyen-chi-dieu" && mods.DongDaCorridor?.DongDaCorridor) {
+      this.dongDaCorridor = new mods.DongDaCorridor.DongDaCorridor(this);
     }
     const ubndSite = activeSites.find((s) => s.id === "ubnd");
-    this.ubndPalace = ubndSite ? new UbndHuePalace(this, ubndSite) : null;
-    this.youthPlayground = getById(695775607) ? new YouthPlayground(this) : null;
+    this.ubndPalace =
+      ubndSite && mods.UbndHuePalace ? new mods.UbndHuePalace(this, ubndSite) : null;
+    this.youthPlayground =
+      getById(695775607) && mods.YouthPlayground ? new mods.YouthPlayground(this) : null;
     const museumSite = activeSites.find((s) => s.id === "ho-chi-minh-museum");
-    this.hoChiMinhMuseum = museumSite ? new HoChiMinhMuseum(this, museumSite) : null;
+    this.hoChiMinhMuseum =
+      museumSite && mods.HoChiMinhMuseum ? new mods.HoChiMinhMuseum(this, museumSite) : null;
     this.benTrangCafe =
-      this.biaPark || this.region?.id === "quoc-hoc"
-        ? new BenTrangCafe(this)
+      (this.biaPark || this.region?.id === "quoc-hoc") && mods.BenTrangCafe
+        ? new mods.BenTrangCafe(this)
         : null;
     if (this.benTrangCafe) {
       this.landmarks.set("ben-trang-cafe", {
@@ -999,8 +1079,8 @@ export class GeographicWorld {
       });
     }
     this.museumParkingCafe =
-      this.biaPark || this.region?.id === "quoc-hoc"
-        ? new MuseumParkingAndCaySiCafe(this)
+      (this.biaPark || this.region?.id === "quoc-hoc") && mods.MuseumParkingAndCaySiCafe
+        ? new mods.MuseumParkingAndCaySiCafe(this)
         : null;
     if (this.museumParkingCafe) {
       this.landmarks.set("museum-parking", {
@@ -1021,9 +1101,13 @@ export class GeographicWorld {
       });
     }
     const citSite = activeSites.find((s) => s.id === "hue-cit");
-    this.hueCit = citSite ? new HueCITBuilding(this, citSite) : null;
+    this.hueCit =
+      citSite && mods.HueCITBuilding ? new mods.HueCITBuilding(this, citSite) : null;
     const hospSite = activeSites.find((s) => s.id === "hospital");
-    this.hueHospital = hospSite ? new HueCentralHospital(this, hospSite) : null;
+    this.hueHospital =
+      hospSite && mods.HueCentralHospital
+        ? new mods.HueCentralHospital(this, hospSite)
+        : null;
     this.allGateClearances = [
       ...(this.schoolGates || []).map((g) => ({ x: g.x, z: g.z, radius: 14.5 })),
     ];
@@ -1047,11 +1131,12 @@ export class GeographicWorld {
         radius: 14.5,
       });
     }
-    if (this.dongDaCorridor) {
+    if (this.dongDaCorridor && mods.DongDaCorridor?.dongDaToWorld) {
+      const toW = mods.DongDaCorridor.dongDaToWorld;
       this.allGateClearances.push(
-        { ...dongDaToWorld(126.0, 11.4), radius: 14.5 },
-        { ...dongDaToWorld(197.0, 11.4), radius: 14.5 },
-        { ...dongDaToWorld(35.0, -22.0), radius: 15.0 },
+        { ...toW(126.0, 11.4), radius: 14.5 },
+        { ...toW(197.0, 11.4), radius: 14.5 },
+        { ...toW(35.0, -22.0), radius: 15.0 },
       );
     }
     if (this.dongChuaCuuTheChurch?.secondaryGates) {
@@ -1111,6 +1196,18 @@ export class GeographicWorld {
         this.allGateClearances.push({ x: g.x, z: g.z, radius: 15.0 });
       }
     }
+  }
+  _buildSignalsAndGreenery(ctx) {
+    const {
+      mods,
+      scene,
+      activeFeatures,
+      activeRoads,
+      activeMainRoads,
+      activeRiver,
+      activeMappedSignals,
+      activeCorridorCrossings,
+    } = ctx;
     this.routeSignPlacements = [];
     this.trafficSignalPositions = [];
     for (const source of activeMappedSignals)
@@ -1203,11 +1300,10 @@ export class GeographicWorld {
     this.projectPoint = project;
     this.riverRings = activeRiver;
     if (
-      this.truongTienRoad ||
-      getById(239566031) ||
-      getById(39421601)
+      mods.TruongTienSurroundings &&
+      (this.truongTienRoad || getById(239566031) || getById(39421601))
     ) {
-      this.truongTienSurroundings = new TruongTienSurroundings(
+      this.truongTienSurroundings = new mods.TruongTienSurroundings(
         this,
         activeFeatures,
       );
@@ -1313,10 +1409,24 @@ export class GeographicWorld {
         }
       }
     }
+    ctx.filterCampusTrees = filterCampusTrees;
+  }
+  _buildDetailsAndLighting(ctx) {
+    const {
+      mods,
+      scene,
+      activeFeatures,
+      activeRoads,
+      activeBoardwalkWayIds,
+      filterCampusTrees,
+    } = ctx;
+    const boardwalkMod = mods.BoardwalkView;
     addStreetDetails(this, activeFeatures);
     addIntersectionDirectionSigns(this);
     filterCampusTrees();
-    const boardwalkView = addLimWoodBoardwalk(this, activeRoads);
+    const boardwalkView = boardwalkMod?.addLimWoodBoardwalk
+      ? boardwalkMod.addLimWoodBoardwalk(this, activeRoads)
+      : null;
     const lateralJunctions = boardwalkView?.lateralJunctions || [];
     const bayMouthOpenings = boardwalkView?.bayMouthOpenings || [];
     const rampMouthOpenings = boardwalkView?.rampMouthOpenings || [];
@@ -1343,7 +1453,7 @@ export class GeographicWorld {
       const extRoad = {
         points: [
           { x: 1082.6392924302818, z: -1099.6975024450662 },
-          ...BOARDWALK_EXTENSION_POINTS,
+          ...(boardwalkMod?.BOARDWALK_EXTENSION_POINTS || []),
         ],
       };
       const extSegments = railSegments(extRoad, 4.2, () => BOARDWALK_Y).filter(
@@ -1375,7 +1485,8 @@ export class GeographicWorld {
         });
       }
     }
-    this.station = getById(175063593) ? new HueStation(this) : null;
+    this.station =
+      getById(175063593) && mods.HueStation ? new mods.HueStation(this) : null;
     if (
       ["quoc-hoc", "south-bank", "truong-tien"].includes(this.region?.id) ||
       this.biaPark ||
@@ -1408,8 +1519,16 @@ export class GeographicWorld {
     scene.add(this.sun, this.sun.target);
   }
   roadHeight(road, index) {
-    if (LATERAL_BRIDGE_IDS.includes(road.id) && this.boardwalkMainPoints?.length) {
-      return lateralBridgeHeight(road, index, this.boardwalkMainPoints);
+    const boardwalkMod = this._areaMods?.BoardwalkView;
+    if (
+      boardwalkMod?.LATERAL_BRIDGE_IDS?.includes(road.id) &&
+      this.boardwalkMainPoints?.length
+    ) {
+      return boardwalkMod.lateralBridgeHeight(
+        road,
+        index,
+        this.boardwalkMainPoints,
+      );
     }
     return roadSurfaceHeight(road, index);
   }
@@ -1450,8 +1569,9 @@ export class GeographicWorld {
       const lowSurrY = this.truongTienSurroundings?.groundAt?.(x, z, referenceY);
       if (lowSurrY !== null && lowSurrY !== undefined) return lowSurrY;
     }
-    if (this.truongTienRoad) {
-      const q = truongTienDeckQuery(this.truongTienRoad, x, z);
+    const bridgeMod = this._areaMods?.BridgeView;
+    if (this.truongTienRoad && bridgeMod?.truongTienDeckQuery) {
+      const q = bridgeMod.truongTienDeckQuery(this.truongTienRoad, x, z);
       if (
         q.onBridge &&
         (q.allowed || !Number.isFinite(referenceY)) &&
@@ -1475,6 +1595,7 @@ export class GeographicWorld {
     ) {
       return parkY;
     }
+    const lateralBridgeIds = this._areaMods?.BoardwalkView?.LATERAL_BRIDGE_IDS || [];
     const candidates = [];
     for (const segment of this.roadGrid.get(
       `${Math.floor(x / 64)},${Math.floor(z / 64)}`,
@@ -1489,7 +1610,7 @@ export class GeographicWorld {
         this.boardwalkView &&
         (!Number.isFinite(referenceY) || referenceY < 2.2) &&
         ([683633953, 1167513733, 1167513732].includes(segment.road.id) ||
-          LATERAL_BRIDGE_IDS.includes(segment.road.id))
+          lateralBridgeIds.includes(segment.road.id))
       ) {
         continue;
       }
@@ -1859,8 +1980,9 @@ export class GeographicWorld {
       );
       if (!blockedByBuilding) return true;
     }
-    if (this.truongTienRoad) {
-      const q = truongTienDeckQuery(this.truongTienRoad, x, z);
+    const bridgeMod = this._areaMods?.BridgeView;
+    if (this.truongTienRoad && bridgeMod?.truongTienDeckQuery) {
+      const q = bridgeMod.truongTienDeckQuery(this.truongTienRoad, x, z);
       if (
         q.onBridge &&
         (!Number.isFinite(referenceY) ||
@@ -1938,15 +2060,16 @@ export class GeographicWorld {
     const y = this.groundAt(x, z);
     if (!this.canRide(x, z, y)) return false;
 
-    if (this.truongTienRoad) {
-      const q = truongTienDeckQuery(this.truongTienRoad, x, z);
+    const bridgeMod = this._areaMods?.BridgeView;
+    if (this.truongTienRoad && bridgeMod?.truongTienDeckQuery) {
+      const q = bridgeMod.truongTienDeckQuery(this.truongTienRoad, x, z);
       if (q.onBridge) {
         if (!q.allowed) return false;
         const absLat = Math.abs(q.lat);
-        const onRoadway = absLat <= TRUONG_TIEN_ROAD_HALF - 0.65;
+        const onRoadway = absLat <= bridgeMod.TRUONG_TIEN_ROAD_HALF - 0.65;
         const onWalkway =
-          absLat >= TRUONG_TIEN_WALK_INNER + 0.25 &&
-          absLat <= TRUONG_TIEN_WALK_OUTER - 0.45;
+          absLat >= bridgeMod.TRUONG_TIEN_WALK_INNER + 0.25 &&
+          absLat <= bridgeMod.TRUONG_TIEN_WALK_OUTER - 0.45;
         return onRoadway || onWalkway;
       }
     }
@@ -2023,12 +2146,14 @@ export class GeographicWorld {
     }
   }
   async loadDetailedTrees() {
-    const gltf = await new GLTFLoader().loadAsync(
-        new URL("../../assets/models/trees_v4.glb", import.meta.url).href,
-      ),
-      template = gltf.scene.getObjectByName("Tree_CoastLiveOak_V4"),
+    const gltf = await loadSharedModel(
+      new URL("../../assets/models/trees_v4.glb", import.meta.url).href,
+    );
+    if (this.disposed) return;
+    const template =
+        gltf.scene.getObjectByName("Tree_CoastLiveOak_V4") || gltf.scene,
       bounds = new THREE.Box3().setFromObject(template),
-      height = bounds.max.y - bounds.min.y;
+      height = bounds.max.y - bounds.min.y || 1;
     for (const [i, p] of this.treePositions.entries()) {
       if (i % 7 === 0) continue;
       const tree = template.clone(true),

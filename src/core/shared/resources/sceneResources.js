@@ -1,6 +1,14 @@
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 const models = new Map(),
   shared = new WeakSet();
+
+export function createModelLoader() {
+  const loader = new GLTFLoader();
+  loader.setMeshoptDecoder(MeshoptDecoder);
+  return loader;
+}
+
 export class SharedModelLoader {
   loadAsync(url) {
     return loadSharedModel(url);
@@ -21,7 +29,7 @@ export function loadSharedModel(url) {
   if (!models.has(url))
     models.set(
       url,
-      new GLTFLoader()
+      createModelLoader()
         .loadAsync(url)
         .then((gltf) => {
           gltf.scene.traverse((o) => {

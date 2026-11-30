@@ -1,5 +1,10 @@
 import * as THREE from "three";
+import { markSharedResource } from "../shared/resources/sceneResources.js";
+
+const textureCache = new Map();
+
 export function surfaceTexture(kind) {
+  if (textureCache.has(kind)) return textureCache.get(kind);
   const canvas = document.createElement("canvas");
   canvas.width = canvas.height = 256;
   const ctx = canvas.getContext("2d");
@@ -27,9 +32,10 @@ export function surfaceTexture(kind) {
         ctx.strokeRect(x, y, 64, 32);
     }
   }
-  const texture = new THREE.CanvasTexture(canvas);
+  const texture = markSharedResource(new THREE.CanvasTexture(canvas));
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
   texture.anisotropy = 4;
+  textureCache.set(kind, texture);
   return texture;
 }

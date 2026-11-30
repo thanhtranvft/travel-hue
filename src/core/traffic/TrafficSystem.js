@@ -3,7 +3,6 @@ import { box, mat } from "../shared/architecture/shared.js";
 import { makePerson, makeSocietyPerson, animateWalker } from "../world/People.js";
 import { CITY, BRIDGE } from "../world/cityLayout.js";
 import { sweptContact } from "./collision.js";
-import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { loadSharedModel } from "../shared/resources/sceneResources.js";
 
 export function car(color) {
@@ -289,9 +288,10 @@ export class TrafficSystem {
   }
   async loadDetailedCars() {
     const gltf = await loadSharedModel(
-        new URL("../../assets/models/waymo_gen6_v4.glb", import.meta.url).href,
-      ),
-      bounds = new THREE.Box3().setFromObject(gltf.scene),
+      new URL("../../assets/models/waymo_gen6_v4.glb", import.meta.url).href,
+    );
+    if (this.world?.disposed) return;
+    const bounds = new THREE.Box3().setFromObject(gltf.scene),
       size = bounds.getSize(new THREE.Vector3()),
       center = bounds.getCenter(new THREE.Vector3()),
       scale = 4.2 / size.z;

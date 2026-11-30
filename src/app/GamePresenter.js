@@ -27,13 +27,13 @@ import { HUE_POEMS } from "../data/world/hue-poems.js";
 const getDistrict = (id) => districts.find((d) => d.id === id);
 
 export class GamePresenter {
-  static async create(canvas, { audio } = {}) {
+  static async create(canvas, { audio, onProgress } = {}) {
     const quality = renderQuality({
         coarse: matchMedia("(pointer:coarse)").matches,
         width: innerWidth,
         dpr: devicePixelRatio,
       }),
-      area = await createAreaView(quality);
+      area = await createAreaView(quality, { onProgress });
     return new this(canvas, { ...area, quality, audio });
   }
   constructor(canvas, setup) {
@@ -56,7 +56,9 @@ export class GamePresenter {
       if (!this.isLoadingRegion) {
         const loading = document.querySelector("#scene-loading");
         if (loading) {
-          loading.textContent = "Đang khôi phục màn hình 3D…";
+          const label = loading.querySelector("[data-loading-text]");
+          if (label) label.textContent = "Đang khôi phục màn hình 3D…";
+          else loading.textContent = "Đang khôi phục màn hình 3D…";
           loading.hidden = false;
         }
       }
@@ -167,17 +169,28 @@ export class GamePresenter {
     if(jumpButton)bindMultiTouchAction(jumpButton,()=>this.jump());
     this.travelTo(this.world.region.id);
     addEventListener("resize", () => this.resize());
-    this.ready = Promise.allSettled([this.bike.loadDetailedModel()]).then(
-      (results) => {
-        if (!this.isLoadingRegion)
-          document.querySelector("#scene-loading").hidden = true;
-        if (setup.assetFailures || results.some((r) => r.status === "rejected"))
-          document.querySelector("#asset-notice").hidden = false;
-        this.audio?.schedulePoemBackgroundPreload?.(HUE_POEMS, {
-          delayMs: 2500,
-        });
-      },
-    );
+    const bgPromises = [this.bike.loadDetailedModel()];
+    if (setup.assetsPromise) bgPromises.push(setup.assetsPromise);
+    this.ready = Promise.allSettled(bgPromises).then((results) => {
+      let failed = Boolean(setup.assetFailures);
+      for (const r of results) {
+        if (r.status === "rejected") failed = true;
+        else if (Array.isArray(r.value)) {
+          if (r.value.some((sub) => sub.status === "rejected")) failed = true;
+        }
+      }
+      if (failed) {
+        const notice = document.querySelector("#asset-notice");
+        if (notice) notice.hidden = false;
+      }
+    });
+    if (!this.isLoadingRegion) {
+      const loading = document.querySelector("#scene-loading");
+      if (loading) loading.hidden = true;
+    }
+    this.audio?.schedulePoemBackgroundPreload?.(HUE_POEMS, {
+      delayMs: 2500,
+    });
     addEventListener("keydown", (e) => {
       if (
         this.sessionActive === false ||
@@ -474,7 +487,7 @@ export class GamePresenter {
     if (this.noticeTime === 0)
       document.querySelector("#collision-toast").hidden = true;
     this.traffic.step(dt, this.bike);
-    if (this.online && !this.online.canMove) {
+    if ((this.online && !this.online.canMove) || this.onlinePending) {
       this.bike.motion.speed = 0;
       return;
     }

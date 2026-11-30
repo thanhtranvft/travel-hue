@@ -91,7 +91,7 @@ import { collisionRecordingURLs } from "../src/core/audio/collisionRecordings.js
 test("VendorCalls triggers xoi-vendor, hawker-vendor, and snack-vendor cleanly by proximity", () => {
   assert.ok(
     decodeURIComponent(collisionRecordingURLs["snack-vendor"]).includes(
-      "Mại dô mại dô (2026-11-29 13-51-49).wav",
+      "Mại dô mại dô (2026-11-29 13-51-49).mp3",
     ),
   );
   assert.equal(lines["snack-vendor"], "Mại dô, mại dô!");

@@ -10,6 +10,8 @@ import {
   nearestPoint,
   inside,
 } from "../../core/shared/geography/geometry.js";
+import { ensureAreaViewModules } from "./areaViewModules.js";
+
 const loaders = {
   "quoc-hoc": () =>
     import("./quoc-hoc/index.js").then((module) => module.loadModel()),
@@ -36,7 +38,12 @@ export let features = [],
   corridorCrossings = [],
   attribution = {},
   currentRegion = null;
-export const byId = (id) => features.find((f) => f.id === id);
+
+let featureById = new Map();
+const preparedRegions = new Map();
+const pendingRegions = new Map();
+
+export const byId = (id) => featureById.get(id);
 export const pointsOf = (feature) =>
   (feature?.geometry || [])
     .filter((p) => Number.isFinite(p.lat) && Number.isFinite(p.lon))
@@ -78,103 +85,155 @@ export function regionContains(region, x, z) {
     return true;
   return region.extensions.some((r) => inside(p, r));
 }
+
+function applyPreparedRegion(snapshot) {
+  features = snapshot.features;
+  featureById = snapshot.featureById;
+  currentRegion = snapshot.currentRegion;
+  attribution = snapshot.attribution;
+  roads = snapshot.roads;
+  mainRoads = snapshot.mainRoads;
+  river = snapshot.river;
+  sites = snapshot.sites;
+  mappedSignals = snapshot.mappedSignals;
+  corridorCrossings = snapshot.corridorCrossings;
+  return currentRegion;
+}
+
 export async function loadGeography(id) {
   if (!loaders[id] || !areaIsEnabled(id))
     throw new Error(`Khu vực chưa được bật: ${id}`);
-  const { default: data } = await loaders[id]();
-  features = data.elements;
-  currentRegion = data.region;
-  attribution = { source: data.source, retrievedAt: data.retrievedAt };
-  roads = features
-    .filter(
-      (f) =>
-        f.type === "way" &&
-        f.tags?.highway &&
-        f.geometry?.length > 1 &&
-        !["steps", "construction", "proposed"].includes(f.tags.highway),
-    )
-    .map((f) => ({ ...f, points: pointsOf(f) }));
-  mainRoads = roads.filter((r) =>
-    [
-      "Lê Lợi",
-      "Hà Nội",
-      "Trần Hưng Đạo",
-      "Cầu Phú Xuân",
-      "Cầu Trường Tiền",
-      "Lê Duẩn",
-      "Đống Đa",
-      "Lý Thường Kiệt",
-      "Hùng Vương",
-      "Bùng binh Hùng Vương",
-      "Lê Quý Đôn",
-      "Nguyễn Huệ",
-      "Nguyễn Khuyến",
-    ].includes(r.tags.name),
-  );
-  const riverFeature = byId(2393612);
-  river = riverFeature ? ringsOf(riverFeature) : [];
-  const leLoi = roads.filter((r) => r.tags.name === "Lê Lợi");
-  const dongDa = roads.filter((r) => r.tags.name === "Đống Đa");
-  const nguyenHue = roads.filter((r) => r.tags.name === "Nguyễn Huệ");
-  const frontageRoads = leLoi.length
-    ? leLoi
-    : dongDa.length
-      ? dongDa
-      : nguyenHue.length
-        ? nguyenHue
-        : mainRoads;
-  sites = siteCatalog.sites.flatMap((site) => {
-    const feature = byId(site.osm);
-    if (!feature) return [];
-    const center = centroid(feature),
-      anchor = resolveSiteAnchor(
-        feature,
-        ringsOf(feature),
-        data.entrances,
-        ["school", "government", "hospital"].includes(site.kind)
-          ? frontageRoads.map((r) => r.points)
-          : [],
-      );
-    return [
-      {
-        ...site,
-        feature,
-        center,
-        sign: anchor.point,
-        anchor,
-        source: `https://www.openstreetmap.org/${feature.type}/${feature.id}`,
-        anchorSource: `https://www.openstreetmap.org/${anchor.sourceType}/${anchor.sourceId}`,
-      },
-    ];
-  });
-  mappedSignals = data.entrances
-    .filter((e) => e.type === "node" && e.tags?.highway === "traffic_signals")
-    .map((n) => ({ ...project(n), osm: n.id }));
-  const findCrossings = (mains, names) =>
-    names.flatMap((name) => {
-      for (const road of roads.filter((r) => r.tags.name === name))
-        for (const point of road.points)
-          for (const main of mains)
-            if (
-              main.points.some(
-                (p) => Math.hypot(p.x - point.x, p.z - point.z) < 0.1,
-              )
-            )
-              return [
-                {
-                  name,
-                  point,
-                  roadId: road.id,
-                  mainId: main.id,
-                  heading: nearestPoint(point, main.points).heading,
-                },
-              ];
-      return [];
+  if (preparedRegions.has(id)) {
+    await ensureAreaViewModules(id);
+    return applyPreparedRegion(preparedRegions.get(id));
+  }
+  if (pendingRegions.has(id)) {
+    const [snapshot] = await Promise.all([
+      pendingRegions.get(id),
+      ensureAreaViewModules(id),
+    ]);
+    return applyPreparedRegion(snapshot);
+  }
+  const buildPromise = (async () => {
+    const [{ default: data }] = await Promise.all([
+      loaders[id](),
+      ensureAreaViewModules(id),
+    ]);
+    const nextFeatures = data.elements;
+    const nextFeatureById = new Map();
+    for (const f of nextFeatures) nextFeatureById.set(f.id, f);
+    const findById = (fid) => nextFeatureById.get(fid);
+    const nextRoads = nextFeatures
+      .filter(
+        (f) =>
+          f.type === "way" &&
+          f.tags?.highway &&
+          f.geometry?.length > 1 &&
+          !["steps", "construction", "proposed"].includes(f.tags.highway),
+      )
+      .map((f) => ({ ...f, points: pointsOf(f) }));
+    const nextMainRoads = nextRoads.filter((r) =>
+      [
+        "Lê Lợi",
+        "Hà Nội",
+        "Trần Hưng Đạo",
+        "Cầu Phú Xuân",
+        "Cầu Trường Tiền",
+        "Lê Duẩn",
+        "Đống Đa",
+        "Lý Thường Kiệt",
+        "Hùng Vương",
+        "Bùng binh Hùng Vương",
+        "Lê Quý Đôn",
+        "Nguyễn Huệ",
+        "Nguyễn Khuyến",
+      ].includes(r.tags.name),
+    );
+    const riverFeature = findById(2393612);
+    const nextRiver = riverFeature ? ringsOf(riverFeature) : [];
+    const leLoi = nextRoads.filter((r) => r.tags.name === "Lê Lợi");
+    const dongDa = nextRoads.filter((r) => r.tags.name === "Đống Đa");
+    const nguyenHue = nextRoads.filter((r) => r.tags.name === "Nguyễn Huệ");
+    const frontageRoads = leLoi.length
+      ? leLoi
+      : dongDa.length
+        ? dongDa
+        : nguyenHue.length
+          ? nguyenHue
+          : nextMainRoads;
+    const nextSites = siteCatalog.sites.flatMap((site) => {
+      const feature = findById(site.osm);
+      if (!feature) return [];
+      const center = centroid(feature),
+        anchor = resolveSiteAnchor(
+          feature,
+          ringsOf(feature),
+          data.entrances,
+          ["school", "government", "hospital"].includes(site.kind)
+            ? frontageRoads.map((r) => r.points)
+            : [],
+        );
+      return [
+        {
+          ...site,
+          feature,
+          center,
+          sign: anchor.point,
+          anchor,
+          source: `https://www.openstreetmap.org/${feature.type}/${feature.id}`,
+          anchorSource: `https://www.openstreetmap.org/${anchor.sourceType}/${anchor.sourceId}`,
+        },
+      ];
     });
-  corridorCrossings = [
-    ...findCrossings(leLoi, ["Phan Bội Châu", "Nguyễn Trường Tộ", "Lê Lai", "Hà Nội"]),
-    ...findCrossings(dongDa, ["Lý Thường Kiệt", "Bùng binh Hùng Vương"]),
-    ...findCrossings(nguyenHue, ["Nguyễn Khuyến"]),
-  ];
-  return currentRegion;
+    const nextMappedSignals = data.entrances
+      .filter((e) => e.type === "node" && e.tags?.highway === "traffic_signals")
+      .map((n) => ({ ...project(n), osm: n.id }));
+    const findCrossings = (mains, names) =>
+      names.flatMap((name) => {
+        for (const road of nextRoads.filter((r) => r.tags.name === name))
+          for (const point of road.points)
+            for (const main of mains)
+              if (
+                main.points.some(
+                  (p) => Math.hypot(p.x - point.x, p.z - point.z) < 0.1,
+                )
+              )
+                return [
+                  {
+                    name,
+                    point,
+                    roadId: road.id,
+                    mainId: main.id,
+                    heading: nearestPoint(point, main.points).heading,
+                  },
+                ];
+        return [];
+      });
+    const nextCorridorCrossings = [
+      ...findCrossings(leLoi, ["Phan Bội Châu", "Nguyễn Trường Tộ", "Lê Lai", "Hà Nội"]),
+      ...findCrossings(dongDa, ["Lý Thường Kiệt", "Bùng binh Hùng Vương"]),
+      ...findCrossings(nguyenHue, ["Nguyễn Khuyến"]),
+    ];
+    const snapshot = {
+      features: nextFeatures,
+      featureById: nextFeatureById,
+      currentRegion: data.region,
+      attribution: { source: data.source, retrievedAt: data.retrievedAt },
+      roads: nextRoads,
+      mainRoads: nextMainRoads,
+      river: nextRiver,
+      sites: nextSites,
+      mappedSignals: nextMappedSignals,
+      corridorCrossings: nextCorridorCrossings,
+    };
+    preparedRegions.set(id, snapshot);
+    pendingRegions.delete(id);
+    return snapshot;
+  })().catch((err) => {
+    pendingRegions.delete(id);
+    throw err;
+  });
+  pendingRegions.set(id, buildPromise);
+  const snapshot = await buildPromise;
+  return applyPreparedRegion(snapshot);
 }

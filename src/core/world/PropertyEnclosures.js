@@ -1,6 +1,5 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import data from "../../data/world/property-enclosures.json" with { type: "json" };
 import { project, inside, nearestPoint } from "../shared/geography/geometry.js";
 import { campusWallSegments } from "../shared/architecture/CampusWalls.js";
 import { buildingFrontage } from "./BuildingFrontage.js";
@@ -8,15 +7,14 @@ import {
   insetRingClearOfRoads,
   segmentHitsCarriageway,
 } from "./streetPlacement.js";
-import {
-  CITParking,
-  parkingGate,
-} from "../../modules/areas/quoc-hoc/view/CITParking.js";
 import { propertyGateModel } from "./PropertyGate.js";
 import { getFeatures } from "../shared/geography/activeGeography.js";
 import { buildings } from "../shared/data/buildingCatalog.js";
+import {
+  getAreaViewModules,
+  getRegionEnclosures,
+} from "../../modules/areas/areaViewModules.js";
 
-export const propertyRecords = data.properties;
 export function propertyGate(ring, roads) {
   const center = ring.reduce(
       (p, q) => ({ x: p.x + q.x / ring.length, z: p.z + q.z / ring.length }),
@@ -43,6 +41,9 @@ export class PropertyEnclosures {
       segments: 0,
       omittedAtRoadOrBuilding: 0,
     };
+    const regionId = world.region?.id || "quoc-hoc";
+    const propertyRecords = getRegionEnclosures(regionId);
+    const areaMods = world._areaMods || getAreaViewModules(regionId);
     const gateClearances = propertyRecords
         .filter((p) => p.frontage)
         .map((p) => ({
@@ -79,8 +80,8 @@ export class PropertyEnclosures {
               ...rings[0],
               rings[0][0],
             ])
-          : property.id === "hue-cit"
-            ? parkingGate(world, rings[0], frontage)
+          : property.id === "hue-cit" && areaMods.parkingGate
+            ? areaMods.parkingGate(world, rings[0], frontage)
             : frontage,
         segments = [];
       for (const ring of rings)
@@ -203,7 +204,8 @@ export class PropertyEnclosures {
       geometries.forEach((g) => g.dispose());
     }
     const cit = this.records.find((p) => p.id === "hue-cit");
-    this.parking = cit ? new CITParking(world, cit) : null;
+    this.parking =
+      cit && areaMods.CITParking ? new areaMods.CITParking(world, cit) : null;
   }
   update(time) {
     this.parking?.update(time);

@@ -1,3 +1,4 @@
+import { rm } from "node:fs/promises";
 import { defineConfig } from "vite";
 import { dirname, resolve as resolvePath } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -64,8 +65,25 @@ function onlineWebSocketPlugin() {
   };
 }
 
+function pruneAiStudioArtifactsPlugin() {
+  return {
+    name: "hue-prune-aistudio-dist",
+    apply: "build",
+    async closeBundle() {
+      const target = fileURLToPath(
+        new URL("./dist/assets/aistudio", import.meta.url),
+      );
+      await rm(target, { recursive: true, force: true }).catch(() => {});
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [aliasFallbackMapPlugin(), onlineWebSocketPlugin()],
+  plugins: [
+    aliasFallbackMapPlugin(),
+    onlineWebSocketPlugin(),
+    pruneAiStudioArtifactsPlugin(),
+  ],
   resolve: {
     alias: [
       {
@@ -73,6 +91,20 @@ export default defineConfig({
         replacement: areaModelPath,
       },
     ],
+  },
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (id.includes("/node_modules/three/examples/jsm/")) {
+            return "three-addons";
+          }
+          if (id.includes("/node_modules/three/")) {
+            return "three-core";
+          }
+        },
+      },
+    },
   },
   server: {
     host: "0.0.0.0",

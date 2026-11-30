@@ -44,7 +44,7 @@ import { areaIsEnabled, defaultArea } from "./app/catalog.js";
 document.querySelector("#app").innerHTML = `
   <canvas id="game"></canvas>
   <div id="speed-vignette" aria-hidden="true"></div>
-  <div id="scene-loading" role="status">Đang chuẩn bị hành trình bên sông Hương…</div><div id="asset-notice" role="status" hidden>Một số cảnh vật chưa tải được. Đang dùng mô hình dự phòng.</div>
+  <div id="scene-loading" role="status"><div class="loading-box"><span data-loading-text>Đang chuẩn bị hành trình bên sông Hương…</span><span class="loading-track"><i class="loading-fill" data-loading-bar></i></span><small class="loading-pct" data-loading-pct>6%</small></div></div><div id="asset-notice" role="status" hidden>Một số cảnh vật chưa tải được. Đang dùng mô hình dự phòng.</div>
   <div class="hud">
     <div class="topbar">
       <div class="brand"><div><small>Huế · City Tour</small><h1 id="brand-area-title">${defaultArea?.title || "Huế · City Tour"}</h1><div class="map-note">Tọa độ OSM · kiến trúc ước lượng</div></div><div class="brand-account" id="brand-account" hidden><span id="current-user-name"></span><div class="brand-actions"><button id="home-btn" type="button" title="Về Trang chủ / Đổi chế độ">Về Trang chủ / Đổi chế độ</button><button id="logout-btn" type="button" title="Đăng xuất để đổi tên">Đăng xuất</button></div></div></div>
@@ -106,11 +106,60 @@ const onStart = () => {
   }
 };
 
+const sceneLoadingEl = document.querySelector("#scene-loading");
+const setSceneLoading = (text, progress) => {
+  if (!sceneLoadingEl) return;
+  const label = sceneLoadingEl.querySelector("[data-loading-text]");
+  if (label && text) label.textContent = text;
+  const bar = sceneLoadingEl.querySelector("[data-loading-bar]");
+  if (bar && Number.isFinite(progress)) {
+    bar.style.width = `${Math.max(4, Math.min(100, progress))}%`;
+  }
+  const pct = sceneLoadingEl.querySelector("[data-loading-pct]");
+  if (pct && Number.isFinite(progress)) {
+    pct.textContent = `${Math.round(Math.max(0, Math.min(100, progress)))}%`;
+  }
+};
+
+const prefetchedRegions = new Set();
+let glbPrefetched = false;
+const prefetchRegionAssets = (regionId) => {
+  if (!regionId) return;
+  const run = () => {
+    if (!prefetchedRegions.has(regionId)) {
+      prefetchedRegions.add(regionId);
+      void loadGeography(regionId).catch(() => {
+        prefetchedRegions.delete(regionId);
+      });
+    }
+    void import("./core/network/OnlineSession.js").catch(() => {});
+    if (!glbPrefetched && !navigator.connection?.saveData) {
+      glbPrefetched = true;
+      void import("./core/shared/resources/sceneResources.js")
+        .then(({ loadSharedModel }) => {
+          void loadSharedModel(
+            new URL("./assets/models/trees_v4.glb", import.meta.url).href,
+          ).catch(() => {});
+          void loadSharedModel(
+            new URL("./assets/models/waymo_gen6_v4.glb", import.meta.url).href,
+          ).catch(() => {});
+        })
+        .catch(() => {});
+    }
+  };
+  if (typeof requestIdleCallback === "function") {
+    requestIdleCallback(run, { timeout: 1200 });
+  } else {
+    setTimeout(run, 180);
+  }
+};
+
 const savedSession = loadActiveSession();
 const resolveAreaId = (candidate) =>
   candidate && areaIsEnabled(candidate) ? candidate : defaultArea?.id;
 
 let initialSession = null;
+let startupError = null;
 if (defaultArea) {
   if (savedSession?.active && savedSession.name) {
     const region = resolveAreaId(savedSession.region);
@@ -132,6 +181,7 @@ if (defaultArea) {
       savedSession?.gameMode || savedSession?.activity || DEFAULT_GAME_MODE_ID,
       initRegion,
     );
+    prefetchRegionAssets(initRegion);
     const chosen = await chooseSession("", onStart, {
       areas: districts,
       initialRegion: initRegion,
@@ -140,6 +190,7 @@ if (defaultArea) {
       initialGameMode: initGameMode,
       initialActivity: initGameMode,
       initialAvatar: savedSession?.avatar || getSavedAvatar(),
+      onRegionSelect: prefetchRegionAssets,
     });
     const region = resolveAreaId(chosen.region);
     const gameMode = cleanGameModeId(
@@ -169,12 +220,28 @@ if (defaultArea) {
       pose: null,
     });
   }
-  await loadGeography(initialSession.region || defaultArea.id);
+  try {
+    setSceneLoading("Đang tải dữ liệu bản đồ Huế…", 8);
+    await loadGeography(initialSession.region || defaultArea.id);
+  } catch (err) {
+    startupError = err;
+    console.error("Failed to load region geography:", err);
+  }
 }
 
-export const game = defaultArea
-  ? await Game.create(document.querySelector("#game"), { audio })
-  : null;
+let createdGame = null;
+if (defaultArea && !startupError) {
+  try {
+    createdGame = await Game.create(document.querySelector("#game"), {
+      audio,
+      onProgress: setSceneLoading,
+    });
+  } catch (err) {
+    startupError = err;
+    console.error("Failed to initialize game scene:", err);
+  }
+}
+export const game = createdGame;
 if (game) {
   let session = initialSession;
   let activePanel = null;
@@ -247,6 +314,7 @@ if (game) {
       initialGameMode: currentGameMode,
       initialActivity: currentGameMode,
       initialAvatar: game.bike?.avatarId || getSavedAvatar(),
+      onRegionSelect: prefetchRegionAssets,
     });
     document.querySelector(".hud").inert = false;
     const targetRegion = resolveAreaId(selected.region);
@@ -315,16 +383,25 @@ if (game) {
     );
     activePanel = panel;
     if (session.mode === "online") {
-      const { OnlineSession } = await import("./core/network/OnlineSession.js");
-      game.online = new OnlineSession(game, session.name, panel, districts, {
-        token: session.onlineToken || null,
-        gameMode: activeGameMode,
-        onToken: (tok) => {
-          session.onlineToken = tok;
-          saveActiveSession({ onlineToken: tok });
-        },
-      });
+      game.onlinePending = true;
+      void import("./core/network/OnlineSession.js")
+        .then(({ OnlineSession }) => {
+          game.onlinePending = false;
+          if (game.session !== session) return;
+          game.online = new OnlineSession(game, session.name, panel, districts, {
+            token: session.onlineToken || null,
+            gameMode: activeGameMode,
+            onToken: (tok) => {
+              session.onlineToken = tok;
+              saveActiveSession({ onlineToken: tok });
+            },
+          });
+        })
+        .catch(() => {
+          game.onlinePending = false;
+        });
     } else {
+      game.onlinePending = false;
       game.charms?.onRegionChanged?.();
       if (session.restored) {
         game.charms?.restoreState?.({
@@ -396,9 +473,16 @@ if (game) {
   if (game.audio?.enabled && game.audio?.ctx?.state !== "running") {
     void primeAudio({ notifyOnBlock: Boolean(initialSession?.restored) });
   }
+} else if (startupError) {
+  setSceneLoading(
+    "Không thể tải dữ liệu khu vực. Vui lòng tải lại trang để thử lại.",
+    100,
+  );
+  document
+    .querySelectorAll("button")
+    .forEach((button) => (button.disabled = true));
 } else {
-  document.querySelector("#scene-loading").textContent =
-    "Hiện chưa có khu vực tham quan được mở.";
+  setSceneLoading("Hiện chưa có khu vực tham quan được mở.", 100);
   document
     .querySelectorAll("button")
     .forEach((button) => (button.disabled = true));

@@ -367,10 +367,6 @@ export const quocHoc = {
   title: "Bia Quốc Học",
   position: { x: -42, z: 26 },
   radius: 12,
-  referenceImage: new URL(
-    "../../../../assets/bia quoc hoc hue.jpg",
-    import.meta.url,
-  ).href,
   description:
     "Khuôn viên Bia Quốc Học và công viên bờ sông Hương đối diện Trường Quốc Học: bình phong cổ kính, bệ tam cấp lan can đá, cặp trụ biểu, bậc cỏ giật cấp và sàn gỗ ven sông.",
   create() {

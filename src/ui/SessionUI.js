@@ -106,8 +106,8 @@ function chibiBadgeSvg(id) {
 function areaArtwork(area) {
   const color = area.color || "#e7bd77";
   const photos = {
-    "quoc-hoc": safeAssetUrl("../assets/bia quoc hoc hue.jpg"),
-    "truong-tien": safeAssetUrl("../assets/cau truong tien.jpg"),
+    "quoc-hoc": safeAssetUrl("../assets/bia-quoc-hoc-hue.webp"),
+    "truong-tien": safeAssetUrl("../assets/cau-truong-tien.webp"),
   };
   const svgs = {
     "quoc-hoc": `<svg viewBox="0 0 120 76" aria-hidden="true"><defs><linearGradient id="qhSky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2e4d55"/><stop offset="1" stop-color="#19332d"/></linearGradient></defs><rect width="120" height="76" fill="url(#qhSky)"/><path d="M0 58h120v18H0z" fill="#233f37"/><path d="M22 58V34l18-10 18 10v24z" fill="#9e3d39"/><path d="M35 58V43h10v15z" fill="#5e2320"/><path d="M68 58V39h30v19z" fill="#d9b97c"/><path d="M64 39l19-11 19 11z" fill="#8b332d"/><circle cx="96" cy="18" r="6" fill="#f7cb74" opacity=".85"/></svg>`,
@@ -479,6 +479,7 @@ export function chooseSession(
         errorEl.textContent = "";
         refreshModePicker();
         syncRadios();
+        options.onRegionSelect?.(selectedRegion);
       }),
     );
 

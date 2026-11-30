@@ -4,7 +4,7 @@ export const HUE_POEMS = [
     title: "Phin Cà Phê Bên Dòng Hương Giang",
     subtitle: "Giọt đắng bên hiên vắng nhìn dòng Hương lững lờ",
     audioUrl: new URL(
-      "../../assets/audio/verse/Phin Cà Phê Bên Dòng Hương Giang.wav",
+      "../../assets/audio/verse/Phin Cà Phê Bên Dòng Hương Giang.mp3",
       import.meta.url,
     ).href,
     stanzaBreakAfter: [3],
@@ -24,7 +24,7 @@ export const HUE_POEMS = [
     title: "Chiều Tràng Tiền Nghiêng Bóng",
     subtitle: "Sáu nhịp nối đôi bờ trong chiều dịu dàng xứ Huế",
     audioUrl: new URL(
-      "../../assets/audio/verse/Chiều Tràng Tiền Nghiêng Bóng.wav",
+      "../../assets/audio/verse/Chiều Tràng Tiền Nghiêng Bóng.mp3",
       import.meta.url,
     ).href,
     stanzaBreakAfter: [3],
@@ -44,7 +44,7 @@ export const HUE_POEMS = [
     title: "Lặng Yên Nghe Huế Thở",
     subtitle: "Cà phê muối đậm vị thương nhớ giữa sương chiều",
     audioUrl: new URL(
-      "../../assets/audio/verse/Lặng Yên Nghe Huế Thở.wav",
+      "../../assets/audio/verse/Lặng Yên Nghe Huế Thở.mp3",
       import.meta.url,
     ).href,
     stanzaBreakAfter: [3],
@@ -64,7 +64,7 @@ export const HUE_POEMS = [
     title: "Khúc Tình Bên Bến Ngự",
     subtitle: "Mưa bụi giăng mờ bên ly cà phê còn ấm nóng",
     audioUrl: new URL(
-      "../../assets/audio/verse/Khúc Tình Bên Bến Ngự.wav",
+      "../../assets/audio/verse/Khúc Tình Bên Bến Ngự.mp3",
       import.meta.url,
     ).href,
     stanzaBreakAfter: [3],
@@ -84,7 +84,7 @@ export const HUE_POEMS = [
     title: "Khoảnh Khắc Huế",
     subtitle: "Hoàng hôn nhuộm tím góc ban công nhìn ra bến",
     audioUrl: new URL(
-      "../../assets/audio/verse/Khoảnh Khắc Huế.wav",
+      "../../assets/audio/verse/Khoảnh Khắc Huế.mp3",
       import.meta.url,
     ).href,
     stanzaBreakAfter: [3],

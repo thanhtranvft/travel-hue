@@ -6,10 +6,6 @@ export const ngoMon = {
   title: "Ngọ Môn",
   position: { x: -34, z: -38 },
   radius: 14,
-  referenceImage: new URL(
-    "../../../../assets/72797-cong-ngo-mon-hue-700x442.jpg",
-    import.meta.url,
-  ).href,
   description:
     "Dựng theo ảnh Ngọ Môn: nền đài đá có lối đi xuyên cổng, hàng cột đỏ và các tầng mái ngói của lầu Ngũ Phụng.",
   create() {

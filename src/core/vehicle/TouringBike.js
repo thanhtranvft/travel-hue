@@ -11,7 +11,7 @@ import { animateChibiActor, buildChibiActor } from "./ChibiCharacters.js";
 import {
   createPedalBoat,
   PEDAL_BOAT_SPECS,
-} from "../../modules/areas/quoc-hoc/view/FountainPark.js";
+} from "../world/PedalBoatBuilder.js";
 import { createDragonCruiseBoat } from "../world/DragonBoatBuilder.js";
 
 export class TouringBike extends THREE.Group {

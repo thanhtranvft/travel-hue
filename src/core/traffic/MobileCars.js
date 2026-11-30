@@ -2,9 +2,10 @@ import * as THREE from "three";
 import { loadSharedModel } from "../shared/resources/sceneResources.js";
 export async function loadMobileCars(traffic) {
   const gltf = await loadSharedModel(
-      new URL("../../assets/models/waymo_gen6_v4.glb", import.meta.url).href,
-    ),
-    bounds = new THREE.Box3().setFromObject(gltf.scene),
+    new URL("../../assets/models/waymo_gen6_v4.glb", import.meta.url).href,
+  );
+  if (traffic.world?.disposed) return;
+  const bounds = new THREE.Box3().setFromObject(gltf.scene),
     size = bounds.getSize(new THREE.Vector3()),
     center = bounds.getCenter(new THREE.Vector3()),
     scale = 4.2 / size.z,

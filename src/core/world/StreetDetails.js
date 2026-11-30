@@ -11,33 +11,37 @@ import { hitsCampusWall } from "../shared/architecture/CampusWalls.js";
 function createSignFactory() {
   const matCache = new Map();
   const geoCache = new Map();
-  return (text, width = 7) => {
-    let mat = matCache.get(text);
+  return (text, width = 7, compact = false) => {
+    const key = `${compact ? "c:" : ""}${text}`;
+    let mat = matCache.get(key);
     if (!mat) {
+      const cw = compact ? 256 : 512;
+      const ch = compact ? 48 : 80;
       const canvas = document.createElement("canvas");
-      canvas.width = 512;
-      canvas.height = 80;
+      canvas.width = cw;
+      canvas.height = ch;
       const c = canvas.getContext("2d");
       c.fillStyle = "#174b56";
-      c.fillRect(0, 0, 512, 80);
+      c.fillRect(0, 0, cw, ch);
       c.strokeStyle = "#f0ead6";
-      c.lineWidth = 3;
-      c.strokeRect(2.5, 2.5, 507, 75);
-      let size = 30;
+      c.lineWidth = compact ? 2 : 3;
+      c.strokeRect(2.5, 2.5, cw - 5, ch - 5);
+      let size = compact ? 18 : 30;
+      const maxW = cw - (compact ? 16 : 27);
       do {
         c.font = `bold ${size--}px sans-serif`;
-      } while (c.measureText(text).width > 485 && size > 9);
+      } while (c.measureText(text).width > maxW && size > (compact ? 7 : 9));
       c.fillStyle = "#fff5d9";
       c.textAlign = "center";
-      c.fillText(text, 256, 51.5);
+      c.fillText(text, cw / 2, compact ? 30.5 : 51.5);
       const texture = new THREE.CanvasTexture(canvas);
       texture.colorSpace = THREE.SRGBColorSpace;
-      texture.anisotropy = 4;
+      texture.anisotropy = compact ? 2 : 4;
       mat = new THREE.MeshStandardMaterial({
         map: texture,
         side: THREE.DoubleSide,
       });
-      matCache.set(text, mat);
+      matCache.set(key, mat);
     }
     let geo = geoCache.get(width);
     if (!geo) {

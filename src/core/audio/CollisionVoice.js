@@ -61,13 +61,28 @@ export class CollisionVoice {
     }
     return this.buffers.get(cacheKey);
   }
-  preload() {
-    const jobs = [];
+  async preload({ sequential = true, delayMs = 60 } = {}) {
+    if (globalThis.navigator?.connection?.saveData) return [];
+    const items = [];
     for (const [type, entry] of Object.entries(collisionRecordingURLs)) {
       const list = Array.isArray(entry) ? entry : [entry];
-      list.forEach((_, idx) => jobs.push(this.load(type, idx)));
+      list.forEach((_, idx) => items.push([type, idx]));
     }
-    return Promise.allSettled(jobs);
+    if (!sequential) {
+      return Promise.allSettled(items.map(([type, idx]) => this.load(type, idx)));
+    }
+    const results = [];
+    for (const [type, idx] of items) {
+      try {
+        results.push({ status: "fulfilled", value: await this.load(type, idx) });
+      } catch (reason) {
+        results.push({ status: "rejected", reason });
+      }
+      if (delayMs > 0) {
+        await new Promise((resolve) => setTimeout(resolve, delayMs));
+      }
+    }
+    return results;
   }
   stop() {
     this.sequence++;

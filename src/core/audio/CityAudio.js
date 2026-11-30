@@ -307,18 +307,22 @@ export class CityAudio {
     };
   }
   scheduleCollisionPreload() {
+    if (globalThis.navigator?.connection?.saveData) return;
+    const run = () => {
+      if (this.ctx) void this.collisionVoice?.preload({ sequential: true });
+    };
     if (typeof requestIdleCallback === "function") {
       this.preloadIdleId = requestIdleCallback(
         () => {
           this.preloadIdleId = null;
-          if (this.ctx) void this.collisionVoice?.preload();
+          run();
         },
         { timeout: 3000 },
       );
     } else {
       this.preloadTimerId = setTimeout(() => {
         this.preloadTimerId = null;
-        if (this.ctx) void this.collisionVoice?.preload();
+        run();
       }, 2500);
     }
   }

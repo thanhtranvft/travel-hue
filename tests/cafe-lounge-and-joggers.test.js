@@ -271,7 +271,7 @@ test("CafeLounge enters cafe stance, plays verse audio, reveals & fades Hue poet
   );
   for (const poem of HUE_POEMS) {
     assert.equal(poem.verses.length, 8);
-    assert.ok(poem.audioUrl && poem.audioUrl.includes(".wav"));
+    assert.ok(poem.audioUrl && poem.audioUrl.includes(".mp3"));
     assert.ok(
       fs.existsSync(new URL(poem.audioUrl)),
       `Expected verse audio file to exist: ${poem.audioUrl}`,
