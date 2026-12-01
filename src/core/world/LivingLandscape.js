@@ -2,16 +2,23 @@ import * as THREE from "three";
 import { inside } from "../shared/geography/geometry.js";
 import { roadWidth } from "./roadProfile.js";
 
-export function riverMaterial() {
-  const time = { value: 0 },
-    material = new THREE.MeshPhysicalMaterial({
-      color: "#267c91",
-      roughness: 0.2,
-      metalness: 0.05,
-      clearcoat: 1,
-      envMapIntensity: 0.7,
-      side: THREE.DoubleSide,
-    });
+export function riverMaterial({ mobile = false } = {}) {
+  const time = { value: 0 };
+  const material = mobile
+    ? new THREE.MeshStandardMaterial({
+        color: "#267c91",
+        roughness: 0.24,
+        metalness: 0.08,
+        side: THREE.FrontSide,
+      })
+    : new THREE.MeshPhysicalMaterial({
+        color: "#267c91",
+        roughness: 0.2,
+        metalness: 0.05,
+        clearcoat: 1,
+        envMapIntensity: 0.7,
+        side: THREE.DoubleSide,
+      });
   material.userData.time = time;
   material.onBeforeCompile = (shader) => {
     shader.uniforms.landscapeTime = time;
@@ -20,18 +27,24 @@ export function riverMaterial() {
       shader.vertexShader;
     shader.vertexShader = shader.vertexShader.replace(
       "#include <begin_vertex>",
-      "#include <begin_vertex>\n riverXZ=position.xz; transformed.y+=sin(position.x*.13+landscapeTime*1.2)*.018+sin(position.z*.22-landscapeTime*.8)*.012;",
+      mobile
+        ? "#include <begin_vertex>\n riverXZ=position.xz; transformed.y+=sin(position.x*.13+landscapeTime*1.2)*.016;"
+        : "#include <begin_vertex>\n riverXZ=position.xz; transformed.y+=sin(position.x*.13+landscapeTime*1.2)*.018+sin(position.z*.22-landscapeTime*.8)*.012;",
     );
     shader.fragmentShader =
       "uniform float landscapeTime; varying vec2 riverXZ;\n" +
       shader.fragmentShader;
     shader.fragmentShader = shader.fragmentShader.replace(
       "#include <normal_fragment_maps>",
-      "#include <normal_fragment_maps>\n normal=normalize(normal+vec3(sin(riverXZ.x*.7+landscapeTime*1.6)*.2,0.,cos(riverXZ.y*.55-landscapeTime)*.18));",
+      mobile
+        ? "#include <normal_fragment_maps>\n normal=normalize(normal+vec3(sin(riverXZ.x*.65+landscapeTime*1.4)*.15,0.,0.));"
+        : "#include <normal_fragment_maps>\n normal=normalize(normal+vec3(sin(riverXZ.x*.7+landscapeTime*1.6)*.2,0.,cos(riverXZ.y*.55-landscapeTime)*.18));",
     );
     shader.fragmentShader = shader.fragmentShader.replace(
       "#include <color_fragment>",
-      "#include <color_fragment>\n float wave=sin(riverXZ.x*.65+riverXZ.y*.23+landscapeTime*1.3)*sin(riverXZ.y*.9-landscapeTime*.8); float fresnel=pow(1.-abs(dot(normalize(vViewPosition),normalize(vNormal))),3.); diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.52,.81,.96),.24+fresnel*.44); diffuseColor.rgb+=vec3(.16,.22,.24)*smoothstep(.62,1.,wave)*.45;",
+      mobile
+        ? "#include <color_fragment>\n float ndv=1.-abs(dot(normalize(vViewPosition),normalize(vNormal))); float fresnel=ndv*ndv*ndv; float wave=sin(riverXZ.x*.65+riverXZ.y*.23+landscapeTime*1.3); diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.52,.81,.96),.24+fresnel*.42); diffuseColor.rgb+=vec3(.14,.20,.22)*smoothstep(.65,1.,wave)*.4;"
+        : "#include <color_fragment>\n float wave=sin(riverXZ.x*.65+riverXZ.y*.23+landscapeTime*1.3)*sin(riverXZ.y*.9-landscapeTime*.8); float fresnel=pow(1.-abs(dot(normalize(vViewPosition),normalize(vNormal))),3.); diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.52,.81,.96),.24+fresnel*.44); diffuseColor.rgb+=vec3(.16,.22,.24)*smoothstep(.62,1.,wave)*.45;",
     );
   };
   return material;
@@ -65,7 +78,7 @@ export class LivingGrass {
     this.mesh = new THREE.InstancedMesh(geometry, material, maxCount);
     this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.mesh.frustumCulled = false;
-    this.mesh.receiveShadow = true;
+    this.mesh.receiveShadow = Boolean(world.quality?.shadows);
     const toneA = new THREE.Color("#529038");
     const toneB = new THREE.Color("#63a343");
     const toneC = new THREE.Color("#74b351");
@@ -200,7 +213,12 @@ export class LivingGrass {
 
     const world = this.world;
     const isInitial = this.mesh.count === 0;
-    const batchLimit = isInitial ? Math.min(job.maxCount, 4000) : 1100;
+    const isMobile = Boolean(world.quality?.mobile);
+    const batchLimit = isInitial
+      ? Math.min(job.maxCount, isMobile ? 1600 : 4000)
+      : isMobile
+        ? 320
+        : 1100;
     const endI = Math.min(job.maxCount, job.i + batchLimit);
     const {
       cx,

@@ -524,6 +524,16 @@ export class CaHueBoats {
 
   update(time = 0, position = null) {
     const hasPos = Boolean(position && Number.isFinite(position.x) && Number.isFinite(position.z));
+    if (
+      this.world.quality?.mobile &&
+      hasPos &&
+      time > 0 &&
+      this._lastUpdateTime != null &&
+      time - this._lastUpdateTime < 0.04
+    ) {
+      return;
+    }
+    this._lastUpdateTime = time;
     for (const boat of this.boats) {
       const dist = boat.startU * this.loop.total + time * (boat.speed ?? this.speed) * (boat.dir ?? 1);
       const pose = this.sampleSafeBoatPose(dist, boat.laneOffset);

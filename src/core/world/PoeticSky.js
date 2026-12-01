@@ -117,11 +117,85 @@ const SKY_FRAGMENT_SHADER = /* glsl */ `
   }
 `;
 
+const SKY_FRAGMENT_SHADER_MOBILE = /* glsl */ `
+  uniform vec3 uZenithColor;
+  uniform vec3 uMidSkyColor;
+  uniform vec3 uHorizonColor;
+  uniform vec3 uSunColor;
+  uniform vec3 uCloudLightColor;
+  uniform vec3 uCloudShadowColor;
+  uniform vec3 uSunDir;
+  uniform float uTime;
+
+  varying vec3 vLocalDir;
+
+  float hash21(vec2 p) {
+    p = fract(p * vec2(123.34, 456.21));
+    p += dot(p, p + 45.32);
+    return fract(p.x * p.y);
+  }
+
+  float noise2(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    vec2 u = f * f * (3.0 - 2.0 * f);
+    float a = hash21(i);
+    float b = hash21(i + vec2(1.0, 0.0));
+    float c = hash21(i + vec2(0.0, 1.0));
+    float d = hash21(i + vec2(1.0, 1.0));
+    return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+  }
+
+  float fbm2(vec2 p) {
+    return 0.62 * noise2(p) + 0.38 * noise2(p * 2.07 + vec2(13.4, 27.1));
+  }
+
+  void main() {
+    vec3 dir = normalize(vLocalDir);
+    float h = clamp(dir.y, 0.0, 1.0);
+
+    float lowMix = pow(clamp(h / 0.28, 0.0, 1.0), 0.72);
+    vec3 sky = mix(uHorizonColor, uMidSkyColor, lowMix);
+    sky = mix(sky, uZenithColor, smoothstep(0.16, 0.86, h));
+
+    float sunDot = max(dot(dir, normalize(uSunDir)), 0.0);
+    float sun2 = sunDot * sunDot;
+    float sun4 = sun2 * sun2;
+    float horizonWarmth = sun2 * (1.0 - smoothstep(0.0, 0.28, h));
+    sky = mix(sky, uSunColor, horizonWarmth * 0.18);
+
+    float sun16 = sun4 * sun4;
+    float broadHalo = sun4 * sunDot * 0.14 + sun16 * sun16 * 0.34;
+    float sunDisc = smoothstep(0.99915, 0.99972, sunDot) * 1.15;
+    sky += uSunColor * (broadHalo + sunDisc);
+
+    float horizonFade = smoothstep(0.018, 0.165, dir.y);
+    if (horizonFade > 0.001) {
+      vec2 cloudUv = dir.xz / (max(dir.y, 0.0) + 0.145);
+      vec2 puffUv = cloudUv * 1.24 + vec2(uTime * 0.0032, -uTime * 0.0010);
+      float puffShape = fbm2(puffUv) * 0.72 + fbm2(puffUv * 2.15) * 0.28;
+      float puffAlpha = smoothstep(0.50, 0.78, puffShape) * 0.86 * horizonFade;
+      float shadeFactor = clamp((puffShape - 0.50) * 2.4 + sunDot * 0.30, 0.0, 1.0);
+      vec3 puffColor = mix(uCloudShadowColor, uCloudLightColor, shadeFactor);
+      sky = mix(sky, puffColor, puffAlpha);
+    }
+
+    gl_FragColor = vec4(sky, 1.0);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
+  }
+`;
+
 export function createPoeticSky({
   radius = 2200,
   sunDirection = new THREE.Vector3(-0.48, 0.52, -0.70).normalize(),
+  mobile = false,
 } = {}) {
-  const geometry = new THREE.SphereGeometry(radius, 48, 32);
+  const geometry = new THREE.SphereGeometry(
+    radius,
+    mobile ? 28 : 48,
+    mobile ? 18 : 32,
+  );
   const uniforms = {
     uZenithColor: { value: new THREE.Color("#136de0") },
     uMidSkyColor: { value: new THREE.Color("#4db7f7") },
@@ -136,7 +210,7 @@ export function createPoeticSky({
   const material = new THREE.ShaderMaterial({
     uniforms,
     vertexShader: SKY_VERTEX_SHADER,
-    fragmentShader: SKY_FRAGMENT_SHADER,
+    fragmentShader: mobile ? SKY_FRAGMENT_SHADER_MOBILE : SKY_FRAGMENT_SHADER,
     side: THREE.BackSide,
     depthWrite: false,
     fog: false,

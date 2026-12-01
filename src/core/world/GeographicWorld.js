@@ -417,6 +417,7 @@ export class GeographicWorld {
     scene.fog = new THREE.Fog(POETIC_HORIZON_COLOR, 520, 2000);
     this.poeticSky = createPoeticSky({
       radius: this.quality?.mobile ? 1950 : 2300,
+      mobile: Boolean(this.quality?.mobile),
     });
     scene.add(this.poeticSky.mesh);
     const ground = new THREE.Mesh(
@@ -425,9 +426,11 @@ export class GeographicWorld {
     );
     ground.rotation.x = -Math.PI / 2;
     ground.position.y = -0.1;
-    ground.receiveShadow = true;
+    ground.receiveShadow = Boolean(this.quality?.shadows);
     scene.add(ground);
-    const waterMaterial = riverMaterial();
+    const waterMaterial = riverMaterial({
+      mobile: Boolean(this.quality?.mobile),
+    });
     this.waterMaterial = waterMaterial;
     this.riverRings = activeRiver;
     for (const ring of activeRiver) {
@@ -2107,50 +2110,116 @@ export class GeographicWorld {
         hit.distance <= Math.max(0.45, roadWidth(hit.road) / 2 - 0.45),
     );
   }
+  _shouldUpdateSubsystem(key, sub, position) {
+    if (!sub || typeof sub.update !== "function") return false;
+    if (!this.quality?.mobile || !position) return true;
+    this._subBounds ??= new Map();
+    let bounds = this._subBounds.get(key);
+    if (!bounds) {
+      const objs = sub.animatedObjects;
+      if (objs?.length) {
+        const box = new THREE.Box3();
+        let any = false;
+        for (let i = 0; i < objs.length; i++) {
+          const obj = objs[i];
+          if (!obj) continue;
+          obj.updateWorldMatrix?.(true, false);
+          box.expandByObject(obj);
+          any = true;
+        }
+        if (any && !box.isEmpty()) {
+          const cx = (box.min.x + box.max.x) * 0.5;
+          const cz = (box.min.z + box.max.z) * 0.5;
+          const halfDiag = Math.hypot(
+            (box.max.x - box.min.x) * 0.5,
+            (box.max.z - box.min.z) * 0.5,
+          );
+          const r = halfDiag + 175;
+          bounds = { cx, cz, cullDistSq: r * r, initialized: false };
+        }
+      }
+      if (!bounds) {
+        bounds = { always: true };
+      }
+      this._subBounds.set(key, bounds);
+    }
+    if (bounds.always) return true;
+    if (!bounds.initialized) {
+      bounds.initialized = true;
+      return true;
+    }
+    const dx = position.x - bounds.cx;
+    const dz = position.z - bounds.cz;
+    return dx * dx + dz * dz <= bounds.cullDistSq;
+  }
   update(time, position) {
     if (this.waterMaterial) this.waterMaterial.userData.time.value = time;
     this.poeticSky?.update?.(time, position);
-    this.truongTienBridge?.update?.(time);
+    if (this._shouldUpdateSubsystem("truongTienBridge", this.truongTienBridge, position))
+      this.truongTienBridge.update(time);
     this.caHueBoats?.update?.(time, position);
     this.ambientSwanBoats?.update?.(time, position);
     this.biaPark?.update?.(time, position);
     this.fireflyPark?.update?.(time, position);
     this.fountainPark?.update?.(time, position);
     this.phuXuanParkWalk?.update?.(time, position);
-    this.northBankVista?.update?.(time);
-    this.youthPlayground?.update(time);
-    this.ubndPalace?.update(time);
-    this.hoChiMinhMuseum?.update(time);
-    this.benTrangCafe?.update(time);
-    this.museumParkingCafe?.update(time);
-    this.hueCit?.update(time);
-    this.hueHospital?.update(time);
-    this.propertyEnclosures?.update(time);
-    this.quocHocCampus?.update(time, position);
-    this.haiBaTrungCampus?.update(time, position);
-    this.nguyenChiDieuCampus?.update(time, position);
-    this.caoThangCampus?.update(time, position);
-    this.quangTrungCampus?.update(time, position);
-    this.quangTrungEastPrecinct?.update(time, position);
-    this.boardwalkView?.update?.(time);
-    this.truongTienSurroundings?.update?.(time);
-    this.dongDaCorridor?.update?.(time, position);
+    if (this._shouldUpdateSubsystem("northBankVista", this.northBankVista, position))
+      this.northBankVista.update(time);
+    if (this._shouldUpdateSubsystem("youthPlayground", this.youthPlayground, position))
+      this.youthPlayground.update(time);
+    if (this._shouldUpdateSubsystem("ubndPalace", this.ubndPalace, position))
+      this.ubndPalace.update(time);
+    if (this._shouldUpdateSubsystem("hoChiMinhMuseum", this.hoChiMinhMuseum, position))
+      this.hoChiMinhMuseum.update(time);
+    if (this._shouldUpdateSubsystem("benTrangCafe", this.benTrangCafe, position))
+      this.benTrangCafe.update(time);
+    if (this._shouldUpdateSubsystem("museumParkingCafe", this.museumParkingCafe, position))
+      this.museumParkingCafe.update(time);
+    if (this._shouldUpdateSubsystem("hueCit", this.hueCit, position))
+      this.hueCit.update(time);
+    if (this._shouldUpdateSubsystem("hueHospital", this.hueHospital, position))
+      this.hueHospital.update(time);
+    if (this._shouldUpdateSubsystem("propertyEnclosures", this.propertyEnclosures, position))
+      this.propertyEnclosures.update(time);
+    if (this._shouldUpdateSubsystem("quocHocCampus", this.quocHocCampus, position))
+      this.quocHocCampus.update(time, position);
+    if (this._shouldUpdateSubsystem("haiBaTrungCampus", this.haiBaTrungCampus, position))
+      this.haiBaTrungCampus.update(time, position);
+    if (this._shouldUpdateSubsystem("nguyenChiDieuCampus", this.nguyenChiDieuCampus, position))
+      this.nguyenChiDieuCampus.update(time, position);
+    if (this._shouldUpdateSubsystem("caoThangCampus", this.caoThangCampus, position))
+      this.caoThangCampus.update(time, position);
+    if (this._shouldUpdateSubsystem("quangTrungCampus", this.quangTrungCampus, position))
+      this.quangTrungCampus.update(time, position);
+    if (this._shouldUpdateSubsystem("quangTrungEastPrecinct", this.quangTrungEastPrecinct, position))
+      this.quangTrungEastPrecinct.update(time, position);
+    if (this._shouldUpdateSubsystem("boardwalkView", this.boardwalkView, position))
+      this.boardwalkView.update(time);
+    if (this._shouldUpdateSubsystem("truongTienSurroundings", this.truongTienSurroundings, position))
+      this.truongTienSurroundings.update(time);
+    if (this._shouldUpdateSubsystem("dongDaCorridor", this.dongDaCorridor, position))
+      this.dongDaCorridor.update(time, position);
     if (position) {
       this.grass?.update(position);
       this.pedestrianLife?.update(time, position);
-    }
-    if (position && this.sun) {
-      this.sun.position.set(position.x - 70, 160, position.z + 70);
-      this.sun.target.position.set(position.x, 0, position.z);
-      for (const label of [
-        ...this.areaLabels,
+      if (this.sun && this.quality?.shadows) {
+        this.sun.position.set(position.x - 70, 160, position.z + 70);
+        this.sun.target.position.set(position.x, 0, position.z);
+      }
+      const labels = (this._allLabels ??= [
+        ...(this.areaLabels || []),
         ...(this.buildingLabels || []),
-      ]) {
-        label.visible = label.position.distanceTo(position) < 110;
-        label.rotation.y = Math.atan2(
-          position.x - label.position.x,
-          position.z - label.position.z,
-        );
+      ]);
+      for (let i = 0; i < labels.length; i++) {
+        const label = labels[i];
+        const vis = label.position.distanceToSquared(position) < 12100;
+        label.visible = vis;
+        if (vis) {
+          label.rotation.y = Math.atan2(
+            position.x - label.position.x,
+            position.z - label.position.z,
+          );
+        }
       }
     }
   }

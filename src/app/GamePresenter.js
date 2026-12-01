@@ -165,6 +165,13 @@ export class GamePresenter {
     this.youthRides = new YouthRidesController(this);
     this._slideOut = { x: 0, z: 0 };
     this._unstuckOut = { x: 0, z: 0 };
+    this.collisionToast = document.querySelector("#collision-toast");
+    this.collisionMessage = document.querySelector("#collision-message");
+    this._collisionToastHidden = this.collisionToast ? this.collisionToast.hidden : true;
+    this._frameCount = 0;
+    this._frameMsEma = 16.6;
+    this._dprAdjustCooldown = 0;
+    this._nextAmbientTick = 0;
     const jumpButton=document.querySelector("#touch-jump");
     if(jumpButton)bindMultiTouchAction(jumpButton,()=>this.jump());
     this.travelTo(this.world.region.id);
@@ -248,8 +255,9 @@ export class GamePresenter {
     });
   }
   createRenderer(canvas) {
+    const isMobile = Boolean(this.quality?.mobile);
     const configs = [
-      { canvas, antialias: true, powerPreference: "high-performance" },
+      { canvas, antialias: !isMobile, powerPreference: "high-performance" },
       { canvas, antialias: false, powerPreference: "high-performance" },
       {
         canvas,
@@ -282,7 +290,11 @@ export class GamePresenter {
       webglErr.code = "WEBGL_UNAVAILABLE";
       throw webglErr;
     }
-    renderer.setPixelRatio(Math.max(1, this.quality?.pixelRatio || 1));
+    const maxDpr = isMobile
+      ? Math.min(1.35, Math.max(1, this.quality?.pixelRatio || 1))
+      : Math.max(1, this.quality?.pixelRatio || 1);
+    this._activeRenderDpr = maxDpr;
+    renderer.setPixelRatio(maxDpr);
     if (innerWidth > 0 && innerHeight > 0) {
       renderer.setSize(innerWidth, innerHeight);
     }
@@ -515,9 +527,14 @@ export class GamePresenter {
     this.collisionCooldown = Math.max(0, this.collisionCooldown - dt);
     this.stun = Math.max(0, this.stun - dt);
     this.noticeTime = Math.max(0, this.noticeTime - dt);
-    if (this.noticeTime === 0)
-      document.querySelector("#collision-toast").hidden = true;
-    this.traffic.step(dt, this.bike);
+    if (this.noticeTime === 0 && !this._collisionToastHidden) {
+      this._collisionToastHidden = true;
+      const toast = this.collisionToast || document.querySelector("#collision-toast");
+      if (toast) toast.hidden = true;
+    }
+    if (!this._inFrameLoop) {
+      this.traffic.step(dt, this.bike);
+    }
     if ((this.online && !this.online.canMove) || this.onlinePending) {
       this.bike.motion.speed = 0;
       return;
@@ -705,16 +722,21 @@ export class GamePresenter {
       ? actor.heading
       : this.bike.motion.heading;
     const headOn = Math.cos(this.bike.motion.heading - actorHeading) < -0.4;
-    document.querySelector("#collision-message").textContent =
-      (actor?.isPolice
-        ? patrolConfig.dialogue
-        : actor?.isStudent
-          ? `${collisionDialogue.student || "Cẩn thận bạn ơi!"} Bạn vừa va chạm với học sinh trong sân trường!`
-          : actorType === "player"
-            ? `Bạn vừa va chạm với ${actor?.name || "người chơi khác"}. Hãy giảm tốc và quan sát khi đi cùng nhau!`
-            : collisionDialogue[actorType]) ||
-      `${headOn ? "Bạn đã đi đối đầu và va chạm với" : "Bạn vừa va chạm với"} ${label}. Hãy cẩn thận hơn, đi bên phải, giảm tốc và quan sát phía trước!`;
-    document.querySelector("#collision-toast").hidden = false;
+    const msgEl = this.collisionMessage || document.querySelector("#collision-message");
+    if (msgEl) {
+      msgEl.textContent =
+        (actor?.isPolice
+          ? patrolConfig.dialogue
+          : actor?.isStudent
+            ? `${collisionDialogue.student || "Cẩn thận bạn ơi!"} Bạn vừa va chạm với học sinh trong sân trường!`
+            : actorType === "player"
+              ? `Bạn vừa va chạm với ${actor?.name || "người chơi khác"}. Hãy giảm tốc và quan sát khi đi cùng nhau!`
+              : collisionDialogue[actorType]) ||
+        `${headOn ? "Bạn đã đi đối đầu và va chạm với" : "Bạn vừa va chạm với"} ${label}. Hãy cẩn thận hơn, đi bên phải, giảm tốc và quan sát phía trước!`;
+    }
+    const toast = this.collisionToast || document.querySelector("#collision-toast");
+    if (toast) toast.hidden = false;
+    this._collisionToastHidden = false;
     this.audio.collision();
     this.audio.speakCollision(
       actor?.isPolice ? "police" : actor?.isStudent ? "student" : actorType,
@@ -723,24 +745,53 @@ export class GamePresenter {
   frame() {
     const rawDt = this.clock.getDelta();
     if (this.contextLost) return;
-    if (this.renderer.getContext?.()?.isContextLost?.()) {
+    this._frameCount++;
+    if (
+      this._frameCount % 30 === 0 &&
+      this.renderer.getContext?.()?.isContextLost?.()
+    ) {
       this.onContextLost?.({ preventDefault() {} });
       window.dispatchEvent(new CustomEvent("hue-webgl-lost"));
       return;
+    }
+    const rawMs = Number.isFinite(rawDt) ? Math.min(120, Math.max(4, rawDt * 1000)) : 16.6;
+    if (this.quality?.mobile) {
+      this._frameMsEma = this._frameMsEma * 0.9 + rawMs * 0.1;
+      if (this._dprAdjustCooldown > 0) {
+        this._dprAdjustCooldown--;
+      } else {
+        const maxMobileDpr = Math.min(1.35, Math.max(1, this.quality?.pixelRatio || 1));
+        if (this._frameMsEma > 24 && this._activeRenderDpr > 1.0) {
+          this._activeRenderDpr = Math.max(1.0, +(this._activeRenderDpr - 0.15).toFixed(2));
+          this.renderer.setPixelRatio(this._activeRenderDpr);
+          this._dprAdjustCooldown = 45;
+        } else if (this._frameMsEma < 14.5 && this._activeRenderDpr < maxMobileDpr) {
+          this._activeRenderDpr = Math.min(maxMobileDpr, +(this._activeRenderDpr + 0.1).toFixed(2));
+          this.renderer.setPixelRatio(this._activeRenderDpr);
+          this._dprAdjustCooldown = 90;
+        }
+      }
     }
     const dt = Number.isFinite(rawDt) ? Math.min(Math.max(rawDt, 0), 0.1) : 0.016;
     this.elapsed += dt;
     this.accumulator += dt;
     const fixed = 1 / this.quality.physicsHz;
     let steps = 0;
+    this._inFrameLoop = true;
     while (this.accumulator >= fixed && steps++ < this.quality.maxSubsteps) {
       this.step(fixed);
       this.accumulator -= fixed;
     }
+    this._inFrameLoop = false;
     if (steps > this.quality.maxSubsteps) this.accumulator = 0;
+    if (this.sessionActive !== false) {
+      this.traffic.step(dt, this.bike);
+    }
     this.world.mobileTrees?.update(this.bike.position);
     this.traffic.mobileCars?.update(this.bike.position);
-    if (this.elapsed > this.boundaryHintUntil) this.boundaryHint.hidden = true;
+    if (this.elapsed > this.boundaryHintUntil && !this.boundaryHint.hidden) {
+      this.boundaryHint.hidden = true;
+    }
     this.world.update(this.elapsed, this.bike.position);
     this.online?.update(dt);
     this.charms?.update(dt, this.elapsed);
@@ -766,70 +817,78 @@ export class GamePresenter {
       if (this.stun === 0) this.impact.visible = false;
     }
     this.updateCamera(dt);
-    this.audio.setYouthParkMode?.(
-      Boolean(
-        this.world.youthPlayground?.isPlayerInside?.(
-          this.bike.position.x,
-          this.bike.position.z,
+    if (this.elapsed >= this._nextAmbientTick) {
+      this._nextAmbientTick = this.elapsed + 0.08;
+      this.audio.setYouthParkMode?.(
+        Boolean(
+          this.world.youthPlayground?.isPlayerInside?.(
+            this.bike.position.x,
+            this.bike.position.z,
+          ),
         ),
-      ),
-    );
-    this.audio.update(
-      this.bike,
-      this.traffic.actors,
-      this.cameraYaw +
-        (Number.isFinite(this.input.drag.yaw) ? this.input.drag.yaw : 0),
-      this.world.getCaHueBoats?.(),
-    );
-    const patrol = this.traffic.patrolWarning?.(this.bike);
-    if (patrol) {
-      this.audio.speakPatrolWarning();
-      this.patrolNotice.hidden = false;
-      this.patrolNoticeUntil = this.elapsed + 4;
-    }
-    if (this.elapsed > this.patrolNoticeUntil) this.patrolNotice.hidden = true;
-    const vendors =
-      this.world.getVendorPoints?.() || this.world.quangTrungCampus?.vendorPoints;
-    if (
-      vendors?.length &&
-      !this.snackStalls?.isActive?.() &&
-      !this.cafeLounge?.isActive?.() &&
-      !this.riverActivities?.isActive?.() &&
-      !this.youthRides?.isActive?.()
-    ) {
-      const vendor = this.vendorCalls.update(this.elapsed, this.bike, vendors);
-      if (vendor) {
-        this.audio.speakVendorCall(vendor.vendorType);
-        const line =
-          collisionDialogue[vendor.vendorType] || vendor.dialogue || "";
-        this.vendorNotice.textContent = `${vendor.title}: “${line}”`;
-        this.vendorNotice.hidden = false;
-        this.vendorNoticeUntil = this.elapsed + 4;
+      );
+      this.audio.update(
+        this.bike,
+        this.traffic.actors,
+        this.cameraYaw +
+          (Number.isFinite(this.input.drag.yaw) ? this.input.drag.yaw : 0),
+        this.world.getCaHueBoats?.(),
+      );
+      const patrol = this.traffic.patrolWarning?.(this.bike);
+      if (patrol) {
+        this.audio.speakPatrolWarning();
+        this.patrolNotice.hidden = false;
+        this.patrolNoticeUntil = this.elapsed + 4;
+      }
+      if (this.elapsed > this.patrolNoticeUntil && !this.patrolNotice.hidden) {
+        this.patrolNotice.hidden = true;
+      }
+      const vendors =
+        this.world.getVendorPoints?.() || this.world.quangTrungCampus?.vendorPoints;
+      if (
+        vendors?.length &&
+        !this.snackStalls?.isActive?.() &&
+        !this.cafeLounge?.isActive?.() &&
+        !this.riverActivities?.isActive?.() &&
+        !this.youthRides?.isActive?.()
+      ) {
+        const vendor = this.vendorCalls.update(this.elapsed, this.bike, vendors);
+        if (vendor) {
+          this.audio.speakVendorCall(vendor.vendorType);
+          const line =
+            collisionDialogue[vendor.vendorType] || vendor.dialogue || "";
+          this.vendorNotice.textContent = `${vendor.title}: “${line}”`;
+          this.vendorNotice.hidden = false;
+          this.vendorNoticeUntil = this.elapsed + 4;
+        }
+      }
+      if (this.elapsed > this.vendorNoticeUntil && !this.vendorNotice.hidden) {
+        this.vendorNotice.hidden = true;
+      }
+      const church = this.world.dongChuaCuuTheChurch;
+      const inChurchArea = Boolean(
+        church?.isPlayerInArea?.(this.bike.position.x, this.bike.position.z),
+      );
+      if (this.churchBell?.update(this.elapsed, inChurchArea)) {
+        const bellSrc = church.getBellSource?.();
+        const heading =
+          this.cameraYaw +
+          (Number.isFinite(this.input.drag.yaw) ? this.input.drag.yaw : 0);
+        const pan = bellSrc
+          ? sourcePan(
+              bellSrc.x - this.bike.position.x,
+              bellSrc.z - this.bike.position.z,
+              heading,
+            )
+          : 0;
+        this.audio.playChurchBell?.({ pan });
+        this.churchBellNotice.hidden = false;
+        this.churchBellNoticeUntil = this.elapsed + 4.8;
+      }
+      if (this.elapsed > this.churchBellNoticeUntil && !this.churchBellNotice.hidden) {
+        this.churchBellNotice.hidden = true;
       }
     }
-    if (this.elapsed > this.vendorNoticeUntil) this.vendorNotice.hidden = true;
-    const church = this.world.dongChuaCuuTheChurch;
-    const inChurchArea = Boolean(
-      church?.isPlayerInArea?.(this.bike.position.x, this.bike.position.z),
-    );
-    if (this.churchBell?.update(this.elapsed, inChurchArea)) {
-      const bellSrc = church.getBellSource?.();
-      const heading =
-        this.cameraYaw +
-        (Number.isFinite(this.input.drag.yaw) ? this.input.drag.yaw : 0);
-      const pan = bellSrc
-        ? sourcePan(
-            bellSrc.x - this.bike.position.x,
-            bellSrc.z - this.bike.position.z,
-            heading,
-          )
-        : 0;
-      this.audio.playChurchBell?.({ pan });
-      this.churchBellNotice.hidden = false;
-      this.churchBellNoticeUntil = this.elapsed + 4.8;
-    }
-    if (this.elapsed > this.churchBellNoticeUntil)
-      this.churchBellNotice.hidden = true;
     if (!this.nextHud || this.elapsed >= this.nextHud) {
       this.updateHud();
       this.drawMap();
@@ -1000,7 +1059,11 @@ export class GamePresenter {
     if (innerWidth <= 0 || innerHeight <= 0) return;
     const dpr = Number.isFinite(window.devicePixelRatio) && window.devicePixelRatio > 0 ? window.devicePixelRatio : 1;
     this.quality.pixelRatio = Math.min(dpr, this.quality.mobile ? 2 : 1.8);
-    this.renderer.setPixelRatio(this.quality.pixelRatio);
+    const activeDpr = this.quality.mobile
+      ? Math.min(1.35, this._activeRenderDpr || this.quality.pixelRatio)
+      : this.quality.pixelRatio;
+    this._activeRenderDpr = activeDpr;
+    this.renderer.setPixelRatio(activeDpr);
     this.camera.aspect = innerWidth / innerHeight;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(innerWidth, innerHeight);

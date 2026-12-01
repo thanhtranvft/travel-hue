@@ -45,7 +45,7 @@ export class MobileCrowd {
             mesh.castShadow = Math.max(_partSize.x, _partSize.y, _partSize.z) >= 0.14;
           }
           world.scene.add(mesh);
-          batch = { mesh, count: 0, capacity: maxPerBatch };
+          batch = { mesh, count: 0, prevCount: 0, capacity: maxPerBatch };
           this.batches.set(key, batch);
         }
         parts.push({ object: o, batch });
@@ -75,8 +75,10 @@ export class MobileCrowd {
       }
     }
     for (const batch of this.batches.values()) {
+      if (batch.count === 0 && batch.prevCount === 0) continue;
       batch.mesh.count = batch.count;
       batch.mesh.instanceMatrix.needsUpdate = true;
+      batch.prevCount = batch.count;
     }
     this.visiblePeople = visible;
   }

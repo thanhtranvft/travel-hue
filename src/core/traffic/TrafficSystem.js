@@ -185,9 +185,14 @@ export class TrafficSystem {
   step(dt, bike) {
     if (!this.enabled) return;
     this.time += dt;
-    for (const actor of this.actors) {
+    for (let idx = 0; idx < this.actors.length; idx++) {
+      const actor = this.actors[idx];
       const p = actor.mesh.position;
-      actor.previous = { x: p.x, z: p.z };
+      if (!actor.previous) actor.previous = { x: p.x, z: p.z };
+      else {
+        actor.previous.x = p.x;
+        actor.previous.z = p.z;
+      }
       let speed = actor.baseSpeed;
       if (actor.pause > 0) {
         actor.pause -= dt;
@@ -205,7 +210,8 @@ export class TrafficSystem {
         if (sameDirection && forward > 0 && forward < 10 && lateral < 1.8)
           speed =
             forward < 4 ? 0 : Math.min(speed, Math.max(0, bike.motion.speed));
-        for (const other of this.actors) {
+        for (let j = 0; j < this.actors.length; j++) {
+          const other = this.actors[j];
           if (
             other === actor ||
             other.type === "pedestrian" ||
@@ -229,11 +235,12 @@ export class TrafficSystem {
       const limit = actor.axis === "x" ? 135 : 42;
       if (Math.abs(p[actor.axis]) > limit) {
         p[actor.axis] = -Math.sign(p[actor.axis]) * limit;
-        actor.previous = { x: p.x, z: p.z };
+        actor.previous.x = p.x;
+        actor.previous.z = p.z;
       }
       p.y = this.world.groundAt(p.x, p.z);
-      if (actor.type === "pedestrian")
-        animateWalker(actor.mesh, this.time * 4 + this.actors.indexOf(actor));
+      if (actor.type === "pedestrian" && actor.mesh.visible !== false)
+        animateWalker(actor.mesh, this.time * 4 + idx);
     }
   }
   contact(oldPosition, bike) {
@@ -268,12 +275,17 @@ export class TrafficSystem {
     }
   }
   cameraObstacles(position) {
-    return this.actors
-      .filter(
-        (a) =>
-          a.type === "car" && a.mesh.position.distanceToSquared(position) < 144,
-      )
-      .flatMap((a) => a.cameraMeshes || []);
+    const out = (this._camObsOut ??= []);
+    out.length = 0;
+    for (let i = 0; i < this.actors.length; i++) {
+      const a = this.actors[i];
+      if (a.type !== "car" || !a.cameraMeshes?.length) continue;
+      if (a.mesh.position.distanceToSquared(position) >= 144) continue;
+      for (let j = 0; j < a.cameraMeshes.length; j++) {
+        out.push(a.cameraMeshes[j]);
+      }
+    }
+    return out;
   }
   clearSpawn(position) {
     for (const actor of this.actors) {

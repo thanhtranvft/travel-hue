@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { mat } from "../shared/architecture/shared.js";
 
 export const CAR_MODEL_IDS = [
@@ -853,6 +854,63 @@ export function resolveCarSpec(colorOrOptions, fallbackIndex = 0) {
   };
 }
 
+function mergeCarPartsByMaterial(group) {
+  const byMaterial = new Map();
+  const children = [...group.children];
+  for (let i = 0; i < children.length; i++) {
+    const child = children[i];
+    if (!child?.isMesh || !child.geometry || Array.isArray(child.material)) continue;
+    let list = byMaterial.get(child.material);
+    if (!list) {
+      list = [];
+      byMaterial.set(child.material, list);
+    }
+    list.push(child);
+  }
+  for (const [material, meshes] of byMaterial.entries()) {
+    if (meshes.length < 2) continue;
+    let commonAttrs = null;
+    for (let i = 0; i < meshes.length; i++) {
+      const keys = Object.keys(meshes[i].geometry.attributes);
+      if (commonAttrs === null) {
+        commonAttrs = new Set(keys);
+      } else {
+        for (const k of commonAttrs) {
+          if (!keys.includes(k)) commonAttrs.delete(k);
+        }
+      }
+    }
+    if (!commonAttrs || !commonAttrs.has("position")) continue;
+    const geos = [];
+    let valid = true;
+    for (let i = 0; i < meshes.length; i++) {
+      const m = meshes[i];
+      m.updateMatrix();
+      const g = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone();
+      for (const attr of Object.keys(g.attributes)) {
+        if (!commonAttrs.has(attr)) g.deleteAttribute(attr);
+      }
+      g.applyMatrix4(m.matrix);
+      geos.push(g);
+    }
+    const merged = geos.length > 0 ? mergeGeometries(geos, false) : null;
+    for (let i = 0; i < geos.length; i++) geos[i].dispose();
+    if (!merged) {
+      valid = false;
+    }
+    if (!valid) continue;
+    merged.computeBoundingSphere();
+    const first = meshes[0];
+    const combined = new THREE.Mesh(merged, material);
+    combined.castShadow = first.castShadow;
+    combined.receiveShadow = first.receiveShadow;
+    group.add(combined);
+    for (let i = 0; i < meshes.length; i++) {
+      group.remove(meshes[i]);
+    }
+  }
+}
+
 export function createVietnameseCar(colorOrOptions, fallbackIndex = 0) {
   const spec = resolveCarSpec(colorOrOptions, fallbackIndex);
   let group;
@@ -874,6 +932,7 @@ export function createVietnameseCar(colorOrOptions, fallbackIndex = 0) {
       group = buildToyotaVios(spec.color, spec.plateText);
       break;
   }
+  mergeCarPartsByMaterial(group);
   group.userData.carModel = spec.model;
   group.userData.carColor = spec.color;
   return group;

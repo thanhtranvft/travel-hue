@@ -45,6 +45,11 @@ export class GameView {
     this.lastShownLandmarkKey = null;
     this.landmarkDismissAt = 0;
   }
+  _setText(el, value) {
+    if (!el) return;
+    const next = String(value ?? "");
+    if (el.textContent !== next) el.textContent = next;
+  }
   resetLandmarkNotice() {
     this.activeLandmarkKey = null;
     this.lastShownLandmarkKey = null;
@@ -84,42 +89,34 @@ export class GameView {
   updateHud(game) {
     const coords = formatPlayerCoords(game.bike.position, unproject);
     if (game.hud.osmLink) {
-      game.hud.osmLink.href = `https://www.openstreetmap.org/#map=18/${coords.lat.toFixed(7)}/${coords.lon.toFixed(7)}`;
+      const osmHref = `https://www.openstreetmap.org/#map=18/${coords.lat.toFixed(7)}/${coords.lon.toFixed(7)}`;
+      if (game.hud.osmLink.href !== osmHref) {
+        game.hud.osmLink.href = osmHref;
+      }
     }
-    if (game.hud.mapArea) {
-      game.hud.mapArea.textContent = game.district.title;
+    this._setText(game.hud.mapArea, game.district.title);
+    this._setText(game.hud.mapCoords, coords.gpsText);
+    this._setText(game.hud.mapLocalCoords, coords.localText);
+    if (game.district?.title) {
+      this._setText(game.hud.brandTitle, game.district.title);
     }
-    if (game.hud.mapCoords) {
-      game.hud.mapCoords.textContent = coords.gpsText;
-    }
-    if (game.hud.mapLocalCoords) {
-      game.hud.mapLocalCoords.textContent = coords.localText;
-    }
-    if (game.hud.brandTitle && game.district?.title) {
-      game.hud.brandTitle.textContent = game.district.title;
-    }
-    if (game.hud.district) {
-      game.hud.district.textContent = game.district.title;
-    }
-    if (game.hud.speed) {
-      game.hud.speed.textContent = Math.round(
-        Math.abs(game.bike.motion.speed) * 3.6,
-      );
-    }
-    if (game.hud.mode) {
-      game.hud.mode.textContent =
-        STANCE_LABELS[game.bike.stance] || "Đi bộ tự do";
-    }
-    if (game.hud.distance) {
-      game.hud.distance.textContent =
-        STANCE_LABELS[game.bike.stance] || "Tự do khám phá";
-    }
+    this._setText(game.hud.district, game.district.title);
+    this._setText(
+      game.hud.speed,
+      Math.round(Math.abs(game.bike.motion.speed) * 3.6),
+    );
+    const stanceLabel = STANCE_LABELS[game.bike.stance];
+    this._setText(game.hud.mode, stanceLabel || "Đi bộ tự do");
+    this._setText(game.hud.distance, stanceLabel || "Tự do khám phá");
     if (game.hud.progress) {
-      game.hud.progress.style.width = `${game.completed ? 100 : (game.routeU || 0) * 100}%`;
+      const pct = `${game.completed ? 100 : (game.routeU || 0) * 100}%`;
+      if (game.hud.progress.style.width !== pct) {
+        game.hud.progress.style.width = pct;
+      }
     }
     const soundLocation = document.querySelector("#sound-location");
-    if (soundLocation)
-      soundLocation.textContent =
+    if (soundLocation) {
+      const soundText =
         game.audio.dragonCruiseMode && game.audio.activeCaHueBoat?.song
           ? `🐉 Thuyền rồng: ${game.audio.activeCaHueBoat.song.shortTitle}`
           : game.audio.cafeMode
@@ -131,6 +128,8 @@ export class GameView {
                 : game.audio.caHueLevel > 0.03 && game.audio.activeCaHueBoat?.song
                   ? `🚤 Ca Huế: ${game.audio.activeCaHueBoat.song.shortTitle}`
                   : "Giai điệu bên sông Hương";
+      this._setText(soundLocation, soundText);
+    }
     let near = null,
       distance = Infinity;
     for (const lm of game.world.landmarks.values()) {
@@ -224,17 +223,26 @@ export class GameView {
       }
     }
     if (game.hud.charmToast) {
-      game.hud.charmToast.hidden = !refreshNoticeActive;
+      const hidden = !refreshNoticeActive;
+      if (game.hud.charmToast.hidden !== hidden) {
+        game.hud.charmToast.hidden = hidden;
+      }
     }
     if (game.hud.speedVignette) {
       const speed = Math.abs(game.bike?.motion?.speed || 0);
       const boosted = Boolean(
         activeBoost && activeBoost.remainingMs > 0 && speed > 1.2,
       );
-      game.hud.speedVignette.dataset.tier = activeBoost?.tier || "10";
-      game.hud.speedVignette.style.opacity = boosted
+      const tier = activeBoost?.tier || "10";
+      const opacity = boosted
         ? String(Math.min(0.85, 0.25 + (speed / 18) * 0.6))
         : "0";
+      if (game.hud.speedVignette.dataset.tier !== tier) {
+        game.hud.speedVignette.dataset.tier = tier;
+      }
+      if (game.hud.speedVignette.style.opacity !== opacity) {
+        game.hud.speedVignette.style.opacity = opacity;
+      }
     }
   }
   drawMap(game) {

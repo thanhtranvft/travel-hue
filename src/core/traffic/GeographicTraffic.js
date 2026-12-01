@@ -473,7 +473,7 @@ export class GeographicTraffic extends TrafficSystem {
       this.place(actor);
     }
   }
-  place(actor) {
+  place(actor, { skipGround = false } = {}) {
     const p = actor.track.getPointAt(actor.progress),
       t = actor.track.getTangentAt(actor.progress),
       hLen = Math.hypot(t.x, t.z) || 1,
@@ -485,53 +485,88 @@ export class GeographicTraffic extends TrafficSystem {
         ? p.y
         : p.y > 0.45
           ? p.y
-          : this.world.groundAt(x, z, p.y),
-      y =
-        baseY +
-        (actor.type === "pedestrian" && actor.road?.id === TRUONG_TIEN_ID
-          ? TRUONG_TIEN_WALK_LIFT
-          : actor.type === "pedestrian" &&
-              actor.road?.tags?.name === "Cầu Phú Xuân" &&
-              p.y > 4
-            ? 0.16
-            : 0);
+          : skipGround
+            ? actor._lastBaseY ?? p.y
+            : this.world.groundAt(x, z, p.y);
+    if (!skipGround) actor._lastBaseY = baseY;
+    const y =
+      baseY +
+      (actor.type === "pedestrian" && actor.road?.id === TRUONG_TIEN_ID
+        ? TRUONG_TIEN_WALK_LIFT
+        : actor.type === "pedestrian" &&
+            actor.road?.tags?.name === "Cầu Phú Xuân" &&
+            p.y > 4
+          ? 0.16
+          : 0);
     actor.mesh.position.set(x, y, z);
     actor.heading = Math.atan2(tx * actor.direction, tz * actor.direction);
     actor.mesh.rotation.y = actor.heading;
-    actor.previous = { x: actor.mesh.position.x, z: actor.mesh.position.z };
+    if (!actor.previous) actor.previous = { x, z };
+    else {
+      actor.previous.x = x;
+      actor.previous.z = z;
+    }
   }
   step(dt, bike) {
     if (!this.enabled) return;
     this.time += dt;
-    for (const actor of this.actors) {
-      const old = { x: actor.mesh.position.x, z: actor.mesh.position.z };
+    this._stepTick = (this._stepTick || 0) + 1;
+    const isMobile = Boolean(this.world.quality?.mobile);
+    const farDistSq = isMobile ? 120 * 120 : 190 * 190;
+    const bx = bike.position.x,
+      bz = bike.position.z,
+      bHeading = bike.motion.heading,
+      bSpeed = bike.motion.speed;
+
+    for (let i = 0; i < this.actors.length; i++) {
+      const actor = this.actors[i];
+      const oldX = actor.mesh.position.x,
+        oldZ = actor.mesh.position.z;
+      const dx = bx - oldX,
+        dz = bz - oldZ,
+        distSq = dx * dx + dz * dz;
+      const isFar = actor.mesh.visible === false || distSq > farDistSq;
+
+      let stepDt = dt;
+      if (isMobile && isFar) {
+        actor._farDt = (actor._farDt || 0) + dt;
+        if ((this._stepTick + i) % 3 !== 0) continue;
+        stepDt = actor._farDt;
+        actor._farDt = 0;
+      } else if (actor._farDt) {
+        stepDt += actor._farDt;
+        actor._farDt = 0;
+      }
+
       let speed = actor.baseSpeed;
       if (actor.pause > 0) {
-        actor.pause -= dt;
+        actor.pause -= stepDt;
         speed = 0;
       }
-      const dx = bike.position.x - old.x,
-        dz = bike.position.z - old.z,
-        forward = dx * Math.sin(actor.heading) + dz * Math.cos(actor.heading),
-        lateral = Math.abs(
-          dx * Math.cos(actor.heading) - dz * Math.sin(actor.heading),
-        );
+      const aSin = Math.sin(actor.heading),
+        aCos = Math.cos(actor.heading);
+      const forward = dx * aSin + dz * aCos,
+        lateral = Math.abs(dx * aCos - dz * aSin);
       if (
         actor.type !== "pedestrian" &&
-        Math.cos(bike.motion.heading - actor.heading) > 0.5 &&
         forward > 0 &&
         forward < 9 &&
-        lateral < 1.8
-      )
-        speed =
-          forward < 4 ? 0 : Math.min(speed, Math.max(0, bike.motion.speed));
-      if (actor.type !== "pedestrian")
-        for (const other of this.actors) {
+        lateral < 1.8 &&
+        Math.cos(bHeading - actor.heading) > 0.5
+      ) {
+        speed = forward < 4 ? 0 : Math.min(speed, Math.max(0, bSpeed));
+      }
+      if (actor.type !== "pedestrian") {
+        const desiredGap =
+          actor.type === "truck" ? 18 : actor.type === "car" ? 15.5 : 11.5;
+        const minGap =
+          actor.type === "truck" ? 8.5 : actor.type === "car" ? 7.2 : 5.0;
+        for (let j = 0; j < this.actors.length; j++) {
+          const other = this.actors[j];
+          if (other === actor || other.type === "pedestrian") continue;
           if (
-            other === actor ||
-            other.type === "pedestrian" ||
-            (other.track !== actor.track &&
-              Math.cos(other.heading - actor.heading) < 0.78)
+            other.track !== actor.track &&
+            Math.cos(other.heading - actor.heading) < 0.78
           )
             continue;
           if (
@@ -542,25 +577,10 @@ export class GeographicTraffic extends TrafficSystem {
           ) {
             continue;
           }
-          const gap =
-              (other.mesh.position.x - old.x) * Math.sin(actor.heading) +
-              (other.mesh.position.z - old.z) * Math.cos(actor.heading),
-            lane = Math.abs(
-              (other.mesh.position.x - old.x) * Math.cos(actor.heading) -
-                (other.mesh.position.z - old.z) * Math.sin(actor.heading),
-            );
-          const desiredGap =
-            actor.type === "truck"
-              ? 18
-              : actor.type === "car"
-                ? 15.5
-                : 11.5;
-          const minGap =
-            actor.type === "truck"
-              ? 8.5
-              : actor.type === "car"
-                ? 7.2
-                : 5.0;
+          const odx = other.mesh.position.x - oldX,
+            odz = other.mesh.position.z - oldZ;
+          const gap = odx * aSin + odz * aCos,
+            lane = Math.abs(odx * aCos - odz * aSin);
           if (gap > 0 && gap < desiredGap && lane < 1.3) {
             const headwayRatio = Math.max(
               0,
@@ -576,17 +596,21 @@ export class GeographicTraffic extends TrafficSystem {
             speed = Math.min(speed, Math.max(0, targetSpeed));
           }
         }
+      }
       actor.speed = speed;
       const next =
-          actor.progress + (speed * actor.direction * dt) / actor.trackLength,
+          actor.progress +
+          (speed * actor.direction * stepDt) / actor.trackLength,
         wrapped = next < 0 || next > 1;
       actor.progress = (next + 1) % 1;
-      this.place(actor);
-      actor.previous = wrapped
-        ? { x: actor.mesh.position.x, z: actor.mesh.position.z }
-        : old;
-      if (actor.type === "pedestrian")
+      this.place(actor, { skipGround: isFar });
+      if (!wrapped) {
+        actor.previous.x = oldX;
+        actor.previous.z = oldZ;
+      }
+      if (actor.type === "pedestrian" && !isFar && actor.mesh.visible !== false) {
         animateWalker(actor.mesh, this.time * 4 + actor.progress * 10);
+      }
     }
   }
   contact(oldPosition, bike) {

@@ -324,9 +324,14 @@ export class CampusStudents {
         : Math.max(0, Math.min(0.25, time - this.lastTime));
     this.lastTime = time;
 
-    for (const s of this.students) {
+    for (let i = 0; i < this.students.length; i++) {
+      const s = this.students[i];
       const actor = s.rig.actor;
-      s.previous = { x: actor.position.x, z: actor.position.z };
+      if (!s.previous) s.previous = { x: actor.position.x, z: actor.position.z };
+      else {
+        s.previous.x = actor.position.x;
+        s.previous.z = actor.position.z;
+      }
 
       if (playerPos) {
         const dx = actor.position.x - playerPos.x;
@@ -376,7 +381,15 @@ export class CampusStudents {
         const b = s.pts[segIdx + 1];
         const wx = a.x + (b.x - a.x) * t;
         const wz = a.z + (b.z - a.z) * t;
-        const y = this.groundAt(wx, wz) ?? actor.position.y;
+        let y = s._surfY;
+        if (
+          y === undefined ||
+          (wx - s._surfX) ** 2 + (wz - s._surfZ) ** 2 >= 0.2
+        ) {
+          s._surfX = wx;
+          s._surfZ = wz;
+          y = s._surfY = this.groundAt(wx, wz) ?? actor.position.y;
+        }
 
         actor.position.set(wx, y, wz);
         const dirSign = forward ? 1 : -1;
@@ -404,12 +417,16 @@ export class CampusStudents {
         animateChibiActor(s.rig, s.animState);
       }
     }
-    for (const group of this.shuttleGroups) {
+    for (let i = 0; i < this.shuttleGroups.length; i++) {
+      const group = this.shuttleGroups[i];
       const { mesh, center, radius, baseAngle, count } = group;
-      mesh.visible =
-        !playerPos ||
-        Math.hypot(center.x - playerPos.x, center.z - playerPos.z) <=
-          Math.sqrt(this.distanceCutoffSq);
+      if (playerPos) {
+        const dx = center.x - playerPos.x;
+        const dz = center.z - playerPos.z;
+        mesh.visible = dx * dx + dz * dz <= this.distanceCutoffSq;
+      } else {
+        mesh.visible = true;
+      }
       if (!mesh.visible) continue;
       const cycle = time / 1.3,
         from = Math.floor(cycle) % count,
@@ -420,9 +437,12 @@ export class CampusStudents {
         center.x + (Math.cos(a) * (1 - u) + Math.cos(b) * u) * (radius - 0.3);
       const z =
         center.z + (Math.sin(a) * (1 - u) + Math.sin(b) * u) * (radius - 0.3);
+      if (group._baseY === undefined) {
+        group._baseY = this.groundAt(center.x, center.z) ?? 0.34;
+      }
       mesh.position.set(
         x,
-        (this.groundAt(x, z) ?? 0.34) + 0.25 + Math.sin(u * Math.PI) * 1.65,
+        group._baseY + 0.25 + Math.sin(u * Math.PI) * 1.65,
         z,
       );
       mesh.rotation.set(u * 2, cycle * 2, Math.sin(u * Math.PI) * 0.25);

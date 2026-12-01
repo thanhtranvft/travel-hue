@@ -30,4 +30,7 @@
  .charm-bar{right:max(16px,env(safe-area-inset-right));bottom:max(14px,env(safe-area-inset-bottom));grid-template-columns:repeat(4,44px);gap:7px}
  .charm-slot{width:44px;height:44px}
 }
-
+@media(pointer:coarse),(max-width:900px),(max-height:500px){
+ .destinations,.brand,.status,.guide,.card,.session-overlay,.session-card,.capture-modal-card,#capture-modal,#river-score-badge,#river-rental-prompt,#boat-controls-bar,#fishing-minigame,#youth-ride-prompt,#youth-ride-panel,#cafe-seat-prompt,#cafe-poetry-panel,#clean-mode-exit,#snack-stall-prompt,#snack-stall-panel{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+ .destinations,.brand,.status,.guide,.card{background:rgba(12,31,28,.92)}
+}
