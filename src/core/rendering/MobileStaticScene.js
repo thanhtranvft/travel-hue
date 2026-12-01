@@ -184,7 +184,7 @@ export function optimizeMobileStaticScene(world) {
     if (!object.visible) return;
     if (object.userData?.dynamicAnimated) {
       mergeLocalNodeChildren(object);
-      const dynRange = world.quality?.mobile ? 85 : 115;
+      const dynRange = 115;
       _box.setFromObject(object);
       if (!_box.isEmpty()) {
         _box.getCenter(_center);

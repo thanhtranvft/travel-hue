@@ -285,15 +285,14 @@ export function addPhuXuanBridge(world, roads) {
   const north = roads.find((r) => r.id === PHU_XUAN_RAMP_NORTH);
   if (!span) return null;
 
-  const mobile = Boolean(world.quality?.mobile);
   const frames = sampleCorridor(south, span, north);
   if (frames.length < 2) return null;
 
   const group = new THREE.Group();
   group.name = "phu-xuan-bridge";
 
-  const concreteTex = createConcreteTexture(mobile);
-  const asphaltTex = createAsphaltTexture(mobile);
+  const concreteTex = createConcreteTexture(false);
+  const asphaltTex = createAsphaltTexture(false);
 
   const concreteMat = new THREE.MeshStandardMaterial({
     color: "#d9d6cc",

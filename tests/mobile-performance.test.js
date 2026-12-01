@@ -23,7 +23,7 @@ test("createVietnameseCar merges static per-material parts into <= 16 draw calls
   }
 });
 
-test("MobileCars tightens visibility and camera-obstacle cutoffs on mobile", async () => {
+test("MobileCars matches web 180m visibility and tightens camera-obstacle cutoffs", async () => {
   const scene = new THREE.Scene();
   const world = {
     disposed: false,
@@ -36,14 +36,19 @@ test("MobileCars tightens visibility and camera-obstacle cutoffs on mobile", asy
 
   const testCar = traffic.actors.find((a) => a.type === "car");
   assert.ok(testCar);
+  testCar.mesh.position.set(200, 0, 0);
+  traffic.mobileCars.update({ x: 0, z: 0 });
+  assert.equal(testCar.mesh.visible, false, "Hides cars past 180m");
+  assert.equal(testCar.cameraMeshes.length, 0);
+
   testCar.mesh.position.set(130, 0, 0);
   traffic.mobileCars.update({ x: 0, z: 0 });
-  assert.equal(testCar.mesh.visible, false, "Mobile hides cars past 115m");
-  assert.equal(testCar.cameraMeshes.length, 0);
+  assert.equal(testCar.mesh.visible, true, "Shows cars within 180m matching web");
+  assert.equal(testCar.cameraMeshes.length, 0, "Skips camera obstacle check beyond 70m");
 
   testCar.mesh.position.set(45, 0, 0);
   traffic.mobileCars.update({ x: 0, z: 0 });
-  assert.equal(testCar.mesh.visible, true, "Mobile shows nearby cars within 115m");
+  assert.equal(testCar.mesh.visible, true, "Shows nearby cars within 180m");
   assert.ok(testCar.cameraMeshes.length > 0);
 });
 
@@ -60,19 +65,22 @@ test("TrafficSystem.cameraObstacles reuses its output array without allocating",
   assert.strictEqual(first, second);
 });
 
-test("Mobile shaders and grass use lightweight configurations on mobile", () => {
-  const mobileSky = createPoeticSky({ mobile: true });
-  assert.match(mobileSky.material.fragmentShader, /fbm2/);
-  mobileSky.dispose();
+test("Mobile uses web-grade PoeticSky, MeshPhysicalMaterial river water, and lush grass", () => {
+  const sky = createPoeticSky({ radius: 2300 });
+  assert.match(sky.material.fragmentShader, /fbm3/);
+  sky.dispose();
 
-  const mobileWater = riverMaterial({ mobile: true });
-  assert.equal(mobileWater.isMeshStandardMaterial, true);
-  assert.equal(mobileWater.isMeshPhysicalMaterial, undefined);
-  assert.equal(mobileWater.side, THREE.FrontSide);
-  mobileWater.dispose();
+  const water = riverMaterial();
+  assert.equal(water.isMeshPhysicalMaterial, true);
+  assert.ok(water.clearcoat > 0);
+  assert.equal(water.side, THREE.DoubleSide);
+  water.dispose();
 
   const mobileQ = renderQuality({ coarse: true, width: 390, dpr: 3 });
-  assert.ok(mobileQ.grassSamples <= 4000);
+  assert.equal(mobileQ.pixelRatio, 2);
+  assert.equal(mobileQ.shadows, false);
+  assert.ok(mobileQ.grassSamples >= 8000 && mobileQ.grassSamples < 18000);
+  assert.ok(mobileQ.grassSpan >= 130);
   const grass = new LivingGrass({
     scene: new THREE.Scene(),
     quality: mobileQ,

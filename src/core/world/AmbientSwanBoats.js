@@ -239,7 +239,7 @@ export class AmbientSwanBoats {
 
       let distSq = 0;
       if (hasPos) {
-        const cullDist = this.world.quality?.mobile ? 210 : 270;
+        const cullDist = 270;
         const dx = pose.x - position.x;
         const dz = pose.z - position.z;
         distSq = dx * dx + dz * dz;

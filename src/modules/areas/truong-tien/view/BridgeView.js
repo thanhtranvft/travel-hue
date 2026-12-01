@@ -452,14 +452,13 @@ export function addTruongTienBridge(world, road) {
   if (!sampled || sampled.frames.length < 2) return null;
 
   const { metrics, frames } = sampled;
-  const mobile = Boolean(world.quality?.mobile);
   const group = new THREE.Group();
   group.name = "truong-tien-bridge";
 
   // 1. Materials & SRGB procedural CanvasTextures
-  const asphaltTex = createBridgeAsphaltTexture(mobile);
-  const stoneTex = createWalkwayStoneTexture(mobile);
-  const masonryTex = createMasonryPierTexture(mobile);
+  const asphaltTex = createBridgeAsphaltTexture(false);
+  const stoneTex = createWalkwayStoneTexture(false);
+  const masonryTex = createMasonryPierTexture(false);
 
   const asphaltMat = new THREE.MeshStandardMaterial({
     color: "#ffffff",
@@ -922,7 +921,7 @@ export function addTruongTienBridge(world, road) {
   }
 
   // 6. Outer Diamond-Lattice Balustrade Stanchions & X-Panels
-  const balustradeStep = mobile ? 2.8 : 2.15;
+  const balustradeStep = 2.15;
   const stanchions = [];
   const latticeBars = [];
   for (const side of [-1, 1]) {

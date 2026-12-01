@@ -416,8 +416,7 @@ export class GeographicWorld {
     scene.background = new THREE.Color(POETIC_BG_COLOR);
     scene.fog = new THREE.Fog(POETIC_HORIZON_COLOR, 520, 2000);
     this.poeticSky = createPoeticSky({
-      radius: this.quality?.mobile ? 1950 : 2300,
-      mobile: Boolean(this.quality?.mobile),
+      radius: 2300,
     });
     scene.add(this.poeticSky.mesh);
     const ground = new THREE.Mesh(
@@ -428,9 +427,7 @@ export class GeographicWorld {
     ground.position.y = -0.1;
     ground.receiveShadow = Boolean(this.quality?.shadows);
     scene.add(ground);
-    const waterMaterial = riverMaterial({
-      mobile: Boolean(this.quality?.mobile),
-    });
+    const waterMaterial = riverMaterial();
     this.waterMaterial = waterMaterial;
     this.riverRings = activeRiver;
     for (const ring of activeRiver) {
@@ -866,7 +863,7 @@ export class GeographicWorld {
         const sign = board(
           site.title,
           isArea ? `${site.address} · khuôn viên` : site.address,
-          Boolean(this.quality?.mobile),
+          false,
         );
         sign.position.set(site.sign.x, 0.23, site.sign.z);
         sign.rotation.y = siteHeading;
@@ -1528,6 +1525,7 @@ export class GeographicWorld {
     });
     this.sun.shadow.bias = -0.0004;
     this.sun.shadow.normalBias = 0.03;
+    this.sun.position.set(-70, 160, 70);
     scene.add(this.sun, this.sun.target);
   }
   roadHeight(road, index) {
@@ -2202,7 +2200,7 @@ export class GeographicWorld {
     if (position) {
       this.grass?.update(position);
       this.pedestrianLife?.update(time, position);
-      if (this.sun && this.quality?.shadows) {
+      if (this.sun) {
         this.sun.position.set(position.x - 70, 160, position.z + 70);
         this.sun.target.position.set(position.x, 0, position.z);
       }

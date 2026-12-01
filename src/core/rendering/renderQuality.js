@@ -7,8 +7,8 @@ export function renderQuality({ coarse = false, width = 1280, dpr = 1 } = {}) {
     shadows: !mobile,
     physicsHz: mobile ? 60 : 120,
     maxSubsteps: mobile ? 4 : 12,
-    grassSamples: mobile ? 3200 : 12000,
-    grassSpan: mobile ? 96 : 145,
+    grassSamples: mobile ? 9000 : 12000,
+    grassSpan: mobile ? 135 : 145,
     crowdDistance: mobile ? 115 : 145,
     staticDistance: mobile ? 1050 : 1450,
   };

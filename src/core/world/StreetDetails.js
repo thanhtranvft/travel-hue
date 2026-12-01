@@ -366,7 +366,7 @@ export function addStreetDetails(world, features) {
     const label = sign(
       `${title} · ${details.address || "Chưa có địa chỉ"}`,
       12,
-      Boolean(world.quality?.mobile),
+      false,
     );
     label.userData.building = details;
     label.position.set(

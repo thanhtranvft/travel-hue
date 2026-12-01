@@ -549,7 +549,7 @@ export class CaHueBoats {
 
     for (const boat of this.boats) {
       if (hasPos) {
-        const cullDist = this.world.quality?.mobile ? 320 : 440;
+        const cullDist = 440;
         const dx = boat.x - position.x;
         const dz = boat.z - position.z;
         const visible = dx * dx + dz * dz <= cullDist * cullDist;

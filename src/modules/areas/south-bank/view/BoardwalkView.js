@@ -246,11 +246,10 @@ export function addLimWoodBoardwalk(world, roads) {
   const mainPoints = stitchMainBoardwalk(roads);
   if (mainPoints.length < 2) return null;
 
-  const mobile = Boolean(world.quality?.mobile);
   const group = new THREE.Group();
   group.name = "lim-wood-boardwalk";
 
-  const woodTex = createIronwoodPlankTexture(1, 1, { mobile, rich: true });
+  const woodTex = createIronwoodPlankTexture(1, 1, { mobile: false, rich: true });
   const deckMat = new THREE.MeshStandardMaterial({
     color: woodTex ? "#ffffff" : "#7b4c28",
     map: woodTex,

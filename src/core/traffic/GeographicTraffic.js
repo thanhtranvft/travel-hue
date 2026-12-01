@@ -512,7 +512,7 @@ export class GeographicTraffic extends TrafficSystem {
     this.time += dt;
     this._stepTick = (this._stepTick || 0) + 1;
     const isMobile = Boolean(this.world.quality?.mobile);
-    const farDistSq = isMobile ? 120 * 120 : 190 * 190;
+    const farDistSq = 180 * 180;
     const bx = bike.position.x,
       bz = bike.position.z,
       bHeading = bike.motion.heading,

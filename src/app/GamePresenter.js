@@ -44,7 +44,7 @@ export class GamePresenter {
       57,
       innerWidth / innerHeight,
       0.35,
-      this.quality.mobile ? 2600 : 3200,
+      3200,
     );
     this.renderer = this.createRenderer(canvas);
     this.contextLost = false;
@@ -169,8 +169,6 @@ export class GamePresenter {
     this.collisionMessage = document.querySelector("#collision-message");
     this._collisionToastHidden = this.collisionToast ? this.collisionToast.hidden : true;
     this._frameCount = 0;
-    this._frameMsEma = 16.6;
-    this._dprAdjustCooldown = 0;
     this._nextAmbientTick = 0;
     const jumpButton=document.querySelector("#touch-jump");
     if(jumpButton)bindMultiTouchAction(jumpButton,()=>this.jump());
@@ -255,9 +253,8 @@ export class GamePresenter {
     });
   }
   createRenderer(canvas) {
-    const isMobile = Boolean(this.quality?.mobile);
     const configs = [
-      { canvas, antialias: !isMobile, powerPreference: "high-performance" },
+      { canvas, antialias: true, powerPreference: "high-performance" },
       { canvas, antialias: false, powerPreference: "high-performance" },
       {
         canvas,
@@ -290,11 +287,13 @@ export class GamePresenter {
       webglErr.code = "WEBGL_UNAVAILABLE";
       throw webglErr;
     }
-    const maxDpr = isMobile
-      ? Math.min(1.35, Math.max(1, this.quality?.pixelRatio || 1))
-      : Math.max(1, this.quality?.pixelRatio || 1);
-    this._activeRenderDpr = maxDpr;
-    renderer.setPixelRatio(maxDpr);
+    const dpr =
+      typeof window !== "undefined" &&
+      Number.isFinite(window.devicePixelRatio) &&
+      window.devicePixelRatio > 0
+        ? window.devicePixelRatio
+        : this.quality?.pixelRatio || 1;
+    renderer.setPixelRatio(Math.min(Math.max(1, dpr), 1.8));
     if (innerWidth > 0 && innerHeight > 0) {
       renderer.setSize(innerWidth, innerHeight);
     }
@@ -754,24 +753,6 @@ export class GamePresenter {
       window.dispatchEvent(new CustomEvent("hue-webgl-lost"));
       return;
     }
-    const rawMs = Number.isFinite(rawDt) ? Math.min(120, Math.max(4, rawDt * 1000)) : 16.6;
-    if (this.quality?.mobile) {
-      this._frameMsEma = this._frameMsEma * 0.9 + rawMs * 0.1;
-      if (this._dprAdjustCooldown > 0) {
-        this._dprAdjustCooldown--;
-      } else {
-        const maxMobileDpr = Math.min(1.35, Math.max(1, this.quality?.pixelRatio || 1));
-        if (this._frameMsEma > 24 && this._activeRenderDpr > 1.0) {
-          this._activeRenderDpr = Math.max(1.0, +(this._activeRenderDpr - 0.15).toFixed(2));
-          this.renderer.setPixelRatio(this._activeRenderDpr);
-          this._dprAdjustCooldown = 45;
-        } else if (this._frameMsEma < 14.5 && this._activeRenderDpr < maxMobileDpr) {
-          this._activeRenderDpr = Math.min(maxMobileDpr, +(this._activeRenderDpr + 0.1).toFixed(2));
-          this.renderer.setPixelRatio(this._activeRenderDpr);
-          this._dprAdjustCooldown = 90;
-        }
-      }
-    }
     const dt = Number.isFinite(rawDt) ? Math.min(Math.max(rawDt, 0), 0.1) : 0.016;
     this.elapsed += dt;
     this.accumulator += dt;
@@ -1059,11 +1040,7 @@ export class GamePresenter {
     if (innerWidth <= 0 || innerHeight <= 0) return;
     const dpr = Number.isFinite(window.devicePixelRatio) && window.devicePixelRatio > 0 ? window.devicePixelRatio : 1;
     this.quality.pixelRatio = Math.min(dpr, this.quality.mobile ? 2 : 1.8);
-    const activeDpr = this.quality.mobile
-      ? Math.min(1.35, this._activeRenderDpr || this.quality.pixelRatio)
-      : this.quality.pixelRatio;
-    this._activeRenderDpr = activeDpr;
-    this.renderer.setPixelRatio(activeDpr);
+    this.renderer.setPixelRatio(Math.min(dpr, 1.8));
     this.camera.aspect = innerWidth / innerHeight;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(innerWidth, innerHeight);

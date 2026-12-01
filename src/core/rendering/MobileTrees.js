@@ -35,8 +35,7 @@ export function initFallbackTrees(world) {
   farCrowns.computeBoundingSphere();
   world.scene.add(farTrunks, farCrowns);
 
-  const isMobile = Boolean(world.quality?.mobile);
-  const farRadiusSq = (isMobile ? 700 : 950) ** 2;
+  const farRadiusSq = 950 ** 2;
   const dummy = new THREE.Object3D();
   let last = { x: Infinity, z: Infinity };
 
@@ -92,10 +91,9 @@ export async function loadMobileTrees(world) {
     height = bounds.max.y - bounds.min.y || 1,
     center = bounds.getCenter(new THREE.Vector3()),
     parts = [],
-    isMobile = Boolean(world.quality?.mobile),
-    capacity = isMobile ? 42 : 76,
-    nearRadiusSq = (isMobile ? 115 : 150) ** 2,
-    farRadiusSq = (isMobile ? 700 : 950) ** 2,
+    capacity = 76,
+    nearRadiusSq = 150 ** 2,
+    farRadiusSq = 950 ** 2,
     castShadow = Boolean(world.quality?.shadows);
 
   template.traverse((o) => {
