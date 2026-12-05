@@ -24,6 +24,7 @@ import {
   resolveOnlineEndpoints,
 } from "../core/network/endpoint.js";
 import {
+  clearStoredAccount,
   createCharacterAccount,
   fetchCurrentAccount,
   loadStoredAccount,
@@ -355,6 +356,7 @@ export function chooseSession(
 
   const accountApi = {
     loadStoredAccount: options.accountApi?.loadStoredAccount || loadStoredAccount,
+    clearStoredAccount: options.accountApi?.clearStoredAccount || clearStoredAccount,
     createCharacterAccount:
       options.accountApi?.createCharacterAccount || createCharacterAccount,
     restoreCharacterAccount:
@@ -1032,6 +1034,26 @@ export function chooseSession(
 
     let disposed = false;
 
+    const invalidateLobbySession = (noticeMessage) => {
+      activeAccount = null;
+      activeSessionToken = null;
+      activeRestoreCode = "";
+      entryAccountSwitched = true;
+      accountApi.clearStoredAccount();
+      clearSavedPlayerName();
+      if (entryCloseBtn) entryCloseBtn.hidden = true;
+      if (backLobbyBtn) backLobbyBtn.hidden = true;
+      if (restoreBackBtn) restoreBackBtn.hidden = true;
+      if (lobbyCloseBtn) lobbyCloseBtn.hidden = true;
+      setEntryTab("restore");
+      setStep("entry");
+      if (restoreErrorEl) {
+        restoreErrorEl.textContent =
+          noticeMessage ||
+          "Phiên nhân vật đã hết hạn hoặc đã khôi phục ở máy khác. Hãy nhập mã khôi phục hoặc tạo nhân vật mới.";
+      }
+    };
+
     if (activeSessionToken) {
       void accountApi
         .fetchCurrentAccount({ sessionToken: activeSessionToken })
@@ -1055,14 +1077,10 @@ export function chooseSession(
             bindAvatarButtons();
             syncRadios();
           } else if (res?.unauthorized) {
-            activeSessionToken = null;
-            activeRestoreCode = "";
-            if (charNoticeEl) {
-              charNoticeEl.textContent =
-                res.message ||
-                "Phiên đã khôi phục ở máy khác · Bấm Đổi / Khôi phục nhân vật.";
-            }
-            syncCharacterCard();
+            invalidateLobbySession(
+              res.message ||
+                "Phiên nhân vật đã hết hạn hoặc đã khôi phục ở máy khác. Hãy nhập mã khôi phục hoặc tạo nhân vật mới.",
+            );
           }
         });
     }
@@ -1121,6 +1139,13 @@ export function chooseSession(
 
     launchForm.addEventListener("submit", (event) => {
       event.preventDefault();
+      const mode = exploreAllowed ? cleanMode(selectedMode) : "online";
+      if (mode === "online" && activeAccount?.id && !activeSessionToken) {
+        invalidateLobbySession(
+          "Phiên nhân vật đã hết hạn hoặc đã khôi phục ở máy khác. Hãy nhập mã khôi phục hoặc tạo nhân vật mới.",
+        );
+        return;
+      }
       const name = getCurrentCharacterName();
       if (!name) {
         setEntryTab("create");
@@ -1128,7 +1153,6 @@ export function chooseSession(
         createErrorEl.textContent = "Hãy tạo hoặc khôi phục nhân vật trước khi vào bản đồ.";
         return;
       }
-      const mode = exploreAllowed ? cleanMode(selectedMode) : "online";
       const gameMode = cleanGameModeId(selectedGameMode, selectedRegion);
       const activeRoomKey = roomKeyFor(selectedRegion, gameMode);
       if (

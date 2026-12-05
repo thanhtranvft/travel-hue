@@ -152,8 +152,9 @@ export class Room {
   }
   isAccountOnline(accountId) {
     if (!accountId) return false;
+    this.expire();
     for (const p of this.players.values()) {
-      if (p.accountId === accountId && p.send) return true;
+      if (p.accountId === accountId && !p.evicted) return true;
     }
     return false;
   }
@@ -176,10 +177,13 @@ export class Room {
       const roomKey = this.roomKeyForPlayer(p);
       this.modeStates.get(roomKey)?.state?.onLeave?.(p, this);
       this.players.delete(id);
+      const kickFn = p.kick;
       if (p.send) {
         this.send(p, { type: "error", code, message });
       }
-      p.kick?.(4009, code);
+      p.send = null;
+      p.kick = null;
+      kickFn?.(4009, code);
       evicted.push(p);
     }
     if (evicted.length > 0) {
@@ -204,7 +208,7 @@ export class Room {
     const targetRoomKey = roomKeyFor(message.region, gameMode);
     let p =
       message.token &&
-      [...this.players.values()].find((p) => p.token === message.token);
+      [...this.players.values()].find((p) => !p.evicted && p.token === message.token);
     if (p?.send)
       return {
         error: "SESSION",

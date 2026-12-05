@@ -681,3 +681,284 @@ test("Node /api/account/restore requires confirmation when character is online, 
   }
 });
 
+test("Node server detects disconnected grace-period session, confirms restore, and rejects stale WS reconnect with 4009", async () => {
+  let now = 20_000;
+  const app = await createGameServer({ now: () => now, reconnectMs: 15_000 });
+  await new Promise((r) => app.server.listen(0, "127.0.0.1", r));
+  const { port } = app.server.address();
+  const baseUrl = `http://127.0.0.1:${port}`;
+  const origin = baseUrl;
+
+  try {
+    const guestRes = await fetch(`${baseUrl}/api/account/guest`, {
+      method: "POST",
+      headers: { origin, "content-type": "application/json" },
+      body: JSON.stringify({ name: "Thanh", selectedAvatar: "boy" }),
+    });
+    const guest = await guestRes.json();
+
+    const wsA = new WebSocket(`ws://127.0.0.1:${port}/online`, { origin });
+    await once(wsA, "open");
+    const inboxA = [];
+    wsA.on("message", (raw) => inboxA.push(JSON.parse(raw.toString())));
+    wsA.send(
+      JSON.stringify({
+        type: "join",
+        version: PROTOCOL_VERSION,
+        name: "Thanh",
+        region: "quoc-hoc",
+        sessionToken: guest.sessionToken,
+      }),
+    );
+
+    const welcomeA = await new Promise((resolve, reject) => {
+      const deadline = setTimeout(() => reject(new Error("wsA welcome timeout")), 2000);
+      const poll = () => {
+        const msg = inboxA.find((m) => m.type === "welcome");
+        if (msg) {
+          clearTimeout(deadline);
+          resolve(msg);
+        } else {
+          setTimeout(poll, 10);
+        }
+      };
+      poll();
+    });
+
+    // Drop wsA abruptly (1006), putting player into reconnect grace period
+    wsA.terminate();
+    await once(wsA, "close");
+    assert.equal(app.room.isAccountOnline(guest.account.id), true);
+
+    // Restoring in Browser B without force must prompt for confirmation
+    const checkRes = await fetch(`${baseUrl}/api/account/restore`, {
+      method: "POST",
+      headers: { origin, "content-type": "application/json" },
+      body: JSON.stringify({ restoreCode: guest.restoreCode }),
+    });
+    assert.equal(checkRes.status, 200);
+    const checkJson = await checkRes.json();
+    assert.equal(checkJson.requiresConfirm, true);
+    assert.equal(checkJson.accountOnline, true);
+
+    // Confirming restore evicts the grace-period slot and invalidates old sessionToken
+    const forceRes = await fetch(`${baseUrl}/api/account/restore`, {
+      method: "POST",
+      headers: { origin, "content-type": "application/json" },
+      body: JSON.stringify({ restoreCode: guest.restoreCode, force: true }),
+    });
+    assert.equal(forceRes.status, 200);
+    const forceJson = await forceRes.json();
+    assert.ok(forceJson.sessionToken);
+    assert.equal(app.room.players.size, 0);
+
+    // Old Browser A reconnects with its stale sessionToken + room token -> must be rejected with 4009
+    const wsAReconnect = new WebSocket(`ws://127.0.0.1:${port}/online`, { origin });
+    await once(wsAReconnect, "open");
+    const inboxReconnect = [];
+    let closedReconnect = null;
+    wsAReconnect.on("message", (raw) => inboxReconnect.push(JSON.parse(raw.toString())));
+    const reconnectClosePromise = once(wsAReconnect, "close").then(([code, reason]) => {
+      closedReconnect = { code, reason: reason.toString() };
+    });
+
+    wsAReconnect.send(
+      JSON.stringify({
+        type: "join",
+        version: PROTOCOL_VERSION,
+        name: "Thanh",
+        region: "quoc-hoc",
+        token: welcomeA.token,
+        sessionToken: guest.sessionToken,
+      }),
+    );
+
+    await reconnectClosePromise;
+    assert.equal(closedReconnect?.code, 4009);
+    assert.equal(
+      inboxReconnect.find((m) => m.type === "error")?.code,
+      "SESSION_REPLACED",
+    );
+    assert.equal(app.room.players.size, 0);
+
+    // Browser B joins cleanly -> exactly 1 character in the room
+    const wsB = new WebSocket(`ws://127.0.0.1:${port}/online`, { origin });
+    await once(wsB, "open");
+    const inboxB = [];
+    wsB.on("message", (raw) => inboxB.push(JSON.parse(raw.toString())));
+    wsB.send(
+      JSON.stringify({
+        type: "join",
+        version: PROTOCOL_VERSION,
+        name: "Thanh",
+        region: "quoc-hoc",
+        sessionToken: forceJson.sessionToken,
+      }),
+    );
+
+    const welcomeB = await new Promise((resolve, reject) => {
+      const deadline = setTimeout(() => reject(new Error("wsB welcome timeout")), 2000);
+      const poll = () => {
+        const msg = inboxB.find((m) => m.type === "welcome");
+        if (msg) {
+          clearTimeout(deadline);
+          resolve(msg);
+        } else {
+          setTimeout(poll, 10);
+        }
+      };
+      poll();
+    });
+    assert.equal(welcomeB.profile?.id, guest.account.id);
+    assert.equal(app.room.players.size, 1);
+
+    wsB.close(1000);
+    await once(wsB, "close");
+  } finally {
+    await app.close();
+  }
+});
+
+test("Worker HueOnlineRoomController rejects invalidated sessionToken join with SESSION_REPLACED / 4009", async () => {
+  const db = new DatabaseSync(":memory:");
+  let now = 50_000;
+  const controller = new HueOnlineRoomController({
+    env: { RESTORE_PEPPER: "worker-pepper" },
+    sql: createDurableSqlAdapter(db),
+    now: () => now,
+    WebSocketPairImpl: MockWebSocketPair,
+    createWebSocketResponse: (client) => ({ status: 101, webSocket: client }),
+  });
+
+  const env = {
+    RESTORE_PEPPER: "worker-pepper",
+    HUE_ROOM: {
+      idFromName: (name) => name,
+      get: () => ({ fetch: (req) => controller.fetch(req) }),
+    },
+  };
+
+  try {
+    const guestRes = await handleWorkerRequest(
+      new Request("https://travel-hue.thanhtran-470.workers.dev/api/account/guest", {
+        method: "POST",
+        headers: {
+          host: "travel-hue.thanhtran-470.workers.dev",
+          origin: "https://travel-hue.thanhtran-470.workers.dev",
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({ name: "Thanh", selectedAvatar: "boy" }),
+      }),
+      env,
+    );
+    const guest = await guestRes.json();
+
+    const wsARes = await handleWorkerRequest(
+      new Request("https://travel-hue.thanhtran-470.workers.dev/online", {
+        headers: {
+          host: "travel-hue.thanhtran-470.workers.dev",
+          origin: "https://travel-hue.thanhtran-470.workers.dev",
+          upgrade: "websocket",
+        },
+      }),
+      env,
+    );
+    const wsA = wsARes.webSocket;
+    const inboxA = [];
+    let closedA = null;
+    wsA.addEventListener("message", (e) => inboxA.push(JSON.parse(e.data)));
+    wsA.addEventListener("close", (e) => {
+      closedA = e.code;
+    });
+    wsA.send(
+      JSON.stringify({
+        type: "join",
+        version: PROTOCOL_VERSION,
+        name: "Thanh",
+        region: "quoc-hoc",
+        sessionToken: guest.sessionToken,
+      }),
+    );
+
+    const welcomeA = await new Promise((resolve, reject) => {
+      const deadline = setTimeout(() => reject(new Error("worker wsA welcome timeout")), 2000);
+      const poll = () => {
+        const msg = inboxA.find((m) => m.type === "welcome");
+        if (msg) {
+          clearTimeout(deadline);
+          resolve(msg);
+        } else {
+          setTimeout(poll, 10);
+        }
+      };
+      poll();
+    });
+
+    // Browser B restores with force: true
+    const confirmRes = await handleWorkerRequest(
+      new Request("https://travel-hue.thanhtran-470.workers.dev/api/account/restore", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ restoreCode: guest.restoreCode }),
+      }),
+      env,
+    );
+    const confirmJson = await confirmRes.json();
+    assert.equal(confirmJson.requiresConfirm, true);
+
+    const restoreRes = await handleWorkerRequest(
+      new Request("https://travel-hue.thanhtran-470.workers.dev/api/account/restore", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ restoreCode: guest.restoreCode, force: true }),
+      }),
+      env,
+    );
+    assert.equal(restoreRes.status, 200);
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(closedA, 4009);
+    assert.equal(controller.room.players.size, 0);
+
+    // Old client attempts reconnect with old sessionToken -> rejected with 4009
+    const wsOldRes = await handleWorkerRequest(
+      new Request("https://travel-hue.thanhtran-470.workers.dev/online", {
+        headers: {
+          host: "travel-hue.thanhtran-470.workers.dev",
+          origin: "https://travel-hue.thanhtran-470.workers.dev",
+          upgrade: "websocket",
+        },
+      }),
+      env,
+    );
+    const wsOld = wsOldRes.webSocket;
+    const inboxOld = [];
+    let closedOld = null;
+    wsOld.addEventListener("message", (e) => inboxOld.push(JSON.parse(e.data)));
+    wsOld.addEventListener("close", (e) => {
+      closedOld = e.code;
+    });
+    wsOld.send(
+      JSON.stringify({
+        type: "join",
+        version: PROTOCOL_VERSION,
+        name: "Thanh",
+        region: "quoc-hoc",
+        token: welcomeA.token,
+        sessionToken: guest.sessionToken,
+      }),
+    );
+
+    const deadline = Date.now() + 2000;
+    while (closedOld === null && Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, 10));
+    }
+    assert.equal(closedOld, 4009);
+    assert.equal(inboxOld.find((m) => m.type === "error")?.code, "SESSION_REPLACED");
+    assert.equal(controller.room.players.size, 0);
+  } finally {
+    controller.stopLoops();
+    db.close();
+  }
+});
+
+

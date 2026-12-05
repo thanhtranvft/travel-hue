@@ -173,15 +173,34 @@ export async function attachOnlineServer(
     }
     return saved;
   }
+  const joiningAccountKicks = new Map();
   async function kickAccountSession(
     accountId,
     {
       excludeToken = null,
+      excludePending = null,
       code = "SESSION_REPLACED",
       message = "Nhân vật này vừa đăng nhập ở trình duyệt/thiết bị khác. Tiến trình đã được lưu và phiên này đã đăng xuất.",
     } = {},
   ) {
     if (!room || !accountId) return 0;
+    const pendingSet = joiningAccountKicks.get(accountId);
+    let pendingKicked = 0;
+    if (pendingSet && pendingSet.size > 0) {
+      for (const pending of [...pendingSet]) {
+        if (excludePending && pending === excludePending) {
+          continue;
+        }
+        if (excludeToken && pending.token && pending.token === excludeToken) {
+          continue;
+        }
+        pending.sendError?.(code, message);
+        pending.kick?.(4009, code);
+        pendingSet.delete(pending);
+        pendingKicked++;
+      }
+      if (pendingSet.size === 0) joiningAccountKicks.delete(accountId);
+    }
     const evicted = room.evictAccount(accountId, {
       excludeToken,
       code,
@@ -193,7 +212,7 @@ export async function attachOnlineServer(
         await flushDirtyProfiles(oldPlayer).catch(() => {});
       }
     }
-    return evicted.length;
+    return evicted.length + pendingKicked;
   }
   room = new Room(areas, {
     now,
@@ -205,7 +224,9 @@ export async function attachOnlineServer(
     },
   });
   const sessionHooks = {
-    isAccountOnline: (accountId) => room.isAccountOnline(accountId),
+    isAccountOnline: (accountId) =>
+      room.isAccountOnline(accountId) ||
+      (joiningAccountKicks.get(accountId)?.size || 0) > 0,
     kickAccountSession: (accountId) => kickAccountSession(accountId),
   };
   const wss = new WebSocketServer({
@@ -292,30 +313,65 @@ export async function attachOnlineServer(
       if (!player) {
         if (m.type !== "join" || joining) return;
         joining = true;
+        let pendingEntry = null;
+        let pendingAccountId = null;
         try {
+          const hasSessionToken =
+            m.sessionToken !== undefined &&
+            m.sessionToken !== null &&
+            m.sessionToken !== "";
           let accountData = null;
-          if (typeof m.sessionToken === "string" && m.sessionToken) {
-            accountData = await store.getBySessionToken({
-              sessionToken: m.sessionToken,
-            });
-          }
-          if (closed || ws.readyState !== WebSocket.OPEN) return;
-          if (accountData?.account?.id) {
-            const evictedCount = await kickAccountSession(
-              accountData.account.id,
-              {
-                excludeToken: m.token || null,
-                code: "SESSION_REPLACED",
-                message:
-                  "Nhân vật này vừa đăng nhập ở một tab hoặc trình duyệt khác.",
-              },
-            );
-            if (closed || ws.readyState !== WebSocket.OPEN) return;
-            if (evictedCount > 0) {
+          if (hasSessionToken) {
+            if (typeof m.sessionToken === "string") {
               accountData = await store.getBySessionToken({
                 sessionToken: m.sessionToken,
               });
-              if (closed || ws.readyState !== WebSocket.OPEN) return;
+            }
+            if (closed || ws.readyState !== WebSocket.OPEN) return;
+            if (!accountData?.account?.id) {
+              send({
+                type: "error",
+                code: "SESSION_REPLACED",
+                message:
+                  "Phiên nhân vật đã hết hạn hoặc vừa được đăng nhập ở trình duyệt/thiết bị khác.",
+              });
+              kick(4009, "SESSION_REPLACED");
+              return;
+            }
+            pendingAccountId = accountData.account.id;
+            pendingEntry = {
+              token: typeof m.token === "string" ? m.token : null,
+              sendError: (code, message) => send({ type: "error", code, message }),
+              kick,
+            };
+            let pendingSet = joiningAccountKicks.get(pendingAccountId);
+            if (!pendingSet) {
+              pendingSet = new Set();
+              joiningAccountKicks.set(pendingAccountId, pendingSet);
+            }
+            pendingSet.add(pendingEntry);
+
+            await kickAccountSession(pendingAccountId, {
+              excludeToken: m.token || null,
+              excludePending: pendingEntry,
+              code: "SESSION_REPLACED",
+              message:
+                "Nhân vật này vừa đăng nhập ở một tab hoặc trình duyệt khác.",
+            });
+            if (closed || ws.readyState !== WebSocket.OPEN) return;
+            accountData = await store.getBySessionToken({
+              sessionToken: m.sessionToken,
+            });
+            if (closed || ws.readyState !== WebSocket.OPEN) return;
+            if (!accountData?.account?.id) {
+              send({
+                type: "error",
+                code: "SESSION_REPLACED",
+                message:
+                  "Phiên nhân vật đã hết hạn hoặc vừa được đăng nhập ở trình duyệt/thiết bị khác.",
+              });
+              kick(4009, "SESSION_REPLACED");
+              return;
             }
           }
           const result = room.join(m, send, { accountData, kick });
@@ -327,6 +383,13 @@ export async function attachOnlineServer(
           player = result.player;
           clearTimeout(deadline);
         } finally {
+          if (pendingAccountId && pendingEntry) {
+            const set = joiningAccountKicks.get(pendingAccountId);
+            if (set) {
+              set.delete(pendingEntry);
+              if (set.size === 0) joiningAccountKicks.delete(pendingAccountId);
+            }
+          }
           joining = false;
         }
       } else if (m.type === "state") room.state(player, m);

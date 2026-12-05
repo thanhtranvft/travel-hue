@@ -84,6 +84,7 @@ export class HueOnlineRoomController {
       },
     });
     this.sessions = new Set();
+    this.joiningAccountKicks = new Map();
     this.tickTimer = null;
     this.expireTimer = null;
     this.flushTimer = null;
@@ -116,11 +117,29 @@ export class HueOnlineRoomController {
     accountId,
     {
       excludeToken = null,
+      excludePending = null,
       code = "SESSION_REPLACED",
       message = "Nhân vật này vừa đăng nhập ở trình duyệt/thiết bị khác. Tiến trình đã được lưu và phiên này đã đăng xuất.",
     } = {},
   ) {
     if (!this.room || !accountId) return 0;
+    const pendingSet = this.joiningAccountKicks.get(accountId);
+    let pendingKicked = 0;
+    if (pendingSet && pendingSet.size > 0) {
+      for (const pending of [...pendingSet]) {
+        if (excludePending && pending === excludePending) {
+          continue;
+        }
+        if (excludeToken && pending.token && pending.token === excludeToken) {
+          continue;
+        }
+        pending.sendError?.(code, message);
+        pending.kick?.(4009, code);
+        pendingSet.delete(pending);
+        pendingKicked++;
+      }
+      if (pendingSet.size === 0) this.joiningAccountKicks.delete(accountId);
+    }
     const evicted = this.room.evictAccount(accountId, {
       excludeToken,
       code,
@@ -132,7 +151,7 @@ export class HueOnlineRoomController {
         await this.flushDirtyProfiles(oldPlayer).catch(() => {});
       }
     }
-    return evicted.length;
+    return evicted.length + pendingKicked;
   }
 
   startLoops() {
@@ -278,30 +297,65 @@ export class HueOnlineRoomController {
       if (!player) {
         if (m.type !== "join" || joining) return;
         joining = true;
+        let pendingEntry = null;
+        let pendingAccountId = null;
         try {
+          const hasSessionToken =
+            m.sessionToken !== undefined &&
+            m.sessionToken !== null &&
+            m.sessionToken !== "";
           let accountData = null;
-          if (typeof m.sessionToken === "string" && m.sessionToken) {
-            accountData = await this.accountStore.getBySessionToken({
-              sessionToken: m.sessionToken,
-            });
-          }
-          if (closed) return;
-          if (accountData?.account?.id) {
-            const evictedCount = await this.kickAccountSession(
-              accountData.account.id,
-              {
-                excludeToken: m.token || null,
-                code: "SESSION_REPLACED",
-                message:
-                  "Nhân vật này vừa đăng nhập ở một tab hoặc trình duyệt khác.",
-              },
-            );
-            if (closed) return;
-            if (evictedCount > 0) {
+          if (hasSessionToken) {
+            if (typeof m.sessionToken === "string") {
               accountData = await this.accountStore.getBySessionToken({
                 sessionToken: m.sessionToken,
               });
-              if (closed) return;
+            }
+            if (closed) return;
+            if (!accountData?.account?.id) {
+              send({
+                type: "error",
+                code: "SESSION_REPLACED",
+                message:
+                  "Phiên nhân vật đã hết hạn hoặc vừa được đăng nhập ở trình duyệt/thiết bị khác.",
+              });
+              kick(4009, "SESSION_REPLACED");
+              return;
+            }
+            pendingAccountId = accountData.account.id;
+            pendingEntry = {
+              token: typeof m.token === "string" ? m.token : null,
+              sendError: (code, message) => send({ type: "error", code, message }),
+              kick,
+            };
+            let pendingSet = this.joiningAccountKicks.get(pendingAccountId);
+            if (!pendingSet) {
+              pendingSet = new Set();
+              this.joiningAccountKicks.set(pendingAccountId, pendingSet);
+            }
+            pendingSet.add(pendingEntry);
+
+            await this.kickAccountSession(pendingAccountId, {
+              excludeToken: m.token || null,
+              excludePending: pendingEntry,
+              code: "SESSION_REPLACED",
+              message:
+                "Nhân vật này vừa đăng nhập ở một tab hoặc trình duyệt khác.",
+            });
+            if (closed) return;
+            accountData = await this.accountStore.getBySessionToken({
+              sessionToken: m.sessionToken,
+            });
+            if (closed) return;
+            if (!accountData?.account?.id) {
+              send({
+                type: "error",
+                code: "SESSION_REPLACED",
+                message:
+                  "Phiên nhân vật đã hết hạn hoặc vừa được đăng nhập ở trình duyệt/thiết bị khác.",
+              });
+              kick(4009, "SESSION_REPLACED");
+              return;
             }
           }
           const result = this.room.join(m, send, { accountData, kick });
@@ -314,6 +368,13 @@ export class HueOnlineRoomController {
           player = result.player;
           clearTimeout(deadline);
         } finally {
+          if (pendingAccountId && pendingEntry) {
+            const set = this.joiningAccountKicks.get(pendingAccountId);
+            if (set) {
+              set.delete(pendingEntry);
+              if (set.size === 0) this.joiningAccountKicks.delete(pendingAccountId);
+            }
+          }
           joining = false;
         }
       } else if (m.type === "state") {
@@ -359,7 +420,9 @@ export class HueOnlineRoomController {
         store: this.accountStore,
         rateLimiter: this.restoreLimiter,
         sessionHooks: {
-          isAccountOnline: (accountId) => this.room.isAccountOnline(accountId),
+          isAccountOnline: (accountId) =>
+            this.room.isAccountOnline(accountId) ||
+            (this.joiningAccountKicks.get(accountId)?.size || 0) > 0,
           kickAccountSession: (accountId) =>
             this.kickAccountSession(accountId, {
               code: "SESSION_REPLACED",

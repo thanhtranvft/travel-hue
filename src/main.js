@@ -532,6 +532,44 @@ if (game) {
     persistGameSnapshot();
   };
 
+  const handleSessionReplaced = (detail = null) => {
+    if (game.online) {
+      game.online.dispose?.({ keepPanel: false });
+      game.online = null;
+    }
+    game.onlinePending = false;
+    game.onlineResetRequested = false;
+    game.sessionActive = false;
+    game.input?.reset?.();
+    if (game.bike?.motion) game.bike.motion.speed = 0;
+    game.riverActivities?.reset?.();
+    game.cafeLounge?.reset?.();
+    game.snackStalls?.reset?.();
+    game.youthRides?.reset?.();
+    game.gameMode?.dispose?.();
+    accountSettings?.close?.();
+    activePanel?.remove?.();
+    activePanel = null;
+    session = null;
+    game.session = null;
+    clearActiveSession();
+    clearStoredAccount();
+    clearSavedPlayerName();
+    const hudEl = document.querySelector(".hud");
+    if (hudEl) hudEl.inert = true;
+    showSessionReplacedNotice(
+      detail?.message ||
+        "Nhân vật này vừa được đăng nhập ở trình duyệt hoặc thiết bị khác. Tiến trình mới nhất đã được lưu và phiên hiện tại đã đăng xuất.",
+      () => {
+        void openSessionPicker("", {
+          cleared: true,
+          forceStep1: true,
+          allowCancel: false,
+        });
+      },
+    );
+  };
+
   const activateSession = async (next) => {
     const activeRegion = next.region || game.world?.region?.id;
     const activeGameMode = cleanGameModeId(
@@ -594,11 +632,6 @@ if (game) {
         try {
           let resolvedToken = activeAccountToken;
           let resolvedAccount = activeAccount;
-          const hasStoredProgress = Boolean(
-            (resolvedAccount?.level || 1) > 1 ||
-            (resolvedAccount?.exp || 0) > 0 ||
-            (resolvedAccount?.coins || 0) > 0,
-          );
           if (resolvedToken) {
             const check = await fetchCurrentAccount({ sessionToken: resolvedToken });
             if (game.session !== session) return;
@@ -613,38 +646,21 @@ if (game) {
                 sessionToken: resolvedToken,
               });
             } else if (check?.unauthorized) {
-              if (!hasStoredProgress && session.name) {
-                const recreated = await createCharacterAccount({
-                  name: session.name,
-                  selectedAvatar: avatarId,
-                });
-                if (game.session !== session) return;
-                if (recreated?.ok && recreated.sessionToken) {
-                  resolvedToken = recreated.sessionToken;
-                  resolvedAccount = recreated.account;
-                  session.sessionToken = recreated.sessionToken;
-                  session.restoreCode = recreated.restoreCode || "";
-                  session.account = recreated.account;
-                  syncAccountHud(recreated.account, { name: session.name, avatarId });
-                  accountSettings?.sync?.({
-                    name: session.name,
-                    avatarId: recreated.account?.selectedAvatar || avatarId,
-                    account: recreated.account,
-                    sessionToken: resolvedToken,
-                    restoreCode: recreated.restoreCode || "",
-                  });
-                }
-              } else {
-                resolvedToken = null;
-                session.sessionToken = null;
-                if (game.expNotice) {
-                  game.expNotice.textContent =
-                    "⚠ Phiên tài khoản đã hết hạn · Mở Cài đặt (⚙) hoặc Đổi nhân vật để khôi phục mã lưu EXP.";
-                  game.expNotice.hidden = false;
-                  game.expNoticeUntil = (game.elapsed || 0) + 6;
-                }
-              }
+              game.onlinePending = false;
+              handleSessionReplaced({
+                message:
+                  check.message ||
+                  "Nhân vật này vừa được đăng nhập ở trình duyệt hoặc thiết bị khác. Tiến trình mới nhất đã được lưu và phiên hiện tại đã đăng xuất.",
+              });
+              return;
             }
+          } else if (resolvedAccount?.id) {
+            game.onlinePending = false;
+            handleSessionReplaced({
+              message:
+                "Phiên nhân vật đã hết hạn hoặc đã được khôi phục ở trình duyệt khác. Vui lòng đăng nhập lại.",
+            });
+            return;
           } else if (session.name) {
             const created = await createCharacterAccount({
               name: session.name,
@@ -705,37 +721,7 @@ if (game) {
                 if (game.online === onlineSession) {
                   game.online = null;
                 }
-                game.onlinePending = false;
-                game.onlineResetRequested = false;
-                game.sessionActive = false;
-                game.input?.reset?.();
-                if (game.bike?.motion) game.bike.motion.speed = 0;
-                game.riverActivities?.reset?.();
-                game.cafeLounge?.reset?.();
-                game.snackStalls?.reset?.();
-                game.youthRides?.reset?.();
-                game.gameMode?.dispose?.();
-                accountSettings?.close?.();
-                activePanel?.remove?.();
-                activePanel = null;
-                session = null;
-                game.session = null;
-                clearActiveSession();
-                clearStoredAccount();
-                clearSavedPlayerName();
-                const hudEl = document.querySelector(".hud");
-                if (hudEl) hudEl.inert = true;
-                showSessionReplacedNotice(
-                  detail?.message ||
-                    "Nhân vật này vừa được đăng nhập ở trình duyệt hoặc thiết bị khác. Tiến trình mới nhất đã được lưu và phiên hiện tại đã đăng xuất.",
-                  () => {
-                    void openSessionPicker("", {
-                      cleared: true,
-                      forceStep1: true,
-                      allowCancel: false,
-                    });
-                  },
-                );
+                handleSessionReplaced(detail);
               },
             },
           );
