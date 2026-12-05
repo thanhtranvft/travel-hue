@@ -5,11 +5,6 @@ import {
   cleanPlayerName,
   DEFAULT_AVATAR_ID,
 } from "./protocol.js";
-import {
-  clampSkillRank,
-  getSkillDefinition,
-  SKILL_MIN_RANK,
-} from "../progression/skillsCatalog.js";
 
 export const ACCOUNT_STORAGE_KEY = "hue-character-account-v1";
 export const CLIENT_RESTORE_ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ";
@@ -57,23 +52,6 @@ export function sanitizePublicAccount(raw) {
   };
 }
 
-export function sanitizeAccountSkills(raw) {
-  if (!Array.isArray(raw)) return [];
-  const byId = new Map();
-  for (const item of raw) {
-    if (!item || typeof item !== "object") continue;
-    const skillId = typeof item.skillId === "string" ? item.skillId : item.skill_id;
-    const def = getSkillDefinition(skillId);
-    if (!def) continue;
-    byId.set(def.id, {
-      skillId: def.id,
-      skillLevel: clampSkillRank(item.skillLevel ?? item.skill_level ?? SKILL_MIN_RANK),
-      slot: def.slot,
-    });
-  }
-  return [...byId.values()];
-}
-
 export function loadStoredAccount(storage = globalThis.localStorage) {
   try {
     const rawText = storage?.getItem(ACCOUNT_STORAGE_KEY);
@@ -87,13 +65,11 @@ export function loadStoredAccount(storage = globalThis.localStorage) {
         ? raw.sessionToken
         : null;
     const restoreCode = formatClientRestoreCode(raw.restoreCode || "");
-    const skills = sanitizeAccountSkills(raw.skills);
     if (!account && !sessionToken) return null;
     return {
       sessionToken,
       restoreCode,
       account,
-      skills,
       savedAt: Number(raw.savedAt) || Date.now(),
     };
   } catch {
@@ -106,7 +82,6 @@ export function saveStoredAccount(patch, storage = globalThis.localStorage) {
     sessionToken: null,
     restoreCode: "",
     account: null,
-    skills: [],
   };
   const nextAccount =
     patch.account !== undefined
@@ -123,16 +98,11 @@ export function saveStoredAccount(patch, storage = globalThis.localStorage) {
     patch.restoreCode !== undefined
       ? formatClientRestoreCode(patch.restoreCode || "")
       : existing.restoreCode;
-  const nextSkills =
-    patch.skills !== undefined
-      ? sanitizeAccountSkills(patch.skills)
-      : existing.skills || [];
 
   const next = {
     sessionToken: nextToken,
     restoreCode: nextCode,
     account: nextAccount,
-    skills: nextSkills,
     savedAt: Date.now(),
   };
   try {
@@ -240,7 +210,6 @@ export async function createCharacterAccount({
         sessionToken: data.sessionToken || null,
         restoreCode: data.restoreCode || "",
         account: sanitized,
-        skills: Array.isArray(data.skills) ? data.skills : [],
       },
       storage,
     );
@@ -250,11 +219,10 @@ export async function createCharacterAccount({
       account: saved.account,
       sessionToken: saved.sessionToken,
       restoreCode: saved.restoreCode,
-      skills: saved.skills,
     };
   } catch {
     saveStoredAccount(
-      { sessionToken: null, restoreCode: "", account: localFallbackAccount, skills: [] },
+      { sessionToken: null, restoreCode: "", account: localFallbackAccount },
       storage,
     );
     return {
@@ -263,7 +231,6 @@ export async function createCharacterAccount({
       account: localFallbackAccount,
       sessionToken: null,
       restoreCode: "",
-      skills: [],
     };
   }
 }
@@ -336,7 +303,6 @@ export async function restoreCharacterAccount({
         sessionToken: data.sessionToken || null,
         restoreCode: formattedCode,
         account: data.account,
-        skills: Array.isArray(data.skills) ? data.skills : [],
       },
       storage,
     );
@@ -346,7 +312,7 @@ export async function restoreCharacterAccount({
       sessionToken: saved.sessionToken,
       restoreCode: saved.restoreCode,
       inventory: data.inventory || [],
-      skills: saved.skills,
+      skills: data.skills || [],
     };
   } catch {
     return {
@@ -388,18 +354,14 @@ export async function fetchCurrentAccount({
       return { ok: false, offline: true };
     }
     const saved = saveStoredAccount(
-      {
-        sessionToken,
-        account: data.account,
-        ...(Array.isArray(data.skills) ? { skills: data.skills } : {}),
-      },
+      { sessionToken, account: data.account },
       storage,
     );
     return {
       ok: true,
       account: saved.account,
       inventory: data.inventory || [],
-      skills: saved.skills,
+      skills: data.skills || [],
     };
   } catch {
     return { ok: false, offline: true };
@@ -487,69 +449,6 @@ export async function rotateCharacterRestoreCode({
     return {
       ok: false,
       message: "Lỗi kết nối khi đổi mã khôi phục.",
-    };
-  }
-}
-
-export async function upgradeCharacterSkill({
-  skillId,
-  sessionToken,
-  fetchImpl = globalThis.fetch,
-  apiBaseUrl = getAccountApiBaseUrl(),
-  storage = globalThis.localStorage,
-} = {}) {
-  if (!sessionToken || typeof fetchImpl !== "function") {
-    return {
-      ok: false,
-      error: "UNAUTHORIZED",
-      message: "Cần đăng nhập tài khoản nhân vật để nâng cấp kỹ năng bằng Xu.",
-    };
-  }
-  try {
-    const res = await fetchImpl(`${apiBaseUrl}/api/account/skills/upgrade`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${sessionToken}`,
-      },
-      body: JSON.stringify({ skillId }),
-    });
-    const { isHtmlFallback, data } = await readJsonSafe(res);
-    if (isHtmlFallback || res.status === 404 || res.status === 405 || res.status >= 500) {
-      return {
-        ok: false,
-        offline: true,
-        error: "OFFLINE",
-        message: "Máy chủ tài khoản tạm thời chưa kết nối được.",
-      };
-    }
-    if (!res.ok || !data?.ok || !data.account) {
-      return {
-        ok: false,
-        error: data?.error || "UPGRADE_FAILED",
-        message: data?.message || "Không thể nâng cấp kỹ năng lúc này.",
-      };
-    }
-    const saved = saveStoredAccount(
-      {
-        account: data.account,
-        skills: Array.isArray(data.skills) ? data.skills : undefined,
-      },
-      storage,
-    );
-    return {
-      ok: true,
-      account: saved.account,
-      skill: data.skill,
-      skills: saved.skills,
-      cost: data.cost,
-    };
-  } catch {
-    return {
-      ok: false,
-      offline: true,
-      error: "OFFLINE",
-      message: "Lỗi kết nối khi nâng cấp kỹ năng.",
     };
   }
 }

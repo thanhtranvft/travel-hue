@@ -1,157 +1,102 @@
 # Kế hoạch Triển khai Từng Giai đoạn (An toàn & Không lỗi hệ thống)
 
-Mỗi giai đoạn dưới đây được thiết kế **độc lập, phạm vi rõ ràng, có thể kiểm thử và deploy ngay sau khi xong từng bước**, bảo đảm giữ ổn định bản game đang chạy và không làm gãy luồng tài khoản, chế độ Dạo phố hay Đuổi Bắt (`tag-chase`).
+Mỗi giai đoạn dưới đây được thiết kế **độc lập, phạm vi nhỏ, có thể kiểm thử và deploy ngay sau khi xong từng bước**, bảo đảm không ảnh hưởng đến bản game đang chạy trên Cloudflare Workers (`https://travel-hue.thanhtran-470.workers.dev`) hay bộ kiểm thử hiện có (`npm test`).
 
 ---
 
 ## Nguyên tắc bảo đảm không lỗi hệ thống qua từng giai đoạn
 
-1. **Tương thích ngược & Migration an toàn**: Dữ liệu tài khoản cũ (`level`, `exp`, `coins`, `skills`) tự động chuyển tiếp mượt sang mô hình mới khi khởi động/đăng nhập; toàn bộ bộ test hiện có phải tiếp tục pass ở mọi giai đoạn.
-2. **Server là nguồn chân lý (Server-Authoritative)**: Mọi chỉ số chiến đấu, lượng máu (HP), công thức sát thương/chí mạng, né tránh (`i-frames`), hồi chiêu kỹ năng, AI quái/Boss và tiền cược PvP (`Xu`) đều do server kiểm soát và xác thực.
+1. **Backward-Compatible 100%**: Các field mới (`sessionToken`, `profile`, `progression`) luôn là tùy chọn; toàn bộ 228 test hiện tại (`online.test.js`, `session-persistence.test.js`, `tag-chase-mode.test.js`, …) phải tiếp tục pass ở mọi giai đoạn.
+2. **Feature Flag kiểm soát từng phần**: Có thể bật/tắt `progressionEnabled` trong `online-config.json` hoặc từng module để rollback trong 1 dòng nếu phát hiện bất thường.
 3. **Cổng kiểm tra bắt buộc sau mỗi giai đoạn**:
-   - Chạy unit & integration tests (`npm test`).
-   - Kiểm tra biên dịch (`npm run build`) và bundle Cloudflare Worker (`esbuild`).
-   - Playtest thực tế trên PC và Mobile trước khi bước sang giai đoạn kế tiếp.
+   - `npm run test:online` (kiểm thử server, worker, tài khoản, đồng bộ).
+   - `npm test` (toàn bộ bộ test).
+   - `npm run build` + kiểm tra bundle Worker bằng `esbuild` (dung lượng gzip luôn dưới ngưỡng Free Plan).
 
 ---
 
-## Các giai đoạn nền tảng đã hoàn thành
-
-- **Giai đoạn 1 *(Đã xong)* — Tài khoản nhẹ, Mã 10 ký tự & Lưu SQLite Durable Object**: `restoreCode`, `AccountStore` (SQLite DO + Memory), API `/guest`, `/restore`, `/me` và cơ chế Dirty-Flush.
-- **Giai đoạn 2 *(Đã xong)* — Giao diện Trang chủ 2 bước**: Luồng Trang 1 (Đăng ký/Khôi phục) → Trang 2 (Sảnh chọn nhân vật & map), lưu phiên tự động đăng nhập.
-- **Giai đoạn 3 *(Đã xong)* — Hệ thống Nhặt Ngọc Di Sản, Lên Level & Mở khóa Nhân vật**: Bảng cấu hình EXP, Ngọc Hoa Sen / Đèn Lồng / Ấn Vàng, thưởng EXP từ Sông Hương / Địa danh / Đuổi Bắt.
-- **Giai đoạn 4 *(Đã xong)* — Hệ thống Kỹ năng Nhân vật nền tảng**: Bộ 4 kỹ năng cho 8 nhân vật, thanh Nộ `0–100`, nâng cấp Rank 1–5 bằng Xu, đồng bộ FX qua phòng Online và cân bằng riêng cho Đuổi Bắt.
-
----
-
-## Giai đoạn 5 — Level riêng từng Nhân vật, Chuyển đổi Dữ liệu & Mở khóa bằng Level hoặc Xu
-
-**Mục tiêu**: Chuyển Level/EXP từ cấp tài khoản sang **cày riêng cho từng nhân vật**, nâng mốc yêu cầu mở khóa nhân vật mới, đồng thời hỗ trợ mở khóa sớm bằng **Xu Di Sản** dùng chung.
+## Giai đoạn 1 — Tài khoản nhẹ, Mã 10 ký tự & Lưu SQLite Durable Object
+**Mục tiêu**: Người chơi có tài khoản lưu tên + `Level 1 / 0 EXP` + mã khôi phục 10 ký tự, đồng bộ bền vững trong SQLite Durable Object và Node local mà chưa đụng tới gameplay trên bản đồ.
 
 - **Công việc**:
-  1. **Lưu Level & EXP theo từng nhân vật (`account_characters`)**:
-     - Mỗi cặp `(account_id, avatar_id)` có `level`, `exp`, `unlocked`, `unlocked_via` riêng.
-     - **Migration dữ liệu cũ**: Khi chuyển đổi, giữ nguyên `level` và `exp` hiện có của tài khoản cho **nhân vật chính đang được chọn** (`selected_avatar`); 7 nhân vật còn lại khởi đầu ở `Lv.1 / 0 EXP`.
-     - **Ví Xu dùng chung**: `coins` (`Xu Di Sản`) giữ nguyên ở cấp tài khoản để tiện tích lũy, nâng cấp kỹ năng, mở khóa nhân vật và cược PvP.
-  2. **Nâng mốc mở khóa & Cơ chế Mở khóa Kép (Level hoặc Xu)**:
-     - Điều chỉnh lộ trình mốc Level mở khóa mới (ví dụ: `boy` / `girl` Lv.1; `dog` Lv.3; `cat` Lv.5; `ao-dai-woman` Lv.7; `cow` Lv.10; `buffalo` Lv.12; `scholar` Lv.15).
-     - Nhân vật tự động mở khóa khi **bất kỳ nhân vật đang sở hữu nào đạt đủ mốc Level**, HOẶC người chơi có thể bấm **Mở khóa sớm bằng Xu** bất kỳ lúc nào (API `POST /api/account/unlock-avatar`).
-  3. **Cập nhật UI & Đồng bộ**:
-     - Trang 2 (Sảnh nhân vật) hiển thị `Lv.X` riêng của từng nhân vật, thanh EXP của nhân vật đang chọn và nút đôi *"Đạt Lv.Y hoặc Mở sớm Z Xu"*.
-     - HUD góc trái cập nhật `Level / EXP` theo nhân vật đang điều khiển; `Room.js` cộng EXP từ Ngọc/Hoạt động vào đúng nhân vật đang chơi.
+  1. Tạo `server/progression/restoreCode.js`: sinh mã 10 ký tự an toàn (`23456789ABCDEFGHJKMNPQRSTUVWXYZ`), chuẩn hóa đầu vào, hash tra cứu (`SHA-256`) và rate limiter chống dò mã.
+  2. Tạo `server/progression/AccountStore.js`: interface lưu trữ + 2 implementation:
+     - `SqliteAccountStore` dùng `ctx.storage.sql` trong Cloudflare Durable Object (`worker/roomController.js`).
+     - `MemoryAccountStore` (tùy chọn lưu JSON file nhẹ) cho Node server & unit tests.
+  3. Bổ sung 3 endpoint HTTP an toàn: `POST /api/account/guest`, `POST /api/account/restore`, `GET /api/account/me` trên cả `worker/roomController.js` và `server/index.js` (kèm CORS đúng chuẩn `isAllowedOrigin`).
+  4. Tạo cơ chế **Dirty-Flush 20s + Lưu tức thì khi ngắt kết nối/cập nhật quan trọng**.
+- **Kiểm chứng Giai đoạn 1**:
+  - Test tạo tài khoản → nhận mã 10 ký tự → restart `HueOnlineRoomController` (hoặc tạo instance mới cùng SQL mock) → nhập mã 10 ký tự khôi phục đúng `account` & `level`.
+  - Test rate limit khi nhập sai mã quá 5 lần.
+  - Xác nhận toàn bộ 228 test cũ vẫn pass.
+
+---
+
+## Giai đoạn 2 — Giao diện Trang chủ 2 bước (Login/Restore → Sảnh Chọn Nhân vật & Map)
+**Mục tiêu**: Tách mượt luồng Trang 1 (chỉ hiện lần đầu hoặc khi đổi tài khoản) và Trang 2 (chọn nhân vật theo Level + xem/chép mã 10 ký tự + chọn map), giữ người chơi cũ vào thẳng Trang 2.
+
+- **Công việc**:
+  1. Tạo module client `src/core/network/accountClient.js`: lưu `sessionToken` trong `localStorage`, gọi `/api/account/me`, `/guest`, `/restore`, tự fallback an toàn nếu chạy tĩnh không có API.
+  2. Cập nhật `src/ui/SessionUI.js` & `src/ui/session.css`:
+     - **Trang 1**: Nhập tên chơi ngay / Tab nhập mã khôi phục 10 ký tự.
+     - **Trang 2**: Hiển thị Badge tài khoản (`Tên · Lv.X · thanh EXP`), nút hiện/sao chép mã 10 ký tự, nút `Đổi tài khoản`, lưới chọn nhân vật (hỗ trợ trạng thái khóa/mở khóa theo `minLevel` — ở Giai đoạn 2 có thể đặt mặc định mở hoặc khóa thử nghiệm theo cấu hình), chọn xe/đi bộ và map.
+  3. Hiển thị thêm **Badge Level nhỏ gọn** trên HUD góc trái trong game (`src/main.js`).
+- **Kiểm chứng Giai đoạn 2**:
+  - Người dùng mới: qua Trang 1 → Trang 2 → vào map mượt (2 cú bấm).
+  - F5 tải lại trang: vào thẳng Trang 2 hoặc khôi phục phiên đang chơi mà không phải gõ lại tên/mã.
+  - Responsive tốt trên cả desktop và màn hình ngang mobile.
+
+---
+
+## Giai đoạn 3 — Hệ thống Nhặt điểm EXP, Lên Level & Mở khóa Nhân vật
+**Mục tiêu**: Thêm điểm EXP trên bản đồ + thưởng EXP từ hoạt động có sẵn để người chơi cày lên Level thật và mở khóa nhân vật dần theo cấp.
+
+- **Công việc**:
+  1. Tạo bảng cấu hình `src/data/progression-config.json`: công thức EXP mỗi Level, danh sách mốc mở khóa nhân vật (`minLevel`), danh hiệu và thông số Ngọc Di Sản.
+  2. Tạo `src/core/world/expOrbs.js` & `src/core/world/ExpOrbController.js`:
+     - Sinh **Ngọc Di Sản** dọc đường đi (tái sử dụng thuật toán an toàn đường đi từ `speedCharms.js`, không đặt giữa lòng đường xe đông hay trong tường nhà).
+     - Hiệu ứng thu nhặt gọn nhẹ (InstancedMesh / pool để không rớt FPS trên mobile).
+  3. Tích hợp xác thực nhặt EXP + cộng EXP từ Sông Hương (`river_reward`), Đuổi Bắt (`tag-chase`) và ghé địa danh lần đầu vào `server/Room.js`.
+  4. Đồng bộ sự kiện `progression` qua WebSocket (`OnlineClient`/`OnlineSession`), phát toast chúc mừng lên Level trên HUD (`LevelUpToast`), và kích hoạt khóa/mở nhân vật thật trên Trang 2.
+- **Kiểm chứng Giai đoạn 3**:
+  - Server từ chối nhặt điểm ở khoảng cách quá xa hoặc nhặt lặp cooldown.
+  - Lên Level kích hoạt lưu SQLite ngay lập tức; đổi sang thiết bị/trình duyệt khác nhập mã 10 ký tự thấy đúng Level và nhân vật vừa mở khóa.
+  - Đảm bảo FPS mobile không giảm (giới hạn số lượng mesh & draw call).
+
+---
+
+## Giai đoạn 4 — Hệ thống Skill Nhân vật (Bị động + 1 Skill Chủ động)
+**Mục tiêu**: Mỗi nhân vật có 1 Skill chủ động riêng (cùng Skill bị động theo Level) giúp việc lựa chọn nhân vật mang ý nghĩa chiến thuật rõ rệt.
+
+- **Công việc**:
+  1. Tạo `src/core/progression/skillsCatalog.js`: định nghĩa thông số Skill bị động theo Level (tầm nhặt, thời lượng bùa, giảm choáng) và Skill chủ động cho từng nhân vật (hiệu ứng, thời lượng, cooldown).
+  2. Server (`server/Room.js`): kiểm tra cooldown Skill chủ động (`use_skill`), áp dụng buff hợp lệ (ví dụ buff tốc độ ngắn, khiên chống choáng, chia sẻ buff quanh 8m) và gửi trạng thái hiệu ứng cho người chơi khác nhìn thấy (`skill_fx`).
+  3. Client (`GamePresenter.js` + HUD + TouchControls):
+     - Gắn phím `Q` (PC) và 1 nút tròn có vòng đếm cooldown cạnh nút `NHẢY` (Mobile).
+     - Skill *Đánh hơi báu vật* của Cún/Mèo vẽ mũi tên định hướng nhẹ tới Ngọc Di Sản gần nhất.
+  4. Tách quy tắc cân bằng: trong phòng `tag-chase`, tắt buff tốc độ/hút từ Level để giữ công bằng giữa người mới và người chơi cũ.
+- **Kiểm chứng Giai đoạn 4**:
+  - Test cooldown trên server (spam bấm phím `Q` liên tục không kích hoạt trước khi hồi xong).
+  - Kiểm tra HUD mobile không bị che khuất nút nhảy/cần lái.
+
+---
+
+## Giai đoạn 5 — Hệ thống Kho hàng, Cửa hàng Di sản & Thanh Dùng nhanh
+**Mục tiêu**: Hoàn thiện Kho hàng gắn với tài khoản (tiêu hao + ngoại trang + đổi Xu Di Sản) và đồng bộ 4 ô dùng nhanh ra bản đồ.
+
+- **Công việc**:
+  1. Tạo `src/core/progression/itemsCatalog.js`: danh sách vật phẩm tiêu hao (*Bùa gió*, *Cà phê muối*, *Khiên Nón Lá*, *Pháo hoa Huế*) và ngoại trang (*Vệt sáng bánh xe*, *Khung tên màu*, *Mẫu xe đặc biệt*).
+  2. Server (`server/Room.js` + `AccountStore`):
+     - API/WS `buy_item` (trừ Xu hợp lệ, chống số âm/race condition), `equip_item` (gắn vào `equipped_json` hoặc 4 ô phím `1–4`), `consume_item` (trừ số lượng khi dùng trong map và đồng bộ vào `account_inventory`).
+  3. Giao diện **Kho hàng / Cửa hàng** dạng modal gọn đẹp mở từ Trang 2 hoặc nút `Balo` ở Sảnh nghỉ (không mở giữa lúc đang chạy xe ngoài đường để tránh che tầm nhìn).
+  4. Hiển thị ngoại trang trang bị (Vệt sáng bánh xe, Huy hiệu Level, Khung tên) cho cả bản thân và người chơi Online xung quanh (`RemotePlayers.js` & `RiderIdentity.js`).
 - **Kiểm chứng Giai đoạn 5**:
-  - Test migration: tài khoản cũ Lv.5 đang chọn `boy` sau migration `boy` vẫn Lv.5, `girl`/`dog` là Lv.1.
-  - Test đổi nhân vật giữ nguyên `Xu` nhưng đổi `Level/EXP` hiển thị đúng.
-  - Test mua mở khóa sớm bằng Xu (trừ Xu chính xác, chặn khi thiếu Xu).
+  - Test không thể mua quá số Xu hiện có hoặc dùng vật phẩm khi `qty === 0`.
+  - Test đồng bộ ngoại trang giữa 2 người chơi cùng phòng trên Cloudflare Workers.
+  - Kiểm tra dung lượng bundle cuối cùng trên Cloudflare Workers vẫn an toàn dưới giới hạn.
 
 ---
 
-## Giai đoạn 6 — Thanh Máu (HP), 6 Chỉ số RPG & Đường Tăng trưởng theo Lớp Nhân vật
+## 6. Thứ tự ưu tiên đề xuất
 
-**Mục tiêu**: Biến mỗi nhân vật thành một thực thể chiến đấu thực thụ với thanh **HP**, **6 chỉ số RPG** và **4 đường tăng trưởng khác biệt theo lớp**.
-
-- **Công việc**:
-  1. **Hệ thống 6 chỉ số cốt lõi**:
-     - `HP` (Máu tối đa & hồi phục dần ngoài giao tranh), `ATK` (Tấn công), `DEF` (Phòng thủ), `AGI` (Nhanh nhẹn — tốc độ ra đòn, tốc độ chạy nhẹ & giảm hồi chiêu né), `CRIT_RATE` (Tỉ lệ chí mạng %), `CRIT_DMG` (Hệ số sát thương chí mạng %).
-  2. **4 Nhóm Tăng trưởng theo Lớp Nhân vật**:
-     - **Nhóm Sức mạnh / Đấu sĩ hạng nặng (`buffalo`, `cow`)**: `HP` và `ATK` cơ bản & tăng mỗi cấp rất cao, nhưng `DEF` và `AGI` tăng thấp (trâu máu, đánh rất đau nhưng xoay trở chậm).
-     - **Nhóm Phòng thủ / Tiên phong (`boy`, `ao-dai-woman`)**: `DEF` và `HP` tăng vững vàng, `ATK` và `AGI` ở mức trung bình ổn định (trụ giao tranh bền bỉ).
-     - **Nhóm Nhanh nhẹn / Chí mạng (`cat`, `dog`)**: `AGI`, `CRIT_RATE`, `CRIT_DMG` và `ATK` cao (ra đòn nhanh, hay nổ chí mạng), nhưng `DEF` và `HP` mỏng (cần lướt né chuẩn).
-     - **Nhóm Chiến thuật / Bùng nổ kỹ năng (`girl`, `scholar`)**: Chỉ số `ATK` & `CRIT_DMG` cân đối, cường hóa sát thương/hiệu ứng kỹ năng và khống chế.
-  3. **Công thức chiến đấu & Hồi sinh PvE**:
-     - Giảm thương theo giáp: `damage = rawDamage * (100 / (100 + DEF))`, nhân thêm `CRIT_DMG` nếu trúng `CRIT_RATE`.
-     - Hiển thị thanh **HP** trên HUD người chơi, thanh HP mini trên đầu nhân vật khi bị thương và bảng **Chi tiết Chỉ số** trong thẻ nhân vật.
-     - Khi HP về `0` ngoài PvP: nhân vật choáng ngất `5 giây` rồi tự hồi sinh an toàn ở điểm gần nhất với `100% HP` (không mất Xu hay EXP).
-- **Kiểm chứng Giai đoạn 6**:
-  - Test cùng ở Lv.10: `buffalo` có HP/ATK vượt trội nhưng DEF/AGI thấp hơn `boy`; `cat` có CRIT_RATE/AGI cao nhất nhưng DEF thấp nhất.
-  - Test công thức sát thương, chí mạng và hồi sinh PvE đồng bộ qua WebSocket.
-
----
-
-## Giai đoạn 7 — Cử động Tấn công, Lướt Né 3D & Điều khiển Chiến đấu (`Click / J`, `Shift`)
-
-**Mục tiêu**: Nâng cấp cử động 3D sống động cho 8 nhân vật khi chiến đấu: **đánh thường 3 nhịp**, **lướt nhảy né đòn (`i-frames`)**, phản hồi trúng đòn và hiệu ứng sát thương.
-
-- **Công việc**:
-  1. **Animation Chiến đấu 3D (`ChibiCharacters` + `TouringBike`)**:
-     - Thêm các stance chiến đấu (`attack1`, `attack2`, `attack3`, `dodge`, `hit`, `ko`): vung tay/gậy (`scholar`), húc sừng (`cow`/`buffalo`), vồ/cào (`cat`/`dog`), tung đòn/quạt tay (`boy`/`girl`/`ao-dai-woman`).
-     - Động tác **Lướt né (`dodge`)**: vọt nhanh theo hướng di chuyển kèm tư thế lướt/nhảy né, vệt bóng mờ & bụi đất.
-     - Phản ứng trúng đòn: chớp sáng, giật lùi nhẹ (`knockback`), hiện số sát thương & chữ **`CHÍ MẠNG!`** bay lên trên màn hình 3D.
-  2. **Hệ thống Điều khiển PC & Mobile**:
-     - **PC**: **Click chuột trái** (trên canvas 3D) hoặc phím **`J`** để đánh thường (nếu đang đi xe đạp sẽ tự xuống xe để vào thế đánh); phím **`Shift`** kích hoạt Lướt né tức thì (`i-frames ~0.35s`, cooldown giảm dần theo `AGI`; giữ tiếp `Shift` sau khi né sẽ nối sang chạy nhanh).
-     - **Mobile**: Bố trí cụm nút bên phải gồm nút **Đánh** cỡ lớn, nút **Né** và nút **Nhảy** gọn dưới ngón cái.
-  3. **Xác thực trên Server (`Room.js`)**:
-     - Kiểm tra cooldown đòn đánh theo `AGI`, vùng quét hình nón trước mặt (`range` + `arc`), và cửa sổ bất tử `i-frames` khi né tránh.
-- **Kiểm chứng Giai đoạn 7**:
-  - Test `Shift` né đúng khung `i-frames` sẽ né được đòn đánh và hiện chữ `NÉ!`.
-  - Test spam click/J không vượt tốc độ đánh tối đa cho phép theo chỉ số `AGI`.
-
----
-
-## Giai đoạn 8 — Quái Thả rông (`Chó`, `Mèo`) & Boss Khổng lồ (`Bò`, `Trâu`) theo từng Map
-
-**Mục tiêu**: Đưa hệ sinh thái chiến đấu PvE vào mọi bản đồ Huế với **đàn chó/mèo thả rông** và **Boss Bò/Trâu khổng lồ** để người chơi săn EXP, Xu và thử thách né đòn.
-
-- **Công việc**:
-  1. **Bộ Sinh & AI Quái trên Server**:
-     - Tái sử dụng hệ thống tọa độ đường đi & công trình để đặt điểm spawn quái ở **công viên, vỉa hè rộng, bãi cỏ bờ sông và sân trong** — tuyệt đối tránh lòng đường xe chạy và tường nhà.
-     - **Quái thường (`Mèo hoang`, `Chó thả rông`)**: Di chuyển tuần tra theo nhóm nhỏ, tự động truy đuổi & tấn công khi bị đánh hoặc lại quá gần; rớt EXP nhân vật, Xu Di Sản và Nộ khi bị hạ, tự hồi sinh sau 20–35s.
-     - **Boss Bản đồ (`Bò Vàng Khổng Lồ`, `Trâu Thủ Lĩnh`)**: Kích thước khổng lồ (`~2.3x–2.6x`), có hào quang riêng, thanh **HP Boss** ghim đầu màn hình khi lại gần, và **đòn đánh có vùng cảnh báo đỏ trên mặt đất (`telegraph` 1.1–1.4s)** (húc lao thẳng, giậm đất AoE) để người chơi dùng `Shift` né tránh.
-  2. **Chia thưởng Công bằng & Đồ họa 3D**:
-     - Xây dựng mesh 3D riêng cho quái/Boss dựa trên nền Chibi (kích thước lớn hơn, sừng/vệt chiến binh, thanh HP nổi, vòng cảnh báo đỏ phát sáng).
-     - Khi Boss bị hạ, mọi người chơi có đóng góp sát thương trong trận đều nhận EXP & Xu thưởng tương xứng.
-- **Kiểm chứng Giai đoạn 8**:
-  - Test quái không bao giờ spawn kẹt trong công trình hay chắn giữa làn ô tô.
-  - Test Boss telegraph đúng thời gian và người né bằng `Shift` không mất máu.
-
----
-
-## Giai đoạn 9 — Bộ 8–10 Kỹ năng mỗi Nhân vật & Chọn 4 Ô Ra Trận (`Q / E / R / F`)
-
-**Mục tiêu**: Mở rộng chiều sâu chiến thuật: mỗi nhân vật sở hữu **8–10 kỹ năng riêng** theo cấp độ nhưng chỉ được chọn **4 kỹ năng** mang vào chiến đấu.
-
-- **Công việc**:
-  1. **Mở rộng `skillsCatalog.js` lên 8–10 Kỹ năng / Nhân vật**:
-     - Chia nhóm rõ ràng: *Kỹ năng Bị động/Nội tại*, *Chiêu Tấn công/Diện rộng*, *Chiêu Cơ động/Phòng ngự*, *Chiêu Khống chế/Hỗ trợ*, và *Tuyệt kỹ Nộ* (tối đa 1 Tuyệt kỹ Nộ trong bộ 4 ô ra trận).
-     - Kỹ năng mở khóa dần theo **Level của từng nhân vật** và nâng cấp Rank 1–5 bằng `Xu`.
-  2. **Bộ Chọn 4 Ô Ra Trận (`Q / E / R / F`)**:
-     - Nâng cấp bảng Kỹ năng thành **Kho Kỹ năng Lớp (8–10 skill) + 4 Ô Ra Trận (`Q`, `E`, `R`, `F`)**, tự gán sẵn 4 chiêu mặc định cho người mới.
-     - Cập nhật cụm điều khiển: PC dùng **`Q / E / R / F`**, Mobile dùng **vòng cung 4 nút skill**.
-     - **Điều chỉnh phím Đuổi Bắt (`tag-chase`)**: Đổi phím dùng *Cà Phê Muối* từ `F` sang **`C`** (cạnh `Z / X`) để phím `F` hoàn toàn dành cho Kỹ năng thứ 4.
-  3. **Hiệu ứng 3D & Sát thương Kỹ năng**:
-     - Bổ sung FX và hitbox máy chủ cho từng chiêu mới (lướt chém, húc văng, khiên phản đòn, buff tốc/chí mạng, gọi mưa hoa/ấn ký...).
-- **Kiểm chứng Giai đoạn 9**:
-  - Test lưu/nạp đúng 4 slot `Q/E/R/F` riêng cho từng nhân vật trong SQLite.
-  - Test không thể dùng kỹ năng chưa mở khóa hoặc chưa gắn vào 4 ô ra trận.
-
----
-
-## Giai đoạn 10 — Đấu PvP 1v1 Gần nhau & Đặt cược Xu Di Sản
-
-**Mục tiêu**: Cho phép 2 người chơi gặp nhau trên bản đồ gửi lời thách đấu **PvP 1v1**, đặt cược **Xu Di Sản** và phân thắng bại công bằng.
-
-- **Công việc**:
-  1. **Luồng Thách đấu & Tạm giữ Cược (Server Escrow)**:
-     - Khi 2 người chơi chế độ Dạo phố đứng gần nhau (cùng không bận hoạt động/du thuyền), hiện nút gợi ý **`Thách đấu PvP`** mở hộp chọn mức cược (`Giao hữu 0 Xu`, `20 Xu`, `50 Xu`, `100 Xu`).
-     - Gửi lời mời tới đối thủ (`Chấp nhận` / `Từ chối`, tự hủy sau 15s).
-     - Ngay khi đối thủ **Chấp nhận**, server kiểm tra số dư cả 2 bên và **tạm giữ (escrow) tiền cược** trước khi đếm ngược `3 → 2 → 1`.
-  2. **Vòng đấu PvP 1v1 Trực tiếp**:
-     - Tạo **vòng ranh giới PvP phát sáng** quanh 2 đấu thủ; cả 2 dùng toàn bộ đòn đánh thường, lướt né `Shift` và 4 kỹ năng `Q/E/R/F` để hạ HP đối thủ về `0`.
-     - Hiển thị HUD đối kháng đôi (HP & Tên hai đấu thủ) trên màn hình.
-  3. **Xử lý Kết thúc & Chống Gian lận**:
-     - Người thắng nhận toàn bộ tổng tiền cược trong escrow + thông báo chiến thắng.
-     - Nếu 1 người rời vòng quá lâu, ngắt kết nối hoặc đầu hàng → xử thua và trao cược cho người còn lại; nếu cả 2 ngã xuống cùng lúc hoặc hết giờ → hoàn trả đủ Xu cho cả 2.
-- **Kiểm chứng Giai đoạn 10**:
-  - Test không thể nhận cược nếu số Xu thực tế ít hơn mức cược.
-  - Test trường hợp ngắt kết nối giữa trận PvP không bị nhân đôi Xu hay kẹt tiền trong escrow.
-
----
-
-## Giai đoạn 11 — Kho hàng, Cửa hàng Di sản & Thanh Dùng nhanh (`1–4`)
-
-**Mục tiêu**: Hoàn thiện Kho hàng tiêu hao, Ngoại trang (vệt sáng bước chạy/xe, khung tên) và Cửa hàng Di sản đồng bộ toàn phòng Online.
-
-- **Công việc**:
-  - Xây dựng danh mục vật phẩm tiêu hao (thuốc hồi HP nhanh, bùa tăng công/giáp tạm thời, bùa tốc độ, pháo hoa) và ngoại trang.
-  - Giao diện Kho hàng / Cửa hàng mở từ Trang 2 hoặc nút `Balo`, gắn tối đa 4 vật phẩm tiêu hao ra phím `1–4`.
-  - Đồng bộ ngoại trang cho người chơi xung quanh (`RemotePlayers`).
+Nếu triển khai ngay, nên đi tuần tự **Giai đoạn 1 → Giai đoạn 2 → Giai đoạn 3** để người chơi sớm có **Mã 10 ký tự + Giao diện 2 bước + Nhặt EXP lên Level** hoàn chỉnh rồi mới mở tiếp **Giai đoạn 4 (Skill)** và **Giai đoạn 5 (Kho hàng)**. Sau mỗi giai đoạn đều chạy đầy đủ test và deploy thử lên Cloudflare để xác nhận ổn định tuyệt đối trước khi sang giai đoạn sau.

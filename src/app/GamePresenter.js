@@ -16,7 +16,6 @@ import { renderQuality } from "../core/rendering/renderQuality.js";
 import { VendorCalls } from "../core/world/VendorCalls.js";
 import { CharmController } from "../core/world/CharmController.js";
 import { ExpOrbController } from "../core/world/ExpOrbController.js";
-import { SkillController } from "../core/world/SkillController.js";
 import { SpeedAuraEffect } from "../core/world/CharmSceneFX.js";
 import { ChurchBellController } from "../core/audio/ChurchBellController.js";
 import { sourcePan } from "../core/audio/spatial.js";
@@ -176,8 +175,6 @@ export class GamePresenter {
     this.gameMode = new GameModeController(this);
     this.charms = new CharmController(this);
     this.expOrbs = new ExpOrbController(this);
-    this.skills = new SkillController(this);
-    this.skillFx = this.skills.fx;
     this.visitedLandmarks = new Set();
     this.pendingLandmarks = new Set();
     this._lastYouthRewardAt = 0;
@@ -224,12 +221,7 @@ export class GamePresenter {
     addEventListener("keydown", (e) => {
       if (
         this.sessionActive === false ||
-        e.ctrlKey ||
-        e.metaKey ||
-        e.altKey ||
-        document.querySelector(
-          "#capture-modal:not([hidden]), #skill-panel-modal:not([hidden]), #game-settings-modal:not([hidden]), #session-overlay:not([hidden])",
-        ) ||
+        document.querySelector("#capture-modal:not([hidden])") ||
         e.target.closest?.('input,select,textarea,[contenteditable="true"]')
       )
         return;
@@ -246,18 +238,9 @@ export class GamePresenter {
           }
         }
       }
-      if (e.code === "Backspace") {
-        e.preventDefault();
-        this.reset();
-      }
-      if (e.code === "KeyQ" || key === "q") {
-        if (this.useSkill("active1")) e.preventDefault();
-      }
-      if (e.code === "KeyE" || key === "e") {
-        if (this.useSkill("active2")) e.preventDefault();
-      }
-      if (e.code === "KeyR" || key === "r") {
-        if (this.useSkill("rage")) e.preventDefault();
+      if (key === "r") this.reset();
+      if (key === "e" || e.code === "KeyE") {
+        if (this.snackStalls?.handleKeyAction?.()) e.preventDefault();
       }
       if (key === "g" || e.code === "KeyG") {
         if (
@@ -432,7 +415,6 @@ export class GamePresenter {
     this.cafeLounge?.reset?.();
     this.snackStalls?.reset?.();
     this.youthRides?.reset?.();
-    this.skills?.resetSessionBuffs?.({ keepRage: true });
     this.view?.resetLandmarkNotice?.();
     const { x, z, heading } = district.spawn;
     this.bike.reset(x, z, heading);
@@ -490,12 +472,6 @@ export class GamePresenter {
     if (used) this.updateHud();
     return Boolean(used);
   }
-  useSkill(slot) {
-    if (this.sessionActive === false || this.isLoadingRegion) return false;
-    const used = Boolean(this.skills?.useSkill?.(slot));
-    this.updateHud();
-    return used;
-  }
   setPose(x, z, heading = 0, y = null) {
     if (!Number.isFinite(x) || !Number.isFinite(z)) return false;
     const refY = Number.isFinite(y) ? y : this.bike.position.y;
@@ -533,7 +509,6 @@ export class GamePresenter {
   }
   setAvatar(avatarId) {
     const chosen = this.bike.setAvatar(avatarId);
-    this.skills?.resetSessionBuffs?.({ keepRage: true });
     this.syncMode();
     return chosen;
   }
@@ -567,10 +542,7 @@ export class GamePresenter {
   jump() {
     if(this.bike.transportMode !== "foot" || this.sessionActive === false || this.isLoadingRegion || this.stun > 0 || this.riverActivities?.isActive?.() || this.cafeLounge?.isActive?.() || this.snackStalls?.isActive?.() || this.youthRides?.isActive?.() || (this.online && !this.online.canMove))return false;
     this.auto=false;
-    const cdSec = 1.05 * (this.skills?.getJumpCooldownMultiplier?.() || 1);
-    const jumped = Boolean(this.bike.jump(cdSec));
-    if (jumped) this.skills?.onPlayerJump?.();
-    return jumped;
+    return Boolean(this.bike.jump());
   }
   step(dt) {
     if (this.sessionActive === false) return;
@@ -638,9 +610,7 @@ export class GamePresenter {
       brake = true;
     }
     const speedMultiplier =
-      (this.charms?.speedMultiplier || 1) *
-      (this.gameMode?.speedMultiplier || 1) *
-      (this.skills?.speedMultiplier || 1);
+      (this.charms?.speedMultiplier || 1) * (this.gameMode?.speedMultiplier || 1);
     if (
       this.youthRides?.stepPhysics?.(dt) ||
       this.cafeLounge?.stepPhysics?.(dt) ||
@@ -671,11 +641,7 @@ export class GamePresenter {
       this.bike.position.x = curX;
       this.bike.position.z = curZ;
     }
-    this.bike.update(dt, throttle, steer, brake, {
-      sprint,
-      speedMultiplier,
-      turnGripBonus: Boolean(this.skills?.turnGripBonus),
-    });
+    this.bike.update(dt, throttle, steer, brake, { sprint, speedMultiplier });
     const nextX = this.bike.position.x,
       nextZ = this.bike.position.z;
     if (
@@ -743,16 +709,7 @@ export class GamePresenter {
     if (this.collisionCooldown === 0) {
       const actor = this.traffic.contact({ x: curX, z: curZ }, this.bike);
       if (actor && Math.abs(this.bike.motion.speed) + actor.speed > 0.5) {
-        const actorType = actor?.type || "pedestrian";
-        if (actorType === "pedestrian" && this.skills?.isPedestrianBumpImmune?.()) {
-          actor.pause = 1.1;
-          this.collisionCooldown = 1.2;
-        } else if (this.skills?.isTrafficStunImmune?.()) {
-          actor.pause = 1.4;
-          this.collisionCooldown = 1.5;
-        } else if (this.skills?.tryConsumeShield?.(actor)) {
-          // Shield absorbed the hit
-        } else if (!this.gameMode?.handleTrafficContact?.(actor, curX, curZ)) {
+        if (!this.gameMode?.handleTrafficContact?.(actor, curX, curZ)) {
           this.crash(actor, curX, curZ);
         }
       }
@@ -769,7 +726,7 @@ export class GamePresenter {
     this.completed = false;
     this.syncMode();
     this.collisionCooldown = 3;
-    this.stun = Math.max(0.2, 1 * (this.skills?.getStunDurationMultiplier?.() || 1));
+    this.stun = 1;
     this.noticeTime = 4;
     this.crashCount++;
     if (actor) actor.pause = 1.4;
@@ -843,7 +800,6 @@ export class GamePresenter {
     this.online?.update(dt);
     this.charms?.update(dt, this.elapsed);
     this.expOrbs?.update(dt, this.elapsed);
-    this.skills?.update?.(dt, this.elapsed);
     this.gameMode?.update(dt, this.elapsed);
     this.riverActivities?.update?.(dt, this.elapsed);
     this.cafeLounge?.update?.(dt, this.elapsed);
@@ -858,7 +814,7 @@ export class GamePresenter {
     updateMobileStaticScene(this.world, this.bike.position);
     this.world.mobileCrowd?.update(this.bike.position);
     if (this.impact.visible) {
-      const age = 1 - Math.min(1, this.stun);
+      const age = 1 - this.stun;
       this.impact.scale.setScalar(1 + age * 1.4);
       this.impact.children.forEach(
         (mesh) => (mesh.material.opacity = Math.max(0, 1 - age)),
@@ -1095,10 +1051,7 @@ export class GamePresenter {
     )
       this.look.copy(this.cameraTarget);
     else this.look.lerp(this.cameraTarget, 1 - Math.exp(-12 * dt));
-    const boostMult = Math.max(
-      this.charms?.speedMultiplier || 1,
-      this.skills?.speedMultiplier || 1,
-    );
+    const boostMult = this.charms?.speedMultiplier || 1;
     const speedNorm = Math.min(1, Math.abs(this.bike.motion.speed) / 7);
     const targetFov = 57 + (boostMult > 1 ? (boostMult - 1) * 14 * speedNorm : 0);
     if (Math.abs(this.camera.fov - targetFov) > 0.03) {
@@ -1207,18 +1160,13 @@ export class GamePresenter {
       return;
     }
     this.visitedLandmarks.add(lm.id);
-    const mult = this.skills?.getRewardBonusMultipliers?.("landmark") || {
-      expMult: 1,
-      coinMult: 1,
-    };
     this.handleLocalProgressionGain({
-      exp: Math.round(40 * mult.expMult),
-      coins: Math.round(10 * mult.coinMult),
+      exp: 40,
+      coins: 10,
       source: "landmark",
       label: lm.title || lm.id,
       landmarkId: lm.id,
     });
-    this.skills?.onInteractionReward?.("landmark");
   }
   onYouthRideReward(rideId) {
     if (this.sessionActive === false) return;
@@ -1229,16 +1177,11 @@ export class GamePresenter {
       this.online.sendYouthReward(rideId);
       return;
     }
-    const mult = this.skills?.getRewardBonusMultipliers?.("youth_ride") || {
-      expMult: 1,
-      coinMult: 1,
-    };
     this.handleLocalProgressionGain({
-      exp: Math.round(15 * mult.expMult),
-      coins: Math.round(5 * mult.coinMult),
+      exp: 15,
+      coins: 5,
       source: "youth_ride",
       label: "Trung tâm Thanh Thiếu Nhi",
     });
-    this.skills?.onInteractionReward?.("youth_ride");
   }
 }
