@@ -1,5 +1,4 @@
 import { PROGRESSION_CONFIG } from "../src/core/progression/progressionCatalog.js";
-import { RAGE_CONFIG } from "../src/core/progression/skillsCatalog.js";
 
 const BIA_DECK_CENTER = { x: 480.44, z: -498.06 };
 
@@ -64,11 +63,6 @@ export function handleRiverRewardAction(p, message, room, now = Date.now()) {
     fishCount: p.fishCount || 0,
   });
 
-  const bonus = room.getSkillRewardMultipliers?.(p, "river", now) || {
-    expMult: 1,
-    coinMult: 1,
-  };
-
   if (kind === "fish_catch") {
     const fishCfg = PROGRESSION_CONFIG.rewards?.riverFish || {};
     const expGain = Math.min(
@@ -80,20 +74,19 @@ export function handleRiverRewardAction(p, message, room, now = Date.now()) {
       Math.max(fishCfg.baseCoins || 5, Math.round(points * 0.15)),
     );
     room.grantProgression?.(p, {
-      exp: Math.round(expGain * bonus.expMult),
-      coins: Math.round(coinsGain * bonus.coinMult),
+      exp: expGain,
+      coins: coinsGain,
       source: "river_fish",
       label,
     });
   } else {
     const cruiseCfg = PROGRESSION_CONFIG.rewards?.riverCruise || {};
     room.grantProgression?.(p, {
-      exp: Math.round((cruiseCfg.exp || 15) * bonus.expMult),
-      coins: Math.round((cruiseCfg.coins || 5) * bonus.coinMult),
+      exp: cruiseCfg.exp || 15,
+      coins: cruiseCfg.coins || 5,
       source: "river_cruise",
       label,
     });
   }
-  room.addRage?.(p, RAGE_CONFIG.interactionGain, "river", { now, forceSync: true });
   return true;
 }

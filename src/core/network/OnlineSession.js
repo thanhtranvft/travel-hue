@@ -134,28 +134,6 @@ export class OnlineSession {
     this.client.addEventListener("boost_ack", ({ detail }) => {
       game.charms?.applyServerBoostAck?.(detail);
     });
-    this.client.addEventListener("skill_ack", ({ detail }) => {
-      if (detail?.relocate) {
-        this.applyPose(
-          {
-            region: game.world.region.id,
-            y: game.bike.position.y,
-            heading: game.bike.motion.heading,
-            ...detail.relocate,
-          },
-          false,
-        );
-      }
-      game.skills?.applyServerSkillAck?.(detail);
-    });
-    this.client.addEventListener("rage_sync", ({ detail }) => {
-      game.skills?.applyServerRageSync?.(detail);
-    });
-    this.client.addEventListener("skill_fx", ({ detail }) => {
-      if (detail?.casterId && detail.casterId !== this.client.id) {
-        game.skillFx?.spawnSkillBurst?.(detail);
-      }
-    });
     this.client.addEventListener("mode_event", ({ detail }) => {
       if (detail?.relocate) {
         this.applyPose(
@@ -302,9 +280,6 @@ export class OnlineSession {
   }
   sendUseCharm(tier) {
     this.client.send({ type: "use_charm", tier });
-  }
-  sendUseSkill(slot, payload = {}) {
-    this.client.send({ type: "use_skill", slot, ...payload });
   }
   sendModeAction(action, payload = {}) {
     this.client.send({ type: "mode_action", action, ...payload });

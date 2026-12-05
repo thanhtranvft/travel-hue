@@ -46,23 +46,22 @@ export class BicycleMotion {
     this.jumpCooldown = 0;
     this.jumpBoostRemaining = 0;
   }
-  jump(cooldownSec = 1.05) {
+  jump() {
     if(this.mode !== "foot" || !["idle","walk","run"].includes(this.stance) || this.jumpHeight > .01 || this.jumpCooldown > 0)return false;
     this.jumpVelocity = 7.4;
     this.jumpHeight = .001;
-    this.jumpCooldown = Math.max(0.35, Number.isFinite(cooldownSec) ? cooldownSec : 1.05);
+    this.jumpCooldown = 1.05;
     this.jumpBoostRemaining = 1;
     this.runCharge = 1;
     if(this.speed > .1)this.speed = Math.max(this.speed,Math.min(FOOT_MAX_SPEED,this.speed+1.6));
     return true;
   }
-  step(dt, throttle, steer, brake = false, sprint = false, speedMultiplier = 1, options = null) {
+  step(dt, throttle, steer, brake = false, sprint = false, speedMultiplier = 1) {
     const mult = Number.isFinite(speedMultiplier) && speedMultiplier > 0 ? speedMultiplier : 1;
     if (this.mode === "foot") {
-      return this.stepFoot(dt, throttle, steer, brake, sprint, mult, options);
+      return this.stepFoot(dt, throttle, steer, brake, sprint, mult);
     }
-    const gripScale = options?.turnGripBonus ? 1.18 : 1;
-    const targetSteering = (steer * 0.55 * gripScale) / (1 + Math.abs(this.speed) * 0.07);
+    const targetSteering = (steer * 0.55) / (1 + Math.abs(this.speed) * 0.07);
     // Do not retain left lock for several frames after a new right command.
     if (steer * this.steering < 0) this.steering = 0;
     this.steering = damp(this.steering, targetSteering, steer ? 24 : 18, dt);
@@ -112,7 +111,6 @@ export class BicycleMotion {
     brake = false,
     sprint = false,
     speedMultiplier = 1,
-    options = null,
   ) {
     this.jumpCooldown = Math.max(0,this.jumpCooldown-dt);
     this.jumpBoostRemaining = Math.max(0,this.jumpBoostRemaining-dt);
@@ -151,8 +149,7 @@ export class BicycleMotion {
 
     // On foot: responsive turning even while standing still (turn in place).
     this.steering = damp(this.steering, steer * 0.55, steer ? 18 : 16, dt);
-    const gripScale = options?.turnGripBonus ? 1.26 : 1;
-    const turnSpeed = (2.55 - Math.min(0.85, Math.abs(this.speed) * 0.14)) * gripScale;
+    const turnSpeed = 2.55 - Math.min(0.85, Math.abs(this.speed) * 0.14);
     const reverseSign = this.speed < -0.25 ? -1 : 1;
     this.heading = wrapAngle(
       this.heading + steer * turnSpeed * reverseSign * dt,

@@ -1,32 +1,45 @@
-# Thiết kế Dữ liệu, Lưu trữ Nhân vật, Chiến đấu & Escrow PvP
+# Thiết kế Dữ liệu, Mã Khôi phục 10 ký tự & Đồng bộ SQLite
 
-Tài liệu này quy định kiến trúc dữ liệu bền vững trong **SQLite Durable Object (`HueOnlineRoom`) / `AccountStore`** và giao thức đồng bộ thời gian thực cho hệ thống Action RPG:
-- **Level & EXP tách riêng theo từng nhân vật**, không làm mất dữ liệu tài khoản cũ khi nâng cấp schema.
-- **Server-authoritative** cho chỉ số, sát thương, trạng thái quái/Boss và tiền cược PvP.
-- **Chi phí ghi đĩa tối ưu** nhờ bộ nhớ đệm trên RAM `Room` + cơ chế Dirty-Flush / Immediate Flush.
+Tài liệu này quy định cấu trúc dữ liệu, bảo mật mã khôi phục và cơ chế đồng bộ xuống SQLite trong **Cloudflare Durable Object (`HueOnlineRoom`)** nhằm bảo đảm:
+- **Độ trễ 0ms khi đang chơi** (xử lý trên RAM của `Room`).
+- **Không mất EXP khi người chơi tắt tab đột ngột**.
+- **Chi phí ghi đĩa thấp**, an toàn trước gian lận client.
 
 ---
 
-## 1. Bảo mật Tài khoản & Mã Khôi phục 10 ký tự
+## 1. Cấu trúc Mã khôi phục 10 ký tự & Bảo mật
 
-- **Mã khôi phục 10 ký tự**: Bảng chữ cái 32 ký tự an toàn (`23456789ABCDEFGHJKMNPQRSTUVWXYZ`), chỉ lưu hash tra cứu `restore_lookup = SHA-256(normalizedCode + pepper)` và giới hạn tần suất thử sai (rate limit).
-- **Session Token**: Lưu `session_token_hash` để tự động khôi phục phiên an toàn qua `Authorization: Bearer <token>`.
-- **Một phiên kết nối duy nhất**: Khi đăng nhập hoặc khôi phục mã ở thiết bị/tab khác, phiên cũ bị đăng xuất và đẩy dữ liệu cuối cùng xuống SQLite ngay lập tức.
+### 1.1. Quy ước sinh mã
+- **Bảng ký tự an toàn (32 ký tự — Crockford-like)**:
+  `23456789ABCDEFGHJKMNPQRSTUVWXYZ` *(loại bỏ `0, O, 1, I, L` để tránh nhìn nhầm khi gõ tay)*.
+- **Độ dài**: 10 ký tự ngẫu nhiên từ `crypto.getRandomValues()` (hơn $32^{10} \approx 1.12 \times 10^{15}$ tổ hợp).
+- **Hiển thị cho người dùng**: `XXXXX-XXXXX` (ví dụ `H7K9M-2P4XQ`). Khi kiểm tra đầu vào: `trim()`, chuyển chữ hoa, bỏ dấu `-` và khoảng trắng.
+
+### 1.2. Cách lưu trữ & Xác thực
+- Server **không lưu bản rõ (plaintext)** của mã khôi phục trong DB; chỉ lưu **`restore_hash = SHA-256(normalizedCode + SERVER_PEPPER_OR_SALT)`** (nếu không đặt env secret thì dùng salt ngẫu nhiên/per-record hoặc deterministic hash theo deployment key để lookup nhanh).
+  - *Lưu ý kỹ thuật*: Để vừa lookup trực tiếp bằng `INDEX` vừa không lộ mã rõ nếu DB bị đọc:
+    - Lưu `restore_lookup = SHA-256(normalizedCode)` (có `UNIQUE INDEX`) để tìm bản ghi, hoặc kèm kiểm tra an toàn. Không bao giờ trả `restore_hash` về client.
+- **Session Token riêng cho trình duyệt (`session_token`)**:
+  - Sau khi tạo tài khoản hoặc nhập mã 10 ký tự thành công, server cấp `session_token` (UUID/random 32 bytes) lưu vào `localStorage` để các lần mở trang sau tự đăng nhập lại không cần gõ mã 10 ký tự.
+  - Khi người chơi bấm **"Đổi mã / Tạo mã mới"**, mã cũ bị vô hiệu hóa ngay lập tức.
+- **Chống dò mã (Rate Limiting)**:
+  - API khôi phục (`POST /api/account/restore` hoặc message WS): giới hạn tối đa **5 lần thử sai / phút / IP (hoặc mỗi kết nối)**, trả lỗi nhẹ nhàng `"Bạn nhập sai quá nhiều lần, vui lòng thử lại sau ít phút."`.
 
 ---
 
 ## 2. Schema SQLite (Durable Object `ctx.storage.sql`)
 
+Chạy trong Durable Object `HueOnlineRoom` (đã cấu hình `new_sqlite_classes` trong `wrangler.jsonc`):
+
 ```sql
--- Tài khoản gốc: giữ ví Xu dùng chung, tên, mã khôi phục và nhân vật đang chọn
 CREATE TABLE IF NOT EXISTS accounts (
   id TEXT PRIMARY KEY,
   restore_lookup TEXT NOT NULL UNIQUE,
   session_token_hash TEXT NOT NULL,
   name TEXT NOT NULL,
-  exp INTEGER NOT NULL DEFAULT 0,       -- Legacy fallback cho migration
-  level INTEGER NOT NULL DEFAULT 1,     -- Legacy fallback cho migration
-  coins INTEGER NOT NULL DEFAULT 0,     -- Ví Xu Di Sản dùng chung toàn tài khoản
+  exp INTEGER NOT NULL DEFAULT 0,
+  level INTEGER NOT NULL DEFAULT 1,
+  coins INTEGER NOT NULL DEFAULT 0,
   selected_avatar TEXT NOT NULL DEFAULT 'boy',
   equipped_json TEXT NOT NULL DEFAULT '{}',
   visited_landmarks_json TEXT NOT NULL DEFAULT '[]',
@@ -34,30 +47,6 @@ CREATE TABLE IF NOT EXISTS accounts (
   updated_at INTEGER NOT NULL
 );
 
--- Giai đoạn 5: Tiến trình Level & mở khóa riêng cho từng nhân vật
-CREATE TABLE IF NOT EXISTS account_characters (
-  account_id TEXT NOT NULL,
-  avatar_id TEXT NOT NULL,
-  level INTEGER NOT NULL DEFAULT 1,
-  exp INTEGER NOT NULL DEFAULT 0,
-  unlocked INTEGER NOT NULL DEFAULT 0,
-  unlocked_via TEXT NOT NULL DEFAULT 'level', -- 'level' | 'coins' | 'migration'
-  updated_at INTEGER NOT NULL,
-  PRIMARY KEY (account_id, avatar_id)
-);
-
--- Giai đoạn 9: Kỹ năng theo từng nhân vật (8–10 skill/nhân vật, slot 1..4 cho Q/E/R/F)
-CREATE TABLE IF NOT EXISTS account_skills (
-  account_id TEXT NOT NULL,
-  avatar_id TEXT NOT NULL DEFAULT 'boy',
-  skill_id TEXT NOT NULL,
-  skill_level INTEGER NOT NULL DEFAULT 1,
-  slot INTEGER NOT NULL DEFAULT 0,       -- 0 = chưa mang, 1=Q, 2=E, 3=R, 4=F
-  updated_at INTEGER NOT NULL,
-  PRIMARY KEY (account_id, avatar_id, skill_id)
-);
-
--- Kho vật phẩm & ngoại trang dùng chung tài khoản
 CREATE TABLE IF NOT EXISTS account_inventory (
   account_id TEXT NOT NULL,
   item_id TEXT NOT NULL,
@@ -66,49 +55,56 @@ CREATE TABLE IF NOT EXISTS account_inventory (
   updated_at INTEGER NOT NULL,
   PRIMARY KEY (account_id, item_id)
 );
+
+CREATE TABLE IF NOT EXISTS account_skills (
+  account_id TEXT NOT NULL,
+  skill_id TEXT NOT NULL,
+  skill_level INTEGER NOT NULL DEFAULT 1,
+  slot INTEGER NOT NULL DEFAULT 0,
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY (account_id, skill_id)
+);
 ```
 
-### Chiến lược Migration Dữ liệu Cũ (Zero Data Loss)
-1. Khi đọc hồ sơ tài khoản lần đầu dưới schema mới (chưa có dòng trong `account_characters`):
-   - Lấy `accounts.selected_avatar` (ví dụ `boy` hoặc `cat`), tạo dòng `account_characters` cho nhân vật đó với **`level = accounts.level`, `exp = accounts.exp`, `unlocked = 1`, `unlocked_via = 'migration'`**.
-   - Khởi tạo các nhân vật còn lại ở **`level = 1`, `exp = 0`**; nhân vật `boy`, `girl` hoặc những nhân vật đã mở theo mốc Level của nhân vật chính cũ (hoặc được mở trước đó) giữ trạng thái mở hợp lệ.
-2. Khi nâng cấp bảng `account_skills` từ khóa `(account_id, skill_id)` sang `(account_id, avatar_id, skill_id)`: suy ra `avatar_id` từ tiền tố `skill_id` (`boy:...` → `boy`) và giữ nguyên cấp độ skill đã nâng bằng Xu trước đó.
+### Lớp trừu tượng `AccountStore` (Chạy chung cho cả Node local và Cloudflare Worker)
+Tách toàn bộ truy vấn qua interface `AccountStore`:
+- **`SqliteAccountStore` (Cloudflare Durable Object)**: dùng `this.ctx.storage.sql.exec(...)`.
+- **`MemoryAccountStore` / `FileJsonAccountStore` (Node local & Unit Test)**: giữ cùng API (`createAccount`, `restoreByCode`, `resumeByToken`, `flushProfiles`) để test tự động chạy bằng `node --test` 100% không phụ thuộc mạng hay Cloudflare CLI.
 
 ---
 
-## 3. Dữ liệu Chiến đấu & Thực thể Thời gian thực (RAM trong `Room`)
+## 3. Cơ chế Đồng bộ "Dirty-Flush + Lưu tức thì"
 
-Các trạng thái thay đổi liên tục từng khung hình **không ghi liên tục xuống SQLite** mà sống trên RAM của `Room`:
+Thay vì ghi SQLite mỗi khung hình (tốn I/O) hoặc chỉ lưu mỗi 60s (dễ mất dữ liệu khi tắt tab):
 
-- **Chỉ số Chiến đấu Tính toán (Derived Stats)**:
-  - Tính trực tiếp trên Server & Client từ công thức đồng nhất `(avatarId, charLevel, passiveSkills, activeBuffs)`:
-    `{ maxHp, hp, atk, def, agi, critRate, critDmg, rage }`
-  - Các trạng thái thời gian ngắn: `iFramesUntil`, `attackCooldownUntil`, `lastCombatAt`, `respawnAt`.
-- **Trạng thái Quái & Boss theo Khu vực (`regionMobs`)**:
-  - `{ mobId, kind ('stray_cat' | 'stray_dog' | 'boss_cow' | 'boss_buffalo'), region, level, hp, maxHp, x, z, heading, aiState ('patrol' | 'aggro' | 'windup' | 'recover' | 'dead'), targetPlayerId, telegraph: { shape, x, z, radius, endsAt }, contributors: Map<playerId, damage> }`.
-- **Phiên Đấu PvP 1v1 (`activeDuels`)**:
-  - `{ duelId, challengerId, opponentId, wagerCoins, escrowLocked, status ('pending' | 'countdown' | 'active' | 'resolved'), centerX, centerZ, radius, expiresAt }`.
-  - **Bảo toàn Tiền cược (Atomic Escrow)**: Khi `pvp_accept` được xác nhận, server trừ `wagerCoins` khỏi cả 2 player trong `Room` và **Flush ngay xuống SQLite** trạng thái đã trừ/escrow; khi trận kết thúc, `singleResolutionGuard` cộng `2 * wagerCoins` cho người thắng (hoặc hoàn trả mỗi bên `wagerCoins` nếu hòa) và Flush ngay lập tức. Nếu server/room đóng bất thường trước khi trận kết thúc, tiền đang escrow không bao giờ bị nhân đôi.
+### 3.1. Vòng đời dữ liệu trong RAM
+- Khi người chơi vào phòng (`join` kèm `sessionToken`), Server nạp `account` + `inventory` + `skills` vào bộ nhớ của `player` trong `Room`.
+- Mọi thao tác cộng EXP, nhặt điểm, dùng vật phẩm cập nhật ngay trên RAM và đánh dấu `player.profileDirty = true`.
+
+### 3.2. Khi nào ghi xuống SQLite?
+1. **Ghi tức thì (Immediate Flush)** khi xảy ra các sự kiện quan trọng:
+   - Tạo tài khoản mới hoặc khôi phục mã 10 ký tự.
+   - **Lên Level (Level-up)** hoặc mở khóa nhân vật / danh hiệu mới.
+   - **Mua / Mở khóa đồ vĩnh viễn** trong Kho hàng hoặc nâng cấp Skill.
+   - **Rời phòng / Ngắt kết nối** (`ws.close` / `room.disconnect`) — bảo đảm 0% mất điểm vừa nhặt trước khi tắt trình duyệt.
+2. **Ghi gom định kỳ mỗi 15–20 giây (Dirty Flush)**:
+   - Một bộ đếm chạy mỗi 15–20s kiểm tra danh sách `player.profileDirty === true`.
+   - Gom tất cả người chơi có `profileDirty = true` vào **1 transaction duy nhất** ghi xuống SQLite rồi đặt lại `profileDirty = false`.
+   - Nếu phòng không có ai nhặt điểm (`profileDirty === false`), chu kỳ này **không ghi câu lệnh SQL nào** (0 chi phí ghi).
 
 ---
 
-## 4. API & Giao thức WebSocket Mở rộng
+## 4. API & Giao thức WebSocket mở rộng (Tương thích ngược)
 
-### HTTP API (`AccountStore` / Worker & Node)
-- `GET /api/account/me` *(Bearer)* → trả thêm `characters` (`{ avatarId, level, exp, nextLevelExp, unlocked, stats }`) và `skills` theo từng nhân vật.
-- `POST /api/account/unlock-avatar` *(Bearer)* → `{ avatarId }` → kiểm tra đủ `coins`, trừ Xu và mở khóa vĩnh viễn trong `account_characters` (Flush ngay).
-- `POST /api/account/loadout` *(Bearer)* → `{ avatarId, slots: [skillId1, skillId2, skillId3, skillId4] }` → xác thực skill đã mở & tối đa 1 skill Nộ, lưu vào `account_skills`.
+### HTTP API trên Worker & Server Node
+- `POST /api/account/guest` — `{ name }` → `{ account, sessionToken, restoreCode }` *(chỉ trả `restoreCode` 1 lần lúc tạo hoặc khi bấm nút xem/đổi mã theo phiên hợp lệ)*.
+- `POST /api/account/restore` — `{ restoreCode }` → `{ account, sessionToken }` *(có rate limit)*.
+- `GET /api/account/me` *(Bearer `sessionToken`)* → trả `{ account, inventory, skills }` để Trang 2 hiển thị Level & danh sách nhân vật đã mở khóa.
+- `POST /api/account/equip` *(Bearer `sessionToken`)* → đổi `selectedAvatar`, `equippedGear`, gắn ô dùng nhanh `1–4`.
 
-### WebSocket Messages (Bổ sung theo từng giai đoạn)
-- **Client → Server**:
-  - `combat_attack`: `{ seq, yaw, targetHintId }` *(Click / `J`)*
-  - `combat_dodge`: `{ dx, dz }` *(`Shift`)*
-  - `use_skill`: `{ slotIndex (1..4) }` *(`Q / E / R / F`)*
-  - `pvp_challenge`: `{ targetId, wagerCoins }`
-  - `pvp_respond`: `{ duelId, accept: boolean }`
-  - `pvp_forfeit`: `{ duelId }`
-- **Server → Client**:
-  - `stats_sync`: `{ avatarId, level, exp, hp, maxHp, atk, def, agi, critRate, critDmg, rage }`
-  - `combat_hit`: `{ attackerId, targetId, targetKind ('player'|'mob'), damage, isCrit, dodged, hpAfter, maxHp }`
-  - `mob_snapshot` / `mob_event`: vị trí, trạng thái AI, vòng cảnh báo `telegraph` của Boss và thông báo hạ gục/rớt thưởng.
-  - `pvp_invite` / `pvp_state` / `pvp_result`: lời mời cược, vòng đấu, đếm ngược, kết quả thắng/thua và biến động `Xu`.
+### WebSocket Messages (bổ sung, không phá các message cũ)
+- Client `join`: thêm trường tùy chọn `sessionToken`. Nếu không có (ví dụ client cũ trong unit test), phòng vẫn chạy bình thường ở chế độ guest tạm thời → **không làm hỏng bất kỳ test cũ nào**.
+- Server → Client:
+  - `welcome`: kèm `{ profile: { level, exp, nextLevelExp, coins, unlockedAvatars, skills, inventory } }`.
+  - `progression`: gửi mỗi khi nhận EXP, Xu, lên Level (`levelUp: true`, `newlyUnlocked: [...]`).
+  - `inventory`: đồng bộ số lượng vật phẩm trong kho khi nhặt/dùng/mua.

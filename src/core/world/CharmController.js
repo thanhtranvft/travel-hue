@@ -119,13 +119,11 @@ export class CharmController {
     const pos = this.game.bike?.position;
     if (!pos) return;
     const now = Date.now();
-    const pickupRadius =
-      CHARM_PICKUP_RADIUS + (this.game.skills?.getPickupRadiusBonus?.() || 0);
     for (let i = this.charms.length - 1; i >= 0; i--) {
       const charm = this.charms[i];
       if (this.pendingPickups.has(charm.id)) continue;
       const d = Math.hypot(charm.x - pos.x, charm.z - pos.z);
-      if (d > pickupRadius) continue;
+      if (d > CHARM_PICKUP_RADIUS) continue;
 
       if (this.game.online) {
         this.pendingPickups.add(charm.id);
@@ -144,7 +142,6 @@ export class CharmController {
         this.worldView.sync(this.charms);
         this.worldView.spawnPickupBurst(charm.x, charm.y, charm.z, charm.tier);
         this.game.audio?.playCharmPickup?.(charm.percent);
-        this.game.skills?.onCharmCollected?.(charm.tier);
       }
     }
 
@@ -160,20 +157,18 @@ export class CharmController {
     const tier = CHARM_TIERS[key];
     const now = Date.now();
 
-    const durationMult = this.game.skills?.getCharmDurationMultiplier?.() || 1;
-    const effectiveDurationMs = Math.round(tier.durationMs * durationMult);
     this.inventory[key] -= 1;
     if (this.activeBoost && this.activeBoost.tier === tier.id && this.activeBoost.expiresAt > now) {
-      const remaining = Math.min(effectiveDurationMs * 2, this.activeBoost.expiresAt - now + effectiveDurationMs);
+      const remaining = Math.min(tier.durationMs * 2, this.activeBoost.expiresAt - now + tier.durationMs);
       this.activeBoost.expiresAt = now + remaining;
-      this.activeBoost.durationMs = Math.max(effectiveDurationMs, remaining);
+      this.activeBoost.durationMs = Math.max(tier.durationMs, remaining);
     } else {
       this.activeBoost = {
         tier: tier.id,
         percent: tier.percent,
         multiplier: tier.multiplier,
-        durationMs: effectiveDurationMs,
-        expiresAt: now + effectiveDurationMs,
+        durationMs: tier.durationMs,
+        expiresAt: now + tier.durationMs,
       };
     }
 

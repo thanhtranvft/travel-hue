@@ -11,12 +11,6 @@ import {
 import { journeyRoadPoints } from "./journeyRoadPoints.js";
 import { handleRiverRewardAction } from "../../../../server/riverActivity.js";
 import { PROGRESSION_CONFIG } from "../../../core/progression/progressionCatalog.js";
-import {
-  getSkillDefinition,
-  getSkillRankFromList,
-  getSkillRankStats,
-  RAGE_CONFIG,
-} from "../../../core/progression/skillsCatalog.js";
 
 function emptyPartyInventory() {
   return {
@@ -427,10 +421,8 @@ export function createTagChaseRoomState(room, roomKey) {
         score: s.score,
         tags: s.tags,
         closeCalls: s.closeCalls,
-        shielded:
-          (p.shieldUntil || 0) > now ||
-          ((p.skillShieldHits || 0) > 0 && (p.skillShieldUntil || 0) > now),
-        slowed: (p.slowedUntil || 0) > now && (p.skillSlowImmuneUntil || 0) <= now,
+        shielded: (p.shieldUntil || 0) > now,
+        slowed: (p.slowedUntil || 0) > now,
         coffeeBoost: (p.coffeeBoostUntil || 0) > now,
       };
     },
@@ -567,44 +559,13 @@ export function createTagChaseRoomState(room, roomKey) {
       const hunterStats = hunter.tagStats;
       const runnerStats = runner.tagStats;
 
-      const hasPartyShield = (runner.shieldUntil || 0) > now;
-      const hasSkillShield =
-        !hasPartyShield &&
-        (runner.skillShieldHits || 0) > 0 &&
-        (runner.skillShieldUntil || 0) > now;
-
-      if (hasPartyShield || hasSkillShield) {
-        if (hasPartyShield) {
-          runner.shieldUntil = 0;
-        } else {
-          runner.skillShieldHits = Math.max(0, (runner.skillShieldHits || 1) - 1);
-          if (runner.skillShieldHits <= 0) runner.skillShieldUntil = 0;
-          if (runner.skillShieldSkillId) {
-            const def = getSkillDefinition(runner.skillShieldSkillId);
-            const rank = def
-              ? getSkillRankFromList(runner.accountSkills || [], def.id)
-              : 1;
-            const stats = def ? getSkillRankStats(def, rank, "tag-chase") : null;
-            if (stats?.counterSpeedPct > 0) {
-              room.grantSkillSpeed?.(
-                runner,
-                stats.counterSpeedPct,
-                stats.counterDurationMs || 1800,
-                now,
-              );
-            }
-          }
-        }
+      if ((runner.shieldUntil || 0) > now) {
+        runner.shieldUntil = 0;
         runner.immuneUntil = now + 2200;
         runnerStats.shieldBlocks++;
         runnerStats.score += TAG_CHASE_CONFIG.shieldBlockPoints;
-        room.addRage?.(runner, RAGE_CONFIG.interactionGain, "shield_block", {
-          now,
-          forceSync: true,
-        });
 
-        hunter.stunnedUntil =
-          (hunter.skillStunImmuneUntil || 0) > now ? 0 : now + 800;
+        hunter.stunnedUntil = now + 800;
         hunter.immuneUntil = now + 2200;
 
         room.send(runner, {
@@ -620,13 +581,13 @@ export function createTagChaseRoomState(room, roomKey) {
           event: "shield_block",
           role: "attacker",
           defenderName: runner.name,
-          stunMs: (hunter.skillStunImmuneUntil || 0) > now ? 0 : 800,
+          stunMs: 800,
           relocate: { x: hunter.x, z: hunter.z, speed: 0 },
         });
         room.publishToRoom(roomKey, {
           type: "mode_event",
           event: "tag_banner",
-          text: `🛡️ ${runner.name} chặn đứng pha vồ của ${hunter.name}! (+${TAG_CHASE_CONFIG.shieldBlockPoints}đ)`,
+          text: `👒 ${runner.name} dùng Khiên Nón Lá hất văng ${hunter.name}! (+${TAG_CHASE_CONFIG.shieldBlockPoints}đ)`,
         });
         broadcastState(now);
         return true;
@@ -641,11 +602,6 @@ export function createTagChaseRoomState(room, roomKey) {
       runner.immuneUntil = now + 3000;
       runner.stunnedUntil = now + 450;
       hunter.immuneUntil = now + 2200;
-      room.addRage?.(hunter, RAGE_CONFIG.interactionGain, "tag", {
-        now,
-        forceSync: true,
-      });
-      room.addRage?.(runner, 12, "tagged", { now, forceSync: true });
 
       room.send(hunter, {
         type: "mode_event",
@@ -709,10 +665,6 @@ export function createTagChaseRoomState(room, roomKey) {
           event: "party_inventory",
           inventory: { ...p.partyInventory },
           pickedItem: chosen.id,
-        });
-        room.addRage?.(p, RAGE_CONFIG.partyBoxGain, "party_box", {
-          now,
-          forceSync: true,
         });
         broadcastState(now);
         return;
@@ -805,7 +757,6 @@ export function createTagChaseRoomState(room, roomKey) {
         state.coopCollected++;
         s.coopContributions++;
         s.score += TAG_CHASE_CONFIG.coopPickupPoints;
-        room.addRage?.(p, 8, "coop_item", { now });
         if (state.coopCollected >= state.coopTarget) {
           state.coopActive = false;
           state.coopItems = [];
@@ -849,14 +800,6 @@ export function createTagChaseRoomState(room, roomKey) {
           p.shieldUntil = 0;
           s.shieldBlocks++;
           s.score += 30;
-          room.addRage?.(p, 14, "shield_block", { now, forceSync: true });
-          broadcastState(now);
-        } else if ((p.skillShieldHits || 0) > 0 && (p.skillShieldUntil || 0) > now) {
-          p.skillShieldHits = Math.max(0, p.skillShieldHits - 1);
-          if (p.skillShieldHits <= 0) p.skillShieldUntil = 0;
-          s.shieldBlocks++;
-          s.score += 30;
-          room.addRage?.(p, 14, "shield_block", { now, forceSync: true });
           broadcastState(now);
         }
         return;
@@ -999,7 +942,6 @@ export function createTagChaseRoomState(room, roomKey) {
               continue;
             stats.visited.add(h.id);
             stats.score += TAG_CHASE_CONFIG.visitPoints;
-            room.addRage?.(p, RAGE_CONFIG.interactionGain, "landmark", { now });
             room.send(p, {
               type: "mode_event",
               event: "landmark_visit",
@@ -1112,10 +1054,6 @@ export function createTagChaseRoomState(room, roomKey) {
                   TAG_CHASE_CONFIG.closeCallBasePoints * s.closeCallCombo,
                 );
                 s.score += pts;
-                room.addRage?.(p, RAGE_CONFIG.interactionGain, "close_call", {
-                  now,
-                  forceSync: true,
-                });
                 room.send(p, {
                   type: "mode_event",
                   event: "close_call",

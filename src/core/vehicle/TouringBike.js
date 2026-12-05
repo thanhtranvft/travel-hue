@@ -222,8 +222,8 @@ export class TouringBike extends THREE.Group {
   async loadDetailedModel() {
     return Promise.resolve();
   }
-  jump(cooldownSec = 1.05) {
-    return !this.activityStance && this.transportMode === "foot" && this.motion.jump(cooldownSec);
+  jump() {
+    return !this.activityStance && this.transportMode === "foot" && this.motion.jump();
   }
   reset(x, z, heading) {
     this.position.set(x, 0, z);
@@ -300,9 +300,7 @@ export class TouringBike extends THREE.Group {
       if (this.boatHull) this.boatHull.visible = false;
       if (this.cruiseBoat) this.cruiseBoat.group.visible = false;
       this.syncCruiseSeatTransform(false);
-      const step = this.motion.step(dt, throttle, steer, brake, sprint, speedMultiplier, {
-        turnGripBonus: Boolean(options?.turnGripBonus),
-      });
+      const step = this.motion.step(dt, throttle, steer, brake, sprint, speedMultiplier);
       this.position.x += step.dx;
       this.position.z += step.dz;
       this.rotation.y = this.motion.heading;
