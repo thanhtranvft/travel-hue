@@ -15,6 +15,7 @@ import {
   createSessionPanel,
   getSavedAvatar,
   renderHudPlayerProfile,
+  saveAvatar,
 } from "./ui/SessionUI.js";
 import { cleanAvatarId } from "./core/network/protocol.js";
 import {
@@ -38,7 +39,6 @@ import { GamePresenter as Game } from "./app/GamePresenter.js";
 import { geoDistricts as districts } from "./modules/areas/AreaModel.js";
 import {
   initializeMobileUI,
-  initializeAudioUI,
   initializeLandscapeMode,
   isMobileViewport,
 } from "./ui/MobileUI.js";
@@ -54,7 +54,7 @@ document.querySelector("#app").innerHTML = `
   <div id="scene-loading" role="status"><div class="loading-box"><span data-loading-text>Đang chuẩn bị hành trình bên sông Hương…</span><span class="loading-track"><i class="loading-fill" data-loading-bar></i></span><small class="loading-pct" data-loading-pct>6%</small><div class="loading-actions" data-loading-actions hidden></div></div></div><div id="asset-notice" role="status" hidden>Một số cảnh vật chưa tải được. Đang dùng mô hình dự phòng.</div>
   <div class="hud">
     <div class="topbar">
-      <div class="brand"><div><small>Huế · City Tour</small><h1 id="brand-area-title">${defaultArea?.title || "Huế · City Tour"}</h1><div class="map-note">Tọa độ OSM · kiến trúc ước lượng</div></div><div class="brand-account" id="brand-account" hidden><div class="brand-user-meta" id="brand-user-meta">${renderHudPlayerProfile()}</div><div class="brand-actions"><button id="home-btn" type="button" title="Về Trang chủ / Đổi chế độ">Về Trang chủ / Đổi chế độ</button><button id="logout-btn" type="button" title="Đổi hoặc khôi phục nhân vật">Đổi nhân vật</button></div></div></div>
+      <div class="brand"><div><small>Huế · City Tour</small><h1 id="brand-area-title">${defaultArea?.title || "Huế · City Tour"}</h1><div class="map-note">Tọa độ OSM · kiến trúc ước lượng</div></div><div class="brand-account" id="brand-account" hidden><div class="brand-user-meta" id="brand-user-meta">${renderHudPlayerProfile()}</div><div class="brand-actions"><button id="home-btn" type="button" title="Về Trang chủ / Đổi chế độ">Về Trang chủ / Đổi chế độ</button></div></div></div>
       <div id="hud-top-center" class="hud-top-center">
         <aside id="boost-banner" role="status" hidden><span class="boost-label">⚡ +10% TỐC ĐỘ</span><i class="boost-track"><b class="boost-fill"></b></i></aside>
         <aside id="charm-toast" role="status" hidden>✨ Vật phẩm bùa tăng tốc vừa làm mới ngẫu nhiên trên bản đồ!</aside>
@@ -63,13 +63,10 @@ document.querySelector("#app").innerHTML = `
       </div>
       <div class="topbar-right">
         <div class="topbar-controls-row">
-          <div class="utility-buttons"><button id="audio-toggle" type="button" aria-pressed="true" title="Tắt nhạc">♫</button><button id="landscape-toggle" type="button" aria-pressed="false" title="Chơi ngang">↔</button></div>
+          <div class="utility-buttons"><button id="landscape-toggle" type="button" aria-pressed="false" title="Chơi ngang">↔</button></div>
           <div class="tour-toolbar"><button id="map-toggle" type="button" title="Hiện / Ẩn bản đồ khu vực [M]" aria-pressed="false" aria-expanded="false" aria-controls="map-panel">🗺 Bản đồ</button><button id="reset" title="Về đầu khu vực [R]">↺ Về đầu</button></div>
         </div>
-        <div class="utility-toolbar">
-          <div id="sound-settings" hidden><label>Âm lượng <input id="audio-volume" type="range" min="0" max="100" value="45" aria-label="Âm lượng game"></label><span id="sound-location">Giai điệu bên sông Hương</span></div>
-          <span id="audio-status" role="status"></span>
-        </div>
+        <div class="utility-toolbar"></div>
       </div>
     </div>
     <div class="hud-spacer" aria-hidden="true"></div>
@@ -407,6 +404,7 @@ if (game) {
     });
     document.querySelector(".hud").inert = false;
     if (selected?.cancelled && previousSnapshot) {
+      if (previousSnapshot.avatar) saveAvatar(previousSnapshot.avatar);
       await activateSession({
         ...previousSnapshot,
         restored: true,
@@ -543,13 +541,7 @@ if (game) {
   };
 
   document.querySelector("#home-btn").addEventListener("click", async () => {
-    await openSessionPicker(session.name);
-  });
-  document.querySelector("#logout-btn").addEventListener("click", async () => {
-    await openSessionPicker(session?.name || "", {
-      forceStep1: true,
-      allowCancel: true,
-    });
+    await openSessionPicker(session.name, { allowCancel: true });
   });
 
   await activateSession(initialSession);
@@ -588,9 +580,9 @@ if (game) {
     });
   });
   initializeMobileUI();
-  initializeAudioUI(game.audio);
   initializeCaptureShareUI(game, game.audio);
   accountSettings = initializeAccountSettingsUI({
+    audio: game.audio,
     saveIntervalSeconds: onlineConfig.progressionSaveIntervalSeconds || 90,
     getState: () => {
       const stored = loadStoredAccount();
@@ -603,6 +595,11 @@ if (game) {
         onOpen: () => game?.input?.reset?.(),
       };
     },
+    onSwitchCharacter: () =>
+      openSessionPicker(session?.name || "", {
+        forceStep1: true,
+        allowCancel: true,
+      }),
     onAccountUpdate: ({ account, restoreCode }) => {
       if (session) {
         if (account) session.account = account;

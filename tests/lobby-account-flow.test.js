@@ -22,7 +22,10 @@ import {
   renderLobbyCharacterCard,
   resolveInitialLobbyStep,
 } from "../src/ui/SessionUI.js";
-import { renderAccountSettingsContent } from "../src/ui/AccountSettingsUI.js";
+import {
+  renderAccountSettingsContent,
+  renderAudioSettingsCard,
+} from "../src/ui/AccountSettingsUI.js";
 
 function createMemoryStorage() {
   const map = new Map();
@@ -185,6 +188,26 @@ test("resolveInitialLobbyStep and renderAvatarGrid support 2-step flow and level
   });
   assert.match(zeroXpHudHtml, /id="current-user-level">Lv\.1<\/span>/);
   assert.match(zeroXpHudHtml, /style="width:0%"/);
+
+  assert.match(maskedSettingsHtml, /id="settings-switch-character-btn"/);
+
+  const audioCardHtml = renderAudioSettingsCard({
+    musicEnabled: false,
+    volumePercent: 62,
+    tracks: [
+      { id: "song-huong", title: "Chiều bên sông Hương" },
+      { id: "hue-thuong", title: "Huế Thương <MP3>" },
+    ],
+    activeTrackId: "hue-thuong",
+    soundLocationText: "☕ Quán Cà phê <Huế>",
+  });
+  assert.match(audioCardHtml, /id="settings-audio-toggle"[^>]*aria-pressed="false"/);
+  assert.match(audioCardHtml, /id="music-track"/);
+  assert.match(audioCardHtml, /value="hue-thuong" selected/);
+  assert.match(audioCardHtml, /Huế Thương &lt;MP3&gt;/);
+  assert.match(audioCardHtml, /id="audio-volume"[^>]*value="62"/);
+  assert.match(audioCardHtml, /id="sound-location"[^>]*>☕ Quán Cà phê &lt;Huế&gt;<\/span>/);
+  assert.match(audioCardHtml, /id="audio-status"/);
 });
 
 test("accountClient creates, switches avatar, restores character with 10-char code, and falls back gracefully offline", async () => {

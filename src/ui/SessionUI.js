@@ -440,12 +440,19 @@ export function chooseSession(
             <h1>Chibi dạo phố Huế</h1>
             <p class="lobby-lead">Chọn nhân vật, phương tiện và khu vực trước khi vào bản đồ · Tối đa ${maxPerRegion} người mỗi khu vực</p>
           </div>
-          ${renderLobbyCharacterCard({
-            name: displayName,
-            level: initialLvl,
-            exp: initialExp,
-            nextLevelExp: initialNextExp,
-          })}
+          <div class="lobby-header-right">
+            ${renderLobbyCharacterCard({
+              name: displayName,
+              level: initialLvl,
+              exp: initialExp,
+              nextLevelExp: initialNextExp,
+            })}
+            ${
+              allowCancel
+                ? `<button type="button" id="lobby-close-btn" class="entry-close-btn lobby-close-btn" title="Đóng và quay lại game" aria-label="Đóng và quay lại game">✕</button>`
+                : ""
+            }
+          </div>
         </header>
 
         <div class="lobby-grid">
@@ -547,6 +554,7 @@ export function chooseSession(
     const restoreBackBtn = overlay.querySelector("#entry-restore-back-btn");
 
     const launchForm = overlay.querySelector("#lobby-launch-form");
+    const lobbyCloseBtn = overlay.querySelector("#lobby-close-btn");
     const charNameEl = overlay.querySelector("#lobby-char-name");
     const charLevelEl = overlay.querySelector("#lobby-char-level");
     const charExpBarEl = overlay.querySelector("#lobby-char-exp-bar");
@@ -726,12 +734,18 @@ export function chooseSession(
       restoreErrorEl.textContent = "";
     });
 
-    const cancelEntry = () => {
+    const cancelLobby = () => {
       if (allowCancel && !entryAccountSwitched) {
         disposed = true;
         window.removeEventListener("keydown", onOverlayKeyDown);
         overlay.remove();
         resolve({ cancelled: true });
+      }
+    };
+
+    const cancelEntry = () => {
+      if (allowCancel && !entryAccountSwitched && options.forceStep1) {
+        cancelLobby();
         return;
       }
       if (getCurrentCharacterName()) {
@@ -740,9 +754,13 @@ export function chooseSession(
     };
 
     const onOverlayKeyDown = (event) => {
-      if (event.key === "Escape" && currentStep === "entry" && canReturnExisting) {
+      if (event.key !== "Escape") return;
+      if (currentStep === "entry" && canReturnExisting) {
         event.preventDefault();
         cancelEntry();
+      } else if (currentStep === "lobby" && allowCancel && !entryAccountSwitched) {
+        event.preventDefault();
+        cancelLobby();
       }
     };
     window.addEventListener("keydown", onOverlayKeyDown);
@@ -750,6 +768,7 @@ export function chooseSession(
     entryCloseBtn?.addEventListener("click", cancelEntry);
     backLobbyBtn?.addEventListener("click", cancelEntry);
     restoreBackBtn?.addEventListener("click", cancelEntry);
+    lobbyCloseBtn?.addEventListener("click", cancelLobby);
 
     switchCharacterBtn?.addEventListener("click", () => {
       if (charNoticeEl) charNoticeEl.textContent = "";
@@ -786,6 +805,7 @@ export function chooseSession(
         activeSessionToken = res.sessionToken || null;
         activeRestoreCode = res.restoreCode || "";
         entryAccountSwitched = true;
+        if (lobbyCloseBtn) lobbyCloseBtn.hidden = true;
         savePlayerName(res.account.name);
         saveAvatar(res.account.selectedAvatar || selectedAvatar);
         if (charNoticeEl) {
@@ -833,6 +853,7 @@ export function chooseSession(
         activeSessionToken = res.sessionToken || null;
         activeRestoreCode = res.restoreCode || "";
         entryAccountSwitched = true;
+        if (lobbyCloseBtn) lobbyCloseBtn.hidden = true;
         selectedAvatar = cleanAvatarId(res.account.selectedAvatar);
         avatarExplicitlyChanged = false;
         savePlayerName(res.account.name);

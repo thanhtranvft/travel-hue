@@ -211,7 +211,7 @@ export function initializeCaptureShareUI(game, audio) {
         "🔊 Chạm vào game hoặc nút bên cạnh để kích hoạt âm thanh & Ca Huế khi quay clip (không thu mic).";
     } else if (!musicOn) {
       audioText.textContent =
-        "🔊 Đang thu hiệu ứng & Ca Huế (Nhạc nền ♫ đang tắt) · 🎙️ Không xin quyền micro, không thu lời nói của bạn.";
+        "🔊 Đang thu hiệu ứng & Ca Huế (Nhạc nền trong Cài đặt đang tắt) · 🎙️ Không xin quyền micro, không thu lời nói của bạn.";
     } else {
       audioText.textContent =
         "🔊 Thu trọn nhạc nền, Ca Huế & âm thanh game · 🎙️ Không xin quyền micro, không thu lời nói của bạn.";
@@ -349,7 +349,7 @@ export function initializeCaptureShareUI(game, audio) {
       syncAudioBanner();
       setStatus("Đã kích hoạt âm thanh game.");
     } catch {
-      setStatus("Chưa bật được âm thanh. Hãy chạm màn hình hoặc nút ♫ trên góc phải.");
+      setStatus("Chưa bật được âm thanh. Hãy chạm màn hình hoặc mở Cài đặt (⚙).");
     }
   });
 

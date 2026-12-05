@@ -140,6 +140,7 @@ export function initializeAudioUI(audio) {
     settings = document.querySelector("#sound-settings"),
     status = document.querySelector("#audio-status"),
     volume = document.querySelector("#audio-volume");
+  if (!button || !settings || !volume) return;
   let settingsOpen = false;
   const expand = document.createElement("button");
   expand.type = "button";

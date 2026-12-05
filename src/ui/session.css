@@ -223,6 +223,23 @@
   gap: 10px;
 }
 
+.lobby-header-right {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  flex: 1 1 360px;
+  max-width: 530px;
+}
+
+.lobby-header-right .lobby-character-card {
+  flex: 1 1 auto;
+  max-width: none;
+}
+
+.lobby-close-btn {
+  margin-top: 2px;
+}
+
 .lobby-character-card {
   flex: 1 1 340px;
   max-width: 480px;
@@ -943,35 +960,22 @@
   transition: width 0.25s ease;
 }
 
-#home-btn,
-#logout-btn {
-  border: 1px solid #ffdda044;
+#home-btn {
+  border: 1px solid #f6d59b66;
   border-radius: 999px;
-  background: #27443b;
-  color: #fff2d1;
-  padding: 4px 10px;
-  font-size: 10px;
+  background: #1d4a44;
+  color: #fff7e1;
+  padding: 5px 11px;
+  font-size: 10.5px;
   font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
-}
-
-#home-btn {
-  background: #1d4a44;
-  border-color: #f6d59b66;
-  color: #fff7e1;
 }
 
 #home-btn:hover,
 #home-btn:focus-visible {
   background: #2b645c;
   border-color: #f6d59b;
-}
-
-#logout-btn:hover,
-#logout-btn:focus-visible {
-  background: #8a4b3a;
-  border-color: #ffb89988;
 }
 
 #avatar-picker {
@@ -1019,6 +1023,7 @@
     grid-template-columns: 1fr;
     gap: 16px;
   }
+  .lobby-header-right,
   .lobby-character-card {
     max-width: none;
   }
@@ -1101,9 +1106,8 @@
   .player-xp-track {
     height: 5px;
   }
-  #home-btn,
-  #logout-btn {
-    padding: 4px 8px;
+  #home-btn {
+    padding: 4px 9px;
     font-size: 9.5px;
   }
 }

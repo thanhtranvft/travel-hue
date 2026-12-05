@@ -42,6 +42,7 @@ export function renderAccountSettingsContent({
   codeRevealed = false,
   saveIntervalSeconds = 90,
   statusText = "",
+  showSwitchCharacter = true,
 } = {}) {
   const safeName = cleanPlayerName(account?.name || name) || "Khách Huế";
   const safeAvatarId = cleanAvatarId(account?.selectedAvatar || avatarId);
@@ -74,6 +75,11 @@ export function renderAccountSettingsContent({
       <div class="settings-char-level" id="settings-char-level">Lv.${level} · ${exp}/${nextExp} EXP</div>
       <div class="settings-exp-track" aria-hidden="true"><i style="width:${expPct}%"></i></div>
       <p class="settings-note">Tiến trình nhân vật tự động lưu lên máy chủ định kỳ mỗi ${escapeHtml(formatIntervalLabel(saveIntervalSeconds))} khi kết nối Online.</p>
+      ${
+        showSwitchCharacter
+          ? `<button type="button" id="settings-switch-character-btn" class="settings-btn is-switch">Đổi / Khôi phục nhân vật</button>`
+          : ""
+      }
     </div>
 
     <div class="settings-card">
@@ -92,10 +98,49 @@ export function renderAccountSettingsContent({
   `;
 }
 
+export function renderAudioSettingsCard({
+  musicEnabled = true,
+  volumePercent = 45,
+  tracks = [],
+  activeTrackId = "",
+  soundLocationText = "Giai điệu bên sông Hương",
+} = {}) {
+  const safeVol = Math.max(0, Math.min(100, Math.round(Number(volumePercent) || 0)));
+  const options = tracks
+    .map((track) => {
+      const id = String(track?.id || "");
+      const title = String(track?.title || id);
+      return `<option value="${escapeHtml(id)}"${id === activeTrackId ? " selected" : ""}>${escapeHtml(title)}</option>`;
+    })
+    .join("");
+
+  return `
+    <div class="settings-section-head">
+      <span class="settings-section-label">Âm thanh &amp; Nhạc nền</span>
+      <button type="button" id="settings-audio-toggle" class="settings-audio-toggle" aria-pressed="${String(Boolean(musicEnabled))}">${musicEnabled ? "♫ Nhạc nền: Bật" : "♪̸ Nhạc nền: Tắt"}</button>
+    </div>
+    <label class="settings-audio-field">
+      <span>Chọn nhạc nền Huế</span>
+      <select id="music-track" aria-label="Chọn nhạc nền Huế" ${tracks.length === 0 ? "disabled" : ""}>${options}</select>
+    </label>
+    <label class="settings-audio-field">
+      <span class="settings-audio-field-head">
+        <span>Âm lượng game</span>
+        <span id="settings-volume-pct">${safeVol}%</span>
+      </span>
+      <input id="audio-volume" type="range" min="0" max="100" value="${safeVol}" aria-label="Âm lượng game">
+    </label>
+    <span id="sound-location" class="settings-sound-location">${escapeHtml(soundLocationText)}</span>
+    <span id="audio-status" role="status"></span>
+  `;
+}
+
 export function initializeAccountSettingsUI({
+  audio = null,
   accountApi = {},
   getState = () => ({}),
   onAccountUpdate = () => {},
+  onSwitchCharacter = null,
   saveIntervalSeconds = 90,
 } = {}) {
   const utilityButtons = document.querySelector(".utility-buttons");
@@ -112,10 +157,10 @@ export function initializeAccountSettingsUI({
   toggleBtn.type = "button";
   toggleBtn.id = "game-settings-toggle";
   toggleBtn.textContent = "⚙";
-  toggleBtn.title = "Cài đặt nhân vật & mã khôi phục";
+  toggleBtn.title = "Cài đặt nhân vật, âm thanh & mã khôi phục";
   toggleBtn.setAttribute(
     "aria-label",
-    "Mở cài đặt nhân vật và mã khôi phục",
+    "Mở cài đặt nhân vật, âm thanh và mã khôi phục",
   );
   toggleBtn.setAttribute("aria-haspopup", "dialog");
   toggleBtn.setAttribute("aria-expanded", "false");
@@ -136,16 +181,106 @@ export function initializeAccountSettingsUI({
   modal.innerHTML = `
     <div class="settings-dialog">
       <div class="settings-header">
-        <h2 id="game-settings-title">Cài đặt nhân vật</h2>
+        <h2 id="game-settings-title">Cài đặt</h2>
         <button type="button" class="settings-close" id="settings-close-btn" aria-label="Đóng cài đặt">✕</button>
       </div>
-      <div id="settings-modal-body"></div>
+      <div id="settings-audio-section" class="settings-card"></div>
+      <div id="settings-account-body"></div>
     </div>
   `;
   document.body.append(modal);
 
-  const bodyEl = modal.querySelector("#settings-modal-body");
+  const audioSectionEl = modal.querySelector("#settings-audio-section");
+  const bodyEl = modal.querySelector("#settings-account-body");
   const closeBtn = modal.querySelector("#settings-close-btn");
+
+  const initialVolPct = Number.isFinite(audio?.masterVolume)
+    ? Math.round(audio.masterVolume * 100)
+    : 45;
+
+  if (audio) {
+    try {
+      const savedTrack = localStorage.getItem("hue-music-track");
+      if (savedTrack) audio.setTrack(savedTrack);
+    } catch {}
+    audioSectionEl.innerHTML = renderAudioSettingsCard({
+      musicEnabled: Boolean(audio.musicEnabled),
+      volumePercent: initialVolPct,
+      tracks: audio.tracks || [],
+      activeTrackId: audio.track?.id || "",
+    });
+  } else {
+    audioSectionEl.hidden = true;
+  }
+
+  const audioToggleBtn = audioSectionEl.querySelector("#settings-audio-toggle");
+  const tracksSelect = audioSectionEl.querySelector("#music-track");
+  const volumeInput = audioSectionEl.querySelector("#audio-volume");
+  const volumePctEl = audioSectionEl.querySelector("#settings-volume-pct");
+  const audioStatusEl = audioSectionEl.querySelector("#audio-status");
+
+  const syncAudioControls = () => {
+    if (!audio || !audioToggleBtn) return;
+    const on = Boolean(audio.musicEnabled);
+    audioToggleBtn.setAttribute("aria-pressed", String(on));
+    audioToggleBtn.textContent = on ? "♫ Nhạc nền: Bật" : "♪̸ Nhạc nền: Tắt";
+    if (tracksSelect && audio.track?.id && tracksSelect.value !== audio.track.id) {
+      tracksSelect.value = audio.track.id;
+    }
+    if (volumeInput && Number.isFinite(audio.masterVolume)) {
+      const pct = Math.round(audio.masterVolume * 100);
+      if (Number(volumeInput.value) !== pct) volumeInput.value = String(pct);
+      if (volumePctEl) volumePctEl.textContent = `${pct}%`;
+    }
+  };
+
+  if (audio) {
+    tracksSelect?.addEventListener("change", () => {
+      audio.setTrack(tracksSelect.value);
+      try {
+        localStorage.setItem("hue-music-track", tracksSelect.value);
+      } catch {}
+    });
+
+    audioToggleBtn?.addEventListener("click", async () => {
+      audioToggleBtn.disabled = true;
+      const nextMusicEnabled = !audio.musicEnabled;
+      try {
+        if (audio.enabled && audio.ctx?.state !== "running") {
+          await audio.setEnabled(true);
+        }
+        audio.setMusicEnabled(nextMusicEnabled);
+        if (audioStatusEl) audioStatusEl.textContent = "";
+      } catch {
+        if (audioStatusEl) {
+          audioStatusEl.textContent =
+            "Chưa phát được nhạc nền. Hãy chạm vào nút Nhạc nền để thử lại.";
+        }
+      } finally {
+        audioToggleBtn.disabled = false;
+        syncAudioControls();
+      }
+    });
+
+    volumeInput?.addEventListener("input", () => {
+      const pct = Math.max(0, Math.min(100, Number(volumeInput.value) || 0));
+      if (volumePctEl) volumePctEl.textContent = `${Math.round(pct)}%`;
+      audio.setVolume(pct / 100);
+      if (audio.enabled && audio.ctx?.state !== "running") {
+        void audio.tryUnlock();
+      }
+    });
+
+    const prevStateChange = audio.onStateChange;
+    audio.onStateChange = () => {
+      prevStateChange?.();
+      syncAudioControls();
+    };
+    audio.onStatus = (text) => {
+      if (audioStatusEl) audioStatusEl.textContent = text;
+    };
+    syncAudioControls();
+  }
 
   let codeRevealed = false;
   let statusText = "";
@@ -188,12 +323,19 @@ export function initializeAccountSettingsUI({
       codeRevealed,
       saveIntervalSeconds,
       statusText,
+      showSwitchCharacter: typeof onSwitchCharacter === "function",
     });
 
     const toggleCodeBtn = bodyEl.querySelector("#settings-toggle-code-btn");
     const copyCodeBtn = bodyEl.querySelector("#settings-copy-code-btn");
     const rotateCodeBtn = bodyEl.querySelector("#settings-rotate-code-btn");
+    const switchCharBtn = bodyEl.querySelector("#settings-switch-character-btn");
     if (rotateCodeBtn) rotateCodeBtn.disabled = busy || !current.sessionToken;
+
+    switchCharBtn?.addEventListener("click", () => {
+      close();
+      void onSwitchCharacter?.();
+    });
 
     toggleCodeBtn?.addEventListener("click", () => {
       codeRevealed = !codeRevealed;
@@ -247,6 +389,7 @@ export function initializeAccountSettingsUI({
     statusText = "";
     const current = resolveSnapshot();
     current.onOpen?.();
+    syncAudioControls();
     render();
     modal.hidden = false;
     toggleBtn.setAttribute("aria-expanded", "true");
@@ -268,6 +411,7 @@ export function initializeAccountSettingsUI({
       ...next,
     };
     if (!modal.hidden) {
+      syncAudioControls();
       render();
     }
   };
