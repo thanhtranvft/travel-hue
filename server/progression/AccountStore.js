@@ -1,4 +1,5 @@
 import {
+  AVATAR_CATALOG,
   cleanAvatarId,
   cleanPlayerName,
   DEFAULT_AVATAR_ID,
@@ -11,7 +12,14 @@ import {
   normalizeRestoreCode,
   sha256Hex,
 } from "./restoreCode.js";
-import { isAvatarUnlockedForLevel } from "../../src/core/progression/progressionCatalog.js";
+import {
+  buildAccountCharacters,
+  expRequiredForLevel as catalogExpRequiredForLevel,
+  getAvatarUnlockCost,
+  getLevelTitle,
+  isAvatarUnlockedForAccount,
+  isAvatarUnlockedForLevel,
+} from "../../src/core/progression/progressionCatalog.js";
 import {
   clampSkillRank,
   getNextUpgradeCost,
@@ -20,9 +28,10 @@ import {
   SKILL_MIN_RANK,
 } from "../../src/core/progression/skillsCatalog.js";
 
+const VALID_AVATAR_IDS = new Set(AVATAR_CATALOG.map((a) => a.id));
+
 export function expRequiredForLevel(level = 1) {
-  const lvl = Math.max(1, Math.floor(Number(level) || 1));
-  return 100 + (lvl - 1) * 80;
+  return catalogExpRequiredForLevel(level);
 }
 
 export function getProgressionSaveIntervalMs(config = {}) {
@@ -76,10 +85,25 @@ export function sanitizeSkillsList(raw) {
   return [...byId.values()];
 }
 
-export function toPublicAccount(row) {
+export function toPublicAccount(row, characters = null) {
   if (!row) return null;
-  const level = Math.max(1, Math.floor(Number(row.level) || 1));
-  const exp = Math.max(0, Math.floor(Number(row.exp) || 0));
+  const selectedAvatar = cleanAvatarId(row.selected_avatar ?? row.selectedAvatar);
+  const normalizedChars = Array.isArray(characters) && characters.length > 0
+    ? buildAccountCharacters({
+        selectedAvatar,
+        legacyLevel: row.level,
+        legacyExp: row.exp,
+        existing: characters,
+      })
+    : null;
+  const activeChar = normalizedChars?.find((c) => c.avatarId === selectedAvatar) || null;
+  const level = activeChar
+    ? Math.max(1, Math.floor(Number(activeChar.level) || 1))
+    : Math.max(1, Math.floor(Number(row.level) || 1));
+  const exp = activeChar
+    ? Math.max(0, Math.floor(Number(activeChar.exp) || 0))
+    : Math.max(0, Math.floor(Number(row.exp) || 0));
+
   return {
     id: row.id,
     name: row.name,
@@ -87,7 +111,8 @@ export function toPublicAccount(row) {
     exp,
     nextLevelExp: expRequiredForLevel(level),
     coins: Math.max(0, Math.floor(Number(row.coins) || 0)),
-    selectedAvatar: cleanAvatarId(row.selected_avatar ?? row.selectedAvatar),
+    title: getLevelTitle(level),
+    selectedAvatar,
     equipped:
       typeof row.equipped_json === "string"
         ? safeParseJsonObject(row.equipped_json, {})
@@ -96,9 +121,76 @@ export function toPublicAccount(row) {
       typeof row.visited_landmarks_json === "string"
         ? sanitizeVisitedLandmarks(safeParseJsonArray(row.visited_landmarks_json, []))
         : sanitizeVisitedLandmarks(row.visitedLandmarks),
+    ...(normalizedChars ? { characters: normalizedChars } : {}),
     createdAt: Number(row.created_at ?? row.createdAt ?? 0),
     updatedAt: Number(row.updated_at ?? row.updatedAt ?? 0),
   };
+}
+
+function mergeCharactersForSave({
+  existingChars,
+  incomingChars = null,
+  selectedAvatar,
+  incomingLevel = null,
+  incomingExp = null,
+}) {
+  const map = new Map(existingChars.map((c) => [c.avatarId, { ...c }]));
+
+  if (Array.isArray(incomingChars) && incomingChars.length > 0) {
+    for (const raw of incomingChars) {
+      if (!raw || typeof raw !== "object") continue;
+      const rawId = raw.avatarId ?? raw.avatar_id;
+      if (typeof rawId !== "string" || !VALID_AVATAR_IDS.has(rawId)) continue;
+      const prev = map.get(rawId) || {
+        avatarId: rawId,
+        level: 1,
+        exp: 0,
+        unlocked: false,
+        unlockedVia: "level",
+      };
+      const lvl = Number.isFinite(raw.level)
+        ? Math.max(1, Math.floor(raw.level))
+        : prev.level;
+      const exp = Number.isFinite(raw.exp)
+        ? Math.max(0, Math.floor(raw.exp))
+        : prev.exp;
+      const unlocked = Boolean(prev.unlocked || raw.unlocked);
+      const unlockedVia = prev.unlocked
+        ? prev.unlockedVia
+        : raw.unlocked
+          ? raw.unlockedVia || "level"
+          : prev.unlockedVia;
+      map.set(rawId, {
+        avatarId: rawId,
+        level: lvl,
+        exp,
+        unlocked,
+        unlockedVia,
+      });
+    }
+  } else if (Number.isFinite(incomingLevel) || Number.isFinite(incomingExp)) {
+    const prev = map.get(selectedAvatar) || {
+      avatarId: selectedAvatar,
+      level: 1,
+      exp: 0,
+      unlocked: true,
+      unlockedVia: "level",
+    };
+    map.set(selectedAvatar, {
+      ...prev,
+      level: Number.isFinite(incomingLevel)
+        ? Math.max(1, Math.floor(incomingLevel))
+        : prev.level,
+      exp: Number.isFinite(incomingExp)
+        ? Math.max(0, Math.floor(incomingExp))
+        : prev.exp,
+    });
+  }
+
+  return buildAccountCharacters({
+    selectedAvatar,
+    existing: [...map.values()],
+  });
 }
 
 function safeParseJsonObject(text, fallback = {}) {
@@ -145,9 +237,28 @@ export class MemoryAccountStore {
     this.accountIdBySessionHash = new Map();
     this.inventoryByAccountId = new Map();
     this.skillsByAccountId = new Map();
+    this.charactersByAccountId = new Map();
   }
 
   async ensureSchema() {}
+
+  _ensureCharacters(record) {
+    const existing = this.charactersByAccountId.get(record.id) || null;
+    const chars = buildAccountCharacters({
+      selectedAvatar: record.selectedAvatar,
+      legacyLevel: record.level,
+      legacyExp: record.exp,
+      existing,
+      isMigration: !existing,
+    });
+    this.charactersByAccountId.set(record.id, chars);
+    const active = chars.find((c) => c.avatarId === cleanAvatarId(record.selectedAvatar));
+    if (active) {
+      record.level = active.level;
+      record.exp = active.exp;
+    }
+    return structuredClone(chars);
+  }
 
   async createGuestAccount({ name, selectedAvatar, now = this.now() } = {}) {
     const cleanName = cleanPlayerName(name);
@@ -190,18 +301,28 @@ export class MemoryAccountStore {
       updatedAt: now,
     };
 
+    const characters = buildAccountCharacters({
+      selectedAvatar: avatarId,
+      legacyLevel: 1,
+      legacyExp: 0,
+      existing: null,
+      isMigration: false,
+    });
+
     this.accountsById.set(id, record);
     this.accountIdByRestoreLookup.set(restoreLookup, id);
     this.accountIdBySessionHash.set(sessionTokenHash, id);
     this.inventoryByAccountId.set(id, []);
     this.skillsByAccountId.set(id, []);
+    this.charactersByAccountId.set(id, characters);
 
     return {
-      account: toPublicAccount(record),
+      account: toPublicAccount(record, characters),
       sessionToken,
       restoreCode: formatRestoreCode(restoreCode),
       inventory: [],
       skills: [],
+      characters: structuredClone(characters),
     };
   }
 
@@ -222,8 +343,10 @@ export class MemoryAccountStore {
         message: "Không tìm thấy tài khoản với mã khôi phục này.",
       };
     }
+    const characters = this._ensureCharacters(record);
     return {
-      account: toPublicAccount(record),
+      account: toPublicAccount(record, characters),
+      characters,
     };
   }
 
@@ -255,11 +378,13 @@ export class MemoryAccountStore {
     record.updatedAt = now;
     this.accountIdBySessionHash.set(nextSessionHash, record.id);
 
+    const characters = this._ensureCharacters(record);
     return {
-      account: toPublicAccount(record),
+      account: toPublicAccount(record, characters),
       sessionToken: nextToken,
       inventory: structuredClone(this.inventoryByAccountId.get(record.id) || []),
       skills: structuredClone(this.skillsByAccountId.get(record.id) || []),
+      characters,
     };
   }
 
@@ -269,10 +394,12 @@ export class MemoryAccountStore {
     const id = this.accountIdBySessionHash.get(tokenHash);
     const record = id ? this.accountsById.get(id) : null;
     if (!record) return null;
+    const characters = this._ensureCharacters(record);
     return {
-      account: toPublicAccount(record),
+      account: toPublicAccount(record, characters),
       inventory: structuredClone(this.inventoryByAccountId.get(record.id) || []),
       skills: structuredClone(this.skillsByAccountId.get(record.id) || []),
+      characters,
     };
   }
 
@@ -301,9 +428,10 @@ export class MemoryAccountStore {
     record.updatedAt = now;
     this.accountIdByRestoreLookup.set(nextLookup, record.id);
 
+    const characters = this._ensureCharacters(record);
     return {
       restoreCode: formatRestoreCode(nextCode),
-      account: toPublicAccount(record),
+      account: toPublicAccount(record, characters),
     };
   }
 
@@ -321,7 +449,87 @@ export class MemoryAccountStore {
       if (cleanName) record.name = cleanName;
     }
     record.updatedAt = now;
-    return { account: toPublicAccount(record) };
+    const characters = this._ensureCharacters(record);
+    return {
+      account: toPublicAccount(record, characters),
+      characters,
+    };
+  }
+
+  async unlockAvatar({
+    sessionToken,
+    avatarId,
+    coinsOverride = null,
+    maxLevelOverride = null,
+    now = this.now(),
+  } = {}) {
+    if (!isValidSessionToken(sessionToken)) {
+      return {
+        error: "UNAUTHORIZED",
+        status: 401,
+        message: "Phiên đăng nhập không hợp lệ.",
+      };
+    }
+    const tokenHash = await computeSessionTokenHash(sessionToken);
+    const id = this.accountIdBySessionHash.get(tokenHash);
+    const record = id ? this.accountsById.get(id) : null;
+    if (!record) {
+      return {
+        error: "UNAUTHORIZED",
+        status: 401,
+        message: "Phiên đăng nhập không hợp lệ.",
+      };
+    }
+    if (typeof avatarId !== "string" || !VALID_AVATAR_IDS.has(avatarId)) {
+      return {
+        error: "INVALID_AVATAR",
+        status: 400,
+        message: "Mã nhân vật không hợp lệ.",
+      };
+    }
+    if (Number.isFinite(coinsOverride)) {
+      record.coins = Math.max(0, Math.floor(coinsOverride));
+    }
+    let characters = this._ensureCharacters(record);
+    const maxLvl = Number.isFinite(maxLevelOverride)
+      ? Math.max(1, Math.floor(maxLevelOverride))
+      : record.level || 1;
+    if (
+      isAvatarUnlockedForAccount(avatarId, {
+        characters,
+        level: maxLvl,
+      })
+    ) {
+      return {
+        error: "ALREADY_UNLOCKED",
+        status: 400,
+        message: "Nhân vật này đã được mở khóa rồi.",
+      };
+    }
+    const cost = getAvatarUnlockCost(avatarId);
+    const currentCoins = Math.max(0, Math.floor(Number(record.coins) || 0));
+    if (currentCoins < cost) {
+      return {
+        error: "INSUFFICIENT_COINS",
+        status: 400,
+        message: `Cần ${cost} Xu để mở khóa sớm (bạn hiện có ${currentCoins} Xu).`,
+      };
+    }
+    record.coins = currentCoins - cost;
+    record.updatedAt = now;
+    characters = characters.map((c) =>
+      c.avatarId === avatarId
+        ? { ...c, unlocked: true, unlockedVia: cost > 0 ? "coins" : "level" }
+        : c,
+    );
+    this.charactersByAccountId.set(record.id, characters);
+    const unlockedChar = characters.find((c) => c.avatarId === avatarId);
+    return {
+      account: toPublicAccount(record, characters),
+      character: unlockedChar ? { ...unlockedChar } : null,
+      characters: structuredClone(characters),
+      cost,
+    };
   }
 
   async upgradeSkill({
@@ -329,6 +537,7 @@ export class MemoryAccountStore {
     skillId,
     coinsOverride = null,
     levelOverride = null,
+    maxLevelOverride = null,
     now = this.now(),
   } = {}) {
     if (!isValidSessionToken(sessionToken)) {
@@ -359,10 +568,35 @@ export class MemoryAccountStore {
     if (Number.isFinite(coinsOverride)) {
       record.coins = Math.max(0, Math.floor(coinsOverride));
     }
+    let characters = this._ensureCharacters(record);
     if (Number.isFinite(levelOverride)) {
-      record.level = Math.max(1, Math.floor(levelOverride));
+      const safeLvl = Math.max(1, Math.floor(levelOverride));
+      const activeId = cleanAvatarId(record.selectedAvatar);
+      characters = characters.map((c) =>
+        c.avatarId === activeId && safeLvl > c.level ? { ...c, level: safeLvl } : c,
+      );
+      characters = buildAccountCharacters({
+        selectedAvatar: activeId,
+        existing: characters,
+      });
+      this.charactersByAccountId.set(record.id, characters);
+      const activeChar = characters.find((c) => c.avatarId === activeId);
+      if (activeChar) {
+        record.level = activeChar.level;
+        record.exp = activeChar.exp;
+      }
     }
-    if (!isAvatarUnlockedForLevel(def.avatarId, record.level || 1)) {
+    const unlockCheckLevel = Math.max(
+      Number.isFinite(levelOverride) ? Math.floor(levelOverride) : 1,
+      Number.isFinite(maxLevelOverride) ? Math.floor(maxLevelOverride) : 1,
+      record.level || 1,
+    );
+    if (
+      !isAvatarUnlockedForAccount(def.avatarId, {
+        characters,
+        level: unlockCheckLevel,
+      })
+    ) {
       return {
         error: "AVATAR_LOCKED",
         status: 400,
@@ -401,9 +635,10 @@ export class MemoryAccountStore {
       : [...list, updatedSkill];
     this.skillsByAccountId.set(record.id, nextList);
     return {
-      account: toPublicAccount(record),
+      account: toPublicAccount(record, characters),
       skill: { ...updatedSkill },
       skills: structuredClone(nextList),
+      characters: structuredClone(characters),
       cost,
     };
   }
@@ -416,22 +651,35 @@ export class MemoryAccountStore {
       if (!item?.id) continue;
       const record = this.accountsById.get(item.id);
       if (!record) continue;
+      const existingChars = this._ensureCharacters(record);
+
       if (typeof item.name === "string") {
         const clean = cleanPlayerName(item.name);
         if (clean) record.name = clean;
       }
-      if (Number.isFinite(item.level)) {
-        record.level = Math.max(1, Math.floor(item.level));
-      }
-      if (Number.isFinite(item.exp)) {
-        record.exp = Math.max(0, Math.floor(item.exp));
-      }
       if (Number.isFinite(item.coins)) {
         record.coins = Math.max(0, Math.floor(item.coins));
       }
-      if (typeof item.selectedAvatar === "string") {
-        record.selectedAvatar = cleanAvatarId(item.selectedAvatar);
+      const nextSelectedAvatar =
+        typeof item.selectedAvatar === "string"
+          ? cleanAvatarId(item.selectedAvatar)
+          : cleanAvatarId(record.selectedAvatar);
+      record.selectedAvatar = nextSelectedAvatar;
+
+      const mergedChars = mergeCharactersForSave({
+        existingChars,
+        incomingChars: item.characters,
+        selectedAvatar: nextSelectedAvatar,
+        incomingLevel: item.level,
+        incomingExp: item.exp,
+      });
+      this.charactersByAccountId.set(record.id, mergedChars);
+      const activeChar = mergedChars.find((c) => c.avatarId === nextSelectedAvatar);
+      if (activeChar) {
+        record.level = activeChar.level;
+        record.exp = activeChar.exp;
       }
+
       if (item.equipped && typeof item.equipped === "object") {
         record.equipped = sanitizeEquipped(item.equipped);
       }
@@ -492,6 +740,16 @@ export class SqliteAccountStore {
         updated_at INTEGER NOT NULL,
         PRIMARY KEY (account_id, skill_id)
       );
+      CREATE TABLE IF NOT EXISTS account_characters (
+        account_id TEXT NOT NULL,
+        avatar_id TEXT NOT NULL,
+        level INTEGER NOT NULL DEFAULT 1,
+        exp INTEGER NOT NULL DEFAULT 0,
+        unlocked INTEGER NOT NULL DEFAULT 0,
+        unlocked_via TEXT NOT NULL DEFAULT 'level',
+        updated_at INTEGER NOT NULL,
+        PRIMARY KEY (account_id, avatar_id)
+      );
     `);
     this.schemaReady = true;
   }
@@ -517,6 +775,59 @@ export class SqliteAccountStore {
     if (!cursor) return [];
     if (typeof cursor.toArray === "function") return cursor.toArray();
     return [...cursor];
+  }
+
+  _upsertCharacters(accountId, characters, now = this.now()) {
+    for (const char of characters) {
+      this.sql.exec(
+        `INSERT INTO account_characters (
+          account_id, avatar_id, level, exp, unlocked, unlocked_via, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(account_id, avatar_id) DO UPDATE SET
+          level = excluded.level,
+          exp = excluded.exp,
+          unlocked = excluded.unlocked,
+          unlocked_via = excluded.unlocked_via,
+          updated_at = excluded.updated_at`,
+        accountId,
+        char.avatarId,
+        char.level,
+        char.exp,
+        char.unlocked ? 1 : 0,
+        char.unlockedVia || "level",
+        now,
+      );
+    }
+  }
+
+  _ensureAccountCharacters(accountRow, now = this.now()) {
+    const existingRows = this._allRows(
+      this.sql.exec(
+        "SELECT avatar_id, level, exp, unlocked, unlocked_via, updated_at FROM account_characters WHERE account_id = ?",
+        accountRow.id,
+      ),
+    );
+    const normalized = buildAccountCharacters({
+      selectedAvatar: accountRow.selected_avatar,
+      legacyLevel: accountRow.level,
+      legacyExp: accountRow.exp,
+      existing: existingRows.length > 0 ? existingRows : null,
+      isMigration: existingRows.length === 0,
+    });
+
+    if (existingRows.length < normalized.length) {
+      this._upsertCharacters(accountRow.id, normalized, now);
+    } else {
+      const byId = new Map(existingRows.map((r) => [r.avatar_id, r]));
+      const needsSync = normalized.filter((c) => {
+        const r = byId.get(c.avatarId);
+        return !r || Boolean(r.unlocked) !== Boolean(c.unlocked);
+      });
+      if (needsSync.length > 0) {
+        this._upsertCharacters(accountRow.id, needsSync, now);
+      }
+    }
+    return normalized;
   }
 
   async createGuestAccount({ name, selectedAvatar, now = this.now() } = {}) {
@@ -572,20 +883,31 @@ export class SqliteAccountStore {
       now,
     );
 
+    const characters = buildAccountCharacters({
+      selectedAvatar: avatarId,
+      legacyLevel: 1,
+      legacyExp: 0,
+      existing: null,
+      isMigration: false,
+    });
+    this._upsertCharacters(id, characters, now);
+
     const created = this._firstRow(
       this.sql.exec("SELECT * FROM accounts WHERE id = ? LIMIT 1", id),
     );
 
     return {
-      account: toPublicAccount(created),
+      account: toPublicAccount(created, characters),
       sessionToken,
       restoreCode: formatRestoreCode(restoreCode),
       inventory: [],
       skills: [],
+      characters,
     };
   }
 
-  async _loadRelations(accountId) {
+  async _loadRelations(accountRow) {
+    const accountId = typeof accountRow === "string" ? accountRow : accountRow.id;
     const inventoryRows = this._allRows(
       this.sql.exec(
         "SELECT item_id, qty, unlocked, updated_at FROM account_inventory WHERE account_id = ?",
@@ -598,6 +920,10 @@ export class SqliteAccountStore {
         accountId,
       ),
     );
+    const characters =
+      typeof accountRow === "object" && accountRow
+        ? this._ensureAccountCharacters(accountRow)
+        : [];
     return {
       inventory: inventoryRows.map((r) => ({
         itemId: r.item_id,
@@ -609,6 +935,7 @@ export class SqliteAccountStore {
         skillLevel: Number(r.skill_level) || 1,
         slot: Number(r.slot) || 0,
       })),
+      characters,
     };
   }
 
@@ -634,8 +961,10 @@ export class SqliteAccountStore {
         message: "Không tìm thấy tài khoản với mã khôi phục này.",
       };
     }
+    const characters = this._ensureAccountCharacters(row);
     return {
-      account: toPublicAccount(row),
+      account: toPublicAccount(row, characters),
+      characters,
     };
   }
 
@@ -671,13 +1000,14 @@ export class SqliteAccountStore {
       row.id,
     );
     const updatedRow = { ...row, updated_at: now };
-    const rel = await this._loadRelations(row.id);
+    const rel = await this._loadRelations(updatedRow);
 
     return {
-      account: toPublicAccount(updatedRow),
+      account: toPublicAccount(updatedRow, rel.characters),
       sessionToken: nextToken,
       inventory: rel.inventory,
       skills: rel.skills,
+      characters: rel.characters,
     };
   }
 
@@ -692,11 +1022,12 @@ export class SqliteAccountStore {
       ),
     );
     if (!row) return null;
-    const rel = await this._loadRelations(row.id);
+    const rel = await this._loadRelations(row);
     return {
-      account: toPublicAccount(row),
+      account: toPublicAccount(row, rel.characters),
       inventory: rel.inventory,
       skills: rel.skills,
+      characters: rel.characters,
     };
   }
 
@@ -738,9 +1069,10 @@ export class SqliteAccountStore {
       row.id,
     );
 
+    const characters = this._ensureAccountCharacters(row, now);
     return {
       restoreCode: formatRestoreCode(nextCode),
-      account: toPublicAccount({ ...row, updated_at: now }),
+      account: toPublicAccount({ ...row, updated_at: now }, characters),
     };
   }
 
@@ -763,20 +1095,139 @@ export class SqliteAccountStore {
       typeof name === "string" && cleanPlayerName(name)
         ? cleanPlayerName(name)
         : row.name;
+    const characters = this._ensureAccountCharacters(row, now);
+    const activeChar = characters.find((c) => c.avatarId === nextAvatar);
+    const nextLevel = activeChar ? activeChar.level : Number(row.level) || 1;
+    const nextExp = activeChar ? activeChar.exp : Number(row.exp) || 0;
+
     this.sql.exec(
-      "UPDATE accounts SET selected_avatar = ?, name = ?, updated_at = ? WHERE id = ?",
+      "UPDATE accounts SET selected_avatar = ?, name = ?, level = ?, exp = ?, updated_at = ? WHERE id = ?",
       nextAvatar,
       nextName,
+      nextLevel,
+      nextExp,
       now,
       row.id,
     );
+    const updatedRow = {
+      ...row,
+      selected_avatar: nextAvatar,
+      name: nextName,
+      level: nextLevel,
+      exp: nextExp,
+      updated_at: now,
+    };
     return {
-      account: toPublicAccount({
-        ...row,
-        selected_avatar: nextAvatar,
-        name: nextName,
-        updated_at: now,
-      }),
+      account: toPublicAccount(updatedRow, characters),
+      characters,
+    };
+  }
+
+  async unlockAvatar({
+    sessionToken,
+    avatarId,
+    coinsOverride = null,
+    maxLevelOverride = null,
+    now = this.now(),
+  } = {}) {
+    await this.ensureSchema();
+    if (!isValidSessionToken(sessionToken)) {
+      return {
+        error: "UNAUTHORIZED",
+        status: 401,
+        message: "Phiên đăng nhập không hợp lệ.",
+      };
+    }
+    const tokenHash = await computeSessionTokenHash(sessionToken);
+    const row = this._firstRow(
+      this.sql.exec(
+        "SELECT * FROM accounts WHERE session_token_hash = ? LIMIT 1",
+        tokenHash,
+      ),
+    );
+    if (!row) {
+      return {
+        error: "UNAUTHORIZED",
+        status: 401,
+        message: "Phiên đăng nhập không hợp lệ.",
+      };
+    }
+    if (typeof avatarId !== "string" || !VALID_AVATAR_IDS.has(avatarId)) {
+      return {
+        error: "INVALID_AVATAR",
+        status: 400,
+        message: "Mã nhân vật không hợp lệ.",
+      };
+    }
+    const effectiveCoins = Number.isFinite(coinsOverride)
+      ? Math.max(0, Math.floor(coinsOverride))
+      : Math.max(0, Math.floor(Number(row.coins) || 0));
+    let characters = this._ensureAccountCharacters(row, now);
+    const maxLvl = Number.isFinite(maxLevelOverride)
+      ? Math.max(1, Math.floor(maxLevelOverride))
+      : Math.max(1, Math.floor(Number(row.level) || 1));
+
+    if (
+      isAvatarUnlockedForAccount(avatarId, {
+        characters,
+        level: maxLvl,
+      })
+    ) {
+      return {
+        error: "ALREADY_UNLOCKED",
+        status: 400,
+        message: "Nhân vật này đã được mở khóa rồi.",
+      };
+    }
+
+    const cost = getAvatarUnlockCost(avatarId);
+    if (effectiveCoins < cost) {
+      return {
+        error: "INSUFFICIENT_COINS",
+        status: 400,
+        message: `Cần ${cost} Xu để mở khóa sớm (bạn hiện có ${effectiveCoins} Xu).`,
+      };
+    }
+    const nextCoins = effectiveCoins - cost;
+    this.sql.exec(
+      "UPDATE accounts SET coins = ?, updated_at = ? WHERE id = ?",
+      nextCoins,
+      now,
+      row.id,
+    );
+    const targetChar = characters.find((c) => c.avatarId === avatarId) || {
+      avatarId,
+      level: 1,
+      exp: 0,
+    };
+    const nextVia = cost > 0 ? "coins" : "level";
+    this.sql.exec(
+      `INSERT INTO account_characters (
+        account_id, avatar_id, level, exp, unlocked, unlocked_via, updated_at
+      ) VALUES (?, ?, ?, ?, 1, ?, ?)
+      ON CONFLICT(account_id, avatar_id) DO UPDATE SET
+        unlocked = 1,
+        unlocked_via = excluded.unlocked_via,
+        updated_at = excluded.updated_at`,
+      row.id,
+      avatarId,
+      targetChar.level,
+      targetChar.exp,
+      nextVia,
+      now,
+    );
+    characters = characters.map((c) =>
+      c.avatarId === avatarId
+        ? { ...c, unlocked: true, unlockedVia: nextVia }
+        : c,
+    );
+    const unlockedChar = characters.find((c) => c.avatarId === avatarId);
+    const updatedRow = { ...row, coins: nextCoins, updated_at: now };
+    return {
+      account: toPublicAccount(updatedRow, characters),
+      character: unlockedChar ? { ...unlockedChar } : null,
+      characters,
+      cost,
     };
   }
 
@@ -785,6 +1236,7 @@ export class SqliteAccountStore {
     skillId,
     coinsOverride = null,
     levelOverride = null,
+    maxLevelOverride = null,
     now = this.now(),
   } = {}) {
     await this.ensureSchema();
@@ -824,7 +1276,31 @@ export class SqliteAccountStore {
       ? Math.max(1, Math.floor(levelOverride))
       : Math.max(1, Math.floor(Number(row.level) || 1));
 
-    if (!isAvatarUnlockedForLevel(def.avatarId, effectiveLevel)) {
+    let characters = this._ensureAccountCharacters(row, now);
+    if (Number.isFinite(levelOverride)) {
+      const activeId = cleanAvatarId(row.selected_avatar);
+      const nextChars = characters.map((c) =>
+        c.avatarId === activeId && effectiveLevel > c.level
+          ? { ...c, level: effectiveLevel }
+          : c,
+      );
+      characters = buildAccountCharacters({
+        selectedAvatar: activeId,
+        existing: nextChars,
+      });
+      this._upsertCharacters(row.id, characters, now);
+    }
+
+    const unlockCheckLevel = Math.max(
+      effectiveLevel,
+      Number.isFinite(maxLevelOverride) ? Math.floor(maxLevelOverride) : 1,
+    );
+    if (
+      !isAvatarUnlockedForAccount(def.avatarId, {
+        characters,
+        level: unlockCheckLevel,
+      })
+    ) {
       return {
         error: "AVATAR_LOCKED",
         status: 400,
@@ -887,16 +1363,17 @@ export class SqliteAccountStore {
       level: effectiveLevel,
       updated_at: now,
     };
-    const rel = await this._loadRelations(row.id);
+    const rel = await this._loadRelations(updatedRow);
     const sanitizedSkills = sanitizeSkillsList(rel.skills);
     return {
-      account: toPublicAccount(updatedRow),
+      account: toPublicAccount(updatedRow, rel.characters),
       skill: {
         skillId: def.id,
         skillLevel: nextRank,
         slot: def.slot,
       },
       skills: sanitizedSkills,
+      characters: rel.characters,
       cost,
     };
   }
@@ -912,16 +1389,11 @@ export class SqliteAccountStore {
         this.sql.exec("SELECT * FROM accounts WHERE id = ? LIMIT 1", item.id),
       );
       if (!existing) continue;
+      const existingChars = this._ensureAccountCharacters(existing, currentNow);
       const name =
         typeof item.name === "string" && cleanPlayerName(item.name)
           ? cleanPlayerName(item.name)
           : existing.name;
-      const level = Number.isFinite(item.level)
-        ? Math.max(1, Math.floor(item.level))
-        : Number(existing.level) || 1;
-      const exp = Number.isFinite(item.exp)
-        ? Math.max(0, Math.floor(item.exp))
-        : Number(existing.exp) || 0;
       const coins = Number.isFinite(item.coins)
         ? Math.max(0, Math.floor(item.coins))
         : Number(existing.coins) || 0;
@@ -929,6 +1401,26 @@ export class SqliteAccountStore {
         typeof item.selectedAvatar === "string"
           ? cleanAvatarId(item.selectedAvatar)
           : cleanAvatarId(existing.selected_avatar);
+
+      const mergedChars = mergeCharactersForSave({
+        existingChars,
+        incomingChars: item.characters,
+        selectedAvatar,
+        incomingLevel: item.level,
+        incomingExp: item.exp,
+      });
+      const activeChar = mergedChars.find((c) => c.avatarId === selectedAvatar);
+      const level = activeChar
+        ? activeChar.level
+        : Number.isFinite(item.level)
+          ? Math.max(1, Math.floor(item.level))
+          : Number(existing.level) || 1;
+      const exp = activeChar
+        ? activeChar.exp
+        : Number.isFinite(item.exp)
+          ? Math.max(0, Math.floor(item.exp))
+          : Number(existing.exp) || 0;
+
       const equippedJson =
         item.equipped && typeof item.equipped === "object"
           ? JSON.stringify(sanitizeEquipped(item.equipped))
@@ -940,6 +1432,7 @@ export class SqliteAccountStore {
         ? item.updatedAt
         : currentNow;
 
+      this._upsertCharacters(item.id, mergedChars, updatedAt);
       this.sql.exec(
         `UPDATE accounts
          SET name = ?, level = ?, exp = ?, coins = ?,

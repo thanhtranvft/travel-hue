@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "expFormula": {
     "base": 100,
     "step": 80
@@ -7,12 +7,22 @@
   "avatarMinLevels": {
     "boy": 1,
     "girl": 1,
-    "dog": 2,
-    "cat": 3,
-    "ao-dai-woman": 5,
-    "cow": 6,
-    "buffalo": 7,
-    "scholar": 8
+    "dog": 3,
+    "cat": 5,
+    "ao-dai-woman": 7,
+    "cow": 10,
+    "buffalo": 12,
+    "scholar": 15
+  },
+  "avatarUnlockCoins": {
+    "boy": 0,
+    "girl": 0,
+    "dog": 60,
+    "cat": 120,
+    "ao-dai-woman": 180,
+    "cow": 280,
+    "buffalo": 380,
+    "scholar": 500
   },
   "levelTitles": {
     "1": "Du khách mới",
@@ -21,7 +31,9 @@
     "5": "Thi sĩ Sông Hương",
     "7": "Nghệ sĩ Tràng Tiền",
     "8": "Bậc thầy Kinh Thành",
-    "10": "Sứ giả Cố Đô"
+    "10": "Sứ giả Cố Đô",
+    "12": "Hộ vệ Cố Đô",
+    "15": "Đại Sĩ Kinh Thành"
   },
   "orbTiers": [
     {

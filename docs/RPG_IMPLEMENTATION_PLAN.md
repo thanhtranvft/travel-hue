@@ -24,7 +24,7 @@ Mỗi giai đoạn dưới đây được thiết kế **độc lập, phạm vi
 
 ---
 
-## Giai đoạn 5 — Level riêng từng Nhân vật, Chuyển đổi Dữ liệu & Mở khóa bằng Level hoặc Xu
+## Giai đoạn 5 *(Đã xong)* — Level riêng từng Nhân vật, Chuyển đổi Dữ liệu & Mở khóa bằng Level hoặc Xu
 
 **Mục tiêu**: Chuyển Level/EXP từ cấp tài khoản sang **cày riêng cho từng nhân vật**, nâng mốc yêu cầu mở khóa nhân vật mới, đồng thời hỗ trợ mở khóa sớm bằng **Xu Di Sản** dùng chung.
 

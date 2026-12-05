@@ -30,13 +30,19 @@ import {
   loadStoredAccount,
   normalizeClientRestoreCode,
   restoreCharacterAccount,
+  saveStoredAccount,
+  unlockAvatarWithCoins,
   updateCharacterSelection,
 } from "../core/network/accountClient.js";
 import {
   AVATAR_MIN_LEVELS,
-  getFirstUnlockedAvatarForLevel,
+  AVATAR_UNLOCK_COINS,
+  buildAccountCharacters,
+  expRequiredForLevel,
+  getFirstUnlockedAvatarForAccount,
   getLevelTitle,
-  isAvatarUnlockedForLevel,
+  getMaxCharacterLevel,
+  isAvatarUnlockedForAccount,
 } from "../core/progression/progressionCatalog.js";
 import { initializeSkillPanelUI } from "./SkillPanelUI.js";
 
@@ -197,20 +203,67 @@ async function defaultFetchLobbySummary() {
 
 export function renderAvatarGrid(
   selectedId = DEFAULT_AVATAR_ID,
-  { playerLevel = 1, avatarMinLevels = AVATAR_MIN_LEVELS } = {},
+  {
+    playerLevel = 1,
+    characters = null,
+    coins = 0,
+    hasSessionToken = false,
+    allowLocalUnlock = false,
+    avatarMinLevels = AVATAR_MIN_LEVELS,
+    avatarUnlockCoins = AVATAR_UNLOCK_COINS,
+  } = {},
 ) {
   const active = cleanAvatarId(selectedId);
   const currentLvl = Math.max(1, Math.floor(Number(playerLevel) || 1));
+  const currentCoins = Math.max(0, Math.floor(Number(coins) || 0));
+  const charList = Array.isArray(characters) && characters.length > 0 ? characters : null;
+  const maxCharLvl = charList ? getMaxCharacterLevel(charList, currentLvl) : currentLvl;
+
   return `<div class="avatar-grid" role="radiogroup" aria-label="Chọn nhân vật Chibi">${AVATAR_CATALOG.map(
     (a) => {
       const minLvl = Math.max(1, Math.floor(Number(avatarMinLevels?.[a.id]) || 1));
-      const locked = minLvl > currentLvl;
+      const unlockCost = Math.max(0, Math.floor(Number(avatarUnlockCoins?.[a.id]) || 0));
+      const charEntry = charList?.find((c) => c.avatarId === a.id) || null;
+      const unlocked = charList
+        ? Boolean(charEntry?.unlocked) || maxCharLvl >= minLvl
+        : minLvl <= currentLvl;
+      const locked = !unlocked;
+      const charLvl = charEntry
+        ? Math.max(1, Math.floor(Number(charEntry.level) || 1))
+        : a.id === active
+          ? currentLvl
+          : 1;
       const isSelected = !locked && a.id === active;
-      const subtitle = locked ? `Mở khóa ở Lv.${minLvl}` : a.subtitle;
-      return `<button type="button" class="avatar-card${locked ? " is-locked" : ""}" data-avatar="${a.id}" data-min-level="${minLvl}" role="radio" aria-checked="${String(isSelected)}" ${locked ? 'disabled aria-disabled="true"' : ""} style="--avatar-accent:${a.accent}">
-        <span class="avatar-icon">${chibiBadgeSvg(a.id)}</span>
-        <span class="avatar-meta"><strong>${escapeHtml(a.label)}</strong><small>${escapeHtml(subtitle)}</small></span>
-      </button>`;
+      const subtitle = locked
+        ? unlockCost > 0
+          ? `Mở khóa ở Lv.${minLvl} · hoặc ${unlockCost} Xu`
+          : `Mở khóa ở Lv.${minLvl}`
+        : a.subtitle;
+      const canUnlockCoins =
+        locked &&
+        unlockCost > 0 &&
+        currentCoins >= unlockCost &&
+        (hasSessionToken || allowLocalUnlock);
+      const unlockLabel =
+        locked && unlockCost > 0
+          ? canUnlockCoins
+            ? `Mở sớm · ${unlockCost} Xu`
+            : currentCoins < unlockCost
+              ? `Mở sớm ${unlockCost} Xu`
+              : `Cần Online · ${unlockCost} Xu`
+          : "";
+      return `<div class="avatar-slot${locked ? " is-locked" : ""}">
+        <button type="button" class="avatar-card${locked ? " is-locked" : ""}" data-avatar="${a.id}" data-min-level="${minLvl}" role="radio" aria-checked="${String(isSelected)}" ${locked ? 'disabled aria-disabled="true"' : ""} style="--avatar-accent:${a.accent}">
+          <span class="avatar-level-pill${locked ? " is-locked" : ""}">Lv.${charLvl}</span>
+          <span class="avatar-icon">${chibiBadgeSvg(a.id)}</span>
+          <span class="avatar-meta"><strong>${escapeHtml(a.label)}</strong><small>${escapeHtml(subtitle)}</small></span>
+        </button>
+        ${
+          locked && unlockCost > 0
+            ? `<button type="button" class="avatar-unlock-btn" data-unlock-avatar="${a.id}" data-unlock-cost="${unlockCost}" ${canUnlockCoins ? "" : 'disabled aria-disabled="true"'}>${escapeHtml(unlockLabel)}</button>`
+            : ""
+        }
+      </div>`;
     },
   ).join("")}</div>`;
 }
@@ -357,6 +410,7 @@ export function chooseSession(
 
   const accountApi = {
     loadStoredAccount: options.accountApi?.loadStoredAccount || loadStoredAccount,
+    saveStoredAccount: options.accountApi?.saveStoredAccount || saveStoredAccount,
     clearStoredAccount: options.accountApi?.clearStoredAccount || clearStoredAccount,
     createCharacterAccount:
       options.accountApi?.createCharacterAccount || createCharacterAccount,
@@ -366,6 +420,8 @@ export function chooseSession(
       options.accountApi?.fetchCurrentAccount || fetchCurrentAccount,
     updateCharacterSelection:
       options.accountApi?.updateCharacterSelection || updateCharacterSelection,
+    unlockAvatarWithCoins:
+      options.accountApi?.unlockAvatarWithCoins || unlockAvatarWithCoins,
   };
 
   const allowCancel = Boolean(options.allowCancel);
@@ -377,6 +433,11 @@ export function chooseSession(
     initialStored?.account || options.previousAccount || null;
   let activeSessionToken = initialStored?.sessionToken || null;
   let activeRestoreCode = initialStored?.restoreCode || "";
+  let activeCharacters =
+    (Array.isArray(activeAccount?.characters) && activeAccount.characters.length > 0
+      ? activeAccount.characters
+      : initialStored?.characters) ||
+    [];
 
   const savedName =
     cleanPlayerName(previousName) ||
@@ -396,8 +457,30 @@ export function chooseSession(
   let selectedAvatar = cleanAvatarId(
     options.initialAvatar || activeAccount?.selectedAvatar || getSavedAvatar(),
   );
-  if (!isAvatarUnlockedForLevel(selectedAvatar, initialAccountLvl)) {
-    selectedAvatar = getFirstUnlockedAvatarForLevel(initialAccountLvl);
+  if (
+    !isAvatarUnlockedForAccount(selectedAvatar, {
+      characters: activeCharacters,
+      level: initialAccountLvl,
+    })
+  ) {
+    selectedAvatar = getFirstUnlockedAvatarForAccount({
+      characters: activeCharacters,
+      level: initialAccountLvl,
+    });
+  }
+  const initialSelectedChar = activeCharacters.find(
+    (c) => c.avatarId === selectedAvatar,
+  );
+  if (activeAccount && initialSelectedChar) {
+    activeAccount = {
+      ...activeAccount,
+      selectedAvatar,
+      level: initialSelectedChar.level,
+      exp: initialSelectedChar.exp,
+      nextLevelExp: initialSelectedChar.nextLevelExp,
+      title: initialSelectedChar.title,
+      characters: activeCharacters,
+    };
   }
   let selectedRegion =
     areas.find((a) => a.id === options.initialRegion)?.id ||
@@ -560,7 +643,13 @@ export function chooseSession(
                 </div>
                 <button type="button" id="lobby-skills-btn" class="lobby-skills-btn">✨ Kỹ năng &amp; Nâng cấp</button>
               </div>
-              <div id="lobby-avatar-grid-wrap">${renderAvatarGrid(selectedAvatar, { playerLevel: initialLvl })}</div>
+              <div id="lobby-avatar-grid-wrap">${renderAvatarGrid(selectedAvatar, {
+                playerLevel: initialLvl,
+                characters: activeCharacters,
+                coins: Number(activeAccount?.coins) || 0,
+                hasSessionToken: Boolean(activeSessionToken),
+                allowLocalUnlock: Boolean(activeAccount && !activeAccount.id),
+              })}</div>
             </section>
           </div>
 
@@ -698,6 +787,38 @@ export function chooseSession(
       charExpBarEl.style.width = `${pct}%`;
     };
 
+    const refreshAvatarGrid = () => {
+      if (!avatarGridWrap) return;
+      avatarGridWrap.innerHTML = renderAvatarGrid(selectedAvatar, {
+        playerLevel: Math.max(1, Number(activeAccount?.level) || 1),
+        characters: activeCharacters,
+        coins: Math.max(0, Math.floor(Number(activeAccount?.coins) || 0)),
+        hasSessionToken: Boolean(activeSessionToken),
+        allowLocalUnlock: Boolean(activeAccount && !activeAccount.id),
+      });
+      bindAvatarButtons();
+    };
+
+    const syncSelectedCharToAccount = (avatarId) => {
+      const cleaned = cleanAvatarId(avatarId);
+      if (!activeAccount) return;
+      const charEntry = activeCharacters?.find((c) => c.avatarId === cleaned) || null;
+      activeAccount = {
+        ...activeAccount,
+        selectedAvatar: cleaned,
+        ...(charEntry
+          ? {
+              level: charEntry.level,
+              exp: charEntry.exp,
+              nextLevelExp: charEntry.nextLevelExp,
+              title: charEntry.title,
+            }
+          : {}),
+        ...(activeCharacters?.length ? { characters: activeCharacters } : {}),
+      };
+    };
+
+    let unlockBusy = false;
     const bindAvatarButtons = () => {
       overlay.querySelectorAll("[data-avatar]").forEach((btn) => {
         btn.addEventListener("click", () => {
@@ -705,14 +826,99 @@ export function chooseSession(
           avatarExplicitlyChanged = true;
           selectedAvatar = cleanAvatarId(btn.dataset.avatar);
           saveAvatar(selectedAvatar);
-          if (activeAccount) {
-            activeAccount = { ...activeAccount, selectedAvatar };
-          }
+          syncSelectedCharToAccount(selectedAvatar);
           syncRadios();
           void accountApi.updateCharacterSelection({
             sessionToken: activeSessionToken,
             selectedAvatar,
           });
+        });
+      });
+
+      overlay.querySelectorAll("[data-unlock-avatar]").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          if (btn.disabled || unlockBusy) return;
+          const targetId = cleanAvatarId(btn.dataset.unlockAvatar);
+          const targetLabel =
+            AVATAR_CATALOG.find((a) => a.id === targetId)?.label || targetId;
+          const cost = Number(btn.dataset.unlockCost) || 0;
+          unlockBusy = true;
+          btn.disabled = true;
+          btn.textContent = "Đang mở…";
+          try {
+            if (!activeSessionToken && activeAccount && !activeAccount.id) {
+              const curCoins = Math.max(0, Math.floor(Number(activeAccount.coins) || 0));
+              if (curCoins < cost) {
+                if (errorEl) {
+                  errorEl.textContent = `Cần ${cost} Xu để mở khóa ${targetLabel}.`;
+                }
+                return;
+              }
+              const baseChars = buildAccountCharacters({
+                selectedAvatar,
+                legacyLevel: activeAccount.level || 1,
+                legacyExp: activeAccount.exp || 0,
+                existing: activeCharacters?.length ? activeCharacters : null,
+                isMigration: !activeCharacters?.length,
+              });
+              activeCharacters = baseChars.map((c) =>
+                c.avatarId === targetId
+                  ? { ...c, unlocked: true, unlockedVia: "coins" }
+                  : c,
+              );
+              selectedAvatar = targetId;
+              saveAvatar(selectedAvatar);
+              activeAccount = {
+                ...activeAccount,
+                coins: curCoins - cost,
+                selectedAvatar,
+                characters: activeCharacters,
+              };
+              syncSelectedCharToAccount(selectedAvatar);
+              accountApi.saveStoredAccount?.({
+                account: activeAccount,
+                characters: activeCharacters,
+              });
+              if (charNoticeEl) {
+                charNoticeEl.textContent = `✨ Đã mở khóa sớm ${targetLabel} (${cost} Xu)!`;
+              }
+              refreshAvatarGrid();
+              syncRadios();
+              return;
+            }
+
+            const res = await accountApi.unlockAvatarWithCoins({
+              avatarId: targetId,
+              sessionToken: activeSessionToken,
+            });
+            if (!res?.ok || !res.account) {
+              if (errorEl) {
+                errorEl.textContent =
+                  res?.message || "Không thể mở khóa nhân vật lúc này.";
+              }
+              refreshAvatarGrid();
+              return;
+            }
+            if (errorEl) errorEl.textContent = "";
+            activeCharacters =
+              res.characters || res.account.characters || activeCharacters;
+            activeAccount = res.account;
+            avatarExplicitlyChanged = true;
+            selectedAvatar = targetId;
+            saveAvatar(selectedAvatar);
+            syncSelectedCharToAccount(selectedAvatar);
+            void accountApi.updateCharacterSelection({
+              sessionToken: activeSessionToken,
+              selectedAvatar,
+            });
+            if (charNoticeEl) {
+              charNoticeEl.textContent = `✨ Đã mở khóa sớm ${targetLabel} (${res.cost ?? cost} Xu)!`;
+            }
+            refreshAvatarGrid();
+            syncRadios();
+          } finally {
+            unlockBusy = false;
+          }
         });
       });
     };
@@ -867,7 +1073,12 @@ export function chooseSession(
       const handleUpdated = (res) => {
         if (res?.account) {
           activeAccount = res.account;
-          syncCharacterCard();
+          if (Array.isArray(res.account.characters)) {
+            activeCharacters = res.account.characters;
+          }
+          syncSelectedCharToAccount(selectedAvatar);
+          refreshAvatarGrid();
+          syncRadios();
         }
       };
       if (typeof options.onOpenSkills === "function") {
@@ -929,6 +1140,7 @@ export function chooseSession(
         activeAccount = res.account;
         activeSessionToken = res.sessionToken || null;
         activeRestoreCode = res.restoreCode || "";
+        activeCharacters = res.characters || res.account?.characters || [];
         entryAccountSwitched = true;
         if (lobbyCloseBtn) lobbyCloseBtn.hidden = true;
         savePlayerName(res.account.name);
@@ -938,10 +1150,7 @@ export function chooseSession(
             ? "Nhân vật mới đã sẵn sàng · Xem mã khôi phục trong Cài đặt (⚙) sau khi vào game."
             : "";
         }
-        avatarGridWrap.innerHTML = renderAvatarGrid(selectedAvatar, {
-          playerLevel: res.account.level || 1,
-        });
-        bindAvatarButtons();
+        refreshAvatarGrid();
         syncRadios();
         setStep("lobby");
       } finally {
@@ -989,21 +1198,28 @@ export function chooseSession(
         activeAccount = res.account;
         activeSessionToken = res.sessionToken || null;
         activeRestoreCode = res.restoreCode || "";
+        activeCharacters = res.characters || res.account?.characters || [];
         entryAccountSwitched = true;
         if (lobbyCloseBtn) lobbyCloseBtn.hidden = true;
         selectedAvatar = cleanAvatarId(res.account.selectedAvatar);
-        if (!isAvatarUnlockedForLevel(selectedAvatar, res.account.level || 1)) {
-          selectedAvatar = getFirstUnlockedAvatarForLevel(res.account.level || 1);
+        if (
+          !isAvatarUnlockedForAccount(selectedAvatar, {
+            characters: activeCharacters,
+            level: res.account.level || 1,
+          })
+        ) {
+          selectedAvatar = getFirstUnlockedAvatarForAccount({
+            characters: activeCharacters,
+            level: res.account.level || 1,
+          });
         }
+        syncSelectedCharToAccount(selectedAvatar);
         avatarExplicitlyChanged = false;
         savePlayerName(res.account.name);
         saveAvatar(selectedAvatar);
-        avatarGridWrap.innerHTML = renderAvatarGrid(selectedAvatar, {
-          playerLevel: res.account.level || 1,
-        });
-        bindAvatarButtons();
+        refreshAvatarGrid();
         if (charNoticeEl) {
-          charNoticeEl.textContent = `Đã khôi phục ${res.account.name} (Lv.${res.account.level}).`;
+          charNoticeEl.textContent = `Đã khôi phục ${res.account.name} (Lv.${activeAccount.level}).`;
         }
         syncRadios();
         setStep("lobby");
@@ -1097,20 +1313,25 @@ export function chooseSession(
           if (disposed || !overlay.isConnected) return;
           if (res?.ok && res.account) {
             activeAccount = res.account;
+            activeCharacters = res.characters || res.account.characters || activeCharacters;
             if (!avatarExplicitlyChanged && res.account.selectedAvatar) {
               selectedAvatar = cleanAvatarId(res.account.selectedAvatar);
               saveAvatar(selectedAvatar);
             }
-            if (!isAvatarUnlockedForLevel(selectedAvatar, res.account.level || 1)) {
-              selectedAvatar = getFirstUnlockedAvatarForLevel(
-                res.account.level || 1,
-              );
+            if (
+              !isAvatarUnlockedForAccount(selectedAvatar, {
+                characters: activeCharacters,
+                level: res.account.level || 1,
+              })
+            ) {
+              selectedAvatar = getFirstUnlockedAvatarForAccount({
+                characters: activeCharacters,
+                level: res.account.level || 1,
+              });
               saveAvatar(selectedAvatar);
             }
-            avatarGridWrap.innerHTML = renderAvatarGrid(selectedAvatar, {
-              playerLevel: res.account.level || 1,
-            });
-            bindAvatarButtons();
+            syncSelectedCharToAccount(selectedAvatar);
+            refreshAvatarGrid();
             syncRadios();
           } else if (res?.unauthorized) {
             invalidateLobbySession(

@@ -29,10 +29,10 @@ import {
   saveStoredAccount,
 } from "./core/network/accountClient.js";
 import {
-  applyExpGain,
-  getFirstUnlockedAvatarForLevel,
+  applyCharacterExpGain,
+  getFirstUnlockedAvatarForAccount,
   getLevelTitle,
-  isAvatarUnlockedForLevel,
+  isAvatarUnlockedForAccount,
 } from "./core/progression/progressionCatalog.js";
 import {
   cleanMode,
@@ -377,13 +377,18 @@ if (game) {
       visitedLandmarks: [],
       selectedAvatar: game.bike?.avatarId || session?.avatar || getSavedAvatar(),
     };
+    const activeAvatarId = cleanAvatarId(
+      game.bike?.avatarId || base.selectedAvatar || session?.avatar || getSavedAvatar(),
+    );
     const gainedExp = Math.max(0, Math.floor(Number(exp) || 0));
     const gainedCoins = Math.max(0, Math.floor(Number(coins) || 0));
-    const result = applyExpGain(
+    const result = applyCharacterExpGain(
       {
-        level: base.level || 1,
-        exp: base.exp || 0,
+        characters: base.characters || stored?.characters,
+        activeAvatarId,
         coins: base.coins || 0,
+        fallbackLevel: base.level || 1,
+        fallbackExp: base.exp || 0,
       },
       {
         expDelta: gainedExp,
@@ -409,11 +414,16 @@ if (game) {
       title: result.title,
       visitedLandmarks: [...visited],
       skills: resolvedSkills,
-      selectedAvatar: game.bike?.avatarId || base.selectedAvatar || getSavedAvatar(),
+      characters: result.characters,
+      selectedAvatar: activeAvatarId,
     };
     if (session) session.account = nextProfile;
-    saveStoredAccount({ account: nextProfile, skills: resolvedSkills });
-    syncAccountHud(nextProfile, { name: session?.name });
+    saveStoredAccount({
+      account: nextProfile,
+      skills: resolvedSkills,
+      characters: result.characters,
+    });
+    syncAccountHud(nextProfile, { name: session?.name, avatarId: activeAvatarId });
     accountSettings?.sync?.({
       name: session?.name || nextProfile.name,
       avatarId: nextProfile.selectedAvatar,
@@ -639,12 +649,19 @@ if (game) {
     const activeAccount = next.account || storedAccount?.account || null;
     const activeAccountToken =
       next.sessionToken || storedAccount?.sessionToken || null;
+    const activeChars = activeAccount?.characters || storedAccount?.characters || [];
     let avatarId = cleanAvatarId(session.avatar || getSavedAvatar());
     if (
-      activeAccount?.level &&
-      !isAvatarUnlockedForLevel(avatarId, activeAccount.level)
+      activeAccount &&
+      !isAvatarUnlockedForAccount(avatarId, {
+        characters: activeChars,
+        level: activeAccount.level || 1,
+      })
     ) {
-      avatarId = getFirstUnlockedAvatarForLevel(activeAccount.level);
+      avatarId = getFirstUnlockedAvatarForAccount({
+        characters: activeChars,
+        level: activeAccount.level || 1,
+      });
       saveAvatar(avatarId);
     }
     session.avatar = avatarId;
@@ -752,8 +769,16 @@ if (game) {
               },
               onProfile: (profile) => {
                 session.account = profile;
-                saveStoredAccount({ account: profile });
-                syncAccountHud(profile, { name: session.name, avatarId });
+                saveStoredAccount({
+                  account: profile,
+                  ...(Array.isArray(profile?.characters)
+                    ? { characters: profile.characters }
+                    : {}),
+                });
+                syncAccountHud(profile, {
+                  name: session.name,
+                  avatarId: profile?.selectedAvatar || avatarId,
+                });
                 accountSettings?.sync?.({
                   name: session.name,
                   avatarId: profile?.selectedAvatar || avatarId,

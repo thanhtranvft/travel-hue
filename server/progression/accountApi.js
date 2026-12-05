@@ -110,6 +110,7 @@ export async function handleAccountApiRequest({
         restoreCode: created.restoreCode,
         inventory: created.inventory,
         skills: created.skills,
+        characters: created.characters || created.account?.characters || [],
       },
       corsHeaders,
     );
@@ -203,6 +204,7 @@ export async function handleAccountApiRequest({
         sessionToken: restored.sessionToken,
         inventory: restored.inventory,
         skills: restored.skills,
+        characters: restored.characters || restored.account?.characters || [],
       },
       corsHeaders,
     );
@@ -232,6 +234,7 @@ export async function handleAccountApiRequest({
         account: found.account,
         inventory: found.inventory,
         skills: found.skills,
+        characters: found.characters || found.account?.characters || [],
       },
       corsHeaders,
     );
@@ -299,6 +302,66 @@ export async function handleAccountApiRequest({
       {
         ok: true,
         account: updated.account,
+        characters: updated.characters || updated.account?.characters || [],
+      },
+      corsHeaders,
+    );
+  }
+
+  if (pathname === "/api/account/unlock-avatar" && method === "POST") {
+    const token = extractBearerToken(headers);
+    if (!token) {
+      return jsonResponse(
+        401,
+        { ok: false, error: "UNAUTHORIZED", message: "Thiếu phiên đăng nhập." },
+        corsHeaders,
+      );
+    }
+    const body = await readJsonBody();
+    if (body === null || typeof body.avatarId !== "string" || !body.avatarId) {
+      return jsonResponse(
+        400,
+        { ok: false, error: "BAD_JSON", message: "Thiếu mã nhân vật hợp lệ." },
+        corsHeaders,
+      );
+    }
+    const found = await store.getBySessionToken({ sessionToken: token });
+    if (!found?.account?.id) {
+      return jsonResponse(
+        401,
+        { ok: false, error: "UNAUTHORIZED", message: "Phiên đăng nhập không hợp lệ." },
+        corsHeaders,
+      );
+    }
+    const liveSnapshot = sessionHooks?.getLiveAccountSnapshot?.(found.account.id) || null;
+    const unlocked = await store.unlockAvatar({
+      sessionToken: token,
+      avatarId: body.avatarId,
+      coinsOverride: liveSnapshot?.coins,
+      maxLevelOverride: liveSnapshot?.maxLevel ?? liveSnapshot?.level,
+    });
+    if (unlocked?.error) {
+      return jsonResponse(
+        unlocked.status || 400,
+        { ok: false, error: unlocked.error, message: unlocked.message },
+        corsHeaders,
+      );
+    }
+    if (sessionHooks?.applyAvatarUnlockToRoom) {
+      await sessionHooks.applyAvatarUnlockToRoom(unlocked.account.id, {
+        avatarId: body.avatarId,
+        coins: unlocked.account.coins,
+        characters: unlocked.characters,
+      });
+    }
+    return jsonResponse(
+      200,
+      {
+        ok: true,
+        account: unlocked.account,
+        character: unlocked.character,
+        characters: unlocked.characters,
+        cost: unlocked.cost,
       },
       corsHeaders,
     );
@@ -335,6 +398,7 @@ export async function handleAccountApiRequest({
       skillId: body.skillId,
       coinsOverride: liveSnapshot?.coins,
       levelOverride: liveSnapshot?.level,
+      maxLevelOverride: liveSnapshot?.maxLevel ?? liveSnapshot?.level,
     });
     if (upgraded?.error) {
       return jsonResponse(
@@ -357,6 +421,7 @@ export async function handleAccountApiRequest({
         account: upgraded.account,
         skill: upgraded.skill,
         skills: upgraded.skills,
+        characters: upgraded.characters || upgraded.account?.characters || [],
         cost: upgraded.cost,
       },
       corsHeaders,

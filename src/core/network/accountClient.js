@@ -10,6 +10,11 @@ import {
   getSkillDefinition,
   SKILL_MIN_RANK,
 } from "../progression/skillsCatalog.js";
+import {
+  buildAccountCharacters,
+  expRequiredForLevel,
+  getLevelTitle,
+} from "../progression/progressionCatalog.js";
 
 export const ACCOUNT_STORAGE_KEY = "hue-character-account-v1";
 export const CLIENT_RESTORE_ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ";
@@ -31,15 +36,38 @@ export function formatClientRestoreCode(raw) {
   return `${norm.slice(0, 5)}-${norm.slice(5)}`;
 }
 
+export function sanitizeAccountCharacters(
+  raw,
+  { selectedAvatar = DEFAULT_AVATAR_ID, fallbackLevel = 1, fallbackExp = 0 } = {},
+) {
+  if (!Array.isArray(raw) || raw.length === 0) return [];
+  return buildAccountCharacters({
+    selectedAvatar: cleanAvatarId(selectedAvatar),
+    legacyLevel: Math.max(1, Math.floor(Number(fallbackLevel) || 1)),
+    legacyExp: Math.max(0, Math.floor(Number(fallbackExp) || 0)),
+    existing: raw,
+    isMigration: false,
+  });
+}
+
 export function sanitizePublicAccount(raw) {
   if (!raw || typeof raw !== "object") return null;
   const name = cleanPlayerName(raw.name || "");
   if (!name) return null;
-  const level = Math.max(1, Math.floor(Number(raw.level) || 1));
-  const exp = Math.max(0, Math.floor(Number(raw.exp) || 0));
+  const selectedAvatar = cleanAvatarId(raw.selectedAvatar || DEFAULT_AVATAR_ID);
+  const rawLevel = Math.max(1, Math.floor(Number(raw.level) || 1));
+  const rawExp = Math.max(0, Math.floor(Number(raw.exp) || 0));
+  const characters = sanitizeAccountCharacters(raw.characters, {
+    selectedAvatar,
+    fallbackLevel: rawLevel,
+    fallbackExp: rawExp,
+  });
+  const activeChar = characters.find((c) => c.avatarId === selectedAvatar) || null;
+  const level = activeChar ? activeChar.level : rawLevel;
+  const exp = activeChar ? activeChar.exp : rawExp;
   const nextLevelExp = Math.max(
     1,
-    Math.floor(Number(raw.nextLevelExp) || 100 + (level - 1) * 80),
+    Math.floor(Number(raw.nextLevelExp) || expRequiredForLevel(level)),
   );
   const visitedLandmarks = Array.isArray(raw.visitedLandmarks)
     ? [...new Set(raw.visitedLandmarks.filter((x) => typeof x === "string" && x.length <= 64))].slice(0, 200)
@@ -51,9 +79,12 @@ export function sanitizePublicAccount(raw) {
     exp,
     nextLevelExp,
     coins: Math.max(0, Math.floor(Number(raw.coins) || 0)),
-    ...(typeof raw.title === "string" && raw.title.length <= 64 ? { title: raw.title } : {}),
+    ...(typeof raw.title === "string" && raw.title.length <= 64
+      ? { title: raw.title }
+      : { title: getLevelTitle(level) }),
     visitedLandmarks,
-    selectedAvatar: cleanAvatarId(raw.selectedAvatar || DEFAULT_AVATAR_ID),
+    selectedAvatar,
+    ...(characters.length > 0 ? { characters } : {}),
   };
 }
 
@@ -88,12 +119,23 @@ export function loadStoredAccount(storage = globalThis.localStorage) {
         : null;
     const restoreCode = formatClientRestoreCode(raw.restoreCode || "");
     const skills = sanitizeAccountSkills(raw.skills);
+    const characters = sanitizeAccountCharacters(
+      Array.isArray(raw.characters) && raw.characters.length > 0
+        ? raw.characters
+        : account?.characters,
+      {
+        selectedAvatar: account?.selectedAvatar || DEFAULT_AVATAR_ID,
+        fallbackLevel: account?.level || 1,
+        fallbackExp: account?.exp || 0,
+      },
+    );
     if (!account && !sessionToken) return null;
     return {
       sessionToken,
       restoreCode,
-      account,
+      account: account && characters.length > 0 ? { ...account, characters } : account,
       skills,
+      characters,
       savedAt: Number(raw.savedAt) || Date.now(),
     };
   } catch {
@@ -107,8 +149,9 @@ export function saveStoredAccount(patch, storage = globalThis.localStorage) {
     restoreCode: "",
     account: null,
     skills: [],
+    characters: [],
   };
-  const nextAccount =
+  let nextAccount =
     patch.account !== undefined
       ? sanitizePublicAccount(patch.account)
       : existing.account;
@@ -127,12 +170,27 @@ export function saveStoredAccount(patch, storage = globalThis.localStorage) {
     patch.skills !== undefined
       ? sanitizeAccountSkills(patch.skills)
       : existing.skills || [];
+  const rawChars =
+    patch.characters !== undefined
+      ? patch.characters
+      : patch.account?.characters !== undefined
+        ? patch.account.characters
+        : existing.characters || [];
+  const nextCharacters = sanitizeAccountCharacters(rawChars, {
+    selectedAvatar: nextAccount?.selectedAvatar || DEFAULT_AVATAR_ID,
+    fallbackLevel: nextAccount?.level || 1,
+    fallbackExp: nextAccount?.exp || 0,
+  });
+  if (nextAccount && nextCharacters.length > 0) {
+    nextAccount = { ...nextAccount, characters: nextCharacters };
+  }
 
   const next = {
     sessionToken: nextToken,
     restoreCode: nextCode,
     account: nextAccount,
     skills: nextSkills,
+    characters: nextCharacters,
     savedAt: Date.now(),
   };
   try {
@@ -183,6 +241,14 @@ export async function createCharacterAccount({
     };
   }
 
+  const localFallbackCharacters = buildAccountCharacters({
+    selectedAvatar: avatarId,
+    legacyLevel: 1,
+    legacyExp: 0,
+    existing: null,
+    isMigration: false,
+  });
+
   const localFallbackAccount = {
     id: null,
     name: cleanName,
@@ -191,11 +257,17 @@ export async function createCharacterAccount({
     nextLevelExp: 100,
     coins: 0,
     selectedAvatar: avatarId,
+    characters: localFallbackCharacters,
   };
 
   if (typeof fetchImpl !== "function") {
     saveStoredAccount(
-      { sessionToken: null, restoreCode: "", account: localFallbackAccount },
+      {
+        sessionToken: null,
+        restoreCode: "",
+        account: localFallbackAccount,
+        characters: localFallbackCharacters,
+      },
       storage,
     );
     return {
@@ -204,6 +276,7 @@ export async function createCharacterAccount({
       account: localFallbackAccount,
       sessionToken: null,
       restoreCode: "",
+      characters: localFallbackCharacters,
     };
   }
 
@@ -216,7 +289,12 @@ export async function createCharacterAccount({
     const { isHtmlFallback, data } = await readJsonSafe(res);
     if (isHtmlFallback || res.status === 404 || res.status === 405 || res.status >= 500) {
       saveStoredAccount(
-        { sessionToken: null, restoreCode: "", account: localFallbackAccount },
+        {
+          sessionToken: null,
+          restoreCode: "",
+          account: localFallbackAccount,
+          characters: localFallbackCharacters,
+        },
         storage,
       );
       return {
@@ -225,6 +303,7 @@ export async function createCharacterAccount({
         account: localFallbackAccount,
         sessionToken: null,
         restoreCode: "",
+        characters: localFallbackCharacters,
       };
     }
     if (!res.ok || !data?.ok || !data.account) {
@@ -241,6 +320,9 @@ export async function createCharacterAccount({
         restoreCode: data.restoreCode || "",
         account: sanitized,
         skills: Array.isArray(data.skills) ? data.skills : [],
+        characters: Array.isArray(data.characters)
+          ? data.characters
+          : sanitized.characters || localFallbackCharacters,
       },
       storage,
     );
@@ -251,10 +333,17 @@ export async function createCharacterAccount({
       sessionToken: saved.sessionToken,
       restoreCode: saved.restoreCode,
       skills: saved.skills,
+      characters: saved.characters,
     };
   } catch {
     saveStoredAccount(
-      { sessionToken: null, restoreCode: "", account: localFallbackAccount, skills: [] },
+      {
+        sessionToken: null,
+        restoreCode: "",
+        account: localFallbackAccount,
+        skills: [],
+        characters: localFallbackCharacters,
+      },
       storage,
     );
     return {
@@ -264,6 +353,7 @@ export async function createCharacterAccount({
       sessionToken: null,
       restoreCode: "",
       skills: [],
+      characters: localFallbackCharacters,
     };
   }
 }
@@ -337,6 +427,9 @@ export async function restoreCharacterAccount({
         restoreCode: formattedCode,
         account: data.account,
         skills: Array.isArray(data.skills) ? data.skills : [],
+        characters: Array.isArray(data.characters)
+          ? data.characters
+          : data.account?.characters || [],
       },
       storage,
     );
@@ -347,6 +440,7 @@ export async function restoreCharacterAccount({
       restoreCode: saved.restoreCode,
       inventory: data.inventory || [],
       skills: saved.skills,
+      characters: saved.characters,
     };
   } catch {
     return {
@@ -392,6 +486,11 @@ export async function fetchCurrentAccount({
         sessionToken,
         account: data.account,
         ...(Array.isArray(data.skills) ? { skills: data.skills } : {}),
+        ...(Array.isArray(data.characters)
+          ? { characters: data.characters }
+          : Array.isArray(data.account?.characters)
+            ? { characters: data.account.characters }
+            : {}),
       },
       storage,
     );
@@ -400,6 +499,7 @@ export async function fetchCurrentAccount({
       account: saved.account,
       inventory: data.inventory || [],
       skills: saved.skills,
+      characters: saved.characters,
     };
   } catch {
     return { ok: false, offline: true };
@@ -416,10 +516,22 @@ export async function updateCharacterSelection({
 } = {}) {
   const existing = loadStoredAccount(storage);
   if (existing?.account) {
+    const nextAvatar =
+      typeof selectedAvatar === "string"
+        ? cleanAvatarId(selectedAvatar)
+        : existing.account.selectedAvatar;
+    const chars = existing.characters || existing.account.characters || [];
+    const matchedChar = chars.find((c) => c.avatarId === nextAvatar) || null;
     const updatedLocal = {
       ...existing.account,
-      ...(typeof selectedAvatar === "string"
-        ? { selectedAvatar: cleanAvatarId(selectedAvatar) }
+      selectedAvatar: nextAvatar,
+      ...(matchedChar
+        ? {
+            level: matchedChar.level,
+            exp: matchedChar.exp,
+            nextLevelExp: matchedChar.nextLevelExp,
+            title: matchedChar.title,
+          }
         : {}),
       ...(typeof name === "string" && cleanPlayerName(name)
         ? { name: cleanPlayerName(name) }
@@ -428,7 +540,13 @@ export async function updateCharacterSelection({
     saveStoredAccount({ account: updatedLocal }, storage);
   }
   if (!sessionToken || typeof fetchImpl !== "function") {
-    return { ok: true, localOnly: true };
+    const afterLocal = loadStoredAccount(storage);
+    return {
+      ok: true,
+      localOnly: true,
+      account: afterLocal?.account || null,
+      characters: afterLocal?.characters || [],
+    };
   }
   try {
     const res = await fetchImpl(`${apiBaseUrl}/api/account/character`, {
@@ -441,12 +559,88 @@ export async function updateCharacterSelection({
     });
     const { data } = await readJsonSafe(res);
     if (res.ok && data?.ok && data.account) {
-      const saved = saveStoredAccount({ account: data.account }, storage);
-      return { ok: true, account: saved.account };
+      const saved = saveStoredAccount(
+        {
+          account: data.account,
+          ...(Array.isArray(data.characters)
+            ? { characters: data.characters }
+            : Array.isArray(data.account?.characters)
+              ? { characters: data.account.characters }
+              : {}),
+        },
+        storage,
+      );
+      return { ok: true, account: saved.account, characters: saved.characters };
     }
     return { ok: false };
   } catch {
     return { ok: false };
+  }
+}
+
+export async function unlockAvatarWithCoins({
+  avatarId,
+  sessionToken,
+  fetchImpl = globalThis.fetch,
+  apiBaseUrl = getAccountApiBaseUrl(),
+  storage = globalThis.localStorage,
+} = {}) {
+  if (!sessionToken || typeof fetchImpl !== "function") {
+    return {
+      ok: false,
+      error: "UNAUTHORIZED",
+      message: "Cần đăng nhập tài khoản nhân vật để mở khóa bằng Xu.",
+    };
+  }
+  const cleanId = cleanAvatarId(avatarId);
+  try {
+    const res = await fetchImpl(`${apiBaseUrl}/api/account/unlock-avatar`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${sessionToken}`,
+      },
+      body: JSON.stringify({ avatarId: cleanId }),
+    });
+    const { isHtmlFallback, data } = await readJsonSafe(res);
+    if (isHtmlFallback || res.status === 404 || res.status === 405 || res.status >= 500) {
+      return {
+        ok: false,
+        offline: true,
+        error: "OFFLINE",
+        message: "Máy chủ tài khoản tạm thời chưa kết nối được.",
+      };
+    }
+    if (!res.ok || !data?.ok || !data.account) {
+      return {
+        ok: false,
+        error: data?.error || "UNLOCK_FAILED",
+        message: data?.message || "Không thể mở khóa nhân vật lúc này.",
+      };
+    }
+    const saved = saveStoredAccount(
+      {
+        account: data.account,
+        characters: Array.isArray(data.characters)
+          ? data.characters
+          : data.account?.characters || [],
+      },
+      storage,
+    );
+    return {
+      ok: true,
+      account: saved.account,
+      character: data.character || null,
+      characters: saved.characters,
+      cost: data.cost,
+    };
+  } catch {
+    return {
+      ok: false,
+      offline: true,
+      error: "OFFLINE",
+      message: "Lỗi kết nối khi mở khóa nhân vật.",
+    };
   }
 }
 
@@ -534,6 +728,9 @@ export async function upgradeCharacterSkill({
       {
         account: data.account,
         skills: Array.isArray(data.skills) ? data.skills : undefined,
+        characters: Array.isArray(data.characters)
+          ? data.characters
+          : data.account?.characters || undefined,
       },
       storage,
     );
@@ -542,6 +739,7 @@ export async function upgradeCharacterSkill({
       account: saved.account,
       skill: data.skill,
       skills: saved.skills,
+      characters: saved.characters,
       cost: data.cost,
     };
   } catch {

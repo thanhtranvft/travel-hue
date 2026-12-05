@@ -233,6 +233,9 @@ export async function attachOnlineServer(
     applySkillUpgradeToRoom: async (accountId, payload) => {
       room.applySkillUpgrade?.(accountId, payload);
     },
+    applyAvatarUnlockToRoom: async (accountId, payload) => {
+      room.applyAvatarUnlock?.(accountId, payload);
+    },
   };
   const wss = new WebSocketServer({
     noServer: true,

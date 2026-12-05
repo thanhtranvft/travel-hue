@@ -166,12 +166,12 @@ test("progressionCatalog computes EXP curve, multi-level-ups, rank titles, and L
 
   assert.equal(AVATAR_MIN_LEVELS.boy, 1);
   assert.equal(AVATAR_MIN_LEVELS.girl, 1);
-  assert.equal(AVATAR_MIN_LEVELS.dog, 2);
-  assert.equal(AVATAR_MIN_LEVELS.cat, 3);
-  assert.equal(AVATAR_MIN_LEVELS["ao-dai-woman"], 5);
-  assert.equal(AVATAR_MIN_LEVELS.cow, 6);
-  assert.equal(AVATAR_MIN_LEVELS.buffalo, 7);
-  assert.equal(AVATAR_MIN_LEVELS.scholar, 8);
+  assert.equal(AVATAR_MIN_LEVELS.dog, 3);
+  assert.equal(AVATAR_MIN_LEVELS.cat, 5);
+  assert.equal(AVATAR_MIN_LEVELS["ao-dai-woman"], 7);
+  assert.equal(AVATAR_MIN_LEVELS.cow, 10);
+  assert.equal(AVATAR_MIN_LEVELS.buffalo, 12);
+  assert.equal(AVATAR_MIN_LEVELS.scholar, 15);
 
   const gain = applyExpGain(
     { level: 1, exp: 50, coins: 10 },
@@ -187,17 +187,17 @@ test("progressionCatalog computes EXP curve, multi-level-ups, rank titles, and L
   assert.equal(gain.title, getLevelTitle(3));
   assert.deepEqual(
     gain.newlyUnlockedAvatars.map((a) => a.id),
-    ["dog", "cat"],
+    ["dog"],
   );
 
   assert.equal(isAvatarUnlockedForLevel("boy", 1), true);
-  assert.equal(isAvatarUnlockedForLevel("dog", 1), false);
-  assert.equal(isAvatarUnlockedForLevel("dog", 2), true);
-  assert.equal(isAvatarUnlockedForLevel("scholar", 7), false);
-  assert.equal(isAvatarUnlockedForLevel("scholar", 8), true);
+  assert.equal(isAvatarUnlockedForLevel("dog", 2), false);
+  assert.equal(isAvatarUnlockedForLevel("dog", 3), true);
+  assert.equal(isAvatarUnlockedForLevel("scholar", 14), false);
+  assert.equal(isAvatarUnlockedForLevel("scholar", 15), true);
   assert.equal(getFirstUnlockedAvatarForLevel(1), "boy");
   assert.equal(
-    getUnlockedAvatarsInLevelRange(1, 8).map((a) => a.id).join(","),
+    getUnlockedAvatarsInLevelRange(1, 15).map((a) => a.id).join(","),
     "dog,cat,cow,buffalo,scholar,ao-dai-woman",
   );
 });
@@ -391,9 +391,9 @@ test("Server progression enforces anti-cheat checks, level-up avatar unlocks, an
       const lvlAcc = await storeFromController.createGuestAccount({
         name: "Tài khoản Stage3",
       });
-      // Seed at Lv.1 with 70 EXP so landmark visit (+40) triggers Lv.2 (10 EXP left, unlocks 'dog')
+      // Seed at Lv.2 with 150 EXP so landmark visit (+40) triggers Lv.3 (10 EXP left, unlocks 'dog')
       await storeFromController.saveProgressionBatch([
-        { id: lvlAcc.account.id, level: 1, exp: 70, coins: 0, visitedLandmarks: [] },
+        { id: lvlAcc.account.id, level: 2, exp: 150, coins: 0, visitedLandmarks: [] },
       ]);
       const [clientWs, serverWs] = MockWebSocketPair();
       controllerA.attachSocket(serverWs);
@@ -446,7 +446,7 @@ test("Server progression enforces anti-cheat checks, level-up avatar unlocks, an
       assert.equal(lvlMsg.gainedExp, 40);
       assert.equal(lvlMsg.gainedCoins, 10);
       assert.equal(lvlMsg.levelUp, true);
-      assert.equal(lvlMsg.newLevel, 2);
+      assert.equal(lvlMsg.newLevel, 3);
       assert.deepEqual(lvlMsg.newlyUnlockedAvatars.map((a) => a.id), ["dog"]);
 
       // Duplicate landmark rejected
@@ -528,7 +528,7 @@ test("Server progression enforces anti-cheat checks, level-up avatar unlocks, an
         const restored = await freshController.accountStore.restoreByCode({
           restoreCode: lvlAcc.restoreCode,
         });
-        assert.equal(restored.account.level, 2);
+        assert.equal(restored.account.level, 3);
         assert.ok(restored.account.coins >= 25);
         assert.ok(restored.account.visitedLandmarks.includes(lm.id));
       } finally {

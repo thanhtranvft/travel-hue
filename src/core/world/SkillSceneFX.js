@@ -1,0 +1,237 @@
+import * as THREE from "three";
+
+const FX_PALETTES = Object.freeze({
+  "wind-stride": { main: "#62b6ff", sub: "#d7f0ff" },
+  "sprint-dash": { main: "#46a8ff", sub: "#b8e6ff" },
+  "scarf-guard": { main: "#ff6e68", sub: "#ffe1ad" },
+  "royal-crest": { main: "#ffbf47", sub: "#7bd3ff" },
+  "blossom-breeze": { main: "#ff88b2", sub: "#ffe3ef" },
+  "ribbon-evade": { main: "#ff6ea4", sub: "#ffd4e8" },
+  "petal-ring": { main: "#f783b8", sub: "#fff0b8" },
+  "mai-blossom-storm": { main: "#ffd258", sub: "#ff90bc" },
+  "scent-trail": { main: "#f2aa4c", sub: "#ffe9b8" },
+  "paw-dash": { main: "#ffa23c", sub: "#fff0c4" },
+  "sonic-bark": { main: "#ffbe48", sub: "#8de8ff" },
+  "golden-hound": { main: "#ffd145", sub: "#ff8c42" },
+  "feline-grace": { main: "#ffb038", sub: "#fff3c2" },
+  "cat-leap": { main: "#ff9e2c", sub: "#ffe69c" },
+  "amber-reflex": { main: "#ffbe4d", sub: "#90f0d8" },
+  "solar-cat": { main: "#ffd447", sub: "#ff7947" },
+  "silk-grace": { main: "#f2ebd9", sub: "#8fe6cf" },
+  "silk-glide": { main: "#9ae9d6", sub: "#fff8e8" },
+  "poem-shield": { main: "#ffe3a8", sub: "#8eead0" },
+  "lotus-bloom": { main: "#ff8ec7", sub: "#ffe39c" },
+  "steady-hoof": { main: "#e09f4a", sub: "#ffe5b5" },
+  "horn-charge": { main: "#ef9438", sub: "#ffd787" },
+  "bronze-bell": { main: "#e8b44c", sub: "#b7ffe5" },
+  "golden-bull": { main: "#ffbe3b", sub: "#ff7238" },
+  "iron-hide": { main: "#6f889e", sub: "#cde2f5" },
+  "stampede-rush": { main: "#5e89b8", sub: "#c8e3ff" },
+  "earth-stomp": { main: "#d68f49", sub: "#ffe2a6" },
+  "obsidian-titan": { main: "#ffae38", sub: "#8eb8ff" },
+  "ink-wisdom": { main: "#78c2ad", sub: "#ffe8ad" },
+  "calligraphy-ink": { main: "#64b8d6", sub: "#ffe7a8" },
+  "imperial-seal": { main: "#f3c15c", sub: "#8ae8cf" },
+  "imperial-decree": { main: "#ffd75e", sub: "#96f2d7" },
+});
+
+const DEFAULT_PALETTE = Object.freeze({ main: "#ffd36a", sub: "#86ebd1" });
+const MAX_BURSTS = 12;
+
+export function getSkillFxPalette(fxType) {
+  if (typeof fxType === "string" && FX_PALETTES[fxType]) {
+    return FX_PALETTES[fxType];
+  }
+  return DEFAULT_PALETTE;
+}
+
+export class SkillSceneFX {
+  constructor(scene = null) {
+    this.scene = scene;
+    this.root = new THREE.Group();
+    this.root.name = "skill-scene-fx";
+    this.scene?.add(this.root);
+
+    this.burstGeo = new THREE.RingGeometry(0.55, 0.92, 32);
+    this.burstGeo.rotateX(-Math.PI / 2);
+    this.pillarGeo = new THREE.CylinderGeometry(0.65, 0.88, 1.8, 24, 1, true);
+    this.burstPool = [];
+
+    this.auraGroup = new THREE.Group();
+    this.auraGroup.visible = false;
+    this.auraRingMat = new THREE.MeshBasicMaterial({
+      color: DEFAULT_PALETTE.main,
+      transparent: true,
+      opacity: 0.72,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    this.auraRing = new THREE.Mesh(
+      new THREE.RingGeometry(0.75, 1.06, 28),
+      this.auraRingMat,
+    );
+    this.auraRing.rotation.x = -Math.PI / 2;
+    this.auraRing.position.y = 0.09;
+
+    this.shieldHaloMat = new THREE.MeshBasicMaterial({
+      color: DEFAULT_PALETTE.sub,
+      transparent: true,
+      opacity: 0.78,
+      depthWrite: false,
+    });
+    this.shieldHalo = new THREE.Mesh(
+      new THREE.TorusGeometry(0.88, 0.04, 8, 28),
+      this.shieldHaloMat,
+    );
+    this.shieldHalo.position.y = 0.96;
+    this.shieldHalo.visible = false;
+
+    this.auraGroup.add(this.auraRing, this.shieldHalo);
+    this.root.add(this.auraGroup);
+    this.disposed = false;
+  }
+
+  attachScene(scene) {
+    this.scene = scene;
+    this.root.removeFromParent();
+    scene?.add(this.root);
+  }
+
+  spawnSkillBurst(detail = {}) {
+    if (this.disposed) return;
+    const x = Number(detail.x);
+    const z = Number(detail.z);
+    if (!Number.isFinite(x) || !Number.isFinite(z)) return;
+    const y = Number.isFinite(detail.y) ? detail.y : 0.25;
+    const pal = getSkillFxPalette(detail.fxType);
+    const isRage = detail.slot === "rage";
+    const zoneRadius = Math.max(1.8, Math.min(16, Number(detail.zoneRadius) || (isRage ? 5.6 : 3.2)));
+
+    let slot = this.burstPool.find((b) => !b.active);
+    if (!slot) {
+      if (this.burstPool.length < MAX_BURSTS) {
+        const ringMat = new THREE.MeshBasicMaterial({
+          color: pal.main,
+          transparent: true,
+          opacity: 0.9,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+        });
+        const ring = new THREE.Mesh(this.burstGeo, ringMat);
+        const pillarMat = new THREE.MeshBasicMaterial({
+          color: pal.sub,
+          transparent: true,
+          opacity: 0.45,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+        });
+        const pillar = new THREE.Mesh(this.pillarGeo, pillarMat);
+        pillar.position.y = 0.9;
+        const group = new THREE.Group();
+        group.visible = false;
+        group.add(ring, pillar);
+        this.root.add(group);
+        slot = {
+          group,
+          ring,
+          ringMat,
+          pillar,
+          pillarMat,
+          age: 0,
+          duration: 0.7,
+          maxScale: 4,
+          active: false,
+        };
+        this.burstPool.push(slot);
+      } else {
+        slot = this.burstPool[0];
+      }
+    }
+
+    slot.active = true;
+    slot.age = 0;
+    slot.duration = isRage ? 0.95 : 0.65;
+    slot.maxScale = zoneRadius;
+    slot.ringMat.color.set(pal.main);
+    slot.ringMat.opacity = 0.92;
+    slot.pillarMat.color.set(pal.sub);
+    slot.pillarMat.opacity = isRage ? 0.56 : 0.36;
+    slot.pillar.visible = true;
+    slot.ring.scale.setScalar(0.8);
+    slot.pillar.scale.set(0.75, isRage ? 1.4 : 0.95, 0.75);
+    slot.group.position.set(x, y + 0.12, z);
+    slot.group.visible = true;
+  }
+
+  update(dt, elapsed, playerPos = null, state = {}) {
+    if (this.disposed) return;
+
+    const hasPos =
+      playerPos && Number.isFinite(playerPos.x) && Number.isFinite(playerPos.z);
+    const showAura =
+      hasPos &&
+      (Boolean(state.rageActive) ||
+        Boolean(state.shielded) ||
+        Boolean(state.activeFxType));
+
+    if (showAura) {
+      const pal = getSkillFxPalette(state.activeFxType);
+      this.auraGroup.visible = true;
+      this.auraGroup.position.set(
+        playerPos.x,
+        Number.isFinite(playerPos.y) ? playerPos.y : 0.25,
+        playerPos.z,
+      );
+      this.auraRing.visible = Boolean(state.rageActive || state.activeFxType);
+      this.auraRingMat.color.set(pal.main);
+      const pulse = state.rageActive
+        ? 1.18 + Math.sin(elapsed * 8.5) * 0.12
+        : 0.96 + Math.sin(elapsed * 5.2) * 0.06;
+      this.auraRing.scale.setScalar(pulse);
+      this.auraRing.rotation.z = elapsed * (state.rageActive ? 2.4 : 1.3);
+      this.auraRingMat.opacity = state.rageActive ? 0.78 : 0.56;
+
+      this.shieldHalo.visible = Boolean(state.shielded);
+      if (state.shielded) {
+        this.shieldHaloMat.color.set(pal.sub || DEFAULT_PALETTE.sub);
+        this.shieldHalo.rotation.y = elapsed * 2.2;
+        this.shieldHalo.rotation.x = Math.sin(elapsed * 2.6) * 0.25;
+      }
+    } else {
+      this.auraGroup.visible = false;
+    }
+
+    for (let i = 0; i < this.burstPool.length; i++) {
+      const b = this.burstPool[i];
+      if (!b.active) continue;
+      b.age += dt;
+      const t = Math.min(1, b.age / b.duration);
+      const ease = 1 - Math.pow(1 - t, 2);
+      b.ring.scale.setScalar(0.8 + ease * b.maxScale);
+      b.ringMat.opacity = 0.92 * (1 - t);
+      b.pillar.scale.set(0.8 + ease * (b.maxScale * 0.35), 1 + t * 0.9, 0.8 + ease * (b.maxScale * 0.35));
+      b.pillarMat.opacity = 0.45 * (1 - t);
+      if (t >= 1) {
+        b.active = false;
+        b.group.visible = false;
+      }
+    }
+  }
+
+  dispose() {
+    this.disposed = true;
+    this.root.removeFromParent();
+    this.burstGeo.dispose();
+    this.pillarGeo.dispose();
+    this.auraRing.geometry?.dispose?.();
+    this.auraRingMat.dispose();
+    this.shieldHalo.geometry?.dispose?.();
+    this.shieldHaloMat.dispose();
+    for (const b of this.burstPool) {
+      b.ringMat.dispose();
+      b.pillarMat.dispose();
+      b.group.removeFromParent();
+    }
+    this.burstPool.length = 0;
+  }
+}

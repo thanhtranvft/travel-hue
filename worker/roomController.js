@@ -436,6 +436,9 @@ export class HueOnlineRoomController {
           applySkillUpgradeToRoom: async (accountId, payload) => {
             this.room.applySkillUpgrade?.(accountId, payload);
           },
+          applyAvatarUnlockToRoom: async (accountId, payload) => {
+            this.room.applyAvatarUnlock?.(accountId, payload);
+          },
         },
         config: this.config,
         env: this.env,
