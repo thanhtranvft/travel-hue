@@ -1,0 +1,27 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "travel-hue",
+  "main": "worker/index.js",
+  "compatibility_date": "2025-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/online", "/online/*", "/health"]
+  },
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "HUE_ROOM",
+        "class_name": "HueOnlineRoom"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["HueOnlineRoom"]
+    }
+  ]
+}

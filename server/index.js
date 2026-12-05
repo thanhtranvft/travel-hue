@@ -10,9 +10,16 @@ import {
   constants as zlibConstants,
 } from "node:zlib";
 import { WebSocketServer, WebSocket } from "ws";
-import { joinLines, project } from "../src/core/shared/geography/geometry.js";
 import { normalizeEndpointPath } from "../src/core/network/endpoint.js";
+import { buildAreaRecord } from "./areas.js";
+import {
+  corsHeadersForHealth,
+  extractRequestHosts,
+  isAllowedOrigin,
+} from "./origin.js";
 import { Room } from "./Room.js";
+
+export { corsHeadersForHealth, extractRequestHosts, isAllowedOrigin };
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const types = {
@@ -52,119 +59,6 @@ function cacheControlFor(path, ext) {
   if (path.startsWith("/assets/")) return "public, max-age=31536000, immutable";
   return "public, max-age=3600";
 }
-function normalizeHostPort(rawHost, protocol = "") {
-  const cleaned = String(rawHost || "").trim().toLowerCase();
-  if (!cleaned) return "";
-  if (protocol === "https:" && cleaned.endsWith(":443")) {
-    return cleaned.slice(0, -4);
-  }
-  if (protocol === "http:" && cleaned.endsWith(":80")) {
-    return cleaned.slice(0, -3);
-  }
-  return cleaned;
-}
-
-export function extractRequestHosts(req) {
-  const hosts = [];
-  const pushHost = (value) => {
-    const trimmed = String(value || "").trim().toLowerCase();
-    if (trimmed) hosts.push(trimmed);
-  };
-  const headers = req?.headers || {};
-  pushHost(headers.host);
-  for (const headerName of ["x-forwarded-host", "x-original-host"]) {
-    const raw = headers[headerName];
-    if (typeof raw === "string" && raw) {
-      for (const part of raw.split(",")) pushHost(part);
-    }
-  }
-  if (typeof headers.forwarded === "string" && headers.forwarded) {
-    for (const item of headers.forwarded.split(",")) {
-      for (const param of item.split(";")) {
-        const match = /^\s*host\s*=\s*(?:"([^"]+)"|([^;\s]+))\s*$/i.exec(param);
-        if (match) pushHost(match[1] || match[2]);
-      }
-    }
-  }
-  return hosts;
-}
-
-function matchesOriginRule(originUrl, rule) {
-  const raw = String(rule || "").trim();
-  if (!raw) return false;
-  if (raw === "*") return true;
-
-  let expectedProtocol = null;
-  let hostPattern = raw;
-  const schemeIdx = raw.indexOf("://");
-  if (schemeIdx !== -1) {
-    expectedProtocol = `${raw.slice(0, schemeIdx).toLowerCase()}:`;
-    if (expectedProtocol !== originUrl.protocol) return false;
-    hostPattern = raw.slice(schemeIdx + 3).split("/")[0];
-  }
-  hostPattern = normalizeHostPort(hostPattern, originUrl.protocol);
-  if (!hostPattern) return false;
-
-  if (hostPattern.startsWith("*.")) {
-    const suffix = hostPattern.slice(2);
-    if (!suffix || suffix.includes("*") || !suffix.includes(".")) return false;
-    const hostname = originUrl.hostname.toLowerCase();
-    return hostname === suffix || hostname.endsWith(`.${suffix}`);
-  }
-
-  return normalizeHostPort(originUrl.host, originUrl.protocol) === hostPattern;
-}
-
-export function isAllowedOrigin(req, config = {}, env = process.env) {
-  const origin = req?.headers?.origin;
-  if (!origin) return true;
-  let originUrl;
-  try {
-    originUrl = new URL(origin);
-  } catch {
-    return false;
-  }
-  if (originUrl.protocol !== "http:" && originUrl.protocol !== "https:") {
-    return false;
-  }
-
-  const originHost = normalizeHostPort(originUrl.host, originUrl.protocol);
-  const requestHosts = extractRequestHosts(req);
-  if (
-    requestHosts.some(
-      (candidate) => normalizeHostPort(candidate, originUrl.protocol) === originHost,
-    )
-  ) {
-    return true;
-  }
-
-  const envRules = String(env?.ALLOWED_ORIGINS || "")
-    .split(/[,\s]+/)
-    .filter(Boolean);
-  const extraEnvOrigins = [
-    env?.PUBLIC_ORIGIN,
-    env?.APP_URL,
-    env?.FRONTEND_URL,
-  ].filter(Boolean);
-  const configRules = Array.isArray(config?.allowedOrigins)
-    ? config.allowedOrigins
-    : [];
-
-  return [...configRules, ...envRules, ...extraEnvOrigins].some((rule) =>
-    matchesOriginRule(originUrl, rule),
-  );
-}
-
-export function corsHeadersForHealth(req, config = {}, env = process.env) {
-  const origin = req?.headers?.origin;
-  if (!origin || !isAllowedOrigin(req, config, env)) return {};
-  return {
-    "Access-Control-Allow-Origin": origin,
-    "Access-Control-Allow-Methods": "GET, HEAD, OPTIONS",
-    Vary: "Origin",
-  };
-}
-
 export async function attachOnlineServer(
   server,
   { now, reconnectMs, rejectUnknownUpgrade = false } = {},
@@ -186,31 +80,7 @@ export async function attachOnlineServer(
         "utf8",
       ),
     );
-    const pointsOf = (feature) =>
-      (feature?.geometry || [])
-        .filter((p) => Number.isFinite(p.lat) && Number.isFinite(p.lon))
-        .map(project);
-    const elements = data.elements || [];
-    const roads = elements
-      .filter(
-        (f) =>
-          f.type === "way" &&
-          f.tags?.highway &&
-          f.geometry?.length > 1 &&
-          !["steps", "construction", "proposed"].includes(f.tags.highway),
-      )
-      .map((f) => ({ ...f, points: pointsOf(f) }));
-    const riverFeature = elements.find((f) => f.id === 2393612);
-    const riverRings = riverFeature
-      ? riverFeature.type === "way"
-        ? [pointsOf(riverFeature)]
-        : joinLines(
-            (riverFeature.members || [])
-              .filter((m) => m.role === "outer" && m.geometry)
-              .map(pointsOf),
-          )
-      : [];
-    areas.set(area.id, { ...area, region: data.region, roads, riverRings });
+    areas.set(area.id, buildAreaRecord(area, data));
   }
   const room = new Room(areas, {
     now,

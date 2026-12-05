@@ -16,6 +16,10 @@ import {
   resetOnlineProbeCache,
   resolveOnlineEndpoints,
 } from "../src/core/network/endpoint.js";
+import {
+  HueOnlineRoomController,
+  handleWorkerRequest,
+} from "../worker/roomController.js";
 const region = {
   path: [
     [0, 0],
@@ -501,4 +505,132 @@ test("probeOnlineAvailability detects static HTML SPA fallback vs real JSON onli
   assert.equal(liveProbe.available, true);
   assert.equal(liveProbe.summary.players, 3);
 });
+
+test("Cloudflare Worker + Durable Object controller serves /health JSON, routes assets, and syncs WebSocket players", async () => {
+  class MockSocket extends EventTarget {
+    constructor() {
+      super();
+      this.sent = [];
+      this.accepted = false;
+      this.closed = false;
+      this.peer = null;
+    }
+    accept() {
+      this.accepted = true;
+    }
+    send(data) {
+      if (this.closed) return;
+      const msg = String(data);
+      this.sent.push(msg);
+      if (this.peer && !this.peer.closed) {
+        this.peer.dispatchEvent(new MessageEvent("message", { data: msg }));
+      }
+    }
+    close(code = 1000, reason = "") {
+      if (this.closed) return;
+      this.closed = true;
+      this.dispatchEvent(Object.assign(new Event("close"), { code, reason }));
+      if (this.peer && !this.peer.closed) {
+        this.peer.closed = true;
+        this.peer.dispatchEvent(
+          Object.assign(new Event("close"), { code, reason }),
+        );
+      }
+    }
+  }
+  function MockWebSocketPair() {
+    const client = new MockSocket();
+    const server = new MockSocket();
+    client.peer = server;
+    server.peer = client;
+    return [client, server];
+  }
+
+  const controller = new HueOnlineRoomController({
+    env: {},
+    WebSocketPairImpl: MockWebSocketPair,
+    createWebSocketResponse: (client) => ({ status: 101, webSocket: client }),
+  });
+
+  const env = {
+    HUE_ROOM: {
+      idFromName: (name) => name,
+      get: () => ({ fetch: (req) => controller.fetch(req) }),
+    },
+    ASSETS: {
+      fetch: async (req) =>
+        new Response(`asset:${new URL(req.url).pathname}`, { status: 200 }),
+    },
+  };
+
+  try {
+    // Static asset goes to ASSETS
+    const assetRes = await handleWorkerRequest(
+      new Request("https://travel-hue.thanhtran-470.workers.dev/assets/app.js"),
+      env,
+    );
+    assert.equal(await assetRes.text(), "asset:/assets/app.js");
+
+    // Foreign origin on /online gets 403
+    const badWsRes = await handleWorkerRequest(
+      new Request("https://travel-hue.thanhtran-470.workers.dev/online", {
+        headers: {
+          host: "travel-hue.thanhtran-470.workers.dev",
+          origin: "https://evil.example",
+          upgrade: "websocket",
+        },
+      }),
+      env,
+    );
+    assert.equal(badWsRes.status, 403);
+
+    // Valid same-host WebSocket upgrade succeeds and welcomes player
+    const wsRes = await handleWorkerRequest(
+      new Request("https://travel-hue.thanhtran-470.workers.dev/online", {
+        headers: {
+          host: "travel-hue.thanhtran-470.workers.dev",
+          origin: "https://travel-hue.thanhtran-470.workers.dev",
+          upgrade: "websocket",
+        },
+      }),
+      env,
+    );
+    assert.equal(wsRes.status, 101);
+    const clientWs = wsRes.webSocket;
+    const received = [];
+    clientWs.addEventListener("message", (e) => {
+      received.push(JSON.parse(e.data));
+    });
+    clientWs.send(
+      JSON.stringify({
+        type: "join",
+        version: PROTOCOL_VERSION,
+        name: "WorkerHue",
+        region: "quoc-hoc",
+      }),
+    );
+    assert.equal(received[0]?.type, "welcome");
+    assert.equal(received[0]?.player?.name, "WorkerHue");
+
+    // /health returns live JSON room summary
+    const healthRes = await handleWorkerRequest(
+      new Request("https://travel-hue.thanhtran-470.workers.dev/health"),
+      env,
+    );
+    assert.equal(healthRes.status, 200);
+    assert.equal(
+      healthRes.headers.get("content-type"),
+      "application/json",
+    );
+    const summary = await healthRes.json();
+    assert.equal(summary.ok, true);
+    assert.equal(summary.players, 1);
+    assert.equal(summary.regions["quoc-hoc"], 1);
+
+    clientWs.close(1000);
+  } finally {
+    controller.stopLoops();
+  }
+});
+
 

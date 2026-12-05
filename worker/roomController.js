@@ -1,0 +1,268 @@
+import onlineConfig from "../src/data/online-config.json" with { type: "json" };
+import { normalizeEndpointPath } from "../src/core/network/endpoint.js";
+import { corsHeadersForHealth, isAllowedOrigin } from "../server/origin.js";
+import { Room } from "../server/Room.js";
+import { createWorkerAreasMap } from "./areasData.js";
+
+const textDecoder = new TextDecoder();
+
+function decodeMessagePayload(data) {
+  if (typeof data === "string") {
+    if (data.length > 2048) return { tooLarge: true };
+    return { text: data };
+  }
+  if (data instanceof ArrayBuffer) {
+    if (data.byteLength > 2048) return { tooLarge: true };
+    return { text: textDecoder.decode(data) };
+  }
+  if (ArrayBuffer.isView(data)) {
+    if (data.byteLength > 2048) return { tooLarge: true };
+    return { text: textDecoder.decode(data) };
+  }
+  return { text: "" };
+}
+
+export class HueOnlineRoomController {
+  constructor({
+    env = {},
+    now = () => Date.now(),
+    areas = createWorkerAreasMap(),
+    config = onlineConfig,
+    WebSocketPairImpl = globalThis.WebSocketPair,
+    createWebSocketResponse = (client) =>
+      new Response(null, { status: 101, webSocket: client }),
+  } = {}) {
+    this.env = env;
+    this.now = now;
+    this.config = config;
+    this.WebSocketPairImpl = WebSocketPairImpl;
+    this.createWebSocketResponse = createWebSocketResponse;
+    this.room = new Room(areas, {
+      now,
+      reconnectMs: (config.reconnectSeconds || 60) * 1000,
+      maxPlayersPerRegion: config.maxPlayersPerRegion,
+      maxTotalPlayers: config.maxTotalPlayers,
+    });
+    this.sessions = new Set();
+    this.tickTimer = null;
+    this.expireTimer = null;
+  }
+
+  startLoops() {
+    if (!this.tickTimer) {
+      this.tickTimer = setInterval(() => {
+        this.room.snapshot();
+      }, 50);
+    }
+    if (!this.expireTimer) {
+      this.expireTimer = setInterval(() => {
+        this.room.expire();
+        if (this.sessions.size === 0 && this.room.players.size === 0) {
+          this.stopLoops();
+        }
+      }, 1000);
+    }
+  }
+
+  stopLoops() {
+    if (this.tickTimer) {
+      clearInterval(this.tickTimer);
+      this.tickTimer = null;
+    }
+    if (this.expireTimer) {
+      clearInterval(this.expireTimer);
+      this.expireTimer = null;
+    }
+  }
+
+  attachSocket(ws) {
+    ws.accept();
+    this.sessions.add(ws);
+    this.startLoops();
+
+    let player = null;
+    let windowAt = this.now();
+    let messages = 0;
+    let closed = false;
+
+    const closeSocket = (code, reason) => {
+      if (closed) return;
+      try {
+        ws.close(code, reason);
+      } catch {}
+    };
+
+    const send = (message) => {
+      if (closed) return;
+      try {
+        ws.send(JSON.stringify(message));
+      } catch {}
+    };
+
+    const deadline = setTimeout(() => {
+      if (!player && !closed) {
+        closeSocket(4001, "Join timeout");
+      }
+    }, 8000);
+
+    const cleanup = (code = 1006) => {
+      if (closed) return;
+      closed = true;
+      clearTimeout(deadline);
+      this.sessions.delete(ws);
+      if (player) {
+        this.room.disconnect(player, code === 1000);
+      }
+      if (this.sessions.size === 0 && this.room.players.size === 0) {
+        this.stopLoops();
+      }
+    };
+
+    ws.addEventListener("message", (event) => {
+      const currentNow = this.now();
+      if (currentNow - windowAt > 1000) {
+        windowAt = currentNow;
+        messages = 0;
+      }
+      if (++messages > 60) {
+        closeSocket(4008, "Too many messages");
+        cleanup(4008);
+        return;
+      }
+
+      const decoded = decodeMessagePayload(event?.data);
+      if (decoded.tooLarge) {
+        closeSocket(1009, "Message too big");
+        cleanup(1009);
+        return;
+      }
+
+      let m;
+      try {
+        m = JSON.parse(decoded.text);
+      } catch {
+        closeSocket(4002, "Invalid JSON");
+        cleanup(4002);
+        return;
+      }
+      if (!m || typeof m !== "object") {
+        closeSocket(4002, "Invalid message");
+        cleanup(4002);
+        return;
+      }
+
+      if (!player) {
+        if (m.type !== "join") return;
+        const result = this.room.join(m, send);
+        if (result.error) {
+          send({ type: "error", code: result.error, message: result.message });
+          closeSocket(4003, result.error);
+          cleanup(4003);
+          return;
+        }
+        player = result.player;
+        clearTimeout(deadline);
+      } else if (m.type === "state") {
+        this.room.state(player, m);
+      } else if (m.type === "pickup") {
+        this.room.pickup(player, m.charmId);
+      } else if (m.type === "use_charm") {
+        this.room.useCharm(player, m.tier);
+      } else if (m.type === "mode_action") {
+        this.room.modeAction(player, m);
+      } else if (m.type === "region") {
+        this.room.region(player, m.region);
+      } else if (m.type === "pause") {
+        this.room.pause(player, m.reason);
+      } else if (m.type === "leave") {
+        closeSocket(1000, "Leaving");
+        cleanup(1000);
+      }
+    });
+
+    ws.addEventListener("close", (event) => cleanup(event?.code ?? 1006));
+    ws.addEventListener("error", () => cleanup(1006));
+  }
+
+  async fetch(request) {
+    const url = new URL(request.url);
+    const pathname = normalizeEndpointPath(url.pathname, "/");
+    const expectedPath = normalizeEndpointPath(this.config.path, "/online");
+
+    if (pathname === "/health") {
+      const corsHeaders = corsHeadersForHealth(request, this.config, this.env);
+      if (request.method === "OPTIONS") {
+        return new Response(null, {
+          status: 204,
+          headers: { ...corsHeaders, "Cache-Control": "no-store" },
+        });
+      }
+      this.room.expire();
+      return new Response(JSON.stringify(this.room.summary()), {
+        status: 200,
+        headers: {
+          ...corsHeaders,
+          "Content-Type": "application/json",
+          "Cache-Control": "no-store",
+        },
+      });
+    }
+
+    if (pathname === expectedPath) {
+      const upgrade = String(request.headers.get("upgrade") || "").toLowerCase();
+      if (upgrade !== "websocket") {
+        return new Response("Expected WebSocket upgrade", { status: 426 });
+      }
+      if (!this.config.enabled || !isAllowedOrigin(request, this.config, this.env)) {
+        return new Response("Forbidden", { status: 403 });
+      }
+      const Pair = this.WebSocketPairImpl;
+      if (typeof Pair !== "function") {
+        return new Response("WebSocketPair unavailable", { status: 500 });
+      }
+      const pair = new Pair();
+      const client = pair[0];
+      const server = pair[1];
+      this.attachSocket(server);
+      return this.createWebSocketResponse(client);
+    }
+
+    return new Response("Not Found", { status: 404 });
+  }
+}
+
+export async function handleWorkerRequest(
+  request,
+  env,
+  { config = onlineConfig } = {},
+) {
+  const url = new URL(request.url);
+  const pathname = normalizeEndpointPath(url.pathname, "/");
+  const expectedPath = normalizeEndpointPath(config.path, "/online");
+
+  if (pathname === "/health" || pathname === expectedPath) {
+    if (pathname === expectedPath) {
+      const upgrade = String(request.headers.get("upgrade") || "").toLowerCase();
+      if (upgrade !== "websocket") {
+        return new Response("Expected WebSocket upgrade", { status: 426 });
+      }
+      if (!config.enabled || !isAllowedOrigin(request, config, env)) {
+        return new Response("Forbidden", { status: 403 });
+      }
+    }
+    if (!env?.HUE_ROOM) {
+      return new Response(JSON.stringify({ ok: false, error: "NO_ROOM_BINDING" }), {
+        status: 503,
+        headers: { "Content-Type": "application/json", "Cache-Control": "no-store" },
+      });
+    }
+    const id = env.HUE_ROOM.idFromName("global-hue-room");
+    const stub = env.HUE_ROOM.get(id);
+    return stub.fetch(request);
+  }
+
+  if (env?.ASSETS && typeof env.ASSETS.fetch === "function") {
+    return env.ASSETS.fetch(request);
+  }
+  return new Response("Not Found", { status: 404 });
+}
