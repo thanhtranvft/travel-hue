@@ -109,6 +109,7 @@ export async function handleNodeAccountRequest(req, res, online, pathnameOverrid
     clientIp: extractClientIp(req.headers, req.socket?.remoteAddress),
     store: online.accountStore,
     rateLimiter: online.restoreLimiter,
+    sessionHooks: online.sessionHooks || null,
     config: online.config,
     env: process.env,
   });
@@ -172,6 +173,28 @@ export async function attachOnlineServer(
     }
     return saved;
   }
+  async function kickAccountSession(
+    accountId,
+    {
+      excludeToken = null,
+      code = "SESSION_REPLACED",
+      message = "Nhân vật này vừa đăng nhập ở trình duyệt/thiết bị khác. Tiến trình đã được lưu và phiên này đã đăng xuất.",
+    } = {},
+  ) {
+    if (!room || !accountId) return 0;
+    const evicted = room.evictAccount(accountId, {
+      excludeToken,
+      code,
+      message,
+    });
+    for (const oldPlayer of evicted) {
+      if (oldPlayer.accountId) {
+        oldPlayer.profileDirty = true;
+        await flushDirtyProfiles(oldPlayer).catch(() => {});
+      }
+    }
+    return evicted.length;
+  }
   room = new Room(areas, {
     now,
     reconnectMs: reconnectMs ?? config.reconnectSeconds * 1000,
@@ -181,6 +204,10 @@ export async function attachOnlineServer(
       void flushDirtyProfiles(p).catch(() => {});
     },
   });
+  const sessionHooks = {
+    isAccountOnline: (accountId) => room.isAccountOnline(accountId),
+    kickAccountSession: (accountId) => kickAccountSession(accountId),
+  };
   const wss = new WebSocketServer({
     noServer: true,
     maxPayload: 2048,
@@ -232,10 +259,24 @@ export async function attachOnlineServer(
         ws.send(JSON.stringify(message));
       }
     };
+    const kick = (wsCode = 4009, reason = "SESSION_REPLACED") => {
+      closed = true;
+      clearTimeout(deadline);
+      if (player) player.evicted = true;
+      try {
+        if (
+          ws.readyState === WebSocket.OPEN ||
+          ws.readyState === WebSocket.CONNECTING
+        ) {
+          ws.close(wsCode, reason);
+        }
+      } catch {}
+    };
     const deadline = setTimeout(() => {
       if (!player) ws.close(4001, "Join timeout");
     }, 8000);
     ws.on("message", async (data) => {
+      if (closed || player?.evicted) return;
       if (Date.now() - windowAt > 1000) {
         windowAt = Date.now();
         messages = 0;
@@ -259,7 +300,25 @@ export async function attachOnlineServer(
             });
           }
           if (closed || ws.readyState !== WebSocket.OPEN) return;
-          const result = room.join(m, send, { accountData });
+          if (accountData?.account?.id) {
+            const evictedCount = await kickAccountSession(
+              accountData.account.id,
+              {
+                excludeToken: m.token || null,
+                code: "SESSION_REPLACED",
+                message:
+                  "Nhân vật này vừa đăng nhập ở một tab hoặc trình duyệt khác.",
+              },
+            );
+            if (closed || ws.readyState !== WebSocket.OPEN) return;
+            if (evictedCount > 0) {
+              accountData = await store.getBySessionToken({
+                sessionToken: m.sessionToken,
+              });
+              if (closed || ws.readyState !== WebSocket.OPEN) return;
+            }
+          }
+          const result = room.join(m, send, { accountData, kick });
           if (result.error) {
             send({ type: "error", code: result.error, message: result.message });
             ws.close(4003, result.error);
@@ -286,11 +345,15 @@ export async function attachOnlineServer(
       closed = true;
       clearTimeout(deadline);
       if (player) {
-        if (player.accountId) {
-          player.profileDirty = true;
-          void flushDirtyProfiles(player).catch(() => {});
+        const closingPlayer = player;
+        player = null;
+        if (!closingPlayer.evicted) {
+          if (closingPlayer.accountId) {
+            closingPlayer.profileDirty = true;
+            void flushDirtyProfiles(closingPlayer).catch(() => {});
+          }
+          room.disconnect(closingPlayer, code === 1000);
         }
-        room.disconnect(player, code === 1000);
       }
     });
   });
@@ -315,6 +378,8 @@ export async function attachOnlineServer(
     config,
     accountStore: store,
     restoreLimiter,
+    sessionHooks,
+    kickAccountSession,
     flushDirtyProfiles,
     async close() {
       clearInterval(tick);

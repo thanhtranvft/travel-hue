@@ -428,6 +428,11 @@ export const tagChaseMode = {
                 claimedPickups.set(item.id, now);
                 fx.hidePickup(item.id);
                 game?.audio?.playCharmPickup?.("10");
+                hud.showToast(
+                  "🏮 +25đ điểm Hợp tác (đổi EXP cuối ván) · Nhặt Ngọc Di Sản để lên EXP ngay!",
+                  2400,
+                  "success",
+                );
                 game.online?.sendModeAction?.("coop_pickup", {
                   itemId: item.id,
                 });

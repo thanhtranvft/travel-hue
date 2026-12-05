@@ -495,3 +495,189 @@ test("Node createGameServer exposes /api/account/* routes and attaches account p
     await app.close();
   }
 });
+
+test("Node /api/account/restore requires confirmation when character is online, flushes progress, kicks old WS, and enforces single active session", async () => {
+  const app = await createGameServer();
+  await new Promise((r) => app.server.listen(0, "127.0.0.1", r));
+  const { port } = app.server.address();
+  const baseUrl = `http://127.0.0.1:${port}`;
+  const origin = baseUrl;
+
+  try {
+    // 1. Browser A creates account and joins WebSocket room
+    const guestRes = await fetch(`${baseUrl}/api/account/guest`, {
+      method: "POST",
+      headers: { origin, "content-type": "application/json" },
+      body: JSON.stringify({ name: "Thanh", selectedAvatar: "boy" }),
+    });
+    const guest = await guestRes.json();
+
+    const wsA = new WebSocket(`ws://127.0.0.1:${port}/online`, { origin });
+    await once(wsA, "open");
+    const inboxA = [];
+    let closedA = null;
+    wsA.on("message", (raw) => inboxA.push(JSON.parse(raw.toString())));
+    wsA.on("close", (code, reason) => {
+      closedA = { code, reason: reason.toString() };
+    });
+
+    wsA.send(
+      JSON.stringify({
+        type: "join",
+        version: PROTOCOL_VERSION,
+        name: "Thanh",
+        region: "quoc-hoc",
+        sessionToken: guest.sessionToken,
+      }),
+    );
+
+    const welcomeA = await new Promise((resolve, reject) => {
+      const deadline = setTimeout(() => reject(new Error("wsA welcome timeout")), 2000);
+      const poll = () => {
+        const msg = inboxA.find((m) => m.type === "welcome");
+        if (msg) {
+          clearTimeout(deadline);
+          resolve(msg);
+        } else {
+          setTimeout(poll, 10);
+        }
+      };
+      poll();
+    });
+    assert.equal(app.room.isAccountOnline(guest.account.id), true);
+
+    // Browser A earns dirty in-memory progression that hasn't flushed to DB yet
+    const playerA = app.room.players.get(welcomeA.id);
+    playerA.accountLevel = 3;
+    playerA.accountExp = 120;
+    playerA.accountCoins = 77;
+    playerA.visitedLandmarks = ["quoc-hoc", "bia-quoc-hoc"];
+    playerA.profileDirty = true;
+
+    // 2. Browser B tries to restore WITHOUT force -> gets requiresConfirm without kicking Browser A
+    const checkRes = await fetch(`${baseUrl}/api/account/restore`, {
+      method: "POST",
+      headers: { origin, "content-type": "application/json" },
+      body: JSON.stringify({ restoreCode: guest.restoreCode }),
+    });
+    assert.equal(checkRes.status, 200);
+    const checkJson = await checkRes.json();
+    assert.equal(checkJson.ok, true);
+    assert.equal(checkJson.requiresConfirm, true);
+    assert.equal(checkJson.accountOnline, true);
+    assert.equal(checkJson.sessionToken, undefined);
+    assert.equal(checkJson.account.name, "Thanh");
+    assert.equal(app.room.isAccountOnline(guest.account.id), true);
+    assert.equal(closedA, null);
+
+    // Token A must still be valid before user confirms
+    const meAStillValid = await fetch(`${baseUrl}/api/account/me`, {
+      headers: { origin, authorization: `Bearer ${guest.sessionToken}` },
+    });
+    assert.equal(meAStillValid.status, 200);
+
+    // 3. Browser B confirms (force: true) -> flushes A to DB, kicks WS A with SESSION_REPLACED, returns A's latest stats
+    const forceRes = await fetch(`${baseUrl}/api/account/restore`, {
+      method: "POST",
+      headers: { origin, "content-type": "application/json" },
+      body: JSON.stringify({ restoreCode: guest.restoreCode, force: true }),
+    });
+    assert.equal(forceRes.status, 200);
+    const forceJson = await forceRes.json();
+    assert.equal(forceJson.ok, true);
+    assert.equal(forceJson.requiresConfirm, undefined);
+    assert.ok(forceJson.sessionToken);
+    assert.notEqual(forceJson.sessionToken, guest.sessionToken);
+    assert.equal(forceJson.account.level, 3);
+    assert.equal(forceJson.account.exp, 120);
+    assert.equal(forceJson.account.coins, 77);
+    assert.deepEqual(forceJson.account.visitedLandmarks, [
+      "quoc-hoc",
+      "bia-quoc-hoc",
+    ]);
+
+    // Wait briefly for close frame on WS A
+    await new Promise((r) => setTimeout(r, 30));
+    const errA = inboxA.find((m) => m.type === "error");
+    assert.equal(errA?.code, "SESSION_REPLACED");
+    assert.equal(closedA?.code, 4009);
+    assert.equal(app.room.players.size, 0);
+
+    // 4. Browser B joins WS -> only 1 Thanh exists in room
+    const wsB = new WebSocket(`ws://127.0.0.1:${port}/online`, { origin });
+    await once(wsB, "open");
+    const inboxB = [];
+    wsB.on("message", (raw) => inboxB.push(JSON.parse(raw.toString())));
+    wsB.send(
+      JSON.stringify({
+        type: "join",
+        version: PROTOCOL_VERSION,
+        name: "Thanh",
+        region: "quoc-hoc",
+        sessionToken: forceJson.sessionToken,
+      }),
+    );
+
+    const welcomeB = await new Promise((resolve, reject) => {
+      const deadline = setTimeout(() => reject(new Error("wsB welcome timeout")), 2000);
+      const poll = () => {
+        const msg = inboxB.find((m) => m.type === "welcome");
+        if (msg) {
+          clearTimeout(deadline);
+          resolve(msg);
+        } else {
+          setTimeout(poll, 10);
+        }
+      };
+      poll();
+    });
+    assert.equal(welcomeB.profile?.coins, 77);
+    assert.equal(welcomeB.profile?.level, 3);
+    assert.equal(app.room.players.size, 1);
+
+    // 5. Same-token second tab (wsC) joining room evicts wsB so only 1 avatar stays in room
+    const inboxC = [];
+    let closedB = null;
+    wsB.on("close", (code) => {
+      closedB = code;
+    });
+    const wsC = new WebSocket(`ws://127.0.0.1:${port}/online`, { origin });
+    await once(wsC, "open");
+    wsC.on("message", (raw) => inboxC.push(JSON.parse(raw.toString())));
+    wsC.send(
+      JSON.stringify({
+        type: "join",
+        version: PROTOCOL_VERSION,
+        name: "Thanh",
+        region: "quoc-hoc",
+        sessionToken: forceJson.sessionToken,
+      }),
+    );
+
+    const welcomeC = await new Promise((resolve, reject) => {
+      const deadline = setTimeout(() => reject(new Error("wsC welcome timeout")), 2000);
+      const poll = () => {
+        const msg = inboxC.find((m) => m.type === "welcome");
+        if (msg) {
+          clearTimeout(deadline);
+          resolve(msg);
+        } else {
+          setTimeout(poll, 10);
+        }
+      };
+      poll();
+    });
+    await new Promise((r) => setTimeout(r, 30));
+    assert.ok(welcomeC.id);
+    assert.equal(inboxB.find((m) => m.type === "error")?.code, "SESSION_REPLACED");
+    assert.equal(closedB, 4009);
+    assert.equal(app.room.players.size, 1);
+    assert.equal(app.room.players.has(welcomeC.id), true);
+
+    wsC.close(1000);
+    await once(wsC, "close");
+  } finally {
+    await app.close();
+  }
+});
+

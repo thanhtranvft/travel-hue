@@ -223,6 +223,63 @@
   gap: 10px;
 }
 
+.entry-confirm-box[hidden] {
+  display: none;
+}
+
+.entry-confirm-box {
+  display: grid;
+  gap: 10px;
+  padding: 14px;
+  border-radius: 13px;
+  border: 1px solid rgba(255, 200, 112, 0.52);
+  background: rgba(54, 38, 18, 0.45);
+}
+
+.entry-confirm-title {
+  font-size: 13.5px;
+  color: #ffe29a;
+}
+
+.entry-confirm-message {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: #fff2d8;
+}
+
+.entry-confirm-actions {
+  display: grid;
+  gap: 8px;
+}
+
+.session-replaced-dialog {
+  box-sizing: border-box;
+  width: min(460px, 100%);
+  margin: auto;
+  padding: 24px;
+  border-radius: 20px;
+  border: 1px solid rgba(255, 200, 112, 0.48);
+  background: #132c27;
+  color: #fff6e3;
+  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.65);
+  display: grid;
+  gap: 14px;
+}
+
+.session-replaced-dialog h2 {
+  margin: 0;
+  font: 700 22px / 1.2 "Playfair Display", serif;
+  color: #ffdf9a;
+}
+
+.session-replaced-text {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: #dce9e2;
+}
+
 .lobby-header-right {
   display: flex;
   align-items: flex-start;
@@ -925,7 +982,7 @@
 
 .player-hud-info {
   display: grid;
-  gap: 5px;
+  gap: 3px;
   min-width: 98px;
   max-width: 175px;
 }
@@ -980,6 +1037,15 @@
   background: linear-gradient(90deg, #ff9924, #ffd866);
   box-shadow: 0 0 8px rgba(255, 194, 71, 0.48);
   transition: width 0.25s ease;
+}
+
+.player-xp-text {
+  font-size: 9.5px;
+  font-weight: 600;
+  line-height: 1.1;
+  color: #d6e6dc;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 #home-btn {
@@ -1176,8 +1242,11 @@
     height: 25px;
   }
   .player-hud-info {
-    min-width: 64px;
-    max-width: 92px;
+    min-width: 68px;
+    max-width: 108px;
+  }
+  .player-xp-text {
+    font-size: 8.5px;
   }
 }
 .lobby-rules-footer {

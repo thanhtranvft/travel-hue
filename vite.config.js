@@ -7,6 +7,46 @@ import {
   corsHeadersForHealth,
   handleNodeAccountRequest,
 } from "./server/index.js";
+import {
+  MemoryAccountStore,
+  SqliteAccountStore,
+} from "./server/progression/AccountStore.js";
+
+async function createDevAccountStore() {
+  try {
+    const { DatabaseSync } = await import("node:sqlite");
+    const db = new DatabaseSync("/tmp/hue-dev-accounts.sqlite");
+    const sql = {
+      exec(query, ...params) {
+        if (params.length === 0 && !/^\s*(SELECT|WITH|PRAGMA)\b/i.test(query)) {
+          db.exec(query);
+          return [];
+        }
+        const stmt = db.prepare(query);
+        if (/^\s*(SELECT|WITH|PRAGMA)\b/i.test(query)) {
+          return stmt.all(...params);
+        }
+        stmt.run(...params);
+        return [];
+      },
+    };
+    const store = new SqliteAccountStore(sql);
+    await store.ensureSchema();
+    return {
+      accountStore: store,
+      close: () => {
+        try {
+          db.close();
+        } catch {}
+      },
+    };
+  } catch {
+    return {
+      accountStore: new MemoryAccountStore(),
+      close: () => {},
+    };
+  }
+}
 
 const areaModelPath = fileURLToPath(
   new URL("./src/modules/areas/AreaModel.js", import.meta.url),
@@ -77,17 +117,27 @@ function onlineWebSocketPlugin() {
     name: "hue-online-ws",
     async configureServer(server) {
       if (!server.httpServer) return;
-      const online = await attachOnlineServer(server.httpServer);
+      const devStore = await createDevAccountStore();
+      const online = await attachOnlineServer(server.httpServer, {
+        accountStore: devStore.accountStore,
+      });
       mountHealth(server, online);
       mountAccountApi(server, online);
-      server.httpServer.once("close", () => online.close());
+      server.httpServer.once("close", () => {
+        void online.close().finally(() => devStore.close());
+      });
     },
     async configurePreviewServer(server) {
       if (!server.httpServer) return;
-      const online = await attachOnlineServer(server.httpServer);
+      const devStore = await createDevAccountStore();
+      const online = await attachOnlineServer(server.httpServer, {
+        accountStore: devStore.accountStore,
+      });
       mountHealth(server, online);
       mountAccountApi(server, online);
-      server.httpServer.once("close", () => online.close());
+      server.httpServer.once("close", () => {
+        void online.close().finally(() => devStore.close());
+      });
     },
   };
 }

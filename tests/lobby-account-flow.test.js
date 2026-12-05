@@ -17,6 +17,7 @@ import {
   updateCharacterSelection,
 } from "../src/core/network/accountClient.js";
 import {
+  formatRestoreOnlineConfirmText,
   renderAvatarGrid,
   renderHudPlayerProfile,
   renderLobbyCharacterCard,
@@ -326,4 +327,68 @@ test("accountClient creates, switches avatar, restores character with 10-char co
   assert.equal(staticCreated.localOnly, true);
   assert.equal(staticCreated.account.name, "Khách Tĩnh");
   assert.equal(staticCreated.account.selectedAvatar, "cat");
+
+  // 8. Client restoreCharacterAccount returns requiresConfirm cleanly without touching storage, then succeeds with force: true
+  const confirmStorage = createMemoryStorage();
+  const seenBodies = [];
+  const confirmFetch = async (_url, init) => {
+    const parsed = JSON.parse(init.body);
+    seenBodies.push(parsed);
+    if (!parsed.force) {
+      return new Response(
+        JSON.stringify({
+          ok: true,
+          requiresConfirm: true,
+          accountOnline: true,
+          message: "Nhân vật Thanh (Lv.3) đang online.",
+          account: { name: "Thanh", level: 3, coins: 77, selectedAvatar: "boy" },
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+    }
+    return new Response(
+      JSON.stringify({
+        ok: true,
+        sessionToken: "tok_confirmed_1234567890",
+        account: {
+          id: "acc-1",
+          name: "Thanh",
+          level: 3,
+          exp: 120,
+          nextLevelExp: 260,
+          coins: 77,
+          selectedAvatar: "boy",
+        },
+        inventory: [],
+        skills: [],
+      }),
+      { status: 200, headers: { "content-type": "application/json" } },
+    );
+  };
+  const promptRes = await restoreCharacterAccount({
+    restoreCode: "7K4P9-M2X8Q",
+    apiBaseUrl: "http://127.0.0.1:3000",
+    fetchImpl: confirmFetch,
+    storage: confirmStorage,
+  });
+  assert.equal(promptRes.ok, false);
+  assert.equal(promptRes.requiresConfirm, true);
+  assert.equal(promptRes.accountOnline, true);
+  assert.equal(loadStoredAccount(confirmStorage), null);
+
+  const forcedRes = await restoreCharacterAccount({
+    restoreCode: "7K4P9-M2X8Q",
+    force: true,
+    apiBaseUrl: "http://127.0.0.1:3000",
+    fetchImpl: confirmFetch,
+    storage: confirmStorage,
+  });
+  assert.equal(forcedRes.ok, true);
+  assert.equal(forcedRes.sessionToken, "tok_confirmed_1234567890");
+  assert.equal(loadStoredAccount(confirmStorage)?.account?.coins, 77);
+  assert.equal(seenBodies[0].force, undefined);
+  assert.equal(seenBodies[1].force, true);
+
+  const confirmCopy = formatRestoreOnlineConfirmText({ name: "Thanh", level: 3 });
+  assert.match(confirmCopy, /Thanh \(Lv\.3\).*đang online.*đăng xuất/i);
 });

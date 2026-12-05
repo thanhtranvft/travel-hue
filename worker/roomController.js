@@ -112,6 +112,29 @@ export class HueOnlineRoomController {
     return saved;
   }
 
+  async kickAccountSession(
+    accountId,
+    {
+      excludeToken = null,
+      code = "SESSION_REPLACED",
+      message = "Nhân vật này vừa đăng nhập ở trình duyệt/thiết bị khác. Tiến trình đã được lưu và phiên này đã đăng xuất.",
+    } = {},
+  ) {
+    if (!this.room || !accountId) return 0;
+    const evicted = this.room.evictAccount(accountId, {
+      excludeToken,
+      code,
+      message,
+    });
+    for (const oldPlayer of evicted) {
+      if (oldPlayer.accountId) {
+        oldPlayer.profileDirty = true;
+        await this.flushDirtyProfiles(oldPlayer).catch(() => {});
+      }
+    }
+    return evicted.length;
+  }
+
   startLoops() {
     if (!this.tickTimer) {
       this.tickTimer = setInterval(() => {
@@ -180,6 +203,23 @@ export class HueOnlineRoomController {
       }
     }, 8000);
 
+    const kick = (code = 4009, reason = "SESSION_REPLACED") => {
+      if (closed) return;
+      closed = true;
+      clearTimeout(deadline);
+      this.sessions.delete(ws);
+      if (player) {
+        player.evicted = true;
+        player = null;
+      }
+      try {
+        ws.close(code, reason);
+      } catch {}
+      if (this.sessions.size === 0 && this.room.players.size === 0) {
+        this.stopLoops();
+      }
+    };
+
     const cleanup = (code = 1006) => {
       if (closed) return;
       closed = true;
@@ -187,11 +227,14 @@ export class HueOnlineRoomController {
       this.sessions.delete(ws);
       if (player) {
         const disconnectingPlayer = player;
-        if (disconnectingPlayer.accountId) {
-          disconnectingPlayer.profileDirty = true;
-          void this.flushDirtyProfiles(disconnectingPlayer).catch(() => {});
+        player = null;
+        if (!disconnectingPlayer.evicted) {
+          if (disconnectingPlayer.accountId) {
+            disconnectingPlayer.profileDirty = true;
+            void this.flushDirtyProfiles(disconnectingPlayer).catch(() => {});
+          }
+          this.room.disconnect(disconnectingPlayer, code === 1000);
         }
-        this.room.disconnect(disconnectingPlayer, code === 1000);
       }
       if (this.sessions.size === 0 && this.room.players.size === 0) {
         this.stopLoops();
@@ -199,6 +242,7 @@ export class HueOnlineRoomController {
     };
 
     ws.addEventListener("message", async (event) => {
+      if (closed || player?.evicted) return;
       const currentNow = this.now();
       if (currentNow - windowAt > 1000) {
         windowAt = currentNow;
@@ -242,7 +286,25 @@ export class HueOnlineRoomController {
             });
           }
           if (closed) return;
-          const result = this.room.join(m, send, { accountData });
+          if (accountData?.account?.id) {
+            const evictedCount = await this.kickAccountSession(
+              accountData.account.id,
+              {
+                excludeToken: m.token || null,
+                code: "SESSION_REPLACED",
+                message:
+                  "Nhân vật này vừa đăng nhập ở một tab hoặc trình duyệt khác.",
+              },
+            );
+            if (closed) return;
+            if (evictedCount > 0) {
+              accountData = await this.accountStore.getBySessionToken({
+                sessionToken: m.sessionToken,
+              });
+              if (closed) return;
+            }
+          }
+          const result = this.room.join(m, send, { accountData, kick });
           if (result.error) {
             send({ type: "error", code: result.error, message: result.message });
             closeSocket(4003, result.error);
@@ -296,6 +358,15 @@ export class HueOnlineRoomController {
         clientIp: extractClientIp(request.headers),
         store: this.accountStore,
         rateLimiter: this.restoreLimiter,
+        sessionHooks: {
+          isAccountOnline: (accountId) => this.room.isAccountOnline(accountId),
+          kickAccountSession: (accountId) =>
+            this.kickAccountSession(accountId, {
+              code: "SESSION_REPLACED",
+              message:
+                "Nhân vật này vừa đăng nhập ở trình duyệt/thiết bị khác. Tiến trình đã được lưu và phiên này đã đăng xuất.",
+            }),
+        },
         config: this.config,
         env: this.env,
       });

@@ -134,6 +134,7 @@ async function stepWsAlong(
   const steps = Math.max(1, Math.ceil(dist / 1.5));
   let seq = startSeq;
   for (let i = 1; i <= steps; i++) {
+    await new Promise((r) => setTimeout(r, 20));
     advanceClock(200);
     const t = i / steps;
     const curSeq = seq++;
@@ -323,11 +324,11 @@ test("Server progression enforces anti-cheat checks, level-up avatar unlocks, an
     assert.equal(welcome.player.avatar, "boy");
     assert.ok(Array.isArray(orbMsg.orbs) && orbMsg.orbs.length >= 20);
 
-    // 3. Pick nearest orb outside 5.5m (close enough to reach in < 25 state packets so real WS rate limit stays happy)
+    // 3. Pick closest orb outside 5.5m
     const internalPlayer = app.room.players.get(welcome.id);
     const orbsByDist = orbMsg.orbs
       .map((o) => ({ o, d: Math.hypot(o.x - welcome.player.x, o.z - welcome.player.z) }))
-      .filter(({ d }) => d > 6 && d < 32)
+      .filter(({ d }) => d > 6)
       .sort((a, b) => a.d - b.d);
     const targetOrb = (orbsByDist[0] || { o: orbMsg.orbs[0] }).o;
     const farDist = Math.hypot(targetOrb.x - welcome.player.x, targetOrb.z - welcome.player.z);

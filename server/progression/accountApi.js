@@ -57,6 +57,7 @@ export async function handleAccountApiRequest({
   clientIp = "local",
   store,
   rateLimiter,
+  sessionHooks = null,
   config = {},
   env = {},
 }) {
@@ -136,6 +137,48 @@ export async function handleAccountApiRequest({
         { ok: false, error: "BAD_JSON", message: "Dữ liệu gửi lên không hợp lệ." },
         corsHeaders,
       );
+    }
+
+    const force = body.force === true;
+    if (typeof store.peekRestoreByCode === "function") {
+      const preview = await store.peekRestoreByCode({
+        restoreCode: body.restoreCode,
+      });
+      if (preview.error) {
+        rateLimiter?.recordFailure(clientIp);
+        const status = preview.error === "INVALID_CODE" ? 400 : 404;
+        return jsonResponse(
+          status,
+          { ok: false, error: preview.error, message: preview.message },
+          corsHeaders,
+        );
+      }
+      rateLimiter?.clear(clientIp);
+      if (
+        preview.account?.id &&
+        sessionHooks?.isAccountOnline?.(preview.account.id) &&
+        !force
+      ) {
+        return jsonResponse(
+          200,
+          {
+            ok: true,
+            requiresConfirm: true,
+            accountOnline: true,
+            message: `Nhân vật ${preview.account.name} (Lv.${preview.account.level}) đang online. Bạn vẫn muốn đăng nhập và đăng xuất phiên kia?`,
+            account: {
+              name: preview.account.name,
+              level: preview.account.level,
+              coins: preview.account.coins,
+              selectedAvatar: preview.account.selectedAvatar,
+            },
+          },
+          corsHeaders,
+        );
+      }
+      if (preview.account?.id && sessionHooks?.kickAccountSession) {
+        await sessionHooks.kickAccountSession(preview.account.id);
+      }
     }
 
     const restored = await store.restoreByCode({

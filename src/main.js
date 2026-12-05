@@ -12,13 +12,18 @@ import "./ui/account-settings.css";
 import onlineConfig from "./data/online-config.json" with { type: "json" };
 import {
   chooseSession,
+  clearSavedPlayerName,
   createSessionPanel,
   getSavedAvatar,
   renderHudPlayerProfile,
   saveAvatar,
+  showSessionReplacedNotice,
 } from "./ui/SessionUI.js";
 import { cleanAvatarId } from "./core/network/protocol.js";
 import {
+  clearStoredAccount,
+  createCharacterAccount,
+  fetchCurrentAccount,
   loadStoredAccount,
   saveStoredAccount,
 } from "./core/network/accountClient.js";
@@ -585,33 +590,160 @@ if (game) {
     activePanel = panel;
     if (session.mode === "online") {
       game.onlinePending = true;
-      void import("./core/network/OnlineSession.js")
-        .then(({ OnlineSession }) => {
-          game.onlinePending = false;
-          if (game.session !== session) return;
-          game.online = new OnlineSession(game, session.name, panel, districts, {
-            token: session.onlineToken || null,
-            sessionToken: activeAccountToken,
-            gameMode: activeGameMode,
-            onToken: (tok) => {
-              session.onlineToken = tok;
-              saveActiveSession({ onlineToken: tok });
-            },
-            onProfile: (profile) => {
-              session.account = profile;
-              saveStoredAccount({ account: profile });
-              syncAccountHud(profile, { name: session.name, avatarId });
+      void (async () => {
+        try {
+          let resolvedToken = activeAccountToken;
+          let resolvedAccount = activeAccount;
+          const hasStoredProgress = Boolean(
+            (resolvedAccount?.level || 1) > 1 ||
+            (resolvedAccount?.exp || 0) > 0 ||
+            (resolvedAccount?.coins || 0) > 0,
+          );
+          if (resolvedToken) {
+            const check = await fetchCurrentAccount({ sessionToken: resolvedToken });
+            if (game.session !== session) return;
+            if (check?.ok && check.account) {
+              resolvedAccount = check.account;
+              session.account = check.account;
+              syncAccountHud(check.account, { name: session.name, avatarId });
               accountSettings?.sync?.({
                 name: session.name,
-                avatarId: profile?.selectedAvatar || avatarId,
-                account: profile,
+                avatarId: check.account.selectedAvatar || avatarId,
+                account: check.account,
+                sessionToken: resolvedToken,
               });
-            },
-          });
-        })
-        .catch(() => {
+            } else if (check?.unauthorized) {
+              if (!hasStoredProgress && session.name) {
+                const recreated = await createCharacterAccount({
+                  name: session.name,
+                  selectedAvatar: avatarId,
+                });
+                if (game.session !== session) return;
+                if (recreated?.ok && recreated.sessionToken) {
+                  resolvedToken = recreated.sessionToken;
+                  resolvedAccount = recreated.account;
+                  session.sessionToken = recreated.sessionToken;
+                  session.restoreCode = recreated.restoreCode || "";
+                  session.account = recreated.account;
+                  syncAccountHud(recreated.account, { name: session.name, avatarId });
+                  accountSettings?.sync?.({
+                    name: session.name,
+                    avatarId: recreated.account?.selectedAvatar || avatarId,
+                    account: recreated.account,
+                    sessionToken: resolvedToken,
+                    restoreCode: recreated.restoreCode || "",
+                  });
+                }
+              } else {
+                resolvedToken = null;
+                session.sessionToken = null;
+                if (game.expNotice) {
+                  game.expNotice.textContent =
+                    "⚠ Phiên tài khoản đã hết hạn · Mở Cài đặt (⚙) hoặc Đổi nhân vật để khôi phục mã lưu EXP.";
+                  game.expNotice.hidden = false;
+                  game.expNoticeUntil = (game.elapsed || 0) + 6;
+                }
+              }
+            }
+          } else if (session.name) {
+            const created = await createCharacterAccount({
+              name: session.name,
+              selectedAvatar: avatarId,
+            });
+            if (game.session !== session) return;
+            if (created?.ok && created.sessionToken) {
+              resolvedToken = created.sessionToken;
+              resolvedAccount = created.account;
+              session.sessionToken = created.sessionToken;
+              session.restoreCode = created.restoreCode || "";
+              session.account = created.account;
+              syncAccountHud(created.account, { name: session.name, avatarId });
+              accountSettings?.sync?.({
+                name: session.name,
+                avatarId: created.account?.selectedAvatar || avatarId,
+                account: created.account,
+                sessionToken: resolvedToken,
+                restoreCode: created.restoreCode || "",
+              });
+            }
+          }
+          const { OnlineSession } = await import("./core/network/OnlineSession.js");
           game.onlinePending = false;
-        });
+          if (game.session !== session) return;
+          const onlineSession = new OnlineSession(
+            game,
+            session.name,
+            panel,
+            districts,
+            {
+              token: session.onlineToken || null,
+              sessionToken: resolvedToken,
+              gameMode: activeGameMode,
+              onToken: (tok) => {
+                session.onlineToken = tok;
+                saveActiveSession({ onlineToken: tok });
+              },
+              onProfile: (profile) => {
+                session.account = profile;
+                saveStoredAccount({ account: profile });
+                syncAccountHud(profile, { name: session.name, avatarId });
+                accountSettings?.sync?.({
+                  name: session.name,
+                  avatarId: profile?.selectedAvatar || avatarId,
+                  account: profile,
+                });
+              },
+              onMissingProfile: () => {
+                if (game.expNotice) {
+                  game.expNotice.textContent =
+                    "⚠ Chưa liên kết hồ sơ đám mây để cộng EXP · Mở Cài đặt (⚙) hoặc Về Trang chủ tạo/khôi phục nhân vật.";
+                  game.expNotice.hidden = false;
+                  game.expNoticeUntil = (game.elapsed || 0) + 6;
+                }
+              },
+              onSessionReplaced: (detail) => {
+                if (game.online === onlineSession) {
+                  game.online = null;
+                }
+                game.onlinePending = false;
+                game.onlineResetRequested = false;
+                game.sessionActive = false;
+                game.input?.reset?.();
+                if (game.bike?.motion) game.bike.motion.speed = 0;
+                game.riverActivities?.reset?.();
+                game.cafeLounge?.reset?.();
+                game.snackStalls?.reset?.();
+                game.youthRides?.reset?.();
+                game.gameMode?.dispose?.();
+                accountSettings?.close?.();
+                activePanel?.remove?.();
+                activePanel = null;
+                session = null;
+                game.session = null;
+                clearActiveSession();
+                clearStoredAccount();
+                clearSavedPlayerName();
+                const hudEl = document.querySelector(".hud");
+                if (hudEl) hudEl.inert = true;
+                showSessionReplacedNotice(
+                  detail?.message ||
+                    "Nhân vật này vừa được đăng nhập ở trình duyệt hoặc thiết bị khác. Tiến trình mới nhất đã được lưu và phiên hiện tại đã đăng xuất.",
+                  () => {
+                    void openSessionPicker("", {
+                      cleared: true,
+                      forceStep1: true,
+                      allowCancel: false,
+                    });
+                  },
+                );
+              },
+            },
+          );
+          game.online = onlineSession;
+        } catch {
+          game.onlinePending = false;
+        }
+      })();
     } else {
       game.onlinePending = false;
       game.charms?.onRegionChanged?.();

@@ -237,6 +237,7 @@ export async function createCharacterAccount({
 
 export async function restoreCharacterAccount({
   restoreCode,
+  force = false,
   fetchImpl = globalThis.fetch,
   apiBaseUrl = getAccountApiBaseUrl(),
   storage = globalThis.localStorage,
@@ -263,7 +264,10 @@ export async function restoreCharacterAccount({
     const res = await fetchImpl(`${apiBaseUrl}/api/account/restore`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ restoreCode: normalized }),
+      body: JSON.stringify({
+        restoreCode: normalized,
+        ...(force ? { force: true } : {}),
+      }),
     });
     const { isHtmlFallback, data } = await readJsonSafe(res);
     if (isHtmlFallback || res.status === 405 || res.status >= 500) {
@@ -272,6 +276,17 @@ export async function restoreCharacterAccount({
         offline: true,
         error: "OFFLINE",
         message: "Máy chủ tài khoản tạm thời chưa kết nối được.",
+      };
+    }
+    if (res.ok && data?.ok && data.requiresConfirm) {
+      return {
+        ok: false,
+        requiresConfirm: true,
+        accountOnline: Boolean(data.accountOnline),
+        account: data.account || null,
+        message:
+          data.message ||
+          "Nhân vật này đang online. Bạn vẫn muốn đăng nhập và đăng xuất phiên cũ?",
       };
     }
     if (!res.ok || !data?.ok || !data.account) {

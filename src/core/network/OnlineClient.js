@@ -119,9 +119,21 @@ export class OnlineClient extends EventTarget {
       this.emit(message.type, message);
     };
     socket.onerror = () => {};
-    socket.onclose = () => {
+    socket.onclose = (event) => {
       clearTimeout(timeout);
       if (this.stopped) return;
+      if (event?.code === 4009) {
+        this.stopped = true;
+        clearTimeout(this.retry);
+        this.setStatus("error");
+        this.emit("error", {
+          type: "error",
+          code: "SESSION_REPLACED",
+          message:
+            "Nhân vật này vừa đăng nhập ở trình duyệt hoặc thiết bị khác. Phiên này đã được lưu tiến trình và đăng xuất.",
+        });
+        return;
+      }
       if (!this.token && this.attempt >= 3) {
         this.stopped = true;
         this.setStatus("error");

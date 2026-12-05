@@ -154,6 +154,7 @@ export function renderHudPlayerProfile({
       <div class="player-xp-track" role="progressbar" aria-label="Kinh nghiệm cấp ${lvl}" aria-valuemin="0" aria-valuemax="${nextExp}" aria-valuenow="${curExp}">
         <i class="player-xp-fill" id="current-user-xp-fill" style="width:${fillPct}%"></i>
       </div>
+      <span class="player-xp-text" id="current-user-exp-text">${curExp}/${nextExp} EXP</span>
     </div>
   </div>`;
 }
@@ -260,7 +261,9 @@ export function renderGameModeRules(modeId) {
           "WASD hoặc phím mũi tên để di chuyển; kéo chuột để xoay camera. Trên điện thoại dùng cần điều khiển bên trái và kéo vùng nhìn bên phải.",
           "Nhặt bùa tăng tốc trên đường, dùng phím 1–4 hoặc chạm biểu tượng. Đi chậm gần người đi bộ và xe cộ; mở Bản đồ để xem vị trí.",
         ];
-  return `<h2 id="lobby-rules-heading">Luật chơi <span>· ${escapeHtml(mode.shortTitle)}</span></h2><ol class="lobby-rules-list">${instructions.map((text) => `<li>${escapeHtml(text)}</li>`).join("")}</ol>`;
+  const expRule =
+    "Tăng EXP & lên cấp: nhặt Ngọc Di Sản trên đường (Sen +10, Đèn Lồng +25, Ấn Triện +60 EXP), thăm địa danh mới (+40 EXP), câu cá / đi thuyền sông Hương, chơi ở Trung tâm Thanh Thiếu Nhi hoặc hoàn thành ván Đuổi Bắt (điểm 'đ' trên Bảng điểm là điểm ván chơi, sẽ đổi thành EXP cuối ván).";
+  return `<h2 id="lobby-rules-heading">Luật chơi <span>· ${escapeHtml(mode.shortTitle)}</span></h2><ol class="lobby-rules-list">${[...instructions, expRule].map((text) => `<li>${escapeHtml(text)}</li>`).join("")}</ol>`;
 }
 
 export function resolveInitialLobbyStep({
@@ -303,6 +306,39 @@ export function renderLobbyCharacterCard({
     <p class="char-settings-tip">Mã khôi phục 10 ký tự nằm trong <strong>Cài đặt (⚙)</strong> sau khi vào game.</p>
     <span class="char-restore-status" id="lobby-char-notice" role="status">${escapeHtml(notice)}</span>
   </div>`;
+}
+
+export function formatRestoreOnlineConfirmText(account = null) {
+  const safeName = cleanPlayerName(account?.name || "");
+  const lvl = Math.max(1, Math.floor(Number(account?.level) || 1));
+  const who = safeName ? `Nhân vật ${safeName} (Lv.${lvl})` : "Nhân vật này";
+  return `${who} đang online ở trình duyệt hoặc thiết bị khác. Nếu tiếp tục đăng nhập, phiên cũ sẽ được lưu tiến trình và tự động đăng xuất. Bạn vẫn muốn đăng nhập?`;
+}
+
+export function showSessionReplacedNotice(
+  message = "Nhân vật này vừa đăng nhập ở trình duyệt hoặc thiết bị khác. Tiến trình đã được lưu và phiên hiện tại đã đăng xuất.",
+  onAcknowledge = () => {},
+) {
+  document.querySelector("#session-replaced-modal")?.remove();
+  const modal = document.createElement("section");
+  modal.id = "session-replaced-modal";
+  modal.className = "session-overlay";
+  modal.setAttribute("role", "alertdialog");
+  modal.setAttribute("aria-modal", "true");
+  modal.setAttribute("aria-labelledby", "session-replaced-title");
+  modal.innerHTML = `<div class="session-replaced-dialog">
+    <small class="lobby-kicker">Đồng bộ tài khoản</small>
+    <h2 id="session-replaced-title">Nhân vật đã đăng nhập ở nơi khác</h2>
+    <p class="session-replaced-text">${escapeHtml(message)}</p>
+    <button type="button" id="session-replaced-confirm-btn" class="lobby-cta">Về màn hình đăng nhập</button>
+  </div>`;
+  document.body.append(modal);
+  const btn = modal.querySelector("#session-replaced-confirm-btn");
+  btn?.focus();
+  btn?.addEventListener("click", () => {
+    modal.remove();
+    onAcknowledge();
+  });
 }
 
 export function chooseSession(
@@ -443,7 +479,15 @@ export function chooseSession(
             <p class="entry-helper">Nhập 10 chữ/số của nhân vật (không dùng 0, O, 1, I, L; có thể bỏ dấu gạch nối).</p>
           </div>
           <p class="entry-step-error" id="entry-restore-error" role="alert"></p>
-          <div class="entry-actions">
+          <div id="entry-restore-confirm" class="entry-confirm-box" role="alertdialog" aria-labelledby="entry-restore-confirm-title" hidden>
+            <strong id="entry-restore-confirm-title" class="entry-confirm-title">Nhân vật này đang online</strong>
+            <p id="entry-restore-confirm-message" class="entry-confirm-message"></p>
+            <div class="entry-confirm-actions">
+              <button type="button" id="entry-restore-confirm-btn" class="lobby-cta">Vẫn đăng nhập &amp; đăng xuất phiên cũ</button>
+              <button type="button" id="entry-restore-cancel-btn" class="identity-edit-btn">Hủy</button>
+            </div>
+          </div>
+          <div class="entry-actions" id="entry-restore-actions">
             <button type="submit" id="entry-restore-submit" class="lobby-cta">Khôi phục nhân vật</button>
             ${
               canReturnExisting
@@ -570,6 +614,11 @@ export function chooseSession(
     const restoreCodeInput = overlay.querySelector("#entry-restore-code");
     const createErrorEl = overlay.querySelector("#entry-create-error");
     const restoreErrorEl = overlay.querySelector("#entry-restore-error");
+    const restoreConfirmBox = overlay.querySelector("#entry-restore-confirm");
+    const restoreConfirmMsg = overlay.querySelector("#entry-restore-confirm-message");
+    const restoreConfirmBtn = overlay.querySelector("#entry-restore-confirm-btn");
+    const restoreCancelBtn = overlay.querySelector("#entry-restore-cancel-btn");
+    const restoreActionsEl = overlay.querySelector("#entry-restore-actions");
     const createSubmitBtn = overlay.querySelector("#entry-create-submit");
     const restoreSubmitBtn = overlay.querySelector("#entry-restore-submit");
     const entryCloseBtn = overlay.querySelector("#entry-close-btn");
@@ -592,6 +641,14 @@ export function chooseSession(
     const transportButtons = [...overlay.querySelectorAll("[data-transport]")];
     const gameModePickerEl = overlay.querySelector("#game-mode-picker");
     let currentLimit = maxPerRegion;
+    let pendingConfirmCode = "";
+
+    const clearRestoreConfirm = () => {
+      pendingConfirmCode = "";
+      if (restoreConfirmBox) restoreConfirmBox.hidden = true;
+      if (restoreConfirmMsg) restoreConfirmMsg.textContent = "";
+      if (restoreActionsEl) restoreActionsEl.hidden = false;
+    };
 
     const getCurrentCharacterName = () =>
       cleanPlayerName(activeAccount?.name || savedName || "");
@@ -605,6 +662,7 @@ export function chooseSession(
       entryRestoreForm.hidden = entryTab !== "restore";
       createErrorEl.textContent = "";
       restoreErrorEl.textContent = "";
+      clearRestoreConfirm();
       if (entryTab === "create") createNameInput?.focus();
       else restoreCodeInput?.focus();
     };
@@ -757,6 +815,7 @@ export function chooseSession(
       const raw = restoreCodeInput.value.toUpperCase().replace(/[^2-9A-HJ-KM-NP-Z-]/g, "");
       if (raw !== restoreCodeInput.value) restoreCodeInput.value = raw;
       restoreErrorEl.textContent = "";
+      clearRestoreConfirm();
     });
 
     const cancelLobby = () => {
@@ -854,29 +913,41 @@ export function chooseSession(
       }
     });
 
-    entryRestoreForm?.addEventListener("submit", async (event) => {
-      event.preventDefault();
+    const runRestore = async (normalizedCode, force = false) => {
       if (entryBusy) return;
-      const normalized = normalizeClientRestoreCode(restoreCodeInput?.value || "");
-      if (!normalized) {
-        restoreErrorEl.textContent =
-          "Mã khôi phục nhân vật phải gồm đúng 10 ký tự hợp lệ (không dùng 0, O, 1, I, L).";
-        restoreCodeInput?.focus();
-        return;
-      }
       entryBusy = true;
       restoreSubmitBtn.disabled = true;
       restoreSubmitBtn.textContent = "Đang khôi phục…";
+      if (restoreConfirmBtn) {
+        restoreConfirmBtn.disabled = true;
+        restoreConfirmBtn.textContent = "Đang đăng nhập…";
+      }
+      if (restoreCancelBtn) restoreCancelBtn.disabled = true;
       restoreErrorEl.textContent = "";
       try {
         const res = await accountApi.restoreCharacterAccount({
-          restoreCode: normalized,
+          restoreCode: normalizedCode,
+          force,
         });
+        if (res.requiresConfirm) {
+          pendingConfirmCode = normalizedCode;
+          if (restoreConfirmMsg) {
+            restoreConfirmMsg.textContent = formatRestoreOnlineConfirmText(
+              res.account,
+            );
+          }
+          if (restoreConfirmBox) restoreConfirmBox.hidden = false;
+          if (restoreActionsEl) restoreActionsEl.hidden = true;
+          restoreConfirmBtn?.focus();
+          return;
+        }
         if (!res.ok) {
+          clearRestoreConfirm();
           restoreErrorEl.textContent =
             res.message || "Không tìm thấy nhân vật khớp với mã này.";
           return;
         }
+        clearRestoreConfirm();
         activeAccount = res.account;
         activeSessionToken = res.sessionToken || null;
         activeRestoreCode = res.restoreCode || "";
@@ -902,7 +973,36 @@ export function chooseSession(
         entryBusy = false;
         restoreSubmitBtn.disabled = false;
         restoreSubmitBtn.textContent = "Khôi phục nhân vật";
+        if (restoreConfirmBtn) {
+          restoreConfirmBtn.disabled = false;
+          restoreConfirmBtn.textContent = "Vẫn đăng nhập & đăng xuất phiên cũ";
+        }
+        if (restoreCancelBtn) restoreCancelBtn.disabled = false;
       }
+    };
+
+    entryRestoreForm?.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      if (entryBusy) return;
+      const normalized = normalizeClientRestoreCode(restoreCodeInput?.value || "");
+      if (!normalized) {
+        restoreErrorEl.textContent =
+          "Mã khôi phục nhân vật phải gồm đúng 10 ký tự hợp lệ (không dùng 0, O, 1, I, L).";
+        restoreCodeInput?.focus();
+        return;
+      }
+      await runRestore(normalized, false);
+    });
+
+    restoreConfirmBtn?.addEventListener("click", () => {
+      if (!pendingConfirmCode || entryBusy) return;
+      void runRestore(pendingConfirmCode, true);
+    });
+
+    restoreCancelBtn?.addEventListener("click", () => {
+      if (entryBusy) return;
+      clearRestoreConfirm();
+      restoreCodeInput?.focus();
     });
 
     regionButtons.forEach((btn) =>

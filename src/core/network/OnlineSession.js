@@ -17,6 +17,8 @@ export class OnlineSession {
       sessionToken = null,
       onToken = null,
       onProfile = null,
+      onMissingProfile = null,
+      onSessionReplaced = null,
       gameMode = DEFAULT_GAME_MODE_ID,
     } = {},
   ) {
@@ -25,6 +27,9 @@ export class OnlineSession {
     this.areas = areas;
     this.onToken = onToken;
     this.onProfile = onProfile;
+    this.onMissingProfile = onMissingProfile;
+    this.onSessionReplaced = onSessionReplaced;
+    this.hasServerProfile = false;
     this.avatars = new RemotePlayers({ mobile: !!game.quality?.mobile });
     this.attachScene(game.scene);
     this.client = new OnlineClient(
@@ -59,7 +64,11 @@ export class OnlineSession {
       game.onlineResetRequested = false;
       this.onToken?.(detail.token, detail.player, Boolean(detail.reconnected));
       if (detail?.profile) {
+        this.hasServerProfile = true;
         this.onProfile?.(detail.profile);
+      } else {
+        this.hasServerProfile = false;
+        this.onMissingProfile?.(detail);
       }
       setRiderIdentity(game.bike, name, detail.player.color);
       if (detail.reconnected && detail.player.stance === "bike") {
@@ -141,6 +150,13 @@ export class OnlineSession {
       game.riverActivities?.onServerEvent?.(detail);
     });
     this.client.addEventListener("error", ({ detail }) => {
+      if (detail?.code === "SESSION_REPLACED") {
+        if (!this.disposed) {
+          this.dispose({ keepPanel: false });
+        }
+        this.onSessionReplaced?.(detail);
+        return;
+      }
       if (detail?.code === "UNAVAILABLE") {
         this.fallbackToSolo(
           "Máy chủ Online chưa sẵn sàng · Đang chơi chế độ Một mình.",

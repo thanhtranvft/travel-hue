@@ -150,7 +150,44 @@ export class Room {
       }
     }
   }
-  join(message, send, { accountData = null } = {}) {
+  isAccountOnline(accountId) {
+    if (!accountId) return false;
+    for (const p of this.players.values()) {
+      if (p.accountId === accountId && p.send) return true;
+    }
+    return false;
+  }
+  evictAccount(
+    accountId,
+    {
+      exclude = null,
+      excludeToken = null,
+      code = "SESSION_REPLACED",
+      message = "Nhân vật này vừa đăng nhập ở một nơi khác.",
+    } = {},
+  ) {
+    if (!accountId) return [];
+    const evicted = [];
+    for (const [id, p] of this.players.entries()) {
+      if (p === exclude) continue;
+      if (excludeToken && p.token === excludeToken) continue;
+      if (p.accountId !== accountId) continue;
+      p.evicted = true;
+      const roomKey = this.roomKeyForPlayer(p);
+      this.modeStates.get(roomKey)?.state?.onLeave?.(p, this);
+      this.players.delete(id);
+      if (p.send) {
+        this.send(p, { type: "error", code, message });
+      }
+      p.kick?.(4009, code);
+      evicted.push(p);
+    }
+    if (evicted.length > 0) {
+      this.snapshot();
+    }
+    return evicted;
+  }
+  join(message, send, { accountData = null, kick = null } = {}) {
     this.expire();
     if (message.version !== PROTOCOL_VERSION)
       return {
@@ -173,6 +210,19 @@ export class Room {
         error: "SESSION",
         message: "Phiên này đang kết nối ở nơi khác.",
       };
+    if (accountData?.account?.id) {
+      const evictedOthers = this.evictAccount(accountData.account.id, {
+        exclude: p || null,
+        code: "SESSION_REPLACED",
+        message: "Nhân vật này vừa đăng nhập ở một tab hoặc trình duyệt khác.",
+      });
+      for (const oldPlayer of evictedOthers) {
+        if (this.onFlushProfile) {
+          oldPlayer.profileDirty = true;
+          this.onFlushProfile(oldPlayer);
+        }
+      }
+    }
     if (!p) {
       if (this.players.size >= this.maxTotalPlayers) {
         return {
@@ -261,6 +311,8 @@ export class Room {
       }
     }
     p.send = send;
+    p.kick = typeof kick === "function" ? kick : null;
+    p.evicted = false;
     const now = this.now();
     const charmEntry = this.ensureRegionCharms(message.region, false, gameMode);
     const orbEntry = this.ensureRegionOrbs(message.region, false, gameMode);

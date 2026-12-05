@@ -179,6 +179,28 @@ export class MemoryAccountStore {
     };
   }
 
+  async peekRestoreByCode({ restoreCode } = {}) {
+    const normalized = normalizeRestoreCode(restoreCode);
+    if (!normalized) {
+      return {
+        error: "INVALID_CODE",
+        message: "Mã khôi phục phải gồm đúng 10 ký tự hợp lệ.",
+      };
+    }
+    const lookup = await computeRestoreLookup(normalized, this.pepper);
+    const id = this.accountIdByRestoreLookup.get(lookup);
+    const record = id ? this.accountsById.get(id) : null;
+    if (!record) {
+      return {
+        error: "NOT_FOUND",
+        message: "Không tìm thấy tài khoản với mã khôi phục này.",
+      };
+    }
+    return {
+      account: toPublicAccount(record),
+    };
+  }
+
   async restoreByCode({ restoreCode, now = this.now() } = {}) {
     const normalized = normalizeRestoreCode(restoreCode);
     if (!normalized) {
@@ -477,6 +499,33 @@ export class SqliteAccountStore {
         skillLevel: Number(r.skill_level) || 1,
         slot: Number(r.slot) || 0,
       })),
+    };
+  }
+
+  async peekRestoreByCode({ restoreCode } = {}) {
+    await this.ensureSchema();
+    const normalized = normalizeRestoreCode(restoreCode);
+    if (!normalized) {
+      return {
+        error: "INVALID_CODE",
+        message: "Mã khôi phục phải gồm đúng 10 ký tự hợp lệ.",
+      };
+    }
+    const lookup = await computeRestoreLookup(normalized, this.pepper);
+    const row = this._firstRow(
+      this.sql.exec(
+        "SELECT * FROM accounts WHERE restore_lookup = ? LIMIT 1",
+        lookup,
+      ),
+    );
+    if (!row) {
+      return {
+        error: "NOT_FOUND",
+        message: "Không tìm thấy tài khoản với mã khôi phục này.",
+      };
+    }
+    return {
+      account: toPublicAccount(row),
     };
   }
 
