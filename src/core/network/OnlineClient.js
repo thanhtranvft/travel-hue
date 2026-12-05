@@ -1,6 +1,7 @@
 import config from "../../data/online-config.json" with { type: "json" };
 import { cleanAvatarId, DEFAULT_AVATAR_ID, PROTOCOL_VERSION } from "./protocol.js";
 import { cleanGameModeId, DEFAULT_GAME_MODE_ID } from "../../modules/game-modes/registry.js";
+import { resolveOnlineEndpoints } from "./endpoint.js";
 
 export class OnlineClient extends EventTarget {
   constructor(
@@ -33,11 +34,34 @@ export class OnlineClient extends EventTarget {
   }
   connect() {
     this.setStatus(this.token ? "reconnecting" : "connecting");
-    const endpoint =
-      import.meta.env.VITE_ONLINE_URL ||
-      config.endpoint ||
-      `${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}${config.path}`;
-    const socket = (this.socket = new WebSocket(endpoint));
+    const { wsUrl: endpoint } = resolveOnlineEndpoints({
+      envUrl: import.meta.env?.VITE_ONLINE_URL,
+      configEndpoint: config.endpoint,
+      configPath: config.path,
+    });
+    if (!endpoint) {
+      this.stopped = true;
+      this.setStatus("error");
+      this.emit("error", {
+        type: "error",
+        code: "UNAVAILABLE",
+        message: "Không kết nối được máy chủ Online.",
+      });
+      return;
+    }
+    let socket;
+    try {
+      socket = this.socket = new WebSocket(endpoint);
+    } catch {
+      this.stopped = true;
+      this.setStatus("error");
+      this.emit("error", {
+        type: "error",
+        code: "UNAVAILABLE",
+        message: "Không kết nối được máy chủ Online.",
+      });
+      return;
+    }
     let timeout = setTimeout(() => socket.close(), 15000);
     socket.onopen = () => {
       clearTimeout(timeout);

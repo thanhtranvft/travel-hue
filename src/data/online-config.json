@@ -2,7 +2,10 @@
   "enabled": true,
   "path": "/online",
   "endpoint": "",
-  "allowedOrigins": ["https://travel-hue.ai.studio"],
+  "allowedOrigins": [
+    "https://travel-hue.ai.studio",
+    "https://travel-hue.thanhtran-470.workers.dev"
+  ],
   "reconnectSeconds": 60,
   "maxPlayersPerRegion": 10,
   "maxTotalPlayers": 80,

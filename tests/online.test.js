@@ -3,11 +3,15 @@ import assert from "node:assert/strict";
 import { once } from "node:events";
 import { WebSocket } from "ws";
 import { Room } from "../server/Room.js";
-import { createGameServer } from "../server/index.js";
+import {
+  createGameServer,
+  isAllowedOrigin,
+} from "../server/index.js";
 import {
   cleanPlayerName,
   PROTOCOL_VERSION,
 } from "../src/core/network/protocol.js";
+import { resolveOnlineEndpoints } from "../src/core/network/endpoint.js";
 const region = {
   path: [
     [0, 0],
@@ -299,3 +303,172 @@ test("token reconnect resets seq so reloaded player becomes ready and visible to
   assert.equal(aInSnap?.z, 2.0);
 });
 
+test("resolveOnlineEndpoints normalizes https/wss/same-origin URLs and runtime overrides cleanly", () => {
+  const sameOrigin = resolveOnlineEndpoints({
+    runtimeUrl: "",
+    envUrl: "",
+    configEndpoint: "",
+    configPath: "/online",
+    locationLike: {
+      protocol: "https:",
+      host: "travel-hue.thanhtran-470.workers.dev",
+      origin: "https://travel-hue.thanhtran-470.workers.dev",
+    },
+  });
+  assert.equal(
+    sameOrigin.wsUrl,
+    "wss://travel-hue.thanhtran-470.workers.dev/online",
+  );
+  assert.equal(
+    sameOrigin.healthUrl,
+    "https://travel-hue.thanhtran-470.workers.dev/health",
+  );
+
+  const httpsConfigured = resolveOnlineEndpoints({
+    runtimeUrl: "",
+    envUrl: "https://api.example.com/",
+    configPath: "/online",
+  });
+  assert.equal(httpsConfigured.wsUrl, "wss://api.example.com/online");
+  assert.equal(httpsConfigured.healthUrl, "https://api.example.com/health");
+
+  const customPath = resolveOnlineEndpoints({
+    runtimeUrl: "wss://game.example.org/ws",
+    envUrl: "https://ignored.example.com",
+    configPath: "/online",
+  });
+  assert.equal(customPath.wsUrl, "wss://game.example.org/ws");
+  assert.equal(customPath.healthUrl, "https://game.example.org/health");
+
+  const unsafe = resolveOnlineEndpoints({
+    runtimeUrl: "javascript:alert(1)",
+    configPath: "/online",
+  });
+  assert.equal(unsafe.wsUrl, "");
+});
+
+test("isAllowedOrigin accepts proxy headers, default ports, ALLOWED_ORIGINS env, and Cloudflare origin while rejecting unknown origins", () => {
+  const baseConfig = {
+    allowedOrigins: [
+      "https://travel-hue.ai.studio",
+      "https://travel-hue.thanhtran-470.workers.dev",
+    ],
+  };
+
+  assert.equal(
+    isAllowedOrigin(
+      {
+        headers: {
+          host: "backend.internal:8080",
+          forwarded: 'for=1.2.3.4;proto=https;host="hue-custom.example.com"',
+          origin: "https://hue-custom.example.com",
+        },
+      },
+      baseConfig,
+      {},
+    ),
+    true,
+  );
+
+  assert.equal(
+    isAllowedOrigin(
+      {
+        headers: {
+          host: "hue.example.com:443",
+          origin: "https://hue.example.com",
+        },
+      },
+      baseConfig,
+      {},
+    ),
+    true,
+  );
+
+  assert.equal(
+    isAllowedOrigin(
+      {
+        headers: {
+          host: "localhost:3000",
+          origin: "https://travel-hue.thanhtran-470.workers.dev",
+        },
+      },
+      baseConfig,
+      {},
+    ),
+    true,
+  );
+
+  assert.equal(
+    isAllowedOrigin(
+      {
+        headers: {
+          host: "localhost:3000",
+          origin: "https://staging.my-domain.workers.dev",
+        },
+      },
+      baseConfig,
+      { ALLOWED_ORIGINS: "https://*.workers.dev" },
+    ),
+    true,
+  );
+
+  assert.equal(
+    isAllowedOrigin(
+      {
+        headers: {
+          host: "localhost:3000",
+          origin: "https://evil.example",
+        },
+      },
+      baseConfig,
+      { ALLOWED_ORIGINS: "https://*.workers.dev" },
+    ),
+    false,
+  );
+});
+
+test("WebSocket trailing slash path and /health CORS headers work across allowed origins", async () => {
+  const app = await createGameServer();
+  await new Promise((r) => app.server.listen(0, "127.0.0.1", r));
+  const port = app.server.address().port;
+  const baseHttp = `http://127.0.0.1:${port}`;
+  const wsTrailing = `ws://127.0.0.1:${port}/online/`;
+  try {
+    const allowedHealth = await fetch(`${baseHttp}/health`, {
+      headers: {
+        origin: "https://travel-hue.thanhtran-470.workers.dev",
+      },
+    });
+    assert.equal(allowedHealth.status, 200);
+    assert.equal(
+      allowedHealth.headers.get("access-control-allow-origin"),
+      "https://travel-hue.thanhtran-470.workers.dev",
+    );
+
+    const foreignHealth = await fetch(`${baseHttp}/health`, {
+      headers: { origin: "https://evil.example" },
+    });
+    assert.equal(foreignHealth.status, 200);
+    assert.equal(foreignHealth.headers.get("access-control-allow-origin"), null);
+
+    const ws = new WebSocket(wsTrailing, {
+      headers: {
+        origin: "https://travel-hue.thanhtran-470.workers.dev",
+      },
+    });
+    await once(ws, "open");
+    const welcome = nextMessage(ws, "welcome");
+    ws.send(
+      JSON.stringify({
+        type: "join",
+        version: PROTOCOL_VERSION,
+        name: "CFPlayer",
+        region: "quoc-hoc",
+      }),
+    );
+    assert.ok((await welcome).id);
+    ws.close(1000);
+  } finally {
+    await app.close();
+  }
+});

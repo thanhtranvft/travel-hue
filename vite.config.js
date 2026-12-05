@@ -2,7 +2,10 @@ import { rm } from "node:fs/promises";
 import { defineConfig } from "vite";
 import { dirname, resolve as resolvePath } from "node:path";
 import { fileURLToPath } from "node:url";
-import { attachOnlineServer } from "./server/index.js";
+import {
+  attachOnlineServer,
+  corsHeadersForHealth,
+} from "./server/index.js";
 
 const areaModelPath = fileURLToPath(
   new URL("./src/modules/areas/AreaModel.js", import.meta.url),
@@ -41,7 +44,21 @@ function aliasFallbackMapPlugin() {
 function onlineWebSocketPlugin() {
   const mountHealth = (server, online) => {
     server.middlewares.use("/health", (req, res) => {
+      const corsHeaders = corsHeadersForHealth(
+        req,
+        online.config,
+        process.env,
+      );
+      if (req.method === "OPTIONS") {
+        res.writeHead(204, {
+          ...corsHeaders,
+          "Cache-Control": "no-store",
+        });
+        res.end();
+        return;
+      }
       res.writeHead(200, {
+        ...corsHeaders,
         "Content-Type": "application/json",
         "Cache-Control": "no-store",
       });
@@ -111,5 +128,10 @@ export default defineConfig({
     port: 3000,
     allowedHosts: true,
     watch: { ignored: ["**/tool/**", "**/dist/**"] },
+  },
+  preview: {
+    host: "0.0.0.0",
+    port: 4173,
+    allowedHosts: true,
   },
 });

@@ -29,6 +29,7 @@ self.addEventListener("fetch", (event) => {
 
   if (
     url.pathname === "/online" ||
+    url.pathname.startsWith("/online/") ||
     url.pathname === "/ws" ||
     url.pathname === "/health" ||
     url.pathname === "/sw.js"

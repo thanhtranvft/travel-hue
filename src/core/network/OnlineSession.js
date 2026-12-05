@@ -30,6 +30,7 @@ export class OnlineSession {
     this.seq = 0;
     this.nextSend = 0;
     this.client.addEventListener("status", ({ detail }) => {
+      if (this.disposed) return;
       panel.status(
         {
           connecting: "Đang vào phòng…",
@@ -116,12 +117,18 @@ export class OnlineSession {
       game.gameMode?.onServerEvent?.(detail);
       game.riverActivities?.onServerEvent?.(detail);
     });
-    this.client.addEventListener("error", ({ detail }) =>
+    this.client.addEventListener("error", ({ detail }) => {
+      if (detail?.code === "UNAVAILABLE") {
+        this.fallbackToSolo(
+          "Máy chủ Online chưa sẵn sàng · Đang chơi chế độ Một mình.",
+        );
+        return;
+      }
       panel.status(
         detail.message +
           " Chọn Về Trang chủ / Đổi chế độ để thử lại hoặc đổi khu vực.",
-      ),
-    );
+      );
+    });
     this.client.addEventListener("collision", ({ detail }) => {
       if (!detail?.players || game.isLoadingRegion) return;
       for (const p of detail.players)
@@ -233,12 +240,33 @@ export class OnlineSession {
     this.awaitingRegion = true;
     this.client.send({ type: "pause", reason: "region" });
   }
-  dispose() {
+  fallbackToSolo(message = "Đang chơi chế độ Một mình.") {
+    if (this.disposed) return;
+    const { game, panel } = this;
+    this.dispose({ keepPanel: true });
+    if (game.online === this) {
+      game.online = null;
+    }
+    game.onlinePending = false;
+    game.onlineResetRequested = false;
+    if (game.session) {
+      game.session.mode = "explore";
+    }
+    game.charms?.onRegionChanged?.();
+    game.input?.reset?.();
+    panel?.fallback?.(message);
+  }
+  dispose({ keepPanel = false } = {}) {
+    if (this.disposed) {
+      if (!keepPanel) this.panel?.remove?.();
+      return;
+    }
+    this.disposed = true;
     this.client.leave();
     document.removeEventListener("visibilitychange", this.onVisibility);
     removeEventListener("pagehide", this.onHide);
     this.avatars.root.removeFromParent();
     this.avatars.clear();
-    this.panel.remove();
+    if (!keepPanel) this.panel.remove();
   }
 }

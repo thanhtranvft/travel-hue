@@ -11,6 +11,7 @@ import {
 } from "node:zlib";
 import { WebSocketServer, WebSocket } from "ws";
 import { joinLines, project } from "../src/core/shared/geography/geometry.js";
+import { normalizeEndpointPath } from "../src/core/network/endpoint.js";
 import { Room } from "./Room.js";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
@@ -51,6 +52,119 @@ function cacheControlFor(path, ext) {
   if (path.startsWith("/assets/")) return "public, max-age=31536000, immutable";
   return "public, max-age=3600";
 }
+function normalizeHostPort(rawHost, protocol = "") {
+  const cleaned = String(rawHost || "").trim().toLowerCase();
+  if (!cleaned) return "";
+  if (protocol === "https:" && cleaned.endsWith(":443")) {
+    return cleaned.slice(0, -4);
+  }
+  if (protocol === "http:" && cleaned.endsWith(":80")) {
+    return cleaned.slice(0, -3);
+  }
+  return cleaned;
+}
+
+export function extractRequestHosts(req) {
+  const hosts = [];
+  const pushHost = (value) => {
+    const trimmed = String(value || "").trim().toLowerCase();
+    if (trimmed) hosts.push(trimmed);
+  };
+  const headers = req?.headers || {};
+  pushHost(headers.host);
+  for (const headerName of ["x-forwarded-host", "x-original-host"]) {
+    const raw = headers[headerName];
+    if (typeof raw === "string" && raw) {
+      for (const part of raw.split(",")) pushHost(part);
+    }
+  }
+  if (typeof headers.forwarded === "string" && headers.forwarded) {
+    for (const item of headers.forwarded.split(",")) {
+      for (const param of item.split(";")) {
+        const match = /^\s*host\s*=\s*(?:"([^"]+)"|([^;\s]+))\s*$/i.exec(param);
+        if (match) pushHost(match[1] || match[2]);
+      }
+    }
+  }
+  return hosts;
+}
+
+function matchesOriginRule(originUrl, rule) {
+  const raw = String(rule || "").trim();
+  if (!raw) return false;
+  if (raw === "*") return true;
+
+  let expectedProtocol = null;
+  let hostPattern = raw;
+  const schemeIdx = raw.indexOf("://");
+  if (schemeIdx !== -1) {
+    expectedProtocol = `${raw.slice(0, schemeIdx).toLowerCase()}:`;
+    if (expectedProtocol !== originUrl.protocol) return false;
+    hostPattern = raw.slice(schemeIdx + 3).split("/")[0];
+  }
+  hostPattern = normalizeHostPort(hostPattern, originUrl.protocol);
+  if (!hostPattern) return false;
+
+  if (hostPattern.startsWith("*.")) {
+    const suffix = hostPattern.slice(2);
+    if (!suffix || suffix.includes("*") || !suffix.includes(".")) return false;
+    const hostname = originUrl.hostname.toLowerCase();
+    return hostname === suffix || hostname.endsWith(`.${suffix}`);
+  }
+
+  return normalizeHostPort(originUrl.host, originUrl.protocol) === hostPattern;
+}
+
+export function isAllowedOrigin(req, config = {}, env = process.env) {
+  const origin = req?.headers?.origin;
+  if (!origin) return true;
+  let originUrl;
+  try {
+    originUrl = new URL(origin);
+  } catch {
+    return false;
+  }
+  if (originUrl.protocol !== "http:" && originUrl.protocol !== "https:") {
+    return false;
+  }
+
+  const originHost = normalizeHostPort(originUrl.host, originUrl.protocol);
+  const requestHosts = extractRequestHosts(req);
+  if (
+    requestHosts.some(
+      (candidate) => normalizeHostPort(candidate, originUrl.protocol) === originHost,
+    )
+  ) {
+    return true;
+  }
+
+  const envRules = String(env?.ALLOWED_ORIGINS || "")
+    .split(/[,\s]+/)
+    .filter(Boolean);
+  const extraEnvOrigins = [
+    env?.PUBLIC_ORIGIN,
+    env?.APP_URL,
+    env?.FRONTEND_URL,
+  ].filter(Boolean);
+  const configRules = Array.isArray(config?.allowedOrigins)
+    ? config.allowedOrigins
+    : [];
+
+  return [...configRules, ...envRules, ...extraEnvOrigins].some((rule) =>
+    matchesOriginRule(originUrl, rule),
+  );
+}
+
+export function corsHeadersForHealth(req, config = {}, env = process.env) {
+  const origin = req?.headers?.origin;
+  if (!origin || !isAllowedOrigin(req, config, env)) return {};
+  return {
+    "Access-Control-Allow-Origin": origin,
+    "Access-Control-Allow-Methods": "GET, HEAD, OPTIONS",
+    Vary: "Origin",
+  };
+}
+
 export async function attachOnlineServer(
   server,
   { now, reconnectMs, rejectUnknownUpgrade = false } = {},
@@ -109,38 +223,27 @@ export async function attachOnlineServer(
     maxPayload: 2048,
     perMessageDeflate: false,
   });
+  const expectedPath = normalizeEndpointPath(config.path, "/online");
   server.on("upgrade", (req, socket, head) => {
     let pathname = "/";
     try {
-      pathname = new URL(req.url, "http://local").pathname;
+      pathname = normalizeEndpointPath(
+        new URL(req.url, "http://local").pathname,
+        "/",
+      );
     } catch {
       if (rejectUnknownUpgrade) {
         socket.end("HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n");
       }
       return;
     }
-    if (pathname !== config.path) {
+    if (pathname !== expectedPath) {
       if (rejectUnknownUpgrade) {
         socket.end("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n");
       }
       return;
     }
-    const origin = req.headers.origin;
-    let validOrigin = true;
-    try {
-      if (origin) {
-        const originHost = new URL(origin).host;
-        const forwardedHost = String(req.headers["x-forwarded-host"] || "")
-          .split(",")[0]
-          .trim();
-        validOrigin =
-          originHost === req.headers.host ||
-          (Boolean(forwardedHost) && originHost === forwardedHost) ||
-          config.allowedOrigins?.includes(origin);
-      }
-    } catch {
-      validOrigin = false;
-    }
+    const validOrigin = isAllowedOrigin(req, config, process.env);
     if (!config.enabled || !validOrigin) {
       socket.end("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n");
       return;
@@ -218,6 +321,7 @@ export async function attachOnlineServer(
   return {
     room,
     wss,
+    config,
     async close() {
       clearInterval(tick);
       clearInterval(heartbeat);
@@ -239,7 +343,21 @@ export async function createGameServer({
         new URL(req.url, "http://local").pathname,
       );
       if (path === "/health") {
+        const corsHeaders = corsHeadersForHealth(
+          req,
+          online?.config,
+          process.env,
+        );
+        if (req.method === "OPTIONS") {
+          res.writeHead(204, {
+            ...corsHeaders,
+            "Cache-Control": "no-store",
+          });
+          res.end();
+          return;
+        }
         res.writeHead(200, {
+          ...corsHeaders,
           "Content-Type": "application/json",
           "Cache-Control": "no-store",
         });

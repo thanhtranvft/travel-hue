@@ -43,8 +43,9 @@ Nhạc nền mặc định bật khi chọn chế độ. Nút “Tắt nhạc”
 
 - Danh sách khu/nhạc vẫn ở `src/data/app-config.json`, giữ nguyên cơ chế bật/tắt và lazy loading.
 - `src/data/online-config.json`: `enabled` bật/tắt nút Online và endpoint server; `path` mặc định `/online`; `endpoint` rỗng nghĩa là cùng domain với game; `reconnectSeconds` là thời gian giữ chỗ phía server.
-- Có thể đặt `VITE_ONLINE_URL` khi build frontend để dùng endpoint `wss://.../online` khác domain. Khi đó thêm origin chính xác của frontend vào `allowedOrigins` phía server, ví dụ `https://travel-hue.ai.studio`. Không thêm dấu `/` cuối origin. Mặc định chỉ nhận origin cùng host.
-- `PORT` chọn cổng server, mặc định 8080.
+- Có thể đặt `VITE_ONLINE_URL` khi build frontend (hoặc `<meta name="hue-online-url" content="...">`) để dùng backend khác domain (`https://...` hoặc `wss://...`). Khi đó thêm origin frontend vào biến môi trường `ALLOWED_ORIGINS` (hỗ trợ danh sách cách nhau bởi dấu phẩy, wildcard `https://*.workers.dev`, hoặc `*`) hoặc `allowedOrigins` trong `online-config.json`.
+- Khi chạy cùng một máy chủ Node phía sau Cloudflare Proxy / Tunnel / reverse proxy, server tự đối chiếu `Host`, `X-Forwarded-Host`, `X-Original-Host` và `Forwarded`. Nếu triển khai frontend tĩnh không có WebSocket server, client tự chuyển sang chơi đơn thay vì bị đứng im.
+- `PORT` chọn cổng server, mặc định 3000 (`npm start`).
 
 ## Cấu trúc thay đổi
 

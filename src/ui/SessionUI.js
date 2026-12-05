@@ -19,6 +19,7 @@ import {
 } from "../modules/game-modes/registry.js";
 import { enabledAreas } from "../app/catalog.js";
 import config from "../data/online-config.json" with { type: "json" };
+import { resolveOnlineEndpoints } from "../core/network/endpoint.js";
 
 export const PLAYER_NAME_STORAGE_KEY = "hue-player-name";
 export const PLAYER_AVATAR_STORAGE_KEY = "hue-player-avatar";
@@ -130,11 +131,20 @@ async function defaultFetchLobbySummary() {
     typeof AbortController === "function" ? new AbortController() : null;
   const timer = controller ? setTimeout(() => controller.abort(), 2000) : null;
   try {
-    const res = await fetch("/health", {
+    const { healthUrl } = resolveOnlineEndpoints({
+      envUrl: import.meta.env?.VITE_ONLINE_URL,
+      configEndpoint: config.endpoint,
+      configPath: config.path,
+    });
+    const res = await fetch(healthUrl || "/health", {
       cache: "no-store",
       signal: controller?.signal,
     });
     if (!res.ok) return null;
+    const contentType = String(res.headers?.get?.("content-type") || "");
+    if (contentType && !contentType.toLowerCase().includes("application/json")) {
+      return null;
+    }
     const data = await res.json();
     return data && typeof data === "object" ? data : null;
   } catch {
@@ -626,6 +636,11 @@ export function createSessionPanel(session) {
           return li;
         }),
       );
+    },
+    fallback(text) {
+      summary.textContent = `${session.name} · Chơi đơn`;
+      list.replaceChildren();
+      status.textContent = text || "Đang chơi chế độ Một mình.";
     },
     remove() {
       panel.remove();
