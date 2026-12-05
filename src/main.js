@@ -9,6 +9,7 @@ import "./core/world/snack-stalls.css";
 import "./core/world/youth-rides.css";
 import "./ui/capture-share.css";
 import "./ui/account-settings.css";
+import "./ui/skill-panel.css";
 import onlineConfig from "./data/online-config.json" with { type: "json" };
 import {
   chooseSession,
@@ -55,6 +56,7 @@ import {
 } from "./ui/MobileUI.js";
 import { initializeCaptureShareUI } from "./ui/CaptureShareUI.js";
 import { initializeAccountSettingsUI } from "./ui/AccountSettingsUI.js";
+import { initializeSkillPanelUI } from "./ui/SkillPanelUI.js";
 import { bindMultiTouchAction } from "./core/input/TouchControls.js";
 import { loadGeography } from "./modules/areas/AreaModel.js";
 import { areaIsEnabled, defaultArea } from "./app/catalog.js";
@@ -75,12 +77,28 @@ document.querySelector("#app").innerHTML = `
       <div class="topbar-right">
         <div class="topbar-controls-row">
           <div class="utility-buttons"><button id="landscape-toggle" type="button" aria-pressed="false" title="Chơi ngang">↔</button></div>
-          <div class="tour-toolbar"><button id="map-toggle" type="button" title="Hiện / Ẩn bản đồ khu vực [M]" aria-pressed="false" aria-expanded="false" aria-controls="map-panel">🗺 Bản đồ</button><button id="reset" title="Về đầu khu vực [R]">↺ Về đầu</button></div>
+          <div class="tour-toolbar"><button id="map-toggle" type="button" title="Hiện / Ẩn bản đồ khu vực [M]" aria-pressed="false" aria-expanded="false" aria-controls="map-panel">🗺 Bản đồ</button><button id="reset" title="Về đầu khu vực [Backspace]">↺ Về đầu</button></div>
         </div>
         <div class="utility-toolbar"></div>
       </div>
     </div>
     <div class="hud-spacer" aria-hidden="true"></div>
+    <div class="skill-bar" id="skill-bar" role="group" aria-label="Kỹ năng nhân vật">
+      <aside id="skill-feedback-pill" class="skill-feedback-pill" role="status" hidden></aside>
+      <div class="skill-hud-row">
+        <button type="button" class="skill-passive-chip" data-skill-passive title="Kỹ năng bị động · Xem & Nâng cấp">
+          <span class="skill-passive-dot" aria-hidden="true"></span>
+          <span class="skill-passive-text"><strong data-skill-passive-name>Bị động</strong><small>Bị động</small></span>
+          <span class="skill-passive-rank" data-skill-passive-rank>Bậc 1</span>
+        </button>
+        <div class="skill-arc-group">
+          <button type="button" class="skill-slot" data-skill-slot="active1" title="Kỹ năng chủ động 1 [Q]"><svg class="skill-ring" viewBox="0 0 44 44" aria-hidden="true"><circle class="skill-ring-track" cx="22" cy="22" r="20"/><circle class="skill-ring-arc" cx="22" cy="22" r="20"/></svg><span class="skill-icon" aria-hidden="true">✨</span><span class="skill-short">Kỹ năng 1</span><span class="skill-cd-overlay" hidden></span><kbd class="skill-key">Q</kbd></button>
+          <button type="button" class="skill-slot" data-skill-slot="active2" title="Kỹ năng chủ động 2 [E]"><svg class="skill-ring" viewBox="0 0 44 44" aria-hidden="true"><circle class="skill-ring-track" cx="22" cy="22" r="20"/><circle class="skill-ring-arc" cx="22" cy="22" r="20"/></svg><span class="skill-icon" aria-hidden="true">⚡</span><span class="skill-short">Kỹ năng 2</span><span class="skill-cd-overlay" hidden></span><kbd class="skill-key">E</kbd></button>
+          <button type="button" class="skill-slot" data-skill-slot="rage" title="Kỹ năng Nộ [R]"><svg class="skill-ring" viewBox="0 0 44 44" aria-hidden="true"><circle class="skill-ring-track" cx="22" cy="22" r="20"/><circle class="skill-ring-arc" cx="22" cy="22" r="20"/></svg><span class="skill-icon" aria-hidden="true">🔥</span><span class="skill-short">Nộ</span><span class="skill-cd-overlay" hidden></span><span class="skill-rage-pct">0%</span><kbd class="skill-key">R</kbd></button>
+        </div>
+        <button type="button" id="skill-panel-open-btn" class="skill-panel-open-btn" title="Xem & nâng cấp kỹ năng nhân vật">✨ Nâng cấp</button>
+      </div>
+    </div>
     <div class="bottom">
       <section class="map-panel" id="map-panel" hidden><div class="map-panel-head"><button id="expand-map" title="Mở rộng / Thu nhỏ bản đồ">BẢN ĐỒ KHU VỰC ↗</button><button id="close-map" type="button" title="Ẩn bản đồ [M]" aria-label="Ẩn bản đồ">✕</button></div><div class="map-area-title" id="map-area-title">Khoa Quốc tế → Tràng Tiền</div><canvas id="minimap" width="480" height="340" aria-label="Bản đồ khu vực và tọa độ di chuyển"></canvas><div class="map-coords" id="map-coords">16.45898°N · 107.58096°E</div><div class="map-local-coords" id="map-local-coords">X: 313 m · Z: -283 m</div><a id="open-osm" href="https://www.openstreetmap.org/" target="_blank" rel="noopener noreferrer">Đối chiếu OSM ↗</a></section>
       <div class="touch-controls"><div class="thumbstick" id="move-stick" role="group" aria-label="Cần lái bên trái: kéo nhẹ để đi bộ, kéo hết mức để chạy, hoặc rẽ"><span class="stick-arrows" aria-hidden="true">＋</span><span id="stick-thumb" aria-hidden="true"></span><span class="touch-caption">ĐI / RẼ</span></div><button id="touch-jump" class="touch-jump-action" type="button" aria-label="Nhảy bật cao và tăng tốc khi đi bộ">↟<small>NHẢY</small></button></div>
@@ -90,7 +108,7 @@ document.querySelector("#app").innerHTML = `
         <button type="button" class="charm-slot" data-tier="30" disabled aria-disabled="true" title="Dùng Bùa +30% tốc độ [3]"><svg class="charm-ring" viewBox="0 0 44 44" aria-hidden="true"><circle class="charm-track" cx="22" cy="22" r="20"/><circle class="charm-arc" cx="22" cy="22" r="20"/></svg><span class="charm-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M13 3L5 14h6l-1 7 9-11h-6z" fill="currentColor"/></svg></span><span class="charm-pct">+30%</span><span class="charm-count">0</span><kbd class="charm-key">3</kbd></button>
         <button type="button" class="charm-slot" data-tier="100" disabled aria-disabled="true" title="Dùng Bùa +100% siêu tốc [4]"><svg class="charm-ring" viewBox="0 0 44 44" aria-hidden="true"><circle class="charm-track" cx="22" cy="22" r="20"/><circle class="charm-arc" cx="22" cy="22" r="20"/></svg><span class="charm-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M13 2L4 14h6l-2 8 12-13h-6z" fill="currentColor"/></svg></span><span class="charm-pct">+100%</span><span class="charm-count">0</span><kbd class="charm-key">4</kbd></button>
       </div>
-      <div class="ride-panel"><div class="status"><strong id="destination">Quốc Học · Lê Lợi</strong><div id="distance">Đang đứng · Vẫy tay</div><div class="progress"><i id="progress"></i></div></div><div class="speed"><strong id="speed">0</strong><span>KM/H</span></div><div class="guide"><b>WASD</b> đi/lái · <b>Space</b> nhảy / phanh xe · <b>Shift</b> chạy · <b>1-4</b> bùa · <b>M</b> bản đồ</div></div>
+      <div class="ride-panel"><div class="status"><strong id="destination">Quốc Học · Lê Lợi</strong><div id="distance">Đang đứng · Vẫy tay</div><div class="progress"><i id="progress"></i></div></div><div class="speed"><strong id="speed">0</strong><span>KM/H</span></div><div class="guide"><b>WASD</b> đi/lái · <b>Space</b> nhảy / phanh xe · <b>Shift</b> chạy · <b>Q·E·R</b> skill · <b>1-4</b> bùa · <b>M</b> bản đồ</div></div>
     </div>
   </div>
   <aside id="orientation-hint" role="status" hidden><p id="orientation-message"></p><button id="dismiss-orientation">Đã hiểu</button></aside><a class="map-attribution" target="_blank" rel="noopener noreferrer">© Thanh Tran</a>`;
@@ -297,6 +315,7 @@ if (game) {
   let session = initialSession;
   let activePanel = null;
   let accountSettings = null;
+  let skillPanel = null;
   const userAccountEl = document.querySelector("#brand-account");
   const userMetaEl = document.querySelector("#brand-user-meta");
   const syncAccountHud = (profile, { name, avatarId } = {}) => {
@@ -305,6 +324,25 @@ if (game) {
         game.visitedLandmarks.add(lmId);
       }
     }
+    const resolvedSkills = Array.isArray(profile?.skills)
+      ? profile.skills
+      : Array.isArray(loadStoredAccount()?.skills)
+        ? loadStoredAccount().skills
+        : null;
+    if (Array.isArray(resolvedSkills)) {
+      game.skills?.syncAccountSkills?.(resolvedSkills);
+    }
+    skillPanel?.sync?.({
+      avatarId:
+        profile?.selectedAvatar ||
+        avatarId ||
+        game.bike?.avatarId ||
+        session?.avatar ||
+        getSavedAvatar(),
+      account: profile || session?.account || null,
+      skills: resolvedSkills || undefined,
+      sessionToken: session?.sessionToken || loadStoredAccount()?.sessionToken || null,
+    });
     if (!userMetaEl) return;
     userMetaEl.innerHTML = renderHudPlayerProfile({
       name: profile?.name || name || session?.name || "Khách Huế",
@@ -356,6 +394,11 @@ if (game) {
       ...(Array.isArray(base.visitedLandmarks) ? base.visitedLandmarks : []),
       ...(landmarkId ? [landmarkId] : []),
     ]);
+    const resolvedSkills = Array.isArray(base.skills)
+      ? base.skills
+      : Array.isArray(stored?.skills)
+        ? stored.skills
+        : [];
     const nextProfile = {
       ...base,
       name: base.name || session?.name || "Khách Huế",
@@ -365,10 +408,11 @@ if (game) {
       coins: result.coins,
       title: result.title,
       visitedLandmarks: [...visited],
+      skills: resolvedSkills,
       selectedAvatar: game.bike?.avatarId || base.selectedAvatar || getSavedAvatar(),
     };
     if (session) session.account = nextProfile;
-    saveStoredAccount({ account: nextProfile });
+    saveStoredAccount({ account: nextProfile, skills: resolvedSkills });
     syncAccountHud(nextProfile, { name: session?.name });
     accountSettings?.sync?.({
       name: session?.name || nextProfile.name,
@@ -457,6 +501,7 @@ if (game) {
       clearActiveSession();
     }
     accountSettings?.close?.();
+    skillPanel?.close?.();
     game.sessionActive = false;
     game.input.reset();
     game.bike.motion.speed = 0;
@@ -548,6 +593,7 @@ if (game) {
     game.youthRides?.reset?.();
     game.gameMode?.dispose?.();
     accountSettings?.close?.();
+    skillPanel?.close?.();
     activePanel?.remove?.();
     activePanel = null;
     session = null;
@@ -611,6 +657,11 @@ if (game) {
     game.setAvatar(avatarId);
     game.bike.setTransportMode(session.transportMode || "foot");
     game.gameMode?.activate?.(activeGameMode, activeRegion);
+    game.skills?.syncAccountSkills?.(
+      Array.isArray(activeAccount?.skills)
+        ? activeAccount.skills
+        : storedAccount?.skills || [],
+    );
     game.syncMode();
     syncAccountHud(activeAccount, { name: session.name, avatarId });
     accountSettings?.sync?.({
@@ -793,6 +844,51 @@ if (game) {
       if (game.useCharm(btn.dataset.tier)) persistGameSnapshot();
     });
   });
+  document.querySelectorAll("#skill-bar [data-skill-slot]").forEach((btn) => {
+    bindMultiTouchAction(btn, () => {
+      game.useSkill(btn.dataset.skillSlot);
+    });
+  });
+  skillPanel = initializeSkillPanelUI({
+    getState: () => {
+      const stored = loadStoredAccount();
+      return {
+        avatarId: game.bike?.avatarId || session?.avatar || getSavedAvatar(),
+        account: session?.account || stored?.account || null,
+        skills: session?.account?.skills || stored?.skills || [],
+        sessionToken: session?.sessionToken || stored?.sessionToken || null,
+        onOpen: () => game?.input?.reset?.(),
+      };
+    },
+    onAccountUpdate: ({ account, skills }) => {
+      if (account) {
+        const nextSkills = Array.isArray(skills)
+          ? skills
+          : Array.isArray(account.skills)
+            ? account.skills
+            : session?.account?.skills || loadStoredAccount()?.skills || [];
+        const merged = { ...account, skills: nextSkills };
+        if (session) session.account = merged;
+        game.skills?.syncAccountSkills?.(nextSkills);
+        syncAccountHud(merged, { name: session?.name });
+        accountSettings?.sync?.({
+          name: session?.name || merged.name,
+          avatarId: merged.selectedAvatar || game.bike?.avatarId,
+          account: merged,
+        });
+      }
+    },
+  });
+  document
+    .querySelector("#skill-bar [data-skill-passive]")
+    ?.addEventListener("click", () => {
+      skillPanel?.open(game.bike?.avatarId || session?.avatar);
+    });
+  document
+    .querySelector("#skill-panel-open-btn")
+    ?.addEventListener("click", () => {
+      skillPanel?.open(game.bike?.avatarId || session?.avatar);
+    });
   initializeMobileUI();
   initializeCaptureShareUI(game, game.audio);
   accountSettings = initializeAccountSettingsUI({
@@ -808,6 +904,9 @@ if (game) {
         restoreCode: session?.restoreCode ?? stored?.restoreCode ?? "",
         onOpen: () => game?.input?.reset?.(),
       };
+    },
+    onOpenSkills: () => {
+      skillPanel?.open(game.bike?.avatarId || session?.avatar);
     },
     onSwitchCharacter: () =>
       openSessionPicker(session?.name || "", {

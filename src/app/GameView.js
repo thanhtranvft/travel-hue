@@ -3,6 +3,7 @@ import { geoDistricts as districts } from "../modules/areas/AreaModel.js";
 import { AVATAR_CATALOG } from "../core/network/protocol.js";
 import { CITY, BRIDGE } from "../core/world/cityLayout.js";
 import { formatPlayerCoords } from "../core/world/minimap.js";
+import { skillGlyphForFx } from "../ui/SkillPanelUI.js";
 
 const STANCE_LABELS = {
   idle: "Đang đứng · Vẫy tay",
@@ -40,6 +41,8 @@ export class GameView {
       boostBanner: document.querySelector("#boost-banner"),
       charmToast: document.querySelector("#charm-toast"),
       speedVignette: document.querySelector("#speed-vignette"),
+      skillBar: document.querySelector("#skill-bar"),
+      skillFeedback: document.querySelector("#skill-feedback-pill"),
     };
     this.activeLandmarkKey = null;
     this.lastShownLandmarkKey = null;
@@ -181,6 +184,99 @@ export class GameView {
       game.hud.card.classList.remove("visible");
     }
     this.updateCharmHud(game);
+    this.updateSkillHud(game);
+  }
+  updateSkillHud(game) {
+    const bar = game.hud?.skillBar;
+    const summary = game.skills?.getHudSummary?.();
+    if (!bar || !summary || typeof bar.querySelector !== "function") return;
+
+    const passiveBtn = bar.querySelector("[data-skill-passive]");
+    if (passiveBtn) {
+      passiveBtn.classList?.toggle?.("is-active", Boolean(summary.passive?.active));
+      const pName = passiveBtn.querySelector("[data-skill-passive-name]");
+      const pRank = passiveBtn.querySelector("[data-skill-passive-rank]");
+      this._setText(pName, summary.passive?.shortLabel || summary.passive?.name || "Bị động");
+      this._setText(pRank, `Bậc ${summary.passive?.rank || 1}`);
+      passiveBtn.title = `${summary.passive?.name || "Bị động"} (Bậc ${summary.passive?.rank || 1})`;
+    }
+
+    const circumference = 125.66;
+    for (const slotKey of ["active1", "active2", "rage"]) {
+      const btn = bar.querySelector(`[data-skill-slot="${slotKey}"]`);
+      const slot = summary[slotKey];
+      if (!btn || !slot) continue;
+
+      const isRage = slotKey === "rage";
+      const cdMs = Math.max(0, Number(slot.remainingCdMs) || 0);
+      const totalCd = Math.max(1, Number(slot.totalCdMs) || 1);
+      const activeMs = Math.max(0, Number(slot.activeRemainingMs) || 0);
+
+      btn.style?.setProperty?.("--skill-accent", isRage ? "#ffbf47" : summary.accentColor || "#f6d59b");
+      btn.classList?.toggle?.("is-ready", Boolean(slot.ready));
+      btn.classList?.toggle?.("is-cooling", !isRage && cdMs > 0);
+      btn.classList?.toggle?.("is-rage-ready", isRage && Boolean(summary.rageReady));
+      btn.classList?.toggle?.("is-rage-active", isRage && Boolean(slot.rageActive));
+      btn.classList?.toggle?.("is-invalid", Boolean(slot.invalidPulse));
+      btn.title = `${slot.name} (Bậc ${slot.rank}) [${slot.keyLabel}]`;
+      btn.setAttribute?.(
+        "aria-label",
+        `${slot.name} bậc ${slot.rank} phím ${slot.keyLabel}`,
+      );
+
+      const iconEl = btn.querySelector(".skill-icon");
+      const shortEl = btn.querySelector(".skill-short");
+      const cdEl = btn.querySelector(".skill-cd-overlay");
+      const arcEl = btn.querySelector(".skill-ring-arc");
+      const ragePctEl = btn.querySelector(".skill-rage-pct");
+
+      this._setText(iconEl, skillGlyphForFx(slot.fxType));
+      this._setText(shortEl, slot.shortLabel || slot.name);
+
+      if (cdEl) {
+        if (isRage && slot.rageActive) {
+          cdEl.hidden = false;
+          this._setText(cdEl, `${(activeMs / 1000).toFixed(1)}s`);
+        } else if (!isRage && cdMs > 0) {
+          cdEl.hidden = false;
+          this._setText(cdEl, cdMs >= 1000 ? `${Math.ceil(cdMs / 1000)}` : `${(cdMs / 1000).toFixed(1)}`);
+        } else {
+          cdEl.hidden = true;
+          this._setText(cdEl, "");
+        }
+      }
+
+      if (arcEl?.style) {
+        let progress = 1;
+        if (isRage) {
+          progress = slot.rageActive ? 1 : summary.rageProgress || 0;
+        } else if (cdMs > 0) {
+          progress = Math.max(0, Math.min(1, 1 - cdMs / totalCd));
+        }
+        const offset = String(Number((circumference * (1 - progress)).toFixed(2)));
+        if (arcEl.style.strokeDashoffset !== offset) {
+          arcEl.style.strokeDashoffset = offset;
+        }
+      }
+
+      if (ragePctEl) {
+        this._setText(
+          ragePctEl,
+          slot.rageActive ? "NỘ" : `${summary.rageValue || 0}%`,
+        );
+      }
+    }
+
+    const feedbackEl = game.hud?.skillFeedback || bar.querySelector("#skill-feedback-pill");
+    if (feedbackEl) {
+      if (summary.feedback?.text) {
+        feedbackEl.hidden = false;
+        if (feedbackEl.dataset) feedbackEl.dataset.tone = summary.feedback.tone || "info";
+        this._setText(feedbackEl, summary.feedback.text);
+      } else {
+        feedbackEl.hidden = true;
+      }
+    }
   }
   updateCharmHud(game) {
     const summary = game.charms?.getSummary?.();

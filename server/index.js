@@ -228,6 +228,11 @@ export async function attachOnlineServer(
       room.isAccountOnline(accountId) ||
       (joiningAccountKicks.get(accountId)?.size || 0) > 0,
     kickAccountSession: (accountId) => kickAccountSession(accountId),
+    getLiveAccountSnapshot: (accountId) =>
+      room.getLiveAccountSnapshot?.(accountId) || null,
+    applySkillUpgradeToRoom: async (accountId, payload) => {
+      room.applySkillUpgrade?.(accountId, payload);
+    },
   };
   const wss = new WebSocketServer({
     noServer: true,
@@ -398,6 +403,7 @@ export async function attachOnlineServer(
       else if (m.type === "visit_landmark") room.visitLandmark(player, m.landmarkId);
       else if (m.type === "youth_reward") room.youthRideReward(player, m.rideId);
       else if (m.type === "use_charm") room.useCharm(player, m.tier);
+      else if (m.type === "use_skill") room.useSkill?.(player, m.slot, m);
       else if (m.type === "mode_action") room.modeAction(player, m);
       else if (m.type === "region") room.region(player, m.region);
       else if (m.type === "pause") {

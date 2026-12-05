@@ -34,7 +34,7 @@ export class SnackStallController {
         </div>
       </div>
       <div class="snack-prompt-actions">
-        <button type="button" class="snack-btn snack-btn-primary" data-snack-action="buy">Mua & thưởng thức [E]</button>
+        <button type="button" class="snack-btn snack-btn-primary" data-snack-action="buy">Mua & thưởng thức [G]</button>
         <button type="button" class="snack-btn snack-btn-ghost" data-snack-action="dismiss">Để sau</button>
       </div>
     `;
@@ -401,7 +401,7 @@ export class SnackStallController {
       promptIcon.textContent = spec.icon;
       promptTitle.textContent = spot.stallTitle || spec.stallTitle;
       promptDesc.textContent = spec.tagline;
-      buyBtn.textContent = `Mua · ${spec.actionVerb} [E]`;
+      buyBtn.textContent = `Mua · ${spec.actionVerb} [G]`;
       promptEl.hidden = false;
     } else {
       promptEl.hidden = true;

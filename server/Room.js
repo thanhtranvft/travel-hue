@@ -20,6 +20,14 @@ import {
   PROGRESSION_CONFIG,
 } from "../src/core/progression/progressionCatalog.js";
 import {
+  ACTIVE_SKILL_SLOTS,
+  computeEffectiveCooldownMs,
+  getSkillByAvatarAndSlot,
+  getSkillRankFromList,
+  getSkillRankStats,
+  RAGE_CONFIG,
+} from "../src/core/progression/skillsCatalog.js";
+import {
   generateRegionExpOrbs,
   ORB_TIERS,
   randomOrbRefreshMs,
@@ -78,6 +86,7 @@ export class Room {
     this.regionCharms = new Map();
     this.regionOrbs = new Map();
     this.modeStates = new Map();
+    this.roomSkillZones = new Map();
     this.now = now;
     this.reconnectMs = reconnectMs;
     this.maxPlayersPerRegion = maxPlayersPerRegion;
@@ -259,6 +268,24 @@ export class Room {
         boostMultiplier: 1,
         boostUntil: 0,
         boostGraceUntil: 0,
+        rage: 0,
+        skillCooldowns: { active1: 0, active2: 0 },
+        skillSpeedMult: 1,
+        skillSpeedUntil: 0,
+        skillSpeedGraceUntil: 0,
+        skillRageUntil: 0,
+        skillRageFxType: null,
+        skillActiveFxUntil: 0,
+        skillActiveFxType: null,
+        skillShieldHits: 0,
+        skillShieldUntil: 0,
+        skillShieldSkillId: null,
+        skillSlowImmuneUntil: 0,
+        skillStunImmuneUntil: 0,
+        skillAutoCollectUntil: 0,
+        skillAutoCollectRadius: 0,
+        skillSustainedMs: 0,
+        lastRageSyncAt: 0,
       };
       this.players.set(p.id, p);
       this.spawn(p, message.region, targetRoomKey);
@@ -282,6 +309,8 @@ export class Room {
       p.gameMode = gameMode;
       p.roomKey = targetRoomKey;
       p.inventory ||= emptyCharmInventory();
+      p.skillCooldowns ||= { active1: 0, active2: 0 };
+      if (!Number.isFinite(p.rage)) p.rage = 0;
       if (
         targetRoomKey === prevRoomKey &&
         Number.isFinite(p.x) &&
@@ -361,6 +390,15 @@ export class Room {
         remainingMs: Math.max(0, p.boostUntil - now),
       });
     }
+    this.send(p, {
+      type: "rage_sync",
+      rage: Math.round((p.rage || 0) * 10) / 10,
+      rageActiveRemainingMs: Math.max(0, (p.skillRageUntil || 0) - now),
+      cooldowns: {
+        active1Ms: Math.max(0, (p.skillCooldowns?.active1 || 0) - now),
+        active2Ms: Math.max(0, (p.skillCooldowns?.active2 || 0) - now),
+      },
+    });
     const modeSummary = modeState?.publicSummary?.(this);
     if (modeSummary) {
       this.send(p, { type: "mode_event", ...modeSummary });
@@ -663,7 +701,8 @@ export class Room {
       });
     }
     const charm = entry.charms[idx];
-    if (Math.hypot(p.x - charm.x, p.z - charm.z) > 5.5) {
+    const pickupRange = 5.5 + this.pickupRangeBonusFor(p);
+    if (Math.hypot(p.x - charm.x, p.z - charm.z) > pickupRange) {
       return this.send(p, {
         type: "charms",
         region: p.region,
@@ -681,6 +720,7 @@ export class Room {
       inventory: { ...p.inventory },
       picked: charm,
     });
+    this.addRage(p, RAGE_CONFIG.charmGains[charm.tier] || 6, "charm");
     this.publishRegionCharms(roomKey, entry, false);
   }
   ensureRegionOrbs(
@@ -835,7 +875,8 @@ export class Room {
       return false;
     }
     const orb = entry.orbs[idx];
-    if (Math.hypot((p.x || 0) - orb.x, (p.z || 0) - orb.z) > 5.5) {
+    const pickupRange = 5.5 + this.pickupRangeBonusFor(p);
+    if (Math.hypot((p.x || 0) - orb.x, (p.z || 0) - orb.z) > pickupRange) {
       this.send(p, {
         type: "exp_orbs",
         region: p.region,
@@ -848,17 +889,21 @@ export class Room {
     }
     entry.orbs.splice(idx, 1);
     const tier = ORB_TIERS[orb.tier] || ORB_TIERS.lotus;
+    const bonus = this.getSkillRewardMultipliers(p, "orb");
+    const finalExp = Math.round((tier?.exp || 10) * bonus.expMult);
+    const finalCoins = Math.round((tier?.coins || 2) * bonus.coinMult);
     this.send(p, {
       type: "orb_pickup_ack",
       picked: orb,
     });
     this.publishRegionOrbs(roomKey, entry, false);
     this.grantProgression(p, {
-      exp: tier?.exp || 10,
-      coins: tier?.coins || 2,
+      exp: finalExp,
+      coins: finalCoins,
       source: "orb",
       label: tier?.title || "Ngọc Di Sản",
     });
+    this.addRage(p, RAGE_CONFIG.orbGains[orb.tier] || 6, "orb");
     return true;
   }
   visitLandmark(p, landmarkId) {
@@ -874,14 +919,16 @@ export class Room {
     const dist = Math.hypot((p.x || 0) - lm.x, (p.z || 0) - lm.z);
     if (dist > (lm.radius || 120)) return false;
     const cfg = PROGRESSION_CONFIG.rewards?.landmarkVisit || {};
+    const bonus = this.getSkillRewardMultipliers(p, "landmark");
     this.grantProgression(p, {
-      exp: cfg.exp || 40,
-      coins: cfg.coins || 10,
+      exp: Math.round((cfg.exp || 40) * bonus.expMult),
+      coins: Math.round((cfg.coins || 10) * bonus.coinMult),
       source: "landmark",
       label: lm.title || landmarkId,
       landmarkId: lm.id,
       flushImmediate: true,
     });
+    this.addRage(p, RAGE_CONFIG.interactionGain, "landmark", { forceSync: true });
     return true;
   }
   youthRideReward(p, rideId) {
@@ -896,12 +943,14 @@ export class Room {
     const yc = area?.youthCenter || { x: 449, z: -311 };
     if (Math.hypot((p.x || 0) - yc.x, (p.z || 0) - yc.z) > 140) return false;
     p.lastYouthRewardAt = now;
+    const bonus = this.getSkillRewardMultipliers(p, "youth_ride");
     this.grantProgression(p, {
-      exp: cfg.exp || 15,
-      coins: cfg.coins || 5,
+      exp: Math.round((cfg.exp || 15) * bonus.expMult),
+      coins: Math.round((cfg.coins || 5) * bonus.coinMult),
       source: "youth_ride",
       label: "Trung tâm Thanh Thiếu Nhi Huế",
     });
+    this.addRage(p, RAGE_CONFIG.interactionGain, "youth_ride", { forceSync: true });
     return true;
   }
   useCharm(p, tierInput) {
@@ -916,9 +965,12 @@ export class Room {
     }
     const tier = CHARM_TIERS[tierId];
     const now = this.now();
+    const passive = this.playerPassiveStats(p);
+    const durationMult = 1 + Math.max(0, Number(passive?.charmBonusPct) || 0) / 100;
+    const effectiveDurationMs = Math.round(tier.durationMs * durationMult);
     p.inventory[tierId] -= 1;
     if (p.boostTier === tier.id && p.boostUntil > now) {
-      const remaining = Math.min(tier.durationMs * 2, p.boostUntil - now + tier.durationMs);
+      const remaining = Math.min(effectiveDurationMs * 2, p.boostUntil - now + effectiveDurationMs);
       p.boostUntil = now + remaining;
     } else {
       if ((p.boostMultiplier || 1) > tier.multiplier && now < (p.boostGraceUntil || 0)) {
@@ -927,7 +979,7 @@ export class Room {
       }
       p.boostTier = tier.id;
       p.boostMultiplier = tier.multiplier;
-      p.boostUntil = now + tier.durationMs;
+      p.boostUntil = now + effectiveDurationMs;
     }
     p.boostGraceUntil = p.boostUntil + 1200;
     this.send(p, {
@@ -950,6 +1002,530 @@ export class Room {
       .get(roomKey)
       ?.state?.onAction?.(p, message, this, this.now());
   }
+  playerSkillContext(p, slotKey, _now = this.now()) {
+    const avatarId = cleanAvatarId(p?.avatar);
+    const modeId = p?.gameMode || DEFAULT_GAME_MODE_ID;
+    const def = getSkillByAvatarAndSlot(avatarId, slotKey);
+    const rank = def ? getSkillRankFromList(p?.accountSkills || [], def.id) : 1;
+    const stats = def ? getSkillRankStats(def, rank, modeId) : null;
+    return { avatarId, modeId, def, rank, stats };
+  }
+  playerPassiveStats(p) {
+    return this.playerSkillContext(p, "passive").stats || {};
+  }
+  isRageActive(p, now = this.now()) {
+    return (p?.skillRageUntil || 0) > now;
+  }
+  addRage(
+    p,
+    amount,
+    reason = "activity",
+    { now = this.now(), forceSync = false } = {},
+  ) {
+    if (!p || !Number.isFinite(amount) || amount <= 0) return p?.rage || 0;
+    if (this.isRageActive(p, now)) return p.rage || 0;
+    let delta = amount;
+    if (reason === "move") {
+      const passive = this.playerPassiveStats(p);
+      delta *= 1 + (Number(passive.moveRagePct) || 0) / 100;
+    }
+    const prev = Math.max(0, Number(p.rage) || 0);
+    const next = Math.min(RAGE_CONFIG.max, prev + delta);
+    p.rage = next;
+    const reachedFull = prev < RAGE_CONFIG.max && next >= RAGE_CONFIG.max;
+    if (forceSync || reachedFull || now - (p.lastRageSyncAt || 0) >= 400) {
+      p.lastRageSyncAt = now;
+      this.send(p, {
+        type: "rage_sync",
+        rage: Math.round(next * 10) / 10,
+        rageActiveRemainingMs: Math.max(0, (p.skillRageUntil || 0) - now),
+        reason,
+      });
+    }
+    return next;
+  }
+  grantSkillSpeed(p, speedPct, durationMs, now = this.now()) {
+    if (!p || !Number.isFinite(speedPct) || speedPct <= 0) return;
+    const mult = 1 + Math.min(40, Math.max(0, speedPct)) / 100;
+    const endsAt = now + Math.max(400, Number(durationMs) || 2000);
+    if (now >= (p.skillSpeedUntil || 0) || mult >= (p.skillSpeedMult || 1)) {
+      p.skillSpeedMult = mult;
+      p.skillSpeedUntil = Math.max(p.skillSpeedUntil || 0, endsAt);
+    } else {
+      p.skillSpeedUntil = Math.max(p.skillSpeedUntil || 0, endsAt);
+    }
+    p.skillSpeedGraceUntil = Math.max(
+      p.skillSpeedGraceUntil || 0,
+      p.skillSpeedUntil + 1200,
+    );
+  }
+  skillSpeedMultiplierFor(p, now = this.now()) {
+    if (!p) return 1;
+    const activeMult =
+      now < (p.skillSpeedGraceUntil || 0)
+        ? Math.max(1, Number(p.skillSpeedMult) || 1)
+        : 1;
+    const passive = this.playerPassiveStats(p);
+    const sustainedDelay = Number(passive.sustainedDelayMs) || 2500;
+    const sustainedMult =
+      cleanAvatarId(p.avatar) === "boy" &&
+      (p.skillSustainedMs || 0) >= sustainedDelay &&
+      now >= (p.stunnedUntil || 0)
+        ? 1 + (Number(passive.speedBonusPct) || 0) / 100
+        : 1;
+    return Math.min(1.5, activeMult * sustainedMult);
+  }
+  pickupRangeBonusFor(p, now = this.now()) {
+    if (!p) return 0;
+    const modeId = p.gameMode || DEFAULT_GAME_MODE_ID;
+    const passive = this.playerPassiveStats(p);
+    let bonus = Number(passive.pickupBonus) || 0;
+    if (now < (p.skillAutoCollectUntil || 0)) {
+      bonus += Number(p.skillAutoCollectRadius) || 0;
+    }
+    if (now < (p.skillRageUntil || 0)) {
+      const rageCtx = this.playerSkillContext(p, "rage", now);
+      bonus +=
+        Number(rageCtx.stats?.magnetRadius) ||
+        Number(rageCtx.stats?.pickupBonus) ||
+        0;
+    }
+    if (now < (p.skillActivePickupUntil || 0)) {
+      bonus += Number(p.skillActivePickupBonus) || 0;
+    }
+    const maxCap = modeId === "tag-chase" ? 4.0 : 9.0;
+    return Math.max(0, Math.min(maxCap, bonus));
+  }
+  getSkillRewardMultipliers(p, source = "orb", now = this.now()) {
+    if (!p) return { expMult: 1, coinMult: 1 };
+    const passive = this.playerPassiveStats(p);
+    let expPct = Number(passive.expBonusPct) || 0;
+    let coinPct = 0;
+    if (source === "landmark" || source === "river") {
+      coinPct += Number(passive.landmarkCoinPct) || 0;
+    }
+    if (this.isRageActive(p, now)) {
+      const rage = this.playerSkillContext(p, "rage", now).stats || {};
+      expPct += Number(rage.expBonusPct) || 0;
+      coinPct += Number(rage.coinBonusPct) || 0;
+      if (source === "orb") {
+        expPct += Number(rage.orbRewardPct) || 0;
+        coinPct += Number(rage.orbRewardPct) || 0;
+      }
+    }
+    return {
+      expMult: 1 + Math.max(0, expPct) / 100,
+      coinMult: 1 + Math.max(0, coinPct) / 100,
+    };
+  }
+  isAllyForSkill(caster, target) {
+    if (!caster || !target) return false;
+    if ((caster.gameMode || DEFAULT_GAME_MODE_ID) !== "tag-chase") return true;
+    const r1 = caster.tagStats?.role;
+    const r2 = target.tagStats?.role;
+    return r1 && r2 ? r1 === r2 : true;
+  }
+  safeDashTarget(p, meters, heading, lateral = false, steerDir = 0) {
+    const area = this.areas.get(p.region);
+    if (!area || !Number.isFinite(meters) || meters <= 0) return null;
+    const yaw =
+      lateral && steerDir
+        ? heading + Math.sign(steerDir) * (Math.PI * 0.42)
+        : heading;
+    const steps = 6;
+    let bestX = p.x || 0;
+    let bestZ = p.z || 0;
+    for (let i = 1; i <= steps; i++) {
+      const dist = (meters * i) / steps;
+      const nx = (p.x || 0) + Math.sin(yaw) * dist;
+      const nz = (p.z || 0) + Math.cos(yaw) * dist;
+      if (!this.contains(area.region, nx, nz)) break;
+      const inRiver =
+        Array.isArray(area.riverRings) &&
+        area.riverRings.some((r) => inside({ x: nx, z: nz }, r));
+      if (inRiver) {
+        const sampler = this.createRoadSampler(p.region);
+        if (sampler && !sampler.canPlace(nx, nz)) break;
+      }
+      bestX = nx;
+      bestZ = nz;
+    }
+    return { x: bestX, z: bestZ };
+  }
+  tickSkillZones(now = this.now()) {
+    for (const [roomKey, zones] of this.roomSkillZones.entries()) {
+      const active = zones.filter((z) => z.expiresAt > now);
+      if (active.length === 0) {
+        this.roomSkillZones.delete(roomKey);
+        continue;
+      }
+      this.roomSkillZones.set(roomKey, active);
+      for (const p of this.roomPlayers(roomKey)) {
+        if (!p.send || !p.ready) continue;
+        for (const z of active) {
+          if (Math.hypot((p.x || 0) - z.x, (p.z || 0) - z.z) > z.radius) continue;
+          const isAlly =
+            z.modeId !== "tag-chase" ||
+            !z.casterRole ||
+            !p.tagStats?.role ||
+            z.casterRole === p.tagStats.role;
+          if (isAlly && z.allySpeedPct > 0) {
+            this.grantSkillSpeed(p, z.allySpeedPct, 900, now);
+          } else if (
+            !isAlly &&
+            z.enemySlowMs > 0 &&
+            (p.skillSlowImmuneUntil || 0) <= now &&
+            (p.shieldUntil || 0) <= now
+          ) {
+            p.slowedUntil = Math.max(p.slowedUntil || 0, now + z.enemySlowMs);
+          }
+        }
+      }
+    }
+  }
+  useSkill(p, slotInput, options = {}) {
+    if (!p || p.evicted || !ACTIVE_SKILL_SLOTS.includes(slotInput)) return false;
+    const now = this.now();
+    const stance = cleanStance(p.stance, p.speed);
+    if (["cafe", "snack", "fish", "ride"].includes(stance)) {
+      this.send(p, {
+        type: "skill_ack",
+        rejected: true,
+        reason: "BUSY_STANCE",
+        slot: slotInput,
+        rage: Math.round((p.rage || 0) * 10) / 10,
+      });
+      return false;
+    }
+    const ctx = this.playerSkillContext(p, slotInput, now);
+    if (!ctx.def || !ctx.stats) return false;
+    const passive = this.playerPassiveStats(p);
+    const canBypassStun = Boolean(
+      ctx.stats.cleanseAll || ctx.stats.cleanseHalf || ctx.stats.cleanseSelfAndAllies,
+    );
+    if (now < (p.stunnedUntil || 0) && !canBypassStun) {
+      this.send(p, {
+        type: "skill_ack",
+        rejected: true,
+        reason: "STUNNED",
+        slot: slotInput,
+        rage: Math.round((p.rage || 0) * 10) / 10,
+      });
+      return false;
+    }
+
+    p.skillCooldowns ||= { active1: 0, active2: 0 };
+    let effectiveCdMs = 0;
+
+    if (slotInput === "rage") {
+      if (this.isRageActive(p, now) || (p.rage || 0) < RAGE_CONFIG.max) {
+        this.send(p, {
+          type: "skill_ack",
+          rejected: true,
+          reason: this.isRageActive(p, now) ? "RAGE_ACTIVE" : "NO_RAGE",
+          slot: slotInput,
+          rage: Math.round((p.rage || 0) * 10) / 10,
+          rageActiveRemainingMs: Math.max(0, (p.skillRageUntil || 0) - now),
+        });
+        return false;
+      }
+      p.rage = 0;
+      p.skillRageUntil = now + (ctx.stats.durationMs || 6000);
+      p.skillRageFxType = ctx.def.fxType;
+      p.lastRageSyncAt = now;
+    } else {
+      const readyAt = p.skillCooldowns[slotInput] || 0;
+      if (now < readyAt) {
+        this.send(p, {
+          type: "skill_ack",
+          rejected: true,
+          reason: "COOLDOWN",
+          slot: slotInput,
+          remainingCdMs: Math.max(0, readyAt - now),
+          rage: Math.round((p.rage || 0) * 10) / 10,
+        });
+        return false;
+      }
+      effectiveCdMs = computeEffectiveCooldownMs(ctx.stats.cooldownMs, passive);
+      p.skillCooldowns[slotInput] = now + effectiveCdMs;
+      this.addRage(p, RAGE_CONFIG.activeCastGain, "skill", {
+        now,
+        forceSync: true,
+      });
+    }
+
+    const durationMs = ctx.stats.durationMs || 2500;
+    if (ctx.stats.speedPct) {
+      this.grantSkillSpeed(p, ctx.stats.speedPct, durationMs, now);
+    }
+
+    if (ctx.stats.cleanseHalf) {
+      if ((p.stunnedUntil || 0) > now) {
+        p.stunnedUntil = now + Math.round((p.stunnedUntil - now) * 0.5);
+      }
+      if ((p.slowedUntil || 0) > now) {
+        p.slowedUntil = now + Math.round((p.slowedUntil - now) * 0.5);
+      }
+    }
+    if (ctx.stats.cleanseAll || ctx.stats.cleanseSelfAndAllies) {
+      p.stunnedUntil = 0;
+      p.slowedUntil = 0;
+    }
+
+    if (ctx.stats.shieldHits > 0) {
+      p.skillShieldHits = Math.max(p.skillShieldHits || 0, ctx.stats.shieldHits);
+      p.skillShieldUntil = Math.max(p.skillShieldUntil || 0, now + durationMs);
+      p.skillShieldSkillId = ctx.def.id;
+    }
+    if (ctx.stats.slowImmune) {
+      p.skillSlowImmuneUntil = Math.max(
+        p.skillSlowImmuneUntil || 0,
+        now + durationMs,
+      );
+    }
+    if (ctx.stats.stunImmune || ctx.stats.trafficImmune || ctx.stats.stunImmuneMs) {
+      const immDur = ctx.stats.stunImmuneMs || durationMs;
+      p.skillStunImmuneUntil = Math.max(p.skillStunImmuneUntil || 0, now + immDur);
+    }
+    if (ctx.stats.pickupBonus && slotInput !== "rage") {
+      p.skillActivePickupBonus = Math.max(
+        p.skillActivePickupBonus || 0,
+        ctx.stats.pickupBonus,
+      );
+      p.skillActivePickupUntil = Math.max(
+        p.skillActivePickupUntil || 0,
+        now + durationMs,
+      );
+    }
+    if (ctx.stats.autoCollectRadius > 0) {
+      p.skillAutoCollectRadius = Math.max(
+        p.skillAutoCollectRadius || 0,
+        ctx.stats.autoCollectRadius,
+      );
+      p.skillAutoCollectUntil = Math.max(
+        p.skillAutoCollectUntil || 0,
+        now + 1800,
+      );
+    }
+
+    let relocate = null;
+    if (ctx.stats.dashMeters > 0) {
+      const heading = Number.isFinite(options?.heading)
+        ? options.heading
+        : p.heading || 0;
+      const steerDir = Number(options?.steerDir) || 0;
+      const landed = this.safeDashTarget(
+        p,
+        ctx.stats.dashMeters,
+        heading,
+        Boolean(ctx.stats.lateralEvade),
+        steerDir,
+      );
+      if (landed) {
+        p.x = landed.x;
+        p.z = landed.z;
+        p.credit = Math.max(p.credit || 0, ctx.stats.dashMeters + 2.5);
+        relocate = { x: p.x, z: p.z, heading: p.heading };
+      }
+    }
+
+    const pRoomKey = this.roomKeyForPlayer(p);
+    const allyRadius =
+      ctx.stats.allyRadius || ctx.stats.zoneRadius || ctx.stats.daisyTrailRadius || 0;
+    if (allyRadius > 0) {
+      for (const other of this.roomPlayers(pRoomKey, p)) {
+        if (!other.send) continue;
+        if (Math.hypot((other.x || 0) - (p.x || 0), (other.z || 0) - (p.z || 0)) > allyRadius) {
+          continue;
+        }
+        if (!this.isAllyForSkill(p, other)) continue;
+        if (ctx.stats.allySpeedPct) {
+          this.grantSkillSpeed(
+            other,
+            ctx.stats.allySpeedPct,
+            Math.min(4500, durationMs),
+            now,
+          );
+        }
+        if (ctx.stats.cleanseSelfAndAllies) {
+          other.stunnedUntil = 0;
+          other.slowedUntil = 0;
+        }
+        if (ctx.stats.allyRageGain) {
+          this.addRage(other, ctx.stats.allyRageGain, "ally", {
+            now,
+            forceSync: true,
+          });
+        }
+        if (ctx.stats.allyCooldownTrimMs > 0) {
+          other.skillCooldowns ||= { active1: 0, active2: 0 };
+          for (const sKey of ["active1", "active2"]) {
+            if ((other.skillCooldowns[sKey] || 0) > now) {
+              other.skillCooldowns[sKey] = Math.max(
+                now,
+                other.skillCooldowns[sKey] - ctx.stats.allyCooldownTrimMs,
+              );
+            }
+          }
+          this.send(other, {
+            type: "rage_sync",
+            rage: Math.round((other.rage || 0) * 10) / 10,
+            rageActiveRemainingMs: Math.max(0, (other.skillRageUntil || 0) - now),
+            cooldowns: {
+              active1Ms: Math.max(0, (other.skillCooldowns.active1 || 0) - now),
+              active2Ms: Math.max(0, (other.skillCooldowns.active2 || 0) - now),
+            },
+            reason: "ally_trim",
+          });
+        }
+      }
+    }
+
+    if (
+      ctx.modeId === "tag-chase" &&
+      (ctx.stats.enemySlowMs > 0 || ctx.stats.pushRadius > 0 || ctx.stats.shockwaveRadius > 0)
+    ) {
+      const hitRadius = ctx.stats.shockwaveRadius || ctx.stats.pushRadius || 0;
+      if (hitRadius > 0) {
+        for (const other of this.roomPlayers(pRoomKey, p)) {
+          if (!other.send || this.isAllyForSkill(p, other)) continue;
+          const dx = (other.x || 0) - (p.x || 0);
+          const dz = (other.z || 0) - (p.z || 0);
+          const d = Math.hypot(dx, dz);
+          if (d > hitRadius) continue;
+          if (
+            ctx.stats.enemySlowMs > 0 &&
+            (other.skillSlowImmuneUntil || 0) <= now &&
+            (other.shieldUntil || 0) <= now
+          ) {
+            other.slowedUntil = Math.max(
+              other.slowedUntil || 0,
+              now + ctx.stats.enemySlowMs,
+            );
+          }
+          const area = this.areas.get(p.region);
+          const len = d || 1;
+          const nx = (other.x || 0) + (dx / len) * 1.4;
+          const nz = (other.z || 0) + (dz / len) * 1.4;
+          if (area && this.contains(area.region, nx, nz)) {
+            other.x = nx;
+            other.z = nz;
+            this.send(other, {
+              type: "mode_event",
+              event: "tag_bump",
+              relocate: { x: other.x, z: other.z, speed: other.speed || 0 },
+              otherName: p.name,
+            });
+          }
+        }
+      }
+    }
+
+    if (ctx.stats.bonusCoinOnCast > 0 && ctx.modeId === "free-roam") {
+      this.grantProgression(p, {
+        coins: ctx.stats.bonusCoinOnCast,
+        exp: 15,
+        source: "skill",
+        label: ctx.def.name,
+      });
+    }
+
+    if (ctx.stats.zoneDurationMs > 0 && ctx.stats.zoneRadius > 0) {
+      const list = this.roomSkillZones.get(pRoomKey) || [];
+      list.push({
+        id: `${p.id}-${now}`,
+        casterId: p.id,
+        casterRole: p.tagStats?.role || null,
+        modeId: ctx.modeId,
+        fxType: ctx.def.fxType,
+        x: p.x || 0,
+        z: p.z || 0,
+        radius: ctx.stats.zoneRadius,
+        expiresAt: now + ctx.stats.zoneDurationMs,
+        allySpeedPct: ctx.stats.allySpeedPct || 0,
+        enemySlowMs: ctx.stats.enemySlowMs || 0,
+      });
+      if (list.length > 16) list.shift();
+      this.roomSkillZones.set(pRoomKey, list);
+    }
+
+    p.skillActiveFxType = ctx.def.fxType;
+    p.skillActiveFxUntil = now + Math.max(1200, Math.min(durationMs, 9000));
+
+    this.send(p, {
+      type: "skill_ack",
+      rejected: false,
+      slot: slotInput,
+      skillId: ctx.def.id,
+      rank: ctx.rank,
+      fxType: ctx.def.fxType,
+      cooldownMs: effectiveCdMs,
+      durationMs,
+      rage: Math.round((p.rage || 0) * 10) / 10,
+      rageActiveRemainingMs: Math.max(0, (p.skillRageUntil || 0) - now),
+      relocate,
+    });
+    this.publishToRoom(pRoomKey, {
+      type: "skill_fx",
+      casterId: p.id,
+      avatarId: ctx.avatarId,
+      slot: slotInput,
+      skillId: ctx.def.id,
+      fxType: ctx.def.fxType,
+      x: p.x || 0,
+      y: p.y || 0.25,
+      z: p.z || 0,
+      heading: p.heading || 0,
+      durationMs,
+      zoneRadius:
+        ctx.stats.zoneRadius ||
+        ctx.stats.shockwaveRadius ||
+        ctx.stats.allyRadius ||
+        ctx.stats.sonicRadius ||
+        0,
+      relocate,
+    });
+    this.snapshot();
+    return true;
+  }
+  getLiveAccountSnapshot(accountId) {
+    if (!accountId) return null;
+    for (const p of this.players.values()) {
+      if (p.accountId === accountId && !p.evicted) {
+        return {
+          coins: Math.max(0, Math.floor(Number(p.accountCoins) || 0)),
+          level: Math.max(1, Math.floor(Number(p.accountLevel) || 1)),
+        };
+      }
+    }
+    return null;
+  }
+  applySkillUpgrade(accountId, { skill, coins, skills } = {}) {
+    if (!accountId) return false;
+    let updated = false;
+    for (const p of this.players.values()) {
+      if (p.accountId !== accountId || p.evicted) continue;
+      if (Number.isFinite(coins)) {
+        p.accountCoins = Math.max(0, Math.floor(coins));
+      }
+      if (Array.isArray(skills)) {
+        p.accountSkills = structuredClone(skills);
+      }
+      p.profileUpdatedAt = this.now();
+      p.profileDirty = false;
+      this.send(p, {
+        type: "progression",
+        source: "skill_upgrade",
+        label: skill?.skillId || "Nâng cấp kỹ năng",
+        gainedExp: 0,
+        gainedCoins: 0,
+        levelUp: false,
+        profile: this.publicProfile(p),
+      });
+      updated = true;
+    }
+    return updated;
+  }
   state(p, m) {
     if (m.region !== p.region || !Number.isSafeInteger(m.seq) || m.seq <= p.seq)
       return;
@@ -971,7 +1547,8 @@ export class Room {
         ? Math.max(1, p.prevBoostMultiplier)
         : 1;
     const modeMult = Math.max(1, modeState?.speedMultiplierFor?.(p, now) ?? 1);
-    const activeMult = Math.max(boostMult, prevMult) * modeMult;
+    const skillMult = this.skillSpeedMultiplierFor(p, now);
+    const activeMult = Math.max(boostMult, prevMult) * modeMult * skillMult;
     const elapsed = Math.max(0, now - p.stamp) / 1000;
     p.credit = Math.min(2 * activeMult, p.credit + elapsed * 9.5 * activeMult);
     p.stamp = now;
@@ -1123,6 +1700,13 @@ export class Room {
       paused: false,
       activeAt: now,
     });
+    if (distance > 0.05 && Math.abs(m.speed) >= RAGE_CONFIG.minMoveSpeed) {
+      p.skillSustainedMs = Math.min(10000, (p.skillSustainedMs || 0) + elapsed * 1000);
+      const moveSec = Math.min(0.25, distance / Math.max(RAGE_CONFIG.minMoveSpeed, Math.abs(m.speed)));
+      this.addRage(p, moveSec * RAGE_CONFIG.moveRatePerSec, "move", { now });
+    } else if (Math.abs(m.speed) < 1.2) {
+      p.skillSustainedMs = 0;
+    }
     if (now < p.immuneUntil) return;
     for (const other of this.players.values()) {
       if (
@@ -1193,6 +1777,12 @@ export class Room {
   publicPlayer(p) {
     const now = this.now();
     const boosted = now < (p.boostUntil || 0) && (p.boostMultiplier || 1) > 1;
+    const skillRage = now < (p.skillRageUntil || 0);
+    const skillFx = skillRage
+      ? p.skillRageFxType
+      : now < (p.skillActiveFxUntil || 0)
+        ? p.skillActiveFxType
+        : null;
     const modeData =
       this.modeStates
         .get(this.roomKeyForPlayer(p))
@@ -1239,6 +1829,9 @@ export class Room {
       paused,
       boostTier: boosted ? p.boostTier : null,
       boostMultiplier: boosted ? p.boostMultiplier : 1,
+      skillRage,
+      ...(skillFx ? { skillFxType: skillFx } : {}),
+      skillShielded: (p.skillShieldHits || 0) > 0 && now < (p.skillShieldUntil || 0),
       connected: !!p.send,
       ...(p.accountId ? { level: p.accountLevel || 1 } : {}),
       ...(modeData ? { modeData } : {}),
@@ -1332,6 +1925,7 @@ export class Room {
     this.tickCharms();
     this.tickOrbs();
     const time = this.now();
+    this.tickSkillZones(time);
     const byRoom = new Map();
     for (const p of this.players.values()) {
       const roomKey = this.roomKeyForPlayer(p);

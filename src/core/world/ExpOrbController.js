@@ -287,11 +287,13 @@ export class ExpOrbController {
     const pos = this.game.bike?.position;
     if (!pos) return;
     const now = Date.now();
+    const pickupRadius =
+      ORB_PICKUP_RADIUS + (this.game.skills?.getPickupRadiusBonus?.() || 0);
     for (let i = this.orbs.length - 1; i >= 0; i--) {
       const orb = this.orbs[i];
       if (this.pendingPickups.has(orb.id)) continue;
       const d = Math.hypot(orb.x - pos.x, orb.z - pos.z);
-      if (d > ORB_PICKUP_RADIUS) continue;
+      if (d > pickupRadius) continue;
 
       if (this.game.online) {
         this.pendingPickups.add(orb.id);
@@ -306,12 +308,17 @@ export class ExpOrbController {
         this.worldView.spawnPickupBurst(orb.x, orb.y, orb.z, orb.tier);
         this.game.audio?.playOrbPickup?.(orb.tier);
         const tier = ORB_TIERS[cleanOrbTier(orb.tier)] || ORB_TIERS.lotus;
+        const mult = this.game.skills?.getRewardBonusMultipliers?.("orb") || {
+          expMult: 1,
+          coinMult: 1,
+        };
         this.game.handleLocalProgressionGain?.({
-          exp: tier.exp,
-          coins: tier.coins,
+          exp: Math.round(tier.exp * mult.expMult),
+          coins: Math.round(tier.coins * mult.coinMult),
           source: "orb",
           label: tier.title,
         });
+        this.game.skills?.onOrbCollected?.(orb.tier);
       }
     }
 

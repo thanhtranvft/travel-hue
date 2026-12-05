@@ -44,6 +44,7 @@ export function renderAccountSettingsContent({
   saveIntervalSeconds = 90,
   statusText = "",
   showSwitchCharacter = true,
+  showSkillsButton = false,
 } = {}) {
   const safeName = cleanPlayerName(account?.name || name) || "Khách Huế";
   const safeAvatarId = cleanAvatarId(account?.selectedAvatar || avatarId);
@@ -79,6 +80,11 @@ export function renderAccountSettingsContent({
       <div class="settings-char-level" id="settings-char-level">Lv.${level} · ${exp}/${nextExp} EXP · ${coins} Xu</div>
       <div class="settings-exp-track" aria-hidden="true"><i style="width:${expPct}%"></i></div>
       <p class="settings-note">Tiến trình nhân vật tự động lưu lên máy chủ định kỳ mỗi ${escapeHtml(formatIntervalLabel(saveIntervalSeconds))} khi kết nối Online.</p>
+      ${
+        showSkillsButton
+          ? `<button type="button" id="settings-skills-btn" class="settings-btn is-skills">✨ Kỹ năng &amp; Nâng cấp</button>`
+          : ""
+      }
       ${
         showSwitchCharacter
           ? `<button type="button" id="settings-switch-character-btn" class="settings-btn is-switch">Đổi / Khôi phục nhân vật</button>`
@@ -145,6 +151,7 @@ export function initializeAccountSettingsUI({
   getState = () => ({}),
   onAccountUpdate = () => {},
   onSwitchCharacter = null,
+  onOpenSkills = null,
   saveIntervalSeconds = 90,
 } = {}) {
   const utilityButtons = document.querySelector(".utility-buttons");
@@ -328,13 +335,20 @@ export function initializeAccountSettingsUI({
       saveIntervalSeconds,
       statusText,
       showSwitchCharacter: typeof onSwitchCharacter === "function",
+      showSkillsButton: typeof onOpenSkills === "function",
     });
 
     const toggleCodeBtn = bodyEl.querySelector("#settings-toggle-code-btn");
     const copyCodeBtn = bodyEl.querySelector("#settings-copy-code-btn");
     const rotateCodeBtn = bodyEl.querySelector("#settings-rotate-code-btn");
     const switchCharBtn = bodyEl.querySelector("#settings-switch-character-btn");
+    const skillsBtn = bodyEl.querySelector("#settings-skills-btn");
     if (rotateCodeBtn) rotateCodeBtn.disabled = busy || !current.sessionToken;
+
+    skillsBtn?.addEventListener("click", () => {
+      close();
+      void onOpenSkills?.();
+    });
 
     switchCharBtn?.addEventListener("click", () => {
       close();

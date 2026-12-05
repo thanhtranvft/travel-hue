@@ -1658,6 +1658,38 @@ export class CityAudio {
       }
     }
   }
+  playSkillCast(slot = "active1", _fxType = "") {
+    if (!this.enabled || !this.ctx || this.ctx.state !== "running") return;
+    const t = this.ctx.currentTime;
+    if (slot === "rage") {
+      if (this.noiseBuffer) this.noiseBurst(t, 0.26, 0.14, 1800);
+      [67, 72, 76, 79, 84, 91].forEach((m, i) =>
+        pluck(this.ctx, this.master, m, t + i * 0.04, 0.16, 0.52),
+      );
+      flute(this.ctx, this.master, 84, t + 0.06, 0.12, 0.65);
+    } else if (slot === "active2") {
+      [72, 76, 79, 84].forEach((m, i) =>
+        pluck(this.ctx, this.master, m, t + i * 0.036, 0.13, 0.36),
+      );
+    } else {
+      if (this.noiseBuffer) this.noiseBurst(t, 0.14, 0.08, 1500);
+      [74, 79, 86].forEach((m, i) =>
+        pluck(this.ctx, this.master, m, t + i * 0.035, 0.13, 0.32),
+      );
+    }
+  }
+  playRageReady() {
+    if (!this.enabled || !this.ctx || this.ctx.state !== "running") return;
+    const t = this.ctx.currentTime;
+    [76, 81, 88].forEach((m, i) =>
+      pluck(this.ctx, this.master, m, t + i * 0.055, 0.15, 0.42),
+    );
+  }
+  playSkillBlocked() {
+    if (!this.enabled || !this.ctx || this.ctx.state !== "running") return;
+    const t = this.ctx.currentTime;
+    pluck(this.ctx, this.master, 60, t, 0.1, 0.18);
+  }
   dispose() {
     clearInterval(this.timer);
     this.stopCaHueMedia(true);
