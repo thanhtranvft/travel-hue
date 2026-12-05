@@ -156,6 +156,9 @@ export class GameView {
     }
     const now = Date.now();
     if (near && nearKey) {
+      if (!game.online || game.online.canMove) {
+        game.onLandmarkVisited?.(near);
+      }
       if (nearKey !== this.lastShownLandmarkKey) {
         this.activeLandmarkKey = nearKey;
         this.lastShownLandmarkKey = nearKey;
@@ -276,6 +279,7 @@ export class GameView {
         {
           remotePlayers,
           charms: game.charms?.charms || [],
+          expOrbs: game.expOrbs?.orbs || [],
         },
       );
       return;

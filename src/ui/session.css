@@ -712,6 +712,7 @@
 
 .avatar-card.is-locked {
   opacity: 0.48;
+  filter: grayscale(0.7);
   cursor: not-allowed;
   border-style: dashed;
 }
@@ -925,8 +926,29 @@
 .player-hud-info {
   display: grid;
   gap: 5px;
-  min-width: 92px;
-  max-width: 150px;
+  min-width: 98px;
+  max-width: 175px;
+}
+
+.player-name-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+}
+
+.player-coins-chip {
+  flex-shrink: 0;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(255, 206, 98, 0.16);
+  border: 1px solid rgba(255, 214, 118, 0.42);
+  color: #ffe28e;
+  font-size: 9.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 #current-user-name {

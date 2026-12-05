@@ -149,14 +149,9 @@ export async function attachOnlineServer(
   const store =
     accountStore || new MemoryAccountStore({ pepper, now: clock });
   const restoreLimiter = new RestoreRateLimiter({ now: clock });
-  const room = new Room(areas, {
-    now,
-    reconnectMs: reconnectMs ?? config.reconnectSeconds * 1000,
-    maxPlayersPerRegion: config.maxPlayersPerRegion,
-    maxTotalPlayers: config.maxTotalPlayers,
-  });
+  let room;
   async function flushDirtyProfiles(specificPlayer = null) {
-    if (!store) return 0;
+    if (!store || !room) return 0;
     if (specificPlayer) {
       if (!specificPlayer.accountId || !specificPlayer.profileDirty) return 0;
       const snapshot = room.exportPlayerProfile(specificPlayer);
@@ -177,6 +172,15 @@ export async function attachOnlineServer(
     }
     return saved;
   }
+  room = new Room(areas, {
+    now,
+    reconnectMs: reconnectMs ?? config.reconnectSeconds * 1000,
+    maxPlayersPerRegion: config.maxPlayersPerRegion,
+    maxTotalPlayers: config.maxTotalPlayers,
+    onFlushProfile: (p) => {
+      void flushDirtyProfiles(p).catch(() => {});
+    },
+  });
   const wss = new WebSocketServer({
     noServer: true,
     maxPayload: 2048,
@@ -268,6 +272,9 @@ export async function attachOnlineServer(
         }
       } else if (m.type === "state") room.state(player, m);
       else if (m.type === "pickup") room.pickup(player, m.charmId);
+      else if (m.type === "pickup_orb") room.pickupOrb(player, m.orbId);
+      else if (m.type === "visit_landmark") room.visitLandmark(player, m.landmarkId);
+      else if (m.type === "youth_reward") room.youthRideReward(player, m.rideId);
       else if (m.type === "use_charm") room.useCharm(player, m.tier);
       else if (m.type === "mode_action") room.modeAction(player, m);
       else if (m.type === "region") room.region(player, m.region);

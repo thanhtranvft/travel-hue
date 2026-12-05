@@ -101,7 +101,7 @@ function readXZ(pt) {
   return null;
 }
 
-function collectCandidateAnchors(region, extraRoads = []) {
+export function collectCandidateAnchors(region, extraRoads = []) {
   const anchors = [];
   const pushSegment = (ax, az, bx, bz, halfWidth = 4.5) => {
     const len = Math.hypot(bx - ax, bz - az);

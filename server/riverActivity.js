@@ -1,3 +1,5 @@
+import { PROGRESSION_CONFIG } from "../src/core/progression/progressionCatalog.js";
+
 const BIA_DECK_CENTER = { x: 480.44, z: -498.06 };
 
 export const RIVER_FISH_REWARDS = {
@@ -60,5 +62,31 @@ export function handleRiverRewardAction(p, message, room, now = Date.now()) {
     riverScore: p.riverScore,
     fishCount: p.fishCount || 0,
   });
+
+  if (kind === "fish_catch") {
+    const fishCfg = PROGRESSION_CONFIG.rewards?.riverFish || {};
+    const expGain = Math.min(
+      fishCfg.maxExp || 50,
+      Math.round((fishCfg.baseExp || 15) + points * (fishCfg.bonusPerPoints ?? 0.4)),
+    );
+    const coinsGain = Math.min(
+      fishCfg.maxCoins || 15,
+      Math.max(fishCfg.baseCoins || 5, Math.round(points * 0.15)),
+    );
+    room.grantProgression?.(p, {
+      exp: expGain,
+      coins: coinsGain,
+      source: "river_fish",
+      label,
+    });
+  } else {
+    const cruiseCfg = PROGRESSION_CONFIG.rewards?.riverCruise || {};
+    room.grantProgression?.(p, {
+      exp: cruiseCfg.exp || 15,
+      coins: cruiseCfg.coins || 5,
+      source: "river_cruise",
+      label,
+    });
+  }
   return true;
 }

@@ -10,6 +10,7 @@ import {
 } from "./constants.js";
 import { journeyRoadPoints } from "./journeyRoadPoints.js";
 import { handleRiverRewardAction } from "../../../../server/riverActivity.js";
+import { PROGRESSION_CONFIG } from "../../../core/progression/progressionCatalog.js";
 
 function emptyPartyInventory() {
   return {
@@ -364,13 +365,37 @@ export function createTagChaseRoomState(room, roomKey) {
     state.coopActive = false;
     state.coopItems = [];
     state.lastAwards = buildAwards(players);
+    const leaderboard = buildLeaderboard(players);
     room.publishToRoom(roomKey, {
       type: "mode_event",
       event: "round_end",
-      leaderboard: buildLeaderboard(players),
+      leaderboard,
       awards: state.lastAwards,
       nextRoundInMs: TAG_CHASE_CONFIG.intermissionMs,
     });
+    const rewardCfg = PROGRESSION_CONFIG.rewards?.tagChase || {};
+    const minExp = rewardCfg.minExp || 30;
+    const maxExp = rewardCfg.maxExp || 120;
+    const minCoins = rewardCfg.minCoins || 10;
+    const maxCoins = rewardCfg.maxCoins || 40;
+    for (let i = 0; i < leaderboard.length; i++) {
+      const entry = leaderboard[i];
+      const targetPlayer = players.find((pl) => pl.id === entry.id);
+      if (!targetPlayer) continue;
+      const rankBonus = Math.max(0, 3 - i) * 15;
+      const scoreBonus = Math.round((entry.score || 0) * 0.25);
+      const expGain = Math.min(maxExp, Math.max(minExp, minExp + rankBonus + scoreBonus));
+      const coinsGain = Math.min(
+        maxCoins,
+        Math.max(minCoins, minCoins + Math.max(0, 3 - i) * 5 + Math.round((entry.score || 0) * 0.08)),
+      );
+      room.grantProgression?.(targetPlayer, {
+        exp: expGain,
+        coins: coinsGain,
+        source: "tag_chase",
+        label: `Hoàn thành Đuổi Bắt (Hạng #${i + 1})`,
+      });
+    }
     broadcastState(now);
   }
 

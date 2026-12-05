@@ -1155,6 +1155,15 @@ export class RiverActivities {
         kind: "fish_catch",
         speciesId: spec.id,
       });
+    } else {
+      const expGain = Math.min(50, Math.round(15 + spec.points * 0.4));
+      const coinsGain = Math.min(15, Math.max(5, Math.round(spec.points * 0.15)));
+      this.game.handleLocalProgressionGain?.({
+        exp: expGain,
+        coins: coinsGain,
+        source: "river_fish",
+        label: spec.title,
+      });
     }
   }
 
@@ -1166,6 +1175,13 @@ export class RiverActivities {
     if (this.game.online) {
       this.game.online.sendModeAction("river_reward", {
         kind: "boat_cruise",
+      });
+    } else {
+      this.game.handleLocalProgressionGain?.({
+        exp: 15,
+        coins: 5,
+        source: "river_cruise",
+        label: "Du ngoạn sông Hương",
       });
     }
   }

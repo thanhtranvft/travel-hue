@@ -1260,6 +1260,31 @@ export class CityAudio {
       pluck(ctx, this.master, midi, t + idx * 0.055, 0.16, 0.42);
     });
   }
+  playOrbPickup(tierId = "lotus") {
+    if (!this.enabled || this.ctx?.state !== "running") return;
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+    const notes =
+      tierId === "seal"
+        ? [76, 81, 83, 88, 93]
+        : tierId === "lantern"
+          ? [74, 79, 83, 86]
+          : [72, 76, 79];
+    notes.forEach((midi, idx) => {
+      pluck(ctx, this.master, midi, t + idx * 0.05, 0.14, 0.35);
+    });
+  }
+  playLevelUp() {
+    if (!this.enabled || this.ctx?.state !== "running") return;
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+    const arpeggio = [67, 72, 74, 79, 84, 88];
+    arpeggio.forEach((midi, idx) => {
+      pluck(ctx, this.master, midi, t + idx * 0.07, 0.18, 0.52);
+    });
+    flute(ctx, this.master, 84, t + 0.18, 0.14, 0.72);
+    flute(ctx, this.master, 91, t + 0.32, 0.12, 0.85);
+  }
   playSpeedBoost(percent = 10) {
     if (!this.enabled || this.ctx?.state !== "running") return;
     const ctx = this.ctx;

@@ -12,7 +12,18 @@ import {
   PROTOCOL_VERSION,
   sweptContact,
 } from "../src/core/network/protocol.js";
-import { expRequiredForLevel } from "./progression/AccountStore.js";
+import {
+  applyExpGain,
+  expRequiredForLevel,
+  getLevelTitle,
+  isAvatarUnlockedForLevel,
+  PROGRESSION_CONFIG,
+} from "../src/core/progression/progressionCatalog.js";
+import {
+  generateRegionExpOrbs,
+  ORB_TIERS,
+  randomOrbRefreshMs,
+} from "../src/core/world/expOrbs.js";
 import {
   CHARM_TIERS,
   emptyCharmInventory,
@@ -59,16 +70,19 @@ export class Room {
       reconnectMs = 15000,
       maxPlayersPerRegion = onlineConfig.maxPlayersPerRegion || MAX_PLAYERS,
       maxTotalPlayers = onlineConfig.maxTotalPlayers || 80,
+      onFlushProfile = null,
     } = {},
   ) {
     this.areas = areas;
     this.players = new Map();
     this.regionCharms = new Map();
+    this.regionOrbs = new Map();
     this.modeStates = new Map();
     this.now = now;
     this.reconnectMs = reconnectMs;
     this.maxPlayersPerRegion = maxPlayersPerRegion;
     this.maxTotalPlayers = maxTotalPlayers;
+    this.onFlushProfile = typeof onFlushProfile === "function" ? onFlushProfile : null;
   }
   roomKeyForPlayer(p) {
     return roomKeyFor(p?.region, p?.gameMode || DEFAULT_GAME_MODE_ID);
@@ -239,6 +253,9 @@ export class Room {
     }
     if (accountData?.account) {
       this.applyAccountData(p, accountData);
+      if (!isAvatarUnlockedForLevel(p.avatar, p.accountLevel)) {
+        p.avatar = "boy";
+      }
       if (cleanAvatarId(message.avatar) !== cleanAvatarId(accountData.account.selectedAvatar)) {
         p.profileDirty = true;
       }
@@ -246,6 +263,7 @@ export class Room {
     p.send = send;
     const now = this.now();
     const charmEntry = this.ensureRegionCharms(message.region, false, gameMode);
+    const orbEntry = this.ensureRegionOrbs(message.region, false, gameMode);
     this.send(p, {
       type: "welcome",
       id: p.id,
@@ -263,6 +281,14 @@ export class Room {
       gameMode,
       charms: charmEntry.charms,
       nextRefreshAt: charmEntry.nextRefreshAt,
+      refreshed: false,
+    });
+    this.send(p, {
+      type: "exp_orbs",
+      region: message.region,
+      gameMode,
+      orbs: orbEntry.orbs,
+      nextRefreshAt: orbEntry.nextRefreshAt,
       refreshed: false,
     });
     this.send(p, {
@@ -370,6 +396,7 @@ export class Room {
     p.roomKey = nextRoomKey;
     this.spawn(p, id, nextRoomKey);
     const charmEntry = this.ensureRegionCharms(id, false, nextGameMode);
+    const orbEntry = this.ensureRegionOrbs(id, false, nextGameMode);
     this.send(p, { type: "relocate", player: this.publicPlayer(p) });
     this.ensureModeState(nextRoomKey, nextGameMode)?.onJoin?.(p, this);
     this.send(p, {
@@ -378,6 +405,14 @@ export class Room {
       gameMode: nextGameMode,
       charms: charmEntry.charms,
       nextRefreshAt: charmEntry.nextRefreshAt,
+      refreshed: false,
+    });
+    this.send(p, {
+      type: "exp_orbs",
+      region: id,
+      gameMode: nextGameMode,
+      orbs: orbEntry.orbs,
+      nextRefreshAt: orbEntry.nextRefreshAt,
       refreshed: false,
     });
     this.snapshot();
@@ -592,6 +627,227 @@ export class Room {
     });
     this.publishRegionCharms(roomKey, entry, false);
   }
+  ensureRegionOrbs(
+    regionId,
+    forceRefresh = false,
+    gameMode = DEFAULT_GAME_MODE_ID,
+  ) {
+    let baseRegionId = regionId;
+    let modeId = gameMode;
+    if (typeof regionId === "string" && regionId.includes("::")) {
+      const [reg, mode] = regionId.split("::");
+      baseRegionId = reg;
+      modeId = mode || gameMode;
+    }
+    const cleanMode = cleanGameModeId(modeId, baseRegionId);
+    const roomKey = roomKeyFor(baseRegionId, cleanMode);
+    const sampler = this.createRoadSampler(baseRegionId);
+    if (!sampler) {
+      return {
+        region: baseRegionId,
+        gameMode: cleanMode,
+        orbs: [],
+        nextRefreshAt: this.now() + 30000,
+      };
+    }
+    const existing = this.regionOrbs.get(roomKey);
+    const now = this.now();
+    if (existing && !forceRefresh) return existing;
+    const seq = (existing?.seq || 0) + 1;
+    const orbs = generateRegionExpOrbs(sampler.area.region, {
+      idPrefix: `${roomKey}-orb-${seq}`,
+      extraRoads: sampler.areaRoads,
+      canPlace: sampler.canPlace,
+      groundAt: sampler.groundAt,
+    });
+    const entry = {
+      seq,
+      region: baseRegionId,
+      gameMode: cleanMode,
+      orbs,
+      nextRefreshAt: now + randomOrbRefreshMs(),
+    };
+    this.regionOrbs.set(roomKey, entry);
+    return entry;
+  }
+  publishRegionOrbs(roomKey, entry, refreshed = false) {
+    const region =
+      entry?.region || (roomKey.includes("::") ? roomKey.split("::")[0] : roomKey);
+    const payload = {
+      type: "exp_orbs",
+      region,
+      gameMode: entry?.gameMode || DEFAULT_GAME_MODE_ID,
+      orbs: entry.orbs,
+      nextRefreshAt: entry.nextRefreshAt,
+      refreshed,
+    };
+    for (const player of this.players.values()) {
+      if (player.send && this.roomKeyForPlayer(player) === roomKey) {
+        this.send(player, payload);
+      }
+    }
+  }
+  tickOrbs() {
+    const now = this.now();
+    for (const [roomKey, entry] of this.regionOrbs.entries()) {
+      if (now < entry.nextRefreshAt) continue;
+      const hasPlayers = [...this.players.values()].some(
+        (p) => p.send && this.roomKeyForPlayer(p) === roomKey,
+      );
+      if (!hasPlayers) continue;
+      const refreshedEntry = this.ensureRegionOrbs(
+        entry.region || roomKey,
+        true,
+        entry.gameMode || DEFAULT_GAME_MODE_ID,
+      );
+      this.publishRegionOrbs(roomKey, refreshedEntry, true);
+    }
+  }
+  grantProgression(
+    p,
+    {
+      exp = 0,
+      coins = 0,
+      source = "activity",
+      label = "",
+      landmarkId = null,
+      flushImmediate = false,
+    } = {},
+  ) {
+    if (!p?.accountId || onlineConfig.progressionEnabled === false) return null;
+    const expDelta = Math.max(0, Math.min(1000, Math.floor(Number(exp) || 0)));
+    const coinsDelta = Math.max(0, Math.min(500, Math.floor(Number(coins) || 0)));
+    let addedLandmark = false;
+    if (typeof landmarkId === "string" && landmarkId && landmarkId.length <= 64) {
+      p.visitedLandmarks ||= [];
+      if (!p.visitedLandmarks.includes(landmarkId)) {
+        p.visitedLandmarks.push(landmarkId);
+        addedLandmark = true;
+      }
+    }
+    if (expDelta === 0 && coinsDelta === 0 && !addedLandmark) return null;
+
+    const result = applyExpGain(
+      {
+        level: p.accountLevel || 1,
+        exp: p.accountExp || 0,
+        coins: p.accountCoins || 0,
+      },
+      { expDelta, coinsDelta },
+    );
+    p.accountLevel = result.level;
+    p.accountExp = result.exp;
+    p.accountCoins = result.coins;
+    p.profileDirty = true;
+    p.profileUpdatedAt = this.now();
+
+    this.send(p, {
+      type: "progression",
+      source,
+      label,
+      gainedExp: result.gainedExp,
+      gainedCoins: result.gainedCoins,
+      levelUp: result.levelUp,
+      previousLevel: result.previousLevel,
+      newLevel: result.level,
+      title: result.title,
+      newlyUnlockedAvatars: result.newlyUnlockedAvatars,
+      ...(addedLandmark ? { landmarkId } : {}),
+      profile: this.publicProfile(p),
+    });
+
+    if (result.levelUp || addedLandmark || flushImmediate) {
+      this.onFlushProfile?.(p);
+    }
+    return result;
+  }
+  pickupOrb(p, orbId) {
+    if (typeof orbId !== "string" || !orbId || orbId.length > 64) return false;
+    const roomKey = this.roomKeyForPlayer(p);
+    const gameMode = p.gameMode || DEFAULT_GAME_MODE_ID;
+    const entry = this.ensureRegionOrbs(p.region, false, gameMode);
+    const idx = entry.orbs.findIndex((o) => o.id === orbId);
+    if (idx === -1) {
+      this.send(p, {
+        type: "exp_orbs",
+        region: p.region,
+        gameMode,
+        orbs: entry.orbs,
+        nextRefreshAt: entry.nextRefreshAt,
+        refreshed: false,
+      });
+      return false;
+    }
+    const orb = entry.orbs[idx];
+    if (Math.hypot((p.x || 0) - orb.x, (p.z || 0) - orb.z) > 5.5) {
+      this.send(p, {
+        type: "exp_orbs",
+        region: p.region,
+        gameMode,
+        orbs: entry.orbs,
+        nextRefreshAt: entry.nextRefreshAt,
+        refreshed: false,
+      });
+      return false;
+    }
+    entry.orbs.splice(idx, 1);
+    const tier = ORB_TIERS[orb.tier] || ORB_TIERS.lotus;
+    this.send(p, {
+      type: "orb_pickup_ack",
+      picked: orb,
+    });
+    this.publishRegionOrbs(roomKey, entry, false);
+    this.grantProgression(p, {
+      exp: tier?.exp || 10,
+      coins: tier?.coins || 2,
+      source: "orb",
+      label: tier?.title || "Ngọc Di Sản",
+    });
+    return true;
+  }
+  visitLandmark(p, landmarkId) {
+    if (!p?.accountId || onlineConfig.progressionEnabled === false) return false;
+    if (typeof landmarkId !== "string" || !landmarkId || landmarkId.length > 64) {
+      return false;
+    }
+    p.visitedLandmarks ||= [];
+    if (p.visitedLandmarks.includes(landmarkId)) return false;
+    const area = this.areas.get(p.region);
+    const lm = area?.landmarks?.find((item) => item.id === landmarkId);
+    if (!lm) return false;
+    const dist = Math.hypot((p.x || 0) - lm.x, (p.z || 0) - lm.z);
+    if (dist > (lm.radius || 120)) return false;
+    const cfg = PROGRESSION_CONFIG.rewards?.landmarkVisit || {};
+    this.grantProgression(p, {
+      exp: cfg.exp || 40,
+      coins: cfg.coins || 10,
+      source: "landmark",
+      label: lm.title || landmarkId,
+      landmarkId: lm.id,
+      flushImmediate: true,
+    });
+    return true;
+  }
+  youthRideReward(p, rideId) {
+    if (!p?.accountId || onlineConfig.progressionEnabled === false) return false;
+    if (p.region !== "quoc-hoc") return false;
+    if (typeof rideId !== "string" || !rideId || rideId.length > 48) return false;
+    const now = this.now();
+    const cfg = PROGRESSION_CONFIG.rewards?.youthRide || {};
+    const cooldownMs = cfg.cooldownMs || 15000;
+    if (now - (p.lastYouthRewardAt || 0) < cooldownMs) return false;
+    const area = this.areas.get(p.region);
+    const yc = area?.youthCenter || { x: 449, z: -311 };
+    if (Math.hypot((p.x || 0) - yc.x, (p.z || 0) - yc.z) > 140) return false;
+    p.lastYouthRewardAt = now;
+    this.grantProgression(p, {
+      exp: cfg.exp || 15,
+      coins: cfg.coins || 5,
+      source: "youth_ride",
+      label: "Trung tâm Thanh Thiếu Nhi Huế",
+    });
+    return true;
+  }
   useCharm(p, tierInput) {
     const tierId = cleanCharmTier(tierInput);
     p.inventory ||= emptyCharmInventory();
@@ -791,6 +1047,11 @@ export class Room {
     } else {
       nextBoatIndex = -1;
     }
+    const requestedAvatar = m.avatar ? cleanAvatarId(m.avatar) : cleanAvatarId(p.avatar);
+    const nextAvatar =
+      p.accountId && !isAvatarUnlockedForLevel(requestedAvatar, p.accountLevel)
+        ? cleanAvatarId(p.avatar)
+        : requestedAvatar;
     Object.assign(p, {
       x: m.x,
       y: m.y,
@@ -798,7 +1059,7 @@ export class Room {
       heading: Math.atan2(Math.sin(m.heading), Math.cos(m.heading)),
       speed: m.speed,
       lean: m.lean,
-      avatar: m.avatar ? cleanAvatarId(m.avatar) : cleanAvatarId(p.avatar),
+      avatar: nextAvatar,
       stance: nextStance,
       jumpHeight: ["idle","walk","run"].includes(nextStance) && Number.isFinite(m.jumpHeight) ? Math.max(0,Math.min(1.85,m.jumpHeight)) : 0,
       boatIndex: nextBoatIndex,
@@ -957,6 +1218,7 @@ export class Room {
       exp: Math.max(0, Math.floor(Number(p.accountExp) || 0)),
       nextLevelExp: expRequiredForLevel(level),
       coins: Math.max(0, Math.floor(Number(p.accountCoins) || 0)),
+      title: getLevelTitle(level),
       selectedAvatar: cleanAvatarId(p.avatar),
       equipped: p.accountEquipped || {},
       visitedLandmarks: p.visitedLandmarks || [],
@@ -1012,6 +1274,7 @@ export class Room {
   snapshot() {
     this.expire();
     this.tickCharms();
+    this.tickOrbs();
     const time = this.now();
     const byRoom = new Map();
     for (const p of this.players.values()) {

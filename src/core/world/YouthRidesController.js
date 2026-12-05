@@ -188,6 +188,7 @@ export class YouthRidesController {
   triggerCheer() {
     if (!this.activeRide) return false;
     this.cheerPulse = 1.0;
+    this.game.onYouthRideReward?.(this.activeRide.id);
     return true;
   }
 
@@ -429,6 +430,7 @@ export class YouthRidesController {
     if (!silent) {
       this.game.syncMode?.();
       this.game.updateHud?.();
+      this.game.onYouthRideReward?.(ride.id);
     }
     this.refreshUi();
     return true;

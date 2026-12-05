@@ -31,6 +31,12 @@ import {
   restoreCharacterAccount,
   updateCharacterSelection,
 } from "../core/network/accountClient.js";
+import {
+  AVATAR_MIN_LEVELS,
+  getFirstUnlockedAvatarForLevel,
+  getLevelTitle,
+  isAvatarUnlockedForLevel,
+} from "../core/progression/progressionCatalog.js";
 
 export const PLAYER_NAME_STORAGE_KEY = "hue-player-name";
 export const PLAYER_AVATAR_STORAGE_KEY = "hue-player-avatar";
@@ -121,6 +127,8 @@ export function renderHudPlayerProfile({
   level = 1,
   exp = 0,
   nextLevelExp = 100,
+  coins = 0,
+  title = "",
 } = {}) {
   const safeName = cleanPlayerName(name) || "Khách Huế";
   const safeAvatar = cleanAvatarId(avatarId);
@@ -129,15 +137,20 @@ export function renderHudPlayerProfile({
   const lvl = Math.max(1, Math.floor(Number(level) || 1));
   const curExp = Math.max(0, Math.floor(Number(exp) || 0));
   const nextExp = Math.max(1, Math.floor(Number(nextLevelExp) || 100));
+  const curCoins = Math.max(0, Math.floor(Number(coins) || 0));
+  const rankTitle = title || getLevelTitle(lvl);
   const rawPct = Math.min(100, Math.round((curExp / nextExp) * 100));
   const fillPct = curExp > 0 ? Math.max(6, rawPct) : 0;
-  return `<div class="player-hud-badge" title="${escapeHtml(`${safeName} · Lv.${lvl} · ${curExp}/${nextExp} EXP`)}">
+  return `<div class="player-hud-badge" title="${escapeHtml(`${safeName} · Lv.${lvl} ${rankTitle} · ${curExp}/${nextExp} EXP · ${curCoins} Xu`)}">
     <div class="player-avatar-wrap" style="--player-accent:${escapeHtml(accent)}">
       <span class="player-avatar-circle" id="current-user-avatar" aria-hidden="true">${chibiBadgeSvg(safeAvatar)}</span>
       <span class="player-level-badge" id="current-user-level">Lv.${lvl}</span>
     </div>
     <div class="player-hud-info">
-      <strong id="current-user-name">${escapeHtml(safeName)}</strong>
+      <div class="player-name-row">
+        <strong id="current-user-name">${escapeHtml(safeName)}</strong>
+        <span class="player-coins-chip" id="current-user-coins">${curCoins} Xu</span>
+      </div>
       <div class="player-xp-track" role="progressbar" aria-label="Kinh nghiệm cấp ${lvl}" aria-valuemin="0" aria-valuemax="${nextExp}" aria-valuenow="${curExp}">
         <i class="player-xp-fill" id="current-user-xp-fill" style="width:${fillPct}%"></i>
       </div>
@@ -181,7 +194,7 @@ async function defaultFetchLobbySummary() {
 
 export function renderAvatarGrid(
   selectedId = DEFAULT_AVATAR_ID,
-  { playerLevel = 1, avatarMinLevels = {} } = {},
+  { playerLevel = 1, avatarMinLevels = AVATAR_MIN_LEVELS } = {},
 ) {
   const active = cleanAvatarId(selectedId);
   const currentLvl = Math.max(1, Math.floor(Number(playerLevel) || 1));
@@ -265,18 +278,22 @@ export function renderLobbyCharacterCard({
   level = 1,
   exp = 0,
   nextLevelExp = 100,
+  coins = 0,
+  title = "",
   notice = "",
 } = {}) {
   const safeName = cleanPlayerName(name) || "Khách Huế";
   const lvl = Math.max(1, Math.floor(Number(level) || 1));
   const curExp = Math.max(0, Math.floor(Number(exp) || 0));
   const nextExp = Math.max(1, Math.floor(Number(nextLevelExp) || 100));
+  const curCoins = Math.max(0, Math.floor(Number(coins) || 0));
+  const rankTitle = title || getLevelTitle(lvl);
   const expPct = Math.min(100, Math.round((curExp / nextExp) * 100));
   return `<div class="lobby-character-card" aria-label="Thông tin nhân vật">
     <div class="char-summary-row">
       <div class="char-identity-meta">
         <strong id="lobby-char-name">${escapeHtml(safeName)}</strong>
-        <span class="char-level-line" id="lobby-char-level">Lv.${lvl} · <span class="tabular-nums">${curExp}/${nextExp}</span> EXP</span>
+        <span class="char-level-line" id="lobby-char-level">Lv.${lvl} · ${escapeHtml(rankTitle)} · <span class="tabular-nums">${curExp}/${nextExp}</span> EXP · <span class="tabular-nums">${curCoins}</span> Xu</span>
       </div>
       <div class="char-top-actions">
         <button type="button" id="switch-character-btn" class="identity-edit-btn">Đổi / Khôi phục nhân vật</button>
@@ -336,9 +353,13 @@ export function chooseSession(
   let entryTab = options.initialEntryTab === "restore" ? "restore" : "create";
   let avatarExplicitlyChanged = false;
 
+  const initialAccountLvl = Math.max(1, Number(activeAccount?.level) || 1);
   let selectedAvatar = cleanAvatarId(
     options.initialAvatar || activeAccount?.selectedAvatar || getSavedAvatar(),
   );
+  if (!isAvatarUnlockedForLevel(selectedAvatar, initialAccountLvl)) {
+    selectedAvatar = getFirstUnlockedAvatarForLevel(initialAccountLvl);
+  }
   let selectedRegion =
     areas.find((a) => a.id === options.initialRegion)?.id ||
     areas[0]?.id ||
@@ -446,6 +467,8 @@ export function chooseSession(
               level: initialLvl,
               exp: initialExp,
               nextLevelExp: initialNextExp,
+              coins: Number(activeAccount?.coins) || 0,
+              title: activeAccount?.title || getLevelTitle(initialLvl),
             })}
             ${
               allowCancel
@@ -602,10 +625,12 @@ export function chooseSession(
       const lvl = Math.max(1, Number(activeAccount?.level) || 1);
       const exp = Math.max(0, Number(activeAccount?.exp) || 0);
       const nextExp = Math.max(1, Number(activeAccount?.nextLevelExp) || 100);
+      const coins = Math.max(0, Math.floor(Number(activeAccount?.coins) || 0));
+      const rankTitle = activeAccount?.title || getLevelTitle(lvl);
       const pct = Math.min(100, Math.round((exp / nextExp) * 100));
 
       charNameEl.textContent = name;
-      charLevelEl.textContent = `Lv.${lvl} · ${exp}/${nextExp} EXP`;
+      charLevelEl.textContent = `Lv.${lvl} · ${rankTitle} · ${exp}/${nextExp} EXP · ${coins} Xu`;
       charExpBarEl.style.width = `${pct}%`;
     };
 
@@ -792,6 +817,9 @@ export function chooseSession(
       createSubmitBtn.textContent = "Đang tạo nhân vật…";
       createErrorEl.textContent = "";
       try {
+        if (!isAvatarUnlockedForLevel(selectedAvatar, 1)) {
+          selectedAvatar = getFirstUnlockedAvatarForLevel(1);
+        }
         const res = await accountApi.createCharacterAccount({
           name: cleanName,
           selectedAvatar,
@@ -855,6 +883,9 @@ export function chooseSession(
         entryAccountSwitched = true;
         if (lobbyCloseBtn) lobbyCloseBtn.hidden = true;
         selectedAvatar = cleanAvatarId(res.account.selectedAvatar);
+        if (!isAvatarUnlockedForLevel(selectedAvatar, res.account.level || 1)) {
+          selectedAvatar = getFirstUnlockedAvatarForLevel(res.account.level || 1);
+        }
         avatarExplicitlyChanged = false;
         savePlayerName(res.account.name);
         saveAvatar(selectedAvatar);
@@ -910,6 +941,12 @@ export function chooseSession(
             activeAccount = res.account;
             if (!avatarExplicitlyChanged && res.account.selectedAvatar) {
               selectedAvatar = cleanAvatarId(res.account.selectedAvatar);
+              saveAvatar(selectedAvatar);
+            }
+            if (!isAvatarUnlockedForLevel(selectedAvatar, res.account.level || 1)) {
+              selectedAvatar = getFirstUnlockedAvatarForLevel(
+                res.account.level || 1,
+              );
               saveAvatar(selectedAvatar);
             }
             avatarGridWrap.innerHTML = renderAvatarGrid(selectedAvatar, {

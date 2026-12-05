@@ -107,6 +107,18 @@ export class OnlineSession {
     this.client.addEventListener("charms", ({ detail }) => {
       game.charms?.applyServerCharms?.(detail);
     });
+    this.client.addEventListener("exp_orbs", ({ detail }) => {
+      game.expOrbs?.applyServerOrbs?.(detail);
+    });
+    this.client.addEventListener("orb_pickup_ack", ({ detail }) => {
+      game.expOrbs?.applyServerOrbAck?.(detail);
+    });
+    this.client.addEventListener("progression", ({ detail }) => {
+      if (detail?.profile) {
+        this.onProfile?.(detail.profile);
+      }
+      game.handleProgressionEvent?.(detail);
+    });
     this.client.addEventListener("inventory", ({ detail }) => {
       game.charms?.applyServerInventory?.(detail);
     });
@@ -241,6 +253,15 @@ export class OnlineSession {
   sendPickup(charmId) {
     this.client.send({ type: "pickup", charmId });
   }
+  sendPickupOrb(orbId) {
+    this.client.send({ type: "pickup_orb", orbId });
+  }
+  sendVisitLandmark(landmarkId) {
+    this.client.send({ type: "visit_landmark", landmarkId });
+  }
+  sendYouthReward(rideId) {
+    this.client.send({ type: "youth_reward", rideId });
+  }
   sendUseCharm(tier) {
     this.client.send({ type: "use_charm", tier });
   }
@@ -264,6 +285,7 @@ export class OnlineSession {
       game.session.mode = "explore";
     }
     game.charms?.onRegionChanged?.();
+    game.expOrbs?.onRegionChanged?.();
     game.input?.reset?.();
     panel?.fallback?.(message);
   }

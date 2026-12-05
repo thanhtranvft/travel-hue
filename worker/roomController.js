@@ -79,6 +79,9 @@ export class HueOnlineRoomController {
       reconnectMs: (config.reconnectSeconds || 60) * 1000,
       maxPlayersPerRegion: config.maxPlayersPerRegion,
       maxTotalPlayers: config.maxTotalPlayers,
+      onFlushProfile: (p) => {
+        void this.flushDirtyProfiles(p).catch(() => {});
+      },
     });
     this.sessions = new Set();
     this.tickTimer = null;
@@ -255,6 +258,12 @@ export class HueOnlineRoomController {
         this.room.state(player, m);
       } else if (m.type === "pickup") {
         this.room.pickup(player, m.charmId);
+      } else if (m.type === "pickup_orb") {
+        this.room.pickupOrb(player, m.orbId);
+      } else if (m.type === "visit_landmark") {
+        this.room.visitLandmark(player, m.landmarkId);
+      } else if (m.type === "youth_reward") {
+        this.room.youthRideReward(player, m.rideId);
       } else if (m.type === "use_charm") {
         this.room.useCharm(player, m.tier);
       } else if (m.type === "mode_action") {

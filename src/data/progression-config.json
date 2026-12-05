@@ -1,0 +1,89 @@
+{
+  "schemaVersion": 1,
+  "expFormula": {
+    "base": 100,
+    "step": 80
+  },
+  "avatarMinLevels": {
+    "boy": 1,
+    "girl": 1,
+    "dog": 2,
+    "cat": 3,
+    "ao-dai-woman": 5,
+    "cow": 6,
+    "buffalo": 7,
+    "scholar": 8
+  },
+  "levelTitles": {
+    "1": "Du khách mới",
+    "2": "Bạn đường Huế",
+    "3": "Người dạo Cố Đô",
+    "5": "Thi sĩ Sông Hương",
+    "7": "Nghệ sĩ Tràng Tiền",
+    "8": "Bậc thầy Kinh Thành",
+    "10": "Sứ giả Cố Đô"
+  },
+  "orbTiers": [
+    {
+      "id": "lotus",
+      "title": "Ngọc Hoa Sen",
+      "exp": 10,
+      "coins": 2,
+      "count": 16,
+      "color": "#ff88c2",
+      "glow": "#b82d6f",
+      "accent": "#ffe3f1",
+      "scale": 1.0
+    },
+    {
+      "id": "lantern",
+      "title": "Ngọc Đèn Lồng",
+      "exp": 25,
+      "coins": 5,
+      "count": 8,
+      "color": "#ffaa3b",
+      "glow": "#b85a10",
+      "accent": "#fff1c2",
+      "scale": 1.18
+    },
+    {
+      "id": "seal",
+      "title": "Ấn Vàng Di Sản",
+      "exp": 60,
+      "coins": 15,
+      "count": 3,
+      "color": "#ffd84d",
+      "glow": "#c9850c",
+      "accent": "#fff9d6",
+      "scale": 1.38
+    }
+  ],
+  "rewards": {
+    "landmarkVisit": {
+      "exp": 40,
+      "coins": 10
+    },
+    "youthRide": {
+      "exp": 15,
+      "coins": 5,
+      "cooldownMs": 15000
+    },
+    "riverFish": {
+      "baseExp": 15,
+      "bonusPerPoints": 0.4,
+      "maxExp": 50,
+      "baseCoins": 5,
+      "maxCoins": 15
+    },
+    "riverCruise": {
+      "exp": 15,
+      "coins": 5
+    },
+    "tagChase": {
+      "minExp": 30,
+      "maxExp": 120,
+      "minCoins": 10,
+      "maxCoins": 40
+    }
+  }
+}

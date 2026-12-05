@@ -36,6 +36,9 @@ export function sanitizePublicAccount(raw) {
     1,
     Math.floor(Number(raw.nextLevelExp) || 100 + (level - 1) * 80),
   );
+  const visitedLandmarks = Array.isArray(raw.visitedLandmarks)
+    ? [...new Set(raw.visitedLandmarks.filter((x) => typeof x === "string" && x.length <= 64))].slice(0, 200)
+    : [];
   return {
     id: typeof raw.id === "string" && raw.id.length <= 128 ? raw.id : null,
     name,
@@ -43,6 +46,8 @@ export function sanitizePublicAccount(raw) {
     exp,
     nextLevelExp,
     coins: Math.max(0, Math.floor(Number(raw.coins) || 0)),
+    ...(typeof raw.title === "string" && raw.title.length <= 64 ? { title: raw.title } : {}),
+    visitedLandmarks,
     selectedAvatar: cleanAvatarId(raw.selectedAvatar || DEFAULT_AVATAR_ID),
   };
 }

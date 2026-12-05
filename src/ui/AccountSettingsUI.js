@@ -7,6 +7,7 @@ import {
   loadStoredAccount,
   rotateCharacterRestoreCode,
 } from "../core/network/accountClient.js";
+import { getLevelTitle } from "../core/progression/progressionCatalog.js";
 
 function escapeHtml(text) {
   return String(text ?? "").replace(/[&<>"']/g, (ch) => {
@@ -51,6 +52,8 @@ export function renderAccountSettingsContent({
   const level = Math.max(1, Math.floor(Number(account?.level) || 1));
   const exp = Math.max(0, Math.floor(Number(account?.exp) || 0));
   const nextExp = Math.max(1, Math.floor(Number(account?.nextLevelExp) || 100));
+  const coins = Math.max(0, Math.floor(Number(account?.coins) || 0));
+  const rankTitle = account?.title || getLevelTitle(level);
   const expPct = Math.min(100, Math.round((exp / nextExp) * 100));
   const hasCode = Boolean(restoreCode);
   const hasToken = Boolean(sessionToken);
@@ -72,7 +75,8 @@ export function renderAccountSettingsContent({
         <strong class="settings-char-name" id="settings-char-name">${escapeHtml(safeName)}</strong>
         <span class="settings-char-avatar" id="settings-char-avatar">${escapeHtml(avatarLabel)}</span>
       </div>
-      <div class="settings-char-level" id="settings-char-level">Lv.${level} · ${exp}/${nextExp} EXP</div>
+      <div class="settings-char-rank">${escapeHtml(rankTitle)}</div>
+      <div class="settings-char-level" id="settings-char-level">Lv.${level} · ${exp}/${nextExp} EXP · ${coins} Xu</div>
       <div class="settings-exp-track" aria-hidden="true"><i style="width:${expPct}%"></i></div>
       <p class="settings-note">Tiến trình nhân vật tự động lưu lên máy chủ định kỳ mỗi ${escapeHtml(formatIntervalLabel(saveIntervalSeconds))} khi kết nối Online.</p>
       ${

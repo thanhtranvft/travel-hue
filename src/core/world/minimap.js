@@ -283,6 +283,21 @@ export function renderAreaMap(ctx, state) {
     ctx.fill();
   }
 
+  // Active Heritage Orbs (Ngọc Di Sản)
+  const orbColors = {
+    lotus: "#ff88c2",
+    lantern: "#ffaa3b",
+    seal: "#ffd84d",
+  };
+  for (const orb of state.expOrbs || []) {
+    const ox = proj.clampX(proj.toX(orb.x));
+    const oy = proj.clampY(proj.toY(orb.z));
+    ctx.fillStyle = orbColors[orb.tier] || "#ff88c2";
+    ctx.beginPath();
+    ctx.arc(ox, oy, orb.tier === "seal" ? 2.9 : 1.8, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
   // Remote online players in the same area
   for (const remote of state.remotePlayers || []) {
     const rx = proj.clampX(proj.toX(remote.x));

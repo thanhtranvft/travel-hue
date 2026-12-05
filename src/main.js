@@ -23,6 +23,12 @@ import {
   saveStoredAccount,
 } from "./core/network/accountClient.js";
 import {
+  applyExpGain,
+  getFirstUnlockedAvatarForLevel,
+  getLevelTitle,
+  isAvatarUnlockedForLevel,
+} from "./core/progression/progressionCatalog.js";
+import {
   cleanMode,
   clearActiveSession,
   loadActiveSession,
@@ -289,6 +295,11 @@ if (game) {
   const userAccountEl = document.querySelector("#brand-account");
   const userMetaEl = document.querySelector("#brand-user-meta");
   const syncAccountHud = (profile, { name, avatarId } = {}) => {
+    if (Array.isArray(profile?.visitedLandmarks) && game.visitedLandmarks) {
+      for (const lmId of profile.visitedLandmarks) {
+        game.visitedLandmarks.add(lmId);
+      }
+    }
     if (!userMetaEl) return;
     userMetaEl.innerHTML = renderHudPlayerProfile({
       name: profile?.name || name || session?.name || "Khách Huế",
@@ -301,6 +312,76 @@ if (game) {
       level: profile?.level || 1,
       exp: profile?.exp || 0,
       nextLevelExp: profile?.nextLevelExp || 100,
+      coins: profile?.coins || 0,
+      title: profile?.title || getLevelTitle(profile?.level || 1),
+    });
+  };
+
+  game.onLocalProgression = ({
+    exp = 0,
+    coins = 0,
+    source = "activity",
+    label = "",
+    landmarkId = null,
+  } = {}) => {
+    if (game.online) return;
+    const stored = loadStoredAccount();
+    const base = session?.account || stored?.account || {
+      name: session?.name || "Khách Huế",
+      level: 1,
+      exp: 0,
+      coins: 0,
+      visitedLandmarks: [],
+      selectedAvatar: game.bike?.avatarId || session?.avatar || getSavedAvatar(),
+    };
+    const gainedExp = Math.max(0, Math.floor(Number(exp) || 0));
+    const gainedCoins = Math.max(0, Math.floor(Number(coins) || 0));
+    const result = applyExpGain(
+      {
+        level: base.level || 1,
+        exp: base.exp || 0,
+        coins: base.coins || 0,
+      },
+      {
+        expDelta: gainedExp,
+        coinsDelta: gainedCoins,
+      },
+    );
+    const visited = new Set([
+      ...(Array.isArray(base.visitedLandmarks) ? base.visitedLandmarks : []),
+      ...(landmarkId ? [landmarkId] : []),
+    ]);
+    const nextProfile = {
+      ...base,
+      name: base.name || session?.name || "Khách Huế",
+      level: result.level,
+      exp: result.exp,
+      nextLevelExp: result.nextLevelExp,
+      coins: result.coins,
+      title: result.title,
+      visitedLandmarks: [...visited],
+      selectedAvatar: game.bike?.avatarId || base.selectedAvatar || getSavedAvatar(),
+    };
+    if (session) session.account = nextProfile;
+    saveStoredAccount({ account: nextProfile });
+    syncAccountHud(nextProfile, { name: session?.name });
+    accountSettings?.sync?.({
+      name: session?.name || nextProfile.name,
+      avatarId: nextProfile.selectedAvatar,
+      account: nextProfile,
+    });
+    game.handleProgressionEvent?.({
+      source,
+      label,
+      landmarkId,
+      gainedExp,
+      gainedCoins,
+      levelUp: result.levelUp,
+      previousLevel: result.previousLevel,
+      newLevel: result.level,
+      title: result.title,
+      newlyUnlockedAvatars: result.newlyUnlockedAvatars,
+      profile: nextProfile,
     });
   };
 
@@ -465,15 +546,29 @@ if (game) {
     if (!session.restored && activeRegion && activeRegion === game.world?.region?.id) {
       game.travelTo(activeRegion);
     }
-    const avatarId = cleanAvatarId(session.avatar || getSavedAvatar());
-    game.setAvatar(avatarId);
-    game.bike.setTransportMode(session.transportMode || "foot");
-    game.gameMode?.activate?.(activeGameMode, activeRegion);
-    game.syncMode();
     const storedAccount = loadStoredAccount();
     const activeAccount = next.account || storedAccount?.account || null;
     const activeAccountToken =
       next.sessionToken || storedAccount?.sessionToken || null;
+    let avatarId = cleanAvatarId(session.avatar || getSavedAvatar());
+    if (
+      activeAccount?.level &&
+      !isAvatarUnlockedForLevel(avatarId, activeAccount.level)
+    ) {
+      avatarId = getFirstUnlockedAvatarForLevel(activeAccount.level);
+      saveAvatar(avatarId);
+    }
+    session.avatar = avatarId;
+    game.visitedLandmarks = new Set(
+      Array.isArray(activeAccount?.visitedLandmarks)
+        ? activeAccount.visitedLandmarks
+        : [],
+    );
+    game.pendingLandmarks?.clear?.();
+    game.setAvatar(avatarId);
+    game.bike.setTransportMode(session.transportMode || "foot");
+    game.gameMode?.activate?.(activeGameMode, activeRegion);
+    game.syncMode();
     syncAccountHud(activeAccount, { name: session.name, avatarId });
     accountSettings?.sync?.({
       name: session.name,
@@ -520,6 +615,7 @@ if (game) {
     } else {
       game.onlinePending = false;
       game.charms?.onRegionChanged?.();
+      game.expOrbs?.onRegionChanged?.();
       if (session.restored) {
         game.charms?.restoreState?.({
           inventory: session.inventory,

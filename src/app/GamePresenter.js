@@ -15,6 +15,7 @@ import collisionDialogue from "../data/audio/collision-dialogue.json" with { typ
 import { renderQuality } from "../core/rendering/renderQuality.js";
 import { VendorCalls } from "../core/world/VendorCalls.js";
 import { CharmController } from "../core/world/CharmController.js";
+import { ExpOrbController } from "../core/world/ExpOrbController.js";
 import { SpeedAuraEffect } from "../core/world/CharmSceneFX.js";
 import { ChurchBellController } from "../core/audio/ChurchBellController.js";
 import { sourcePan } from "../core/audio/spatial.js";
@@ -24,6 +25,11 @@ import { CafeLounge } from "../core/world/CafeLounge.js";
 import { SnackStallController } from "../core/world/SnackStallController.js";
 import { YouthRidesController } from "../core/world/YouthRidesController.js";
 import { HUE_POEMS } from "../data/world/hue-poems.js";
+import { AVATAR_CATALOG } from "../core/network/protocol.js";
+import {
+  applyExpGain,
+  getLevelTitle,
+} from "../core/progression/progressionCatalog.js";
 const getDistrict = (id) => districts.find((d) => d.id === id);
 
 export class GamePresenter {
@@ -155,8 +161,24 @@ export class GamePresenter {
     this.churchBellNotice.textContent =
       "🔔 Tiếng chuông Nhà thờ Dòng Chúa Cứu Thế đang ngân vang…";
     toastHost.append(this.churchBellNotice);
+    this.expNoticeUntil = -Infinity;
+    this.expNotice = document.createElement("aside");
+    this.expNotice.id = "exp-toast";
+    this.expNotice.hidden = true;
+    this.expNotice.setAttribute("role", "status");
+    this.levelUpNoticeUntil = -Infinity;
+    this.levelUpNotice = document.createElement("aside");
+    this.levelUpNotice.id = "level-up-toast";
+    this.levelUpNotice.hidden = true;
+    this.levelUpNotice.setAttribute("role", "status");
+    toastHost.append(this.expNotice, this.levelUpNotice);
     this.gameMode = new GameModeController(this);
     this.charms = new CharmController(this);
+    this.expOrbs = new ExpOrbController(this);
+    this.visitedLandmarks = new Set();
+    this.pendingLandmarks = new Set();
+    this._lastYouthRewardAt = 0;
+    this.onLocalProgression = null;
     this.speedAura = new SpeedAuraEffect();
     this.speedAura.attachTo(this.bike);
     this.riverActivities = new RiverActivities(this);
@@ -436,6 +458,7 @@ export class GamePresenter {
       );
     if (Array.isArray(this.world.trail)) this.world.trail = [];
     this.charms?.onRegionChanged?.();
+    this.expOrbs?.onRegionChanged?.();
     this.audio?.setYouthParkMode?.(
       Boolean(this.world?.youthPlayground?.isPlayerInside?.(x, z)),
     );
@@ -776,6 +799,7 @@ export class GamePresenter {
     this.world.update(this.elapsed, this.bike.position);
     this.online?.update(dt);
     this.charms?.update(dt, this.elapsed);
+    this.expOrbs?.update(dt, this.elapsed);
     this.gameMode?.update(dt, this.elapsed);
     this.riverActivities?.update?.(dt, this.elapsed);
     this.cafeLounge?.update?.(dt, this.elapsed);
@@ -868,6 +892,12 @@ export class GamePresenter {
       }
       if (this.elapsed > this.churchBellNoticeUntil && !this.churchBellNotice.hidden) {
         this.churchBellNotice.hidden = true;
+      }
+      if (this.elapsed > this.expNoticeUntil && this.expNotice && !this.expNotice.hidden) {
+        this.expNotice.hidden = true;
+      }
+      if (this.elapsed > this.levelUpNoticeUntil && this.levelUpNotice && !this.levelUpNotice.hidden) {
+        this.levelUpNotice.hidden = true;
       }
     }
     if (!this.nextHud || this.elapsed >= this.nextHud) {
@@ -1044,5 +1074,114 @@ export class GamePresenter {
     this.camera.aspect = innerWidth / innerHeight;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(innerWidth, innerHeight);
+  }
+  handleProgressionEvent(detail) {
+    if (!detail) return;
+    if (detail.landmarkId) {
+      this.visitedLandmarks.add(detail.landmarkId);
+      this.pendingLandmarks.delete(detail.landmarkId);
+    }
+    const gainedExp = Math.max(0, Math.floor(Number(detail.gainedExp) || 0));
+    const gainedCoins = Math.max(0, Math.floor(Number(detail.gainedCoins) || 0));
+    if ((gainedExp > 0 || gainedCoins > 0) && this.expNotice) {
+      const suffix = detail.label ? ` · ${detail.label}` : "";
+      this.expNotice.textContent = `✨ +${gainedExp} EXP · +${gainedCoins} Xu${suffix}`;
+      this.expNotice.hidden = false;
+      this.expNoticeUntil = (this.elapsed || 0) + 3.2;
+    }
+    if (detail.levelUp) {
+      this.audio?.playLevelUp?.();
+      if (this.levelUpNotice) {
+        const lvl = Math.max(2, Math.floor(Number(detail.newLevel) || 2));
+        const rankTitle = detail.title || getLevelTitle(lvl);
+        const unlocks = Array.isArray(detail.newlyUnlockedAvatars)
+          ? detail.newlyUnlockedAvatars
+              .map((entry) => {
+                if (entry && typeof entry === "object") {
+                  return entry.label || AVATAR_CATALOG.find((a) => a.id === entry.id)?.label || entry.id;
+                }
+                return AVATAR_CATALOG.find((a) => a.id === entry)?.label || entry;
+              })
+              .filter(Boolean)
+          : [];
+        this.levelUpNotice.replaceChildren();
+        const heading = document.createElement("strong");
+        heading.textContent = `🎉 CHÚC MỪNG LÊN CẤP Lv.${lvl} · ${rankTitle}`;
+        this.levelUpNotice.append(heading);
+        if (unlocks.length > 0) {
+          const unlockLine = document.createElement("span");
+          unlockLine.textContent = `Mở khóa nhân vật mới: ${unlocks.join(", ")}`;
+          this.levelUpNotice.append(unlockLine);
+        }
+        this.levelUpNotice.hidden = false;
+        this.levelUpNoticeUntil = (this.elapsed || 0) + 5.5;
+      }
+    }
+  }
+  handleLocalProgressionGain({
+    exp = 0,
+    coins = 0,
+    source = "activity",
+    label = "",
+    landmarkId = null,
+  } = {}) {
+    if (typeof this.onLocalProgression === "function") {
+      this.onLocalProgression({ exp, coins, source, label, landmarkId });
+      return;
+    }
+    const baseLevel = Math.max(1, Number(this.session?.account?.level) || 1);
+    const baseExp = Math.max(0, Number(this.session?.account?.exp) || 0);
+    const baseCoins = Math.max(0, Number(this.session?.account?.coins) || 0);
+    const result = applyExpGain(
+      { level: baseLevel, exp: baseExp, coins: baseCoins },
+      { expDelta: exp, coinsDelta: coins },
+    );
+    this.handleProgressionEvent({
+      source,
+      label,
+      landmarkId,
+      gainedExp: exp,
+      gainedCoins: coins,
+      levelUp: result.levelUp,
+      previousLevel: result.previousLevel,
+      newLevel: result.level,
+      title: result.title,
+      newlyUnlockedAvatars: result.newlyUnlockedAvatars,
+    });
+  }
+  onLandmarkVisited(lm) {
+    if (!lm?.id || this.sessionActive === false) return;
+    if (this.visitedLandmarks.has(lm.id) || this.pendingLandmarks.has(lm.id)) {
+      return;
+    }
+    if (this.online) {
+      this.pendingLandmarks.add(lm.id);
+      this.online.sendVisitLandmark(lm.id);
+      return;
+    }
+    this.visitedLandmarks.add(lm.id);
+    this.handleLocalProgressionGain({
+      exp: 40,
+      coins: 10,
+      source: "landmark",
+      label: lm.title || lm.id,
+      landmarkId: lm.id,
+    });
+  }
+  onYouthRideReward(rideId) {
+    if (this.sessionActive === false) return;
+    const now = Date.now();
+    if (now - this._lastYouthRewardAt < 15000) return;
+    this._lastYouthRewardAt = now;
+    if (this.online) {
+      this.online.sendYouthReward(rideId);
+      return;
+    }
+    this.handleLocalProgressionGain({
+      exp: 15,
+      coins: 5,
+      source: "youth_ride",
+      label: "Trung tâm Thanh Thiếu Nhi",
+    });
   }
 }
