@@ -18,6 +18,7 @@ import {
 } from "../src/core/network/accountClient.js";
 import {
   renderAvatarGrid,
+  renderHudPlayerProfile,
   renderLobbyCharacterCard,
   resolveInitialLobbyStep,
 } from "../src/ui/SessionUI.js";
@@ -160,6 +161,30 @@ test("resolveInitialLobbyStep and renderAvatarGrid support 2-step flow and level
   assert.match(offlineSettingsHtml, /Chế độ cục bộ/);
   assert.match(offlineSettingsHtml, /id="settings-toggle-code-btn"[^>]*hidden/);
   assert.match(offlineSettingsHtml, /id="settings-rotate-code-btn"[^>]*hidden/);
+
+  const hudBadgeHtml = renderHudPlayerProfile({
+    name: "Thanh <Hue>",
+    avatarId: "ao-dai-woman",
+    level: 7,
+    exp: 170,
+    nextLevelExp: 580,
+  });
+  assert.match(hudBadgeHtml, /class="player-hud-badge"/);
+  assert.match(hudBadgeHtml, /class="player-avatar-circle"[^>]*>.*<svg/s);
+  assert.match(hudBadgeHtml, /id="current-user-level">Lv\.7<\/span>/);
+  assert.match(hudBadgeHtml, /id="current-user-name">Thanh Hue<\/strong>/);
+  assert.match(hudBadgeHtml, /role="progressbar"/);
+  assert.match(hudBadgeHtml, /class="player-xp-fill"[^>]*style="width:29%"/);
+
+  const zeroXpHudHtml = renderHudPlayerProfile({
+    name: "Thanh",
+    avatarId: "boy",
+    level: 1,
+    exp: 0,
+    nextLevelExp: 100,
+  });
+  assert.match(zeroXpHudHtml, /id="current-user-level">Lv\.1<\/span>/);
+  assert.match(zeroXpHudHtml, /style="width:0%"/);
 });
 
 test("accountClient creates, switches avatar, restores character with 10-char code, and falls back gracefully offline", async () => {

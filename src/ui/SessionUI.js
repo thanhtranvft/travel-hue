@@ -101,7 +101,7 @@ function safeAssetUrl(relativePath) {
   }
 }
 
-function chibiBadgeSvg(id) {
+export function chibiBadgeSvg(id) {
   const icons = {
     scholar: `<svg viewBox="0 0 64 64" aria-hidden="true"><path d="M17 29V14Q32 0 47 14v15" fill="#191d25"/><path d="M18 15q14-9 28 0m-28 5q14-8 28 0" stroke="#55535c" fill="none" stroke-width="3"/><ellipse cx="32" cy="31" rx="15" ry="17" fill="#edc39e"/><path d="M20 29h10v7H20zm14 0h10v7H34z" fill="#15232d"/><path d="M30 31h4" stroke="#17191d" stroke-width="2"/><path d="M27 41q5 3 10 0" fill="none" stroke="#9c5c42" stroke-width="2"/><path d="M14 64V52q18-14 36 0v12" fill="#171b22"/><path d="M27 48v7h10v-7" fill="#393942"/></svg>`,
     "ao-dai-woman": `<svg viewBox="0 0 64 64" aria-hidden="true"><path d="M13 54V26Q14 7 32 7t19 19v28" fill="#201c20"/><ellipse cx="32" cy="29" rx="15" ry="18" fill="#ffe0c8"/><path d="M17 24Q21 8 34 11l14 13Q38 20 33 15q-7 9-16 9" fill="#201c20"/><path d="M21 29q4-3 8 0m6 0q4-3 8 0" stroke="#34232a" stroke-width="2" fill="none"/><path d="M27 39q5 4 10 0" stroke="#bf7174" stroke-width="2" fill="none"/><path d="M13 64V52l14-8v7h10v-7l14 8v12" fill="#fffaf0"/><path d="M33 51v13" stroke="#d8d7cf"/></svg>`,
@@ -113,6 +113,36 @@ function chibiBadgeSvg(id) {
     buffalo: `<svg viewBox="0 0 64 64" aria-hidden="true"><path d="M18 22C9 19 6 10 14 7c-2 5 2 9 7 10zM46 22c9-3 12-12 4-15 2 5-2 9-7 10z" fill="#262a31"/><ellipse cx="12" cy="28" rx="6" ry="3.2" fill="#3a404a" transform="rotate(-15 12 28)"/><ellipse cx="52" cy="28" rx="6" ry="3.2" fill="#3a404a" transform="rotate(15 52 28)"/><circle cx="32" cy="32" r="17" fill="#48505b"/><ellipse cx="32" cy="40" rx="11" ry="7" fill="#333942"/><circle cx="25" cy="29" r="3" fill="#17191d"/><circle cx="39" cy="29" r="3" fill="#17191d"/><circle cx="24" cy="28" r="1.1" fill="#fff"/><circle cx="38" cy="28" r="1.1" fill="#fff"/><circle cx="28" cy="39" r="1.8" fill="#1b1e24"/><circle cx="36" cy="39" r="1.8" fill="#1b1e24"/></svg>`,
   };
   return icons[id] || icons.boy;
+}
+
+export function renderHudPlayerProfile({
+  name = "Khách Huế",
+  avatarId = DEFAULT_AVATAR_ID,
+  level = 1,
+  exp = 0,
+  nextLevelExp = 100,
+} = {}) {
+  const safeName = cleanPlayerName(name) || "Khách Huế";
+  const safeAvatar = cleanAvatarId(avatarId);
+  const avatarEntry = AVATAR_CATALOG.find((a) => a.id === safeAvatar);
+  const accent = avatarEntry?.accent || "#f6d59b";
+  const lvl = Math.max(1, Math.floor(Number(level) || 1));
+  const curExp = Math.max(0, Math.floor(Number(exp) || 0));
+  const nextExp = Math.max(1, Math.floor(Number(nextLevelExp) || 100));
+  const rawPct = Math.min(100, Math.round((curExp / nextExp) * 100));
+  const fillPct = curExp > 0 ? Math.max(6, rawPct) : 0;
+  return `<div class="player-hud-badge" title="${escapeHtml(`${safeName} · Lv.${lvl} · ${curExp}/${nextExp} EXP`)}">
+    <div class="player-avatar-wrap" style="--player-accent:${escapeHtml(accent)}">
+      <span class="player-avatar-circle" id="current-user-avatar" aria-hidden="true">${chibiBadgeSvg(safeAvatar)}</span>
+      <span class="player-level-badge" id="current-user-level">Lv.${lvl}</span>
+    </div>
+    <div class="player-hud-info">
+      <strong id="current-user-name">${escapeHtml(safeName)}</strong>
+      <div class="player-xp-track" role="progressbar" aria-label="Kinh nghiệm cấp ${lvl}" aria-valuemin="0" aria-valuemax="${nextExp}" aria-valuenow="${curExp}">
+        <i class="player-xp-fill" id="current-user-xp-fill" style="width:${fillPct}%"></i>
+      </div>
+    </div>
+  </div>`;
 }
 
 function areaArtwork(area) {
@@ -282,8 +312,13 @@ export function chooseSession(
       options.accountApi?.updateCharacterSelection || updateCharacterSelection,
   };
 
-  const initialStored = options.forceStep1 ? null : accountApi.loadStoredAccount();
-  let activeAccount = initialStored?.account || null;
+  const allowCancel = Boolean(options.allowCancel);
+  const initialStored =
+    options.forceStep1 && !allowCancel
+      ? null
+      : accountApi.loadStoredAccount();
+  let activeAccount =
+    initialStored?.account || options.previousAccount || null;
   let activeSessionToken = initialStored?.sessionToken || null;
   let activeRestoreCode = initialStored?.restoreCode || "";
 
@@ -291,6 +326,7 @@ export function chooseSession(
     cleanPlayerName(previousName) ||
     activeAccount?.name ||
     getSavedPlayerName();
+  const canReturnExisting = Boolean(allowCancel || savedName || activeAccount?.name);
 
   let currentStep = resolveInitialLobbyStep({
     savedName,
@@ -343,8 +379,17 @@ export function chooseSession(
     overlay.innerHTML = `<div class="session-form lobby-shell" data-lobby-root>
       <section class="lobby-step-entry" data-lobby-step="entry" ${currentStep === "entry" ? "" : "hidden"}>
         <header class="entry-header">
-          <small class="lobby-kicker">Huế Heritage · Dạo phố Online</small>
-          <h1>Chibi dạo phố Huế</h1>
+          <div class="entry-header-top">
+            <div>
+              <small class="lobby-kicker">Huế Heritage · Dạo phố Online</small>
+              <h1>Chibi dạo phố Huế</h1>
+            </div>
+            ${
+              canReturnExisting
+                ? `<button type="button" id="entry-close-btn" class="entry-close-btn" title="Đóng và trở về nhân vật trước đó" aria-label="Đóng và trở về nhân vật trước đó">✕</button>`
+                : ""
+            }
+          </div>
           <p class="lobby-lead">Tạo nhân vật để lưu tiến trình, hoặc nhập mã khôi phục 10 ký tự đã có để tiếp tục.</p>
         </header>
 
@@ -356,15 +401,15 @@ export function chooseSession(
         <form id="entry-create-form" class="entry-panel" data-entry-panel="create" novalidate ${entryTab === "create" ? "" : "hidden"}>
           <div class="entry-field">
             <label for="entry-create-name">Tên nhân vật</label>
-            <input id="entry-create-name" name="characterName" maxlength="36" autocomplete="nickname" placeholder="Nhập tên hiển thị (1–18 ký tự)" value="${escapeHtml(savedName)}" required>
+            <input id="entry-create-name" name="characterName" maxlength="36" autocomplete="nickname" placeholder="Nhập tên hiển thị (1–18 ký tự)" value="${escapeHtml(options.forceStep1 ? "" : savedName)}" required>
             <p class="entry-helper">Sau khi vào game, mở <strong>Cài đặt (⚙)</strong> để xem, sao chép hoặc đổi mã khôi phục 10 ký tự gắn với nhân vật này.</p>
           </div>
           <p class="entry-step-error" id="entry-create-error" role="alert"></p>
           <div class="entry-actions">
             <button type="submit" id="entry-create-submit" class="lobby-cta">Tiếp tục chọn nhân vật &amp; khu vực</button>
             ${
-              savedName
-                ? `<button type="button" id="entry-back-lobby-btn" class="identity-edit-btn">Quay lại nhân vật hiện tại</button>`
+              canReturnExisting
+                ? `<button type="button" id="entry-back-lobby-btn" class="identity-edit-btn">${allowCancel ? `Đóng · Giữ nhân vật ${escapeHtml(displayName)}` : "Quay lại nhân vật hiện tại"}</button>`
                 : ""
             }
           </div>
@@ -380,8 +425,8 @@ export function chooseSession(
           <div class="entry-actions">
             <button type="submit" id="entry-restore-submit" class="lobby-cta">Khôi phục nhân vật</button>
             ${
-              savedName
-                ? `<button type="button" id="entry-restore-back-btn" class="identity-edit-btn">Quay lại</button>`
+              canReturnExisting
+                ? `<button type="button" id="entry-restore-back-btn" class="identity-edit-btn">${allowCancel ? `Đóng · Giữ nhân vật ${escapeHtml(displayName)}` : "Quay lại"}</button>`
                 : ""
             }
           </div>
@@ -497,6 +542,7 @@ export function chooseSession(
     const restoreErrorEl = overlay.querySelector("#entry-restore-error");
     const createSubmitBtn = overlay.querySelector("#entry-create-submit");
     const restoreSubmitBtn = overlay.querySelector("#entry-restore-submit");
+    const entryCloseBtn = overlay.querySelector("#entry-close-btn");
     const backLobbyBtn = overlay.querySelector("#entry-back-lobby-btn");
     const restoreBackBtn = overlay.querySelector("#entry-restore-back-btn");
 
@@ -680,8 +726,30 @@ export function chooseSession(
       restoreErrorEl.textContent = "";
     });
 
-    backLobbyBtn?.addEventListener("click", () => setStep("lobby"));
-    restoreBackBtn?.addEventListener("click", () => setStep("lobby"));
+    const cancelEntry = () => {
+      if (allowCancel && !entryAccountSwitched) {
+        disposed = true;
+        window.removeEventListener("keydown", onOverlayKeyDown);
+        overlay.remove();
+        resolve({ cancelled: true });
+        return;
+      }
+      if (getCurrentCharacterName()) {
+        setStep("lobby");
+      }
+    };
+
+    const onOverlayKeyDown = (event) => {
+      if (event.key === "Escape" && currentStep === "entry" && canReturnExisting) {
+        event.preventDefault();
+        cancelEntry();
+      }
+    };
+    window.addEventListener("keydown", onOverlayKeyDown);
+
+    entryCloseBtn?.addEventListener("click", cancelEntry);
+    backLobbyBtn?.addEventListener("click", cancelEntry);
+    restoreBackBtn?.addEventListener("click", cancelEntry);
 
     switchCharacterBtn?.addEventListener("click", () => {
       if (charNoticeEl) charNoticeEl.textContent = "";
@@ -690,6 +758,7 @@ export function chooseSession(
     });
 
     let entryBusy = false;
+    let entryAccountSwitched = false;
     entryCreateForm?.addEventListener("submit", async (event) => {
       event.preventDefault();
       if (entryBusy) return;
@@ -716,6 +785,7 @@ export function chooseSession(
         activeAccount = res.account;
         activeSessionToken = res.sessionToken || null;
         activeRestoreCode = res.restoreCode || "";
+        entryAccountSwitched = true;
         savePlayerName(res.account.name);
         saveAvatar(res.account.selectedAvatar || selectedAvatar);
         if (charNoticeEl) {
@@ -762,6 +832,7 @@ export function chooseSession(
         activeAccount = res.account;
         activeSessionToken = res.sessionToken || null;
         activeRestoreCode = res.restoreCode || "";
+        entryAccountSwitched = true;
         selectedAvatar = cleanAvatarId(res.account.selectedAvatar);
         avatarExplicitlyChanged = false;
         savePlayerName(res.account.name);
@@ -911,6 +982,7 @@ export function chooseSession(
         return;
       }
       disposed = true;
+      window.removeEventListener("keydown", onOverlayKeyDown);
       savePlayerName(name);
       saveAvatar(selectedAvatar);
       onStart();

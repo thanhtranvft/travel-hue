@@ -13,12 +13,11 @@ import onlineConfig from "./data/online-config.json" with { type: "json" };
 import {
   chooseSession,
   createSessionPanel,
-  clearSavedPlayerName,
   getSavedAvatar,
+  renderHudPlayerProfile,
 } from "./ui/SessionUI.js";
 import { cleanAvatarId } from "./core/network/protocol.js";
 import {
-  clearStoredAccount,
   loadStoredAccount,
   saveStoredAccount,
 } from "./core/network/accountClient.js";
@@ -55,7 +54,7 @@ document.querySelector("#app").innerHTML = `
   <div id="scene-loading" role="status"><div class="loading-box"><span data-loading-text>Đang chuẩn bị hành trình bên sông Hương…</span><span class="loading-track"><i class="loading-fill" data-loading-bar></i></span><small class="loading-pct" data-loading-pct>6%</small><div class="loading-actions" data-loading-actions hidden></div></div></div><div id="asset-notice" role="status" hidden>Một số cảnh vật chưa tải được. Đang dùng mô hình dự phòng.</div>
   <div class="hud">
     <div class="topbar">
-      <div class="brand"><div><small>Huế · City Tour</small><h1 id="brand-area-title">${defaultArea?.title || "Huế · City Tour"}</h1><div class="map-note">Tọa độ OSM · kiến trúc ước lượng</div></div><div class="brand-account" id="brand-account" hidden><div class="brand-user-meta"><span id="current-user-name"></span><span id="current-user-level" hidden></span></div><div class="brand-actions"><button id="home-btn" type="button" title="Về Trang chủ / Đổi chế độ">Về Trang chủ / Đổi chế độ</button><button id="logout-btn" type="button" title="Đổi hoặc khôi phục nhân vật">Đổi nhân vật</button></div></div></div>
+      <div class="brand"><div><small>Huế · City Tour</small><h1 id="brand-area-title">${defaultArea?.title || "Huế · City Tour"}</h1><div class="map-note">Tọa độ OSM · kiến trúc ước lượng</div></div><div class="brand-account" id="brand-account" hidden><div class="brand-user-meta" id="brand-user-meta">${renderHudPlayerProfile()}</div><div class="brand-actions"><button id="home-btn" type="button" title="Về Trang chủ / Đổi chế độ">Về Trang chủ / Đổi chế độ</button><button id="logout-btn" type="button" title="Đổi hoặc khôi phục nhân vật">Đổi nhân vật</button></div></div></div>
       <div id="hud-top-center" class="hud-top-center">
         <aside id="boost-banner" role="status" hidden><span class="boost-label">⚡ +10% TỐC ĐỘ</span><i class="boost-track"><b class="boost-fill"></b></i></aside>
         <aside id="charm-toast" role="status" hidden>✨ Vật phẩm bùa tăng tốc vừa làm mới ngẫu nhiên trên bản đồ!</aside>
@@ -291,17 +290,21 @@ if (game) {
   let activePanel = null;
   let accountSettings = null;
   const userAccountEl = document.querySelector("#brand-account");
-  const userNameEl = document.querySelector("#current-user-name");
-  const userLevelEl = document.querySelector("#current-user-level");
-  const syncAccountHud = (profile) => {
-    if (!userLevelEl) return;
-    const lvl = Number(profile?.level);
-    if (Number.isFinite(lvl) && lvl >= 1) {
-      userLevelEl.textContent = `· Lv.${Math.floor(lvl)}`;
-      userLevelEl.hidden = false;
-    } else {
-      userLevelEl.hidden = true;
-    }
+  const userMetaEl = document.querySelector("#brand-user-meta");
+  const syncAccountHud = (profile, { name, avatarId } = {}) => {
+    if (!userMetaEl) return;
+    userMetaEl.innerHTML = renderHudPlayerProfile({
+      name: profile?.name || name || session?.name || "Khách Huế",
+      avatarId:
+        profile?.selectedAvatar ||
+        avatarId ||
+        game.bike?.avatarId ||
+        session?.avatar ||
+        getSavedAvatar(),
+      level: profile?.level || 1,
+      exp: profile?.exp || 0,
+      nextLevelExp: profile?.nextLevelExp || 100,
+    });
   };
 
   const persistGameSnapshot = () => {
@@ -339,11 +342,34 @@ if (game) {
 
   const openSessionPicker = async (
     previousName,
-    { cleared = false, forceStep1 = false } = {},
+    { cleared = false, forceStep1 = false, allowCancel = false } = {},
   ) => {
+    const previousSnapshot = session
+      ? {
+          ...session,
+          avatar: game.bike?.avatarId || session.avatar,
+          transportMode: game.bike?.transportMode || session.transportMode,
+          region: game.world?.region?.id || session.region,
+          pose: game.bike?.position
+            ? {
+                x: game.bike.position.x,
+                y: game.bike.position.y,
+                z: game.bike.position.z,
+                heading: game.bike.motion.heading,
+              }
+            : session.pose,
+          ...(session.mode === "explore"
+            ? {
+                inventory: game.charms?.exportState?.()?.inventory,
+                activeBoost: game.charms?.exportState?.()?.activeBoost,
+              }
+            : {}),
+        }
+      : null;
+
     if (!cleared) {
       persistGameSnapshot();
-      markSessionInactive();
+      if (!allowCancel) markSessionInactive();
     } else {
       clearActiveSession();
     }
@@ -375,9 +401,19 @@ if (game) {
       initialActivity: currentGameMode,
       initialAvatar: game.bike?.avatarId || getSavedAvatar(),
       forceStep1,
+      allowCancel,
+      previousAccount: session?.account || null,
       onRegionSelect: prefetchRegionAssets,
     });
     document.querySelector(".hud").inert = false;
+    if (selected?.cancelled && previousSnapshot) {
+      await activateSession({
+        ...previousSnapshot,
+        restored: true,
+      });
+      persistGameSnapshot();
+      return;
+    }
     const targetRegion = resolveAreaId(selected.region);
     const nextGameMode = cleanGameModeId(
       selected.gameMode || selected.activity || DEFAULT_GAME_MODE_ID,
@@ -440,8 +476,7 @@ if (game) {
     const activeAccount = next.account || storedAccount?.account || null;
     const activeAccountToken =
       next.sessionToken || storedAccount?.sessionToken || null;
-    userNameEl.textContent = session.name;
-    syncAccountHud(activeAccount);
+    syncAccountHud(activeAccount, { name: session.name, avatarId });
     accountSettings?.sync?.({
       name: session.name,
       avatarId,
@@ -472,7 +507,7 @@ if (game) {
             onProfile: (profile) => {
               session.account = profile;
               saveStoredAccount({ account: profile });
-              syncAccountHud(profile);
+              syncAccountHud(profile, { name: session.name, avatarId });
               accountSettings?.sync?.({
                 name: session.name,
                 avatarId: profile?.selectedAvatar || avatarId,
@@ -511,15 +546,10 @@ if (game) {
     await openSessionPicker(session.name);
   });
   document.querySelector("#logout-btn").addEventListener("click", async () => {
-    clearSavedPlayerName();
-    clearStoredAccount();
-    userAccountEl.hidden = true;
-    accountSettings?.sync?.({
-      account: null,
-      sessionToken: null,
-      restoreCode: "",
+    await openSessionPicker(session?.name || "", {
+      forceStep1: true,
+      allowCancel: true,
     });
-    await openSessionPicker("", { cleared: true, forceStep1: true });
   });
 
   await activateSession(initialSession);
@@ -578,7 +608,7 @@ if (game) {
         if (account) session.account = account;
         if (typeof restoreCode === "string") session.restoreCode = restoreCode;
       }
-      if (account) syncAccountHud(account);
+      if (account) syncAccountHud(account, { name: session?.name });
     },
   });
   if (game.audio?.enabled && game.audio?.ctx?.state !== "running") {
