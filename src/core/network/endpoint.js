@@ -109,3 +109,74 @@ export function resolveOnlineEndpoints({
     return { wsUrl: "", healthUrl: "/health" };
   }
 }
+
+const probeCache = new Map();
+
+export function resetOnlineProbeCache() {
+  probeCache.clear();
+}
+
+export async function probeOnlineAvailability(
+  healthUrl,
+  {
+    fetchImpl = globalThis.fetch,
+    timeoutMs = 1800,
+    useCache = true,
+  } = {},
+) {
+  if (typeof fetchImpl !== "function" || !healthUrl) {
+    return { available: true, summary: null };
+  }
+  if (useCache && probeCache.has(healthUrl)) {
+    return probeCache.get(healthUrl);
+  }
+
+  const run = (async () => {
+    const controller =
+      typeof AbortController === "function" ? new AbortController() : null;
+    const timer = controller
+      ? setTimeout(() => controller.abort(), timeoutMs)
+      : null;
+    try {
+      const res = await fetchImpl(healthUrl, {
+        cache: "no-store",
+        signal: controller?.signal,
+      });
+      const contentType = String(
+        res.headers?.get?.("content-type") || "",
+      ).toLowerCase();
+
+      if (res.ok && contentType.includes("application/json")) {
+        const data = await res.json();
+        return {
+          available: true,
+          summary: data && typeof data === "object" ? data : null,
+        };
+      }
+      if (
+        (res.ok && contentType.includes("text/html")) ||
+        res.status === 404 ||
+        res.status === 405
+      ) {
+        return { available: false, reason: "static-host", summary: null };
+      }
+      if (res.ok && !contentType) {
+        const data = await res.json();
+        return {
+          available: true,
+          summary: data && typeof data === "object" ? data : null,
+        };
+      }
+      return { available: true, summary: null };
+    } catch {
+      return { available: true, summary: null };
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  })();
+
+  if (useCache) {
+    probeCache.set(healthUrl, run);
+  }
+  return run;
+}

@@ -1,7 +1,10 @@
 import config from "../../data/online-config.json" with { type: "json" };
 import { cleanAvatarId, DEFAULT_AVATAR_ID, PROTOCOL_VERSION } from "./protocol.js";
 import { cleanGameModeId, DEFAULT_GAME_MODE_ID } from "../../modules/game-modes/registry.js";
-import { resolveOnlineEndpoints } from "./endpoint.js";
+import {
+  probeOnlineAvailability,
+  resolveOnlineEndpoints,
+} from "./endpoint.js";
 
 export class OnlineClient extends EventTarget {
   constructor(
@@ -32,9 +35,10 @@ export class OnlineClient extends EventTarget {
     if (this.socket?.readyState === WebSocket.OPEN)
       this.socket.send(JSON.stringify(message));
   }
-  connect() {
+  async connect() {
+    this.stopped = false;
     this.setStatus(this.token ? "reconnecting" : "connecting");
-    const { wsUrl: endpoint } = resolveOnlineEndpoints({
+    const { wsUrl: endpoint, healthUrl } = resolveOnlineEndpoints({
       envUrl: import.meta.env?.VITE_ONLINE_URL,
       configEndpoint: config.endpoint,
       configPath: config.path,
@@ -46,6 +50,18 @@ export class OnlineClient extends EventTarget {
         type: "error",
         code: "UNAVAILABLE",
         message: "Không kết nối được máy chủ Online.",
+      });
+      return;
+    }
+    const probe = await probeOnlineAvailability(healthUrl);
+    if (this.stopped) return;
+    if (probe && probe.available === false) {
+      this.stopped = true;
+      this.setStatus("error");
+      this.emit("error", {
+        type: "error",
+        code: "UNAVAILABLE",
+        message: "Máy chủ hiện chạy bản tĩnh (chơi một mình).",
       });
       return;
     }

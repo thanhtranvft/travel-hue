@@ -11,7 +11,11 @@ import {
   cleanPlayerName,
   PROTOCOL_VERSION,
 } from "../src/core/network/protocol.js";
-import { resolveOnlineEndpoints } from "../src/core/network/endpoint.js";
+import {
+  probeOnlineAvailability,
+  resetOnlineProbeCache,
+  resolveOnlineEndpoints,
+} from "../src/core/network/endpoint.js";
 const region = {
   path: [
     [0, 0],
@@ -472,3 +476,29 @@ test("WebSocket trailing slash path and /health CORS headers work across allowed
     await app.close();
   }
 });
+
+test("probeOnlineAvailability detects static HTML SPA fallback vs real JSON online server", async () => {
+  resetOnlineProbeCache();
+  const staticProbe = await probeOnlineAvailability("https://travel-hue.thanhtran-470.workers.dev/health", {
+    useCache: false,
+    fetchImpl: async () =>
+      new Response("<!doctype html><html></html>", {
+        status: 200,
+        headers: { "content-type": "text/html; charset=utf-8" },
+      }),
+  });
+  assert.equal(staticProbe.available, false);
+  assert.equal(staticProbe.summary, null);
+
+  const liveProbe = await probeOnlineAvailability("https://travel-hue.example/health", {
+    useCache: false,
+    fetchImpl: async () =>
+      new Response(JSON.stringify({ ok: true, players: 3 }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      }),
+  });
+  assert.equal(liveProbe.available, true);
+  assert.equal(liveProbe.summary.players, 3);
+});
+

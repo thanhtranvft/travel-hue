@@ -19,7 +19,10 @@ import {
 } from "../modules/game-modes/registry.js";
 import { enabledAreas } from "../app/catalog.js";
 import config from "../data/online-config.json" with { type: "json" };
-import { resolveOnlineEndpoints } from "../core/network/endpoint.js";
+import {
+  probeOnlineAvailability,
+  resolveOnlineEndpoints,
+} from "../core/network/endpoint.js";
 
 export const PLAYER_NAME_STORAGE_KEY = "hue-player-name";
 export const PLAYER_AVATAR_STORAGE_KEY = "hue-player-avatar";
@@ -127,31 +130,15 @@ function areaArtwork(area) {
 
 async function defaultFetchLobbySummary() {
   if (typeof fetch !== "function") return null;
-  const controller =
-    typeof AbortController === "function" ? new AbortController() : null;
-  const timer = controller ? setTimeout(() => controller.abort(), 2000) : null;
-  try {
-    const { healthUrl } = resolveOnlineEndpoints({
-      envUrl: import.meta.env?.VITE_ONLINE_URL,
-      configEndpoint: config.endpoint,
-      configPath: config.path,
-    });
-    const res = await fetch(healthUrl || "/health", {
-      cache: "no-store",
-      signal: controller?.signal,
-    });
-    if (!res.ok) return null;
-    const contentType = String(res.headers?.get?.("content-type") || "");
-    if (contentType && !contentType.toLowerCase().includes("application/json")) {
-      return null;
-    }
-    const data = await res.json();
-    return data && typeof data === "object" ? data : null;
-  } catch {
-    return null;
-  } finally {
-    if (timer) clearTimeout(timer);
-  }
+  const { healthUrl } = resolveOnlineEndpoints({
+    envUrl: import.meta.env?.VITE_ONLINE_URL,
+    configEndpoint: config.endpoint,
+    configPath: config.path,
+  });
+  const probe = await probeOnlineAvailability(healthUrl || "/health");
+  if (probe.summary) return probe.summary;
+  if (probe.available === false) return { offlineStatic: true };
+  return null;
 }
 
 export function renderAvatarGrid(selectedId = DEFAULT_AVATAR_ID) {
@@ -511,6 +498,13 @@ export function chooseSession(
     let disposed = false;
     void Promise.resolve(fetchSummary()).then((summary) => {
       if (disposed || !summary || !overlay.isConnected) return;
+      if (summary.offlineStatic) {
+        const occEl = overlay.querySelector("[data-room-occupancy]");
+        if (occEl) occEl.textContent = "Chơi đơn · Máy chủ tĩnh";
+        const ctaBtn = overlay.querySelector(".lobby-cta");
+        if (ctaBtn) ctaBtn.textContent = "Vào Map";
+        return;
+      }
       currentLimit = Number.isFinite(summary.limit)
         ? summary.limit
         : maxPerRegion;
