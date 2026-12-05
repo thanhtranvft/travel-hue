@@ -12,12 +12,19 @@ export class OnlineSession {
     name,
     panel,
     areas,
-    { token = null, onToken = null, gameMode = DEFAULT_GAME_MODE_ID } = {},
+    {
+      token = null,
+      sessionToken = null,
+      onToken = null,
+      onProfile = null,
+      gameMode = DEFAULT_GAME_MODE_ID,
+    } = {},
   ) {
     this.game = game;
     this.panel = panel;
     this.areas = areas;
     this.onToken = onToken;
+    this.onProfile = onProfile;
     this.avatars = new RemotePlayers({ mobile: !!game.quality?.mobile });
     this.attachScene(game.scene);
     this.client = new OnlineClient(
@@ -26,6 +33,7 @@ export class OnlineSession {
       game.bike.avatarId,
       token,
       gameMode,
+      { sessionToken },
     );
     this.seq = 0;
     this.nextSend = 0;
@@ -50,6 +58,9 @@ export class OnlineSession {
       this.awaitingRegion = false;
       game.onlineResetRequested = false;
       this.onToken?.(detail.token, detail.player, Boolean(detail.reconnected));
+      if (detail?.profile) {
+        this.onProfile?.(detail.profile);
+      }
       setRiderIdentity(game.bike, name, detail.player.color);
       if (detail.reconnected && detail.player.stance === "bike") {
         game.riverActivities?.reset?.();

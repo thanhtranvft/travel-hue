@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import {
   attachOnlineServer,
   corsHeadersForHealth,
+  handleNodeAccountRequest,
 } from "./server/index.js";
 
 const areaModelPath = fileURLToPath(
@@ -65,18 +66,27 @@ function onlineWebSocketPlugin() {
       res.end(JSON.stringify(online.room.summary()));
     });
   };
+  const mountAccountApi = (server, online) => {
+    server.middlewares.use("/api/account", (req, res, next) => {
+      const rawPath = new URL(req.url || "/", "http://local").pathname;
+      const pathname = `/api/account${rawPath === "/" ? "" : rawPath}`;
+      void handleNodeAccountRequest(req, res, online, pathname).catch(next);
+    });
+  };
   return {
     name: "hue-online-ws",
     async configureServer(server) {
       if (!server.httpServer) return;
       const online = await attachOnlineServer(server.httpServer);
       mountHealth(server, online);
+      mountAccountApi(server, online);
       server.httpServer.once("close", () => online.close());
     },
     async configurePreviewServer(server) {
       if (!server.httpServer) return;
       const online = await attachOnlineServer(server.httpServer);
       mountHealth(server, online);
+      mountAccountApi(server, online);
       server.httpServer.once("close", () => online.close());
     },
   };

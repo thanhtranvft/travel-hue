@@ -1,0 +1,434 @@
+import onlineConfig from "../../data/online-config.json" with { type: "json" };
+import { resolveAccountApiBaseUrl } from "./endpoint.js";
+import {
+  cleanAvatarId,
+  cleanPlayerName,
+  DEFAULT_AVATAR_ID,
+} from "./protocol.js";
+
+export const ACCOUNT_STORAGE_KEY = "hue-character-account-v1";
+export const CLIENT_RESTORE_ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ";
+const CLIENT_RESTORE_SET = new Set(CLIENT_RESTORE_ALPHABET.split(""));
+
+export function normalizeClientRestoreCode(raw) {
+  if (typeof raw !== "string") return "";
+  const cleaned = raw.trim().toUpperCase().replace(/[\s-]+/g, "");
+  if (cleaned.length !== 10) return "";
+  for (const ch of cleaned) {
+    if (!CLIENT_RESTORE_SET.has(ch)) return "";
+  }
+  return cleaned;
+}
+
+export function formatClientRestoreCode(raw) {
+  const norm = normalizeClientRestoreCode(raw);
+  if (!norm) return "";
+  return `${norm.slice(0, 5)}-${norm.slice(5)}`;
+}
+
+export function sanitizePublicAccount(raw) {
+  if (!raw || typeof raw !== "object") return null;
+  const name = cleanPlayerName(raw.name || "");
+  if (!name) return null;
+  const level = Math.max(1, Math.floor(Number(raw.level) || 1));
+  const exp = Math.max(0, Math.floor(Number(raw.exp) || 0));
+  const nextLevelExp = Math.max(
+    1,
+    Math.floor(Number(raw.nextLevelExp) || 100 + (level - 1) * 80),
+  );
+  return {
+    id: typeof raw.id === "string" && raw.id.length <= 128 ? raw.id : null,
+    name,
+    level,
+    exp,
+    nextLevelExp,
+    coins: Math.max(0, Math.floor(Number(raw.coins) || 0)),
+    selectedAvatar: cleanAvatarId(raw.selectedAvatar || DEFAULT_AVATAR_ID),
+  };
+}
+
+export function loadStoredAccount(storage = globalThis.localStorage) {
+  try {
+    const rawText = storage?.getItem(ACCOUNT_STORAGE_KEY);
+    if (!rawText) return null;
+    const raw = JSON.parse(rawText);
+    if (!raw || typeof raw !== "object") return null;
+    const account = sanitizePublicAccount(raw.account);
+    const sessionToken =
+      typeof raw.sessionToken === "string" &&
+      /^[A-Za-z0-9_-]{16,128}$/.test(raw.sessionToken)
+        ? raw.sessionToken
+        : null;
+    const restoreCode = formatClientRestoreCode(raw.restoreCode || "");
+    if (!account && !sessionToken) return null;
+    return {
+      sessionToken,
+      restoreCode,
+      account,
+      savedAt: Number(raw.savedAt) || Date.now(),
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function saveStoredAccount(patch, storage = globalThis.localStorage) {
+  const existing = loadStoredAccount(storage) || {
+    sessionToken: null,
+    restoreCode: "",
+    account: null,
+  };
+  const nextAccount =
+    patch.account !== undefined
+      ? sanitizePublicAccount(patch.account)
+      : existing.account;
+  const nextToken =
+    patch.sessionToken !== undefined
+      ? typeof patch.sessionToken === "string" &&
+        /^[A-Za-z0-9_-]{16,128}$/.test(patch.sessionToken)
+        ? patch.sessionToken
+        : null
+      : existing.sessionToken;
+  const nextCode =
+    patch.restoreCode !== undefined
+      ? formatClientRestoreCode(patch.restoreCode || "")
+      : existing.restoreCode;
+
+  const next = {
+    sessionToken: nextToken,
+    restoreCode: nextCode,
+    account: nextAccount,
+    savedAt: Date.now(),
+  };
+  try {
+    storage?.setItem(ACCOUNT_STORAGE_KEY, JSON.stringify(next));
+  } catch {}
+  return next;
+}
+
+export function clearStoredAccount(storage = globalThis.localStorage) {
+  try {
+    storage?.removeItem(ACCOUNT_STORAGE_KEY);
+  } catch {}
+}
+
+export function getAccountApiBaseUrl() {
+  return resolveAccountApiBaseUrl({
+    envUrl: import.meta?.env?.VITE_ONLINE_URL,
+    configEndpoint: onlineConfig.endpoint,
+    configPath: onlineConfig.path,
+  });
+}
+
+async function readJsonSafe(res) {
+  const ct = String(res.headers?.get?.("content-type") || "").toLowerCase();
+  if (ct.includes("text/html")) return { isHtmlFallback: true, data: null };
+  try {
+    const data = await res.json();
+    return { isHtmlFallback: false, data };
+  } catch {
+    return { isHtmlFallback: false, data: null };
+  }
+}
+
+export async function createCharacterAccount({
+  name,
+  selectedAvatar = DEFAULT_AVATAR_ID,
+  fetchImpl = globalThis.fetch,
+  apiBaseUrl = getAccountApiBaseUrl(),
+  storage = globalThis.localStorage,
+} = {}) {
+  const cleanName = cleanPlayerName(name || "");
+  const avatarId = cleanAvatarId(selectedAvatar);
+  if (!cleanName) {
+    return {
+      ok: false,
+      error: "NAME",
+      message: "Hãy nhập tên nhân vật từ 1 đến 18 ký tự.",
+    };
+  }
+
+  const localFallbackAccount = {
+    id: null,
+    name: cleanName,
+    level: 1,
+    exp: 0,
+    nextLevelExp: 100,
+    coins: 0,
+    selectedAvatar: avatarId,
+  };
+
+  if (typeof fetchImpl !== "function") {
+    saveStoredAccount(
+      { sessionToken: null, restoreCode: "", account: localFallbackAccount },
+      storage,
+    );
+    return {
+      ok: true,
+      localOnly: true,
+      account: localFallbackAccount,
+      sessionToken: null,
+      restoreCode: "",
+    };
+  }
+
+  try {
+    const res = await fetchImpl(`${apiBaseUrl}/api/account/guest`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: cleanName, selectedAvatar: avatarId }),
+    });
+    const { isHtmlFallback, data } = await readJsonSafe(res);
+    if (isHtmlFallback || res.status === 404 || res.status === 405 || res.status >= 500) {
+      saveStoredAccount(
+        { sessionToken: null, restoreCode: "", account: localFallbackAccount },
+        storage,
+      );
+      return {
+        ok: true,
+        localOnly: true,
+        account: localFallbackAccount,
+        sessionToken: null,
+        restoreCode: "",
+      };
+    }
+    if (!res.ok || !data?.ok || !data.account) {
+      return {
+        ok: false,
+        error: data?.error || "CREATE_FAILED",
+        message: data?.message || "Không thể tạo nhân vật. Vui lòng thử lại.",
+      };
+    }
+    const sanitized = sanitizePublicAccount(data.account) || localFallbackAccount;
+    const saved = saveStoredAccount(
+      {
+        sessionToken: data.sessionToken || null,
+        restoreCode: data.restoreCode || "",
+        account: sanitized,
+      },
+      storage,
+    );
+    return {
+      ok: true,
+      localOnly: false,
+      account: saved.account,
+      sessionToken: saved.sessionToken,
+      restoreCode: saved.restoreCode,
+    };
+  } catch {
+    saveStoredAccount(
+      { sessionToken: null, restoreCode: "", account: localFallbackAccount },
+      storage,
+    );
+    return {
+      ok: true,
+      localOnly: true,
+      account: localFallbackAccount,
+      sessionToken: null,
+      restoreCode: "",
+    };
+  }
+}
+
+export async function restoreCharacterAccount({
+  restoreCode,
+  fetchImpl = globalThis.fetch,
+  apiBaseUrl = getAccountApiBaseUrl(),
+  storage = globalThis.localStorage,
+} = {}) {
+  const normalized = normalizeClientRestoreCode(restoreCode || "");
+  if (!normalized) {
+    return {
+      ok: false,
+      error: "INVALID_CODE",
+      message:
+        "Mã khôi phục nhân vật phải gồm đúng 10 ký tự hợp lệ (không dùng 0, O, 1, I, L).",
+    };
+  }
+  if (typeof fetchImpl !== "function") {
+    return {
+      ok: false,
+      offline: true,
+      error: "OFFLINE",
+      message: "Máy chủ chưa sẵn sàng để khôi phục mã.",
+    };
+  }
+
+  try {
+    const res = await fetchImpl(`${apiBaseUrl}/api/account/restore`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ restoreCode: normalized }),
+    });
+    const { isHtmlFallback, data } = await readJsonSafe(res);
+    if (isHtmlFallback || res.status === 405 || res.status >= 500) {
+      return {
+        ok: false,
+        offline: true,
+        error: "OFFLINE",
+        message: "Máy chủ tài khoản tạm thời chưa kết nối được.",
+      };
+    }
+    if (!res.ok || !data?.ok || !data.account) {
+      return {
+        ok: false,
+        error: data?.error || "NOT_FOUND",
+        message:
+          data?.message || "Không tìm thấy nhân vật khớp với mã khôi phục này.",
+      };
+    }
+    const formattedCode = formatClientRestoreCode(normalized);
+    const saved = saveStoredAccount(
+      {
+        sessionToken: data.sessionToken || null,
+        restoreCode: formattedCode,
+        account: data.account,
+      },
+      storage,
+    );
+    return {
+      ok: true,
+      account: saved.account,
+      sessionToken: saved.sessionToken,
+      restoreCode: saved.restoreCode,
+      inventory: data.inventory || [],
+      skills: data.skills || [],
+    };
+  } catch {
+    return {
+      ok: false,
+      offline: true,
+      error: "OFFLINE",
+      message: "Không kết nối được tới máy chủ để kiểm tra mã.",
+    };
+  }
+}
+
+export async function fetchCurrentAccount({
+  sessionToken,
+  fetchImpl = globalThis.fetch,
+  apiBaseUrl = getAccountApiBaseUrl(),
+  storage = globalThis.localStorage,
+} = {}) {
+  if (!sessionToken || typeof fetchImpl !== "function") {
+    return { ok: false, offline: true };
+  }
+  try {
+    const res = await fetchImpl(`${apiBaseUrl}/api/account/me`, {
+      method: "GET",
+      headers: { Authorization: `Bearer ${sessionToken}` },
+      cache: "no-store",
+    });
+    const { isHtmlFallback, data } = await readJsonSafe(res);
+    if (isHtmlFallback || res.status === 404 || res.status === 405 || res.status >= 500) {
+      return { ok: false, offline: true };
+    }
+    if (res.status === 401) {
+      return {
+        ok: false,
+        unauthorized: true,
+        message: "Phiên nhân vật cũ đã hết hạn hoặc đã khôi phục ở máy khác.",
+      };
+    }
+    if (!res.ok || !data?.ok || !data.account) {
+      return { ok: false, offline: true };
+    }
+    const saved = saveStoredAccount(
+      { sessionToken, account: data.account },
+      storage,
+    );
+    return {
+      ok: true,
+      account: saved.account,
+      inventory: data.inventory || [],
+      skills: data.skills || [],
+    };
+  } catch {
+    return { ok: false, offline: true };
+  }
+}
+
+export async function updateCharacterSelection({
+  sessionToken,
+  selectedAvatar,
+  name,
+  fetchImpl = globalThis.fetch,
+  apiBaseUrl = getAccountApiBaseUrl(),
+  storage = globalThis.localStorage,
+} = {}) {
+  const existing = loadStoredAccount(storage);
+  if (existing?.account) {
+    const updatedLocal = {
+      ...existing.account,
+      ...(typeof selectedAvatar === "string"
+        ? { selectedAvatar: cleanAvatarId(selectedAvatar) }
+        : {}),
+      ...(typeof name === "string" && cleanPlayerName(name)
+        ? { name: cleanPlayerName(name) }
+        : {}),
+    };
+    saveStoredAccount({ account: updatedLocal }, storage);
+  }
+  if (!sessionToken || typeof fetchImpl !== "function") {
+    return { ok: true, localOnly: true };
+  }
+  try {
+    const res = await fetchImpl(`${apiBaseUrl}/api/account/character`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${sessionToken}`,
+      },
+      body: JSON.stringify({ selectedAvatar, name }),
+    });
+    const { data } = await readJsonSafe(res);
+    if (res.ok && data?.ok && data.account) {
+      const saved = saveStoredAccount({ account: data.account }, storage);
+      return { ok: true, account: saved.account };
+    }
+    return { ok: false };
+  } catch {
+    return { ok: false };
+  }
+}
+
+export async function rotateCharacterRestoreCode({
+  sessionToken,
+  fetchImpl = globalThis.fetch,
+  apiBaseUrl = getAccountApiBaseUrl(),
+  storage = globalThis.localStorage,
+} = {}) {
+  if (!sessionToken || typeof fetchImpl !== "function") {
+    return {
+      ok: false,
+      message: "Cần kết nối máy chủ tài khoản để đổi mã mới.",
+    };
+  }
+  try {
+    const res = await fetchImpl(`${apiBaseUrl}/api/account/rotate-code`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${sessionToken}` },
+    });
+    const { data } = await readJsonSafe(res);
+    if (!res.ok || !data?.ok || !data.restoreCode) {
+      return {
+        ok: false,
+        message: data?.message || "Không thể tạo mã khôi phục mới lúc này.",
+      };
+    }
+    const saved = saveStoredAccount(
+      { restoreCode: data.restoreCode, account: data.account },
+      storage,
+    );
+    return {
+      ok: true,
+      restoreCode: saved.restoreCode,
+      account: saved.account,
+    };
+  } catch {
+    return {
+      ok: false,
+      message: "Lỗi kết nối khi đổi mã khôi phục.",
+    };
+  }
+}

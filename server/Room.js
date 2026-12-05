@@ -12,6 +12,7 @@ import {
   PROTOCOL_VERSION,
   sweptContact,
 } from "../src/core/network/protocol.js";
+import { expRequiredForLevel } from "./progression/AccountStore.js";
 import {
   CHARM_TIERS,
   emptyCharmInventory,
@@ -135,7 +136,7 @@ export class Room {
       }
     }
   }
-  join(message, send) {
+  join(message, send, { accountData = null } = {}) {
     this.expire();
     if (message.version !== PROTOCOL_VERSION)
       return {
@@ -236,6 +237,12 @@ export class Room {
         this.spawn(p, message.region, targetRoomKey);
       }
     }
+    if (accountData?.account) {
+      this.applyAccountData(p, accountData);
+      if (cleanAvatarId(message.avatar) !== cleanAvatarId(accountData.account.selectedAvatar)) {
+        p.profileDirty = true;
+      }
+    }
     p.send = send;
     const now = this.now();
     const charmEntry = this.ensureRegionCharms(message.region, false, gameMode);
@@ -246,6 +253,7 @@ export class Room {
       reconnected: Boolean(message.token && p.token === message.token && Number.isFinite(p.x)),
       player: this.publicPlayer(p),
       limit: this.maxPlayersPerRegion,
+      ...(p.accountId ? { profile: this.publicProfile(p) } : {}),
     });
     const modeState = this.ensureModeState(targetRoomKey, gameMode);
     modeState?.onJoin?.(p, this);
@@ -915,8 +923,70 @@ export class Room {
       boostTier: boosted ? p.boostTier : null,
       boostMultiplier: boosted ? p.boostMultiplier : 1,
       connected: !!p.send,
+      ...(p.accountId ? { level: p.accountLevel || 1 } : {}),
       ...(modeData ? { modeData } : {}),
     };
+  }
+  applyAccountData(p, accountData) {
+    const acc = accountData?.account;
+    if (!p || !acc?.id) return;
+    p.accountId = acc.id;
+    p.accountLevel = Math.max(1, Math.floor(Number(acc.level) || 1));
+    p.accountExp = Math.max(0, Math.floor(Number(acc.exp) || 0));
+    p.accountCoins = Math.max(0, Math.floor(Number(acc.coins) || 0));
+    p.accountEquipped = acc.equipped || {};
+    p.visitedLandmarks = Array.isArray(acc.visitedLandmarks)
+      ? [...acc.visitedLandmarks]
+      : [];
+    p.accountInventory = Array.isArray(accountData.inventory)
+      ? structuredClone(accountData.inventory)
+      : [];
+    p.accountSkills = Array.isArray(accountData.skills)
+      ? structuredClone(accountData.skills)
+      : [];
+    p.profileDirty = false;
+    p.profileUpdatedAt = Number(acc.updatedAt) || this.now();
+  }
+  publicProfile(p) {
+    if (!p?.accountId) return null;
+    const level = Math.max(1, Math.floor(Number(p.accountLevel) || 1));
+    return {
+      id: p.accountId,
+      name: p.name,
+      level,
+      exp: Math.max(0, Math.floor(Number(p.accountExp) || 0)),
+      nextLevelExp: expRequiredForLevel(level),
+      coins: Math.max(0, Math.floor(Number(p.accountCoins) || 0)),
+      selectedAvatar: cleanAvatarId(p.avatar),
+      equipped: p.accountEquipped || {},
+      visitedLandmarks: p.visitedLandmarks || [],
+      inventory: p.accountInventory || [],
+      skills: p.accountSkills || [],
+    };
+  }
+  exportPlayerProfile(p) {
+    if (!p?.accountId) return null;
+    return {
+      id: p.accountId,
+      name: p.name,
+      level: Math.max(1, Math.floor(Number(p.accountLevel) || 1)),
+      exp: Math.max(0, Math.floor(Number(p.accountExp) || 0)),
+      coins: Math.max(0, Math.floor(Number(p.accountCoins) || 0)),
+      selectedAvatar: cleanAvatarId(p.avatar),
+      equipped: p.accountEquipped || {},
+      visitedLandmarks: p.visitedLandmarks || [],
+      updatedAt: p.profileUpdatedAt || this.now(),
+    };
+  }
+  collectDirtyProfiles() {
+    const dirty = [];
+    for (const p of this.players.values()) {
+      if (p.accountId && p.profileDirty) {
+        const snapshot = this.exportPlayerProfile(p);
+        if (snapshot) dirty.push({ player: p, snapshot });
+      }
+    }
+    return dirty;
   }
   summary() {
     this.expire();

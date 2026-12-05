@@ -8,6 +8,8 @@ import "./core/world/cafe-lounge.css";
 import "./core/world/snack-stalls.css";
 import "./core/world/youth-rides.css";
 import "./ui/capture-share.css";
+import "./ui/account-settings.css";
+import onlineConfig from "./data/online-config.json" with { type: "json" };
 import {
   chooseSession,
   createSessionPanel,
@@ -15,6 +17,11 @@ import {
   getSavedAvatar,
 } from "./ui/SessionUI.js";
 import { cleanAvatarId } from "./core/network/protocol.js";
+import {
+  clearStoredAccount,
+  loadStoredAccount,
+  saveStoredAccount,
+} from "./core/network/accountClient.js";
 import {
   cleanMode,
   clearActiveSession,
@@ -37,6 +44,7 @@ import {
   isMobileViewport,
 } from "./ui/MobileUI.js";
 import { initializeCaptureShareUI } from "./ui/CaptureShareUI.js";
+import { initializeAccountSettingsUI } from "./ui/AccountSettingsUI.js";
 import { bindMultiTouchAction } from "./core/input/TouchControls.js";
 import { loadGeography } from "./modules/areas/AreaModel.js";
 import { areaIsEnabled, defaultArea } from "./app/catalog.js";
@@ -47,7 +55,7 @@ document.querySelector("#app").innerHTML = `
   <div id="scene-loading" role="status"><div class="loading-box"><span data-loading-text>Đang chuẩn bị hành trình bên sông Hương…</span><span class="loading-track"><i class="loading-fill" data-loading-bar></i></span><small class="loading-pct" data-loading-pct>6%</small><div class="loading-actions" data-loading-actions hidden></div></div></div><div id="asset-notice" role="status" hidden>Một số cảnh vật chưa tải được. Đang dùng mô hình dự phòng.</div>
   <div class="hud">
     <div class="topbar">
-      <div class="brand"><div><small>Huế · City Tour</small><h1 id="brand-area-title">${defaultArea?.title || "Huế · City Tour"}</h1><div class="map-note">Tọa độ OSM · kiến trúc ước lượng</div></div><div class="brand-account" id="brand-account" hidden><span id="current-user-name"></span><div class="brand-actions"><button id="home-btn" type="button" title="Về Trang chủ / Đổi chế độ">Về Trang chủ / Đổi chế độ</button><button id="logout-btn" type="button" title="Đăng xuất để đổi tên">Đăng xuất</button></div></div></div>
+      <div class="brand"><div><small>Huế · City Tour</small><h1 id="brand-area-title">${defaultArea?.title || "Huế · City Tour"}</h1><div class="map-note">Tọa độ OSM · kiến trúc ước lượng</div></div><div class="brand-account" id="brand-account" hidden><div class="brand-user-meta"><span id="current-user-name"></span><span id="current-user-level" hidden></span></div><div class="brand-actions"><button id="home-btn" type="button" title="Về Trang chủ / Đổi chế độ">Về Trang chủ / Đổi chế độ</button><button id="logout-btn" type="button" title="Đổi hoặc khôi phục nhân vật">Đổi nhân vật</button></div></div></div>
       <div id="hud-top-center" class="hud-top-center">
         <aside id="boost-banner" role="status" hidden><span class="boost-label">⚡ +10% TỐC ĐỘ</span><i class="boost-track"><b class="boost-fill"></b></i></aside>
         <aside id="charm-toast" role="status" hidden>✨ Vật phẩm bùa tăng tốc vừa làm mới ngẫu nhiên trên bản đồ!</aside>
@@ -281,8 +289,20 @@ export const game = createdGame;
 if (game) {
   let session = initialSession;
   let activePanel = null;
+  let accountSettings = null;
   const userAccountEl = document.querySelector("#brand-account");
   const userNameEl = document.querySelector("#current-user-name");
+  const userLevelEl = document.querySelector("#current-user-level");
+  const syncAccountHud = (profile) => {
+    if (!userLevelEl) return;
+    const lvl = Number(profile?.level);
+    if (Number.isFinite(lvl) && lvl >= 1) {
+      userLevelEl.textContent = `· Lv.${Math.floor(lvl)}`;
+      userLevelEl.hidden = false;
+    } else {
+      userLevelEl.hidden = true;
+    }
+  };
 
   const persistGameSnapshot = () => {
     if (!game.sessionActive || !session) return;
@@ -317,13 +337,17 @@ if (game) {
     });
   };
 
-  const openSessionPicker = async (previousName, { cleared = false } = {}) => {
+  const openSessionPicker = async (
+    previousName,
+    { cleared = false, forceStep1 = false } = {},
+  ) => {
     if (!cleared) {
       persistGameSnapshot();
       markSessionInactive();
     } else {
       clearActiveSession();
     }
+    accountSettings?.close?.();
     game.sessionActive = false;
     game.input.reset();
     game.bike.motion.speed = 0;
@@ -350,6 +374,7 @@ if (game) {
       initialGameMode: currentGameMode,
       initialActivity: currentGameMode,
       initialAvatar: game.bike?.avatarId || getSavedAvatar(),
+      forceStep1,
       onRegionSelect: prefetchRegionAssets,
     });
     document.querySelector(".hud").inert = false;
@@ -411,7 +436,19 @@ if (game) {
     game.bike.setTransportMode(session.transportMode || "foot");
     game.gameMode?.activate?.(activeGameMode, activeRegion);
     game.syncMode();
+    const storedAccount = loadStoredAccount();
+    const activeAccount = next.account || storedAccount?.account || null;
+    const activeAccountToken =
+      next.sessionToken || storedAccount?.sessionToken || null;
     userNameEl.textContent = session.name;
+    syncAccountHud(activeAccount);
+    accountSettings?.sync?.({
+      name: session.name,
+      avatarId,
+      account: activeAccount,
+      sessionToken: activeAccountToken,
+      restoreCode: next.restoreCode ?? storedAccount?.restoreCode ?? "",
+    });
     userAccountEl.hidden = false;
     setRiderIdentity(game.bike, session.name);
     const panel = createSessionPanel(session, () =>
@@ -426,10 +463,21 @@ if (game) {
           if (game.session !== session) return;
           game.online = new OnlineSession(game, session.name, panel, districts, {
             token: session.onlineToken || null,
+            sessionToken: activeAccountToken,
             gameMode: activeGameMode,
             onToken: (tok) => {
               session.onlineToken = tok;
               saveActiveSession({ onlineToken: tok });
+            },
+            onProfile: (profile) => {
+              session.account = profile;
+              saveStoredAccount({ account: profile });
+              syncAccountHud(profile);
+              accountSettings?.sync?.({
+                name: session.name,
+                avatarId: profile?.selectedAvatar || avatarId,
+                account: profile,
+              });
             },
           });
         })
@@ -464,8 +512,14 @@ if (game) {
   });
   document.querySelector("#logout-btn").addEventListener("click", async () => {
     clearSavedPlayerName();
+    clearStoredAccount();
     userAccountEl.hidden = true;
-    await openSessionPicker("", { cleared: true });
+    accountSettings?.sync?.({
+      account: null,
+      sessionToken: null,
+      restoreCode: "",
+    });
+    await openSessionPicker("", { cleared: true, forceStep1: true });
   });
 
   await activateSession(initialSession);
@@ -506,6 +560,27 @@ if (game) {
   initializeMobileUI();
   initializeAudioUI(game.audio);
   initializeCaptureShareUI(game, game.audio);
+  accountSettings = initializeAccountSettingsUI({
+    saveIntervalSeconds: onlineConfig.progressionSaveIntervalSeconds || 90,
+    getState: () => {
+      const stored = loadStoredAccount();
+      return {
+        name: session?.name || stored?.account?.name || "Khách Huế",
+        avatarId: game.bike?.avatarId || session?.avatar || getSavedAvatar(),
+        account: session?.account || stored?.account || null,
+        sessionToken: session?.sessionToken || stored?.sessionToken || null,
+        restoreCode: session?.restoreCode ?? stored?.restoreCode ?? "",
+        onOpen: () => game?.input?.reset?.(),
+      };
+    },
+    onAccountUpdate: ({ account, restoreCode }) => {
+      if (session) {
+        if (account) session.account = account;
+        if (typeof restoreCode === "string") session.restoreCode = restoreCode;
+      }
+      if (account) syncAccountHud(account);
+    },
+  });
   if (game.audio?.enabled && game.audio?.ctx?.state !== "running") {
     void primeAudio({ notifyOnBlock: Boolean(initialSession?.restored) });
   }

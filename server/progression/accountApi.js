@@ -1,0 +1,265 @@
+import { isAllowedOrigin } from "../origin.js";
+import { isValidSessionToken } from "./restoreCode.js";
+
+function readHeader(headers, name) {
+  if (!headers) return "";
+  if (typeof headers.get === "function") return headers.get(name) || "";
+  return headers[name] || headers[name.toLowerCase()] || "";
+}
+
+export function extractBearerToken(headers) {
+  const auth = String(readHeader(headers, "authorization")).trim();
+  if (!auth) return "";
+  const match = /^Bearer\s+(.+)$/i.exec(auth);
+  if (!match) return "";
+  const token = match[1].trim();
+  return isValidSessionToken(token) ? token : "";
+}
+
+export function extractClientIp(headers, fallbackAddress = "") {
+  const cfIp = String(readHeader(headers, "cf-connecting-ip")).trim();
+  if (cfIp) return cfIp;
+  const xff = String(readHeader(headers, "x-forwarded-for"))
+    .split(",")[0]
+    .trim();
+  if (xff) return xff;
+  return String(fallbackAddress || "local");
+}
+
+function corsHeadersForAccountApi(req, config = {}, env = {}) {
+  const origin = readHeader(req?.headers, "origin");
+  if (!origin || !isAllowedOrigin(req, config, env)) return {};
+  return {
+    "Access-Control-Allow-Origin": origin,
+    "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+    "Access-Control-Allow-Headers": "Content-Type, Authorization",
+    Vary: "Origin",
+  };
+}
+
+function jsonResponse(status, body, extraHeaders = {}) {
+  return {
+    status,
+    headers: {
+      "Content-Type": "application/json; charset=utf-8",
+      "Cache-Control": "no-store",
+      ...extraHeaders,
+    },
+    body: JSON.stringify(body),
+  };
+}
+
+export async function handleAccountApiRequest({
+  method,
+  pathname,
+  headers,
+  readJsonBody,
+  clientIp = "local",
+  store,
+  rateLimiter,
+  config = {},
+  env = {},
+}) {
+  const reqLike = { headers };
+  const origin = readHeader(headers, "origin");
+  const originAllowed = !origin || isAllowedOrigin(reqLike, config, env);
+  const corsHeaders = corsHeadersForAccountApi(reqLike, config, env);
+
+  if (!originAllowed) {
+    return jsonResponse(403, { ok: false, error: "FORBIDDEN" });
+  }
+
+  if (method === "OPTIONS") {
+    return {
+      status: 204,
+      headers: {
+        ...corsHeaders,
+        "Cache-Control": "no-store",
+      },
+      body: "",
+    };
+  }
+
+  if (pathname === "/api/account/guest" && method === "POST") {
+    const body = await readJsonBody();
+    if (body === null) {
+      return jsonResponse(
+        400,
+        { ok: false, error: "BAD_JSON", message: "Dữ liệu gửi lên không hợp lệ." },
+        corsHeaders,
+      );
+    }
+    const created = await store.createGuestAccount({
+      name: body.name,
+      selectedAvatar: body.selectedAvatar,
+    });
+    if (created.error) {
+      return jsonResponse(
+        400,
+        { ok: false, error: created.error, message: created.message },
+        corsHeaders,
+      );
+    }
+    return jsonResponse(
+      201,
+      {
+        ok: true,
+        account: created.account,
+        sessionToken: created.sessionToken,
+        restoreCode: created.restoreCode,
+        inventory: created.inventory,
+        skills: created.skills,
+      },
+      corsHeaders,
+    );
+  }
+
+  if (pathname === "/api/account/restore" && method === "POST") {
+    const limitState = rateLimiter?.check(clientIp);
+    if (limitState && !limitState.allowed) {
+      return jsonResponse(
+        429,
+        {
+          ok: false,
+          error: "RATE_LIMITED",
+          message: "Bạn nhập sai quá nhiều lần. Vui lòng thử lại sau 1 phút.",
+          retryAfterMs: limitState.retryAfterMs,
+        },
+        corsHeaders,
+      );
+    }
+
+    const body = await readJsonBody();
+    if (body === null) {
+      return jsonResponse(
+        400,
+        { ok: false, error: "BAD_JSON", message: "Dữ liệu gửi lên không hợp lệ." },
+        corsHeaders,
+      );
+    }
+
+    const restored = await store.restoreByCode({
+      restoreCode: body.restoreCode,
+    });
+    if (restored.error) {
+      rateLimiter?.recordFailure(clientIp);
+      const status = restored.error === "INVALID_CODE" ? 400 : 404;
+      return jsonResponse(
+        status,
+        { ok: false, error: restored.error, message: restored.message },
+        corsHeaders,
+      );
+    }
+
+    rateLimiter?.clear(clientIp);
+    return jsonResponse(
+      200,
+      {
+        ok: true,
+        account: restored.account,
+        sessionToken: restored.sessionToken,
+        inventory: restored.inventory,
+        skills: restored.skills,
+      },
+      corsHeaders,
+    );
+  }
+
+  if (pathname === "/api/account/me" && method === "GET") {
+    const token = extractBearerToken(headers);
+    if (!token) {
+      return jsonResponse(
+        401,
+        { ok: false, error: "UNAUTHORIZED", message: "Thiếu phiên đăng nhập." },
+        corsHeaders,
+      );
+    }
+    const found = await store.getBySessionToken({ sessionToken: token });
+    if (!found) {
+      return jsonResponse(
+        401,
+        { ok: false, error: "UNAUTHORIZED", message: "Phiên đăng nhập không hợp lệ." },
+        corsHeaders,
+      );
+    }
+    return jsonResponse(
+      200,
+      {
+        ok: true,
+        account: found.account,
+        inventory: found.inventory,
+        skills: found.skills,
+      },
+      corsHeaders,
+    );
+  }
+
+  if (pathname === "/api/account/rotate-code" && method === "POST") {
+    const token = extractBearerToken(headers);
+    if (!token) {
+      return jsonResponse(
+        401,
+        { ok: false, error: "UNAUTHORIZED", message: "Thiếu phiên đăng nhập." },
+        corsHeaders,
+      );
+    }
+    const rotated = await store.rotateRestoreCode({ sessionToken: token });
+    if (!rotated) {
+      return jsonResponse(
+        401,
+        { ok: false, error: "UNAUTHORIZED", message: "Phiên đăng nhập không hợp lệ." },
+        corsHeaders,
+      );
+    }
+    return jsonResponse(
+      200,
+      {
+        ok: true,
+        restoreCode: rotated.restoreCode,
+        account: rotated.account,
+      },
+      corsHeaders,
+    );
+  }
+
+  if (pathname === "/api/account/character" && method === "POST") {
+    const token = extractBearerToken(headers);
+    if (!token) {
+      return jsonResponse(
+        401,
+        { ok: false, error: "UNAUTHORIZED", message: "Thiếu phiên đăng nhập." },
+        corsHeaders,
+      );
+    }
+    const body = await readJsonBody();
+    if (body === null) {
+      return jsonResponse(
+        400,
+        { ok: false, error: "BAD_JSON", message: "Dữ liệu gửi lên không hợp lệ." },
+        corsHeaders,
+      );
+    }
+    const updated = await store.updateCharacter({
+      sessionToken: token,
+      selectedAvatar: body.selectedAvatar,
+      name: body.name,
+    });
+    if (!updated) {
+      return jsonResponse(
+        401,
+        { ok: false, error: "UNAUTHORIZED", message: "Phiên đăng nhập không hợp lệ." },
+        corsHeaders,
+      );
+    }
+    return jsonResponse(
+      200,
+      {
+        ok: true,
+        account: updated.account,
+      },
+      corsHeaders,
+    );
+  }
+
+  return jsonResponse(404, { ok: false, error: "NOT_FOUND" }, corsHeaders);
+}

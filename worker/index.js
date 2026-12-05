@@ -7,7 +7,10 @@ import {
 export class HueOnlineRoom extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
-    this.controller = new HueOnlineRoomController({ env });
+    this.controller = new HueOnlineRoomController({
+      env,
+      sql: ctx?.storage?.sql || null,
+    });
   }
 
   async fetch(request) {

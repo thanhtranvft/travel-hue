@@ -10,5 +10,7 @@
   "maxPlayersPerRegion": 10,
   "maxTotalPlayers": 80,
   "defaultMode": "online",
-  "exploreEnabled": false
+  "exploreEnabled": false,
+  "progressionEnabled": true,
+  "progressionSaveIntervalSeconds": 90
 }

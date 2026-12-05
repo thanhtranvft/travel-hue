@@ -67,42 +67,158 @@
   color: #c5d6cd;
 }
 
-.lobby-identity {
-  flex: 1 1 260px;
-  max-width: 340px;
-}
-
-.identity-saved,
-.identity-input-wrap {
-  padding: 10px 14px;
-  border-radius: 14px;
-  background: #0e221e;
-  border: 1px solid rgba(226, 199, 139, 0.34);
-}
-
-.identity-saved[hidden],
-.identity-input-wrap[hidden] {
+.lobby-step-entry[hidden],
+.lobby-step-main[hidden],
+.entry-panel[hidden] {
   display: none;
 }
 
-.identity-label,
-.identity-input-wrap label {
-  display: block;
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  color: #cfdcd5;
-  margin-bottom: 5px;
+.lobby-step-entry {
+  max-width: 560px;
+  margin: 12px auto;
+  display: grid;
+  gap: 18px;
 }
 
-.identity-saved-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
+.entry-header {
+  display: grid;
+  gap: 8px;
+}
+
+.entry-header h1 {
+  margin: 0;
+  font: 700 clamp(26px, 3.2vw, 36px) / 1.12 "Playfair Display", serif;
+  color: #fff8e8;
+  text-wrap: balance;
+}
+
+.entry-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  padding: 4px;
+  border-radius: 12px;
+  background: #0c1f1c;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.entry-tab-btn {
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: #c7d8cf;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.entry-tab-btn[aria-selected="true"] {
+  background: #235045;
+  color: #fff8e4;
+  box-shadow: inset 0 0 0 1px rgba(246, 213, 155, 0.45);
+}
+
+.entry-panel {
+  display: grid;
+  gap: 14px;
+  padding: 18px;
+  border-radius: 16px;
+  background: #0e221e;
+  border: 1px solid rgba(226, 199, 139, 0.3);
+}
+
+.entry-field {
+  display: grid;
+  gap: 7px;
+}
+
+.entry-field label {
+  font-size: 13px;
+  font-weight: 600;
+  color: #f4deb1;
+}
+
+.entry-field input {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 46px;
+  padding: 10px 14px;
+  border-radius: 11px;
+  border: 1px solid rgba(226, 199, 139, 0.5);
+  background: #14322d;
+  color: #ffffff;
+  font: inherit;
+  font-size: 16px;
+  user-select: text;
+  touch-action: auto;
+}
+
+.entry-field input.entry-code-input {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  font-variant-numeric: tabular-nums;
+}
+
+.entry-field input:focus {
+  outline: 2px solid #f6d59b;
+  outline-offset: 1px;
+}
+
+.entry-helper {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: #b4c9be;
+}
+
+.entry-step-error {
+  margin: 0;
+  min-height: 18px;
+  font-size: 13px;
+  color: #ffb8a4;
+}
+
+.entry-step-error:empty {
+  display: none;
+}
+
+.entry-actions {
+  display: grid;
   gap: 10px;
 }
 
-.identity-saved-row strong {
+.lobby-character-card {
+  flex: 1 1 340px;
+  max-width: 480px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: #0e221e;
+  border: 1px solid rgba(226, 199, 139, 0.34);
+  display: grid;
+  gap: 8px;
+}
+
+.char-summary-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.char-identity-meta {
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.char-identity-meta strong {
   font-size: 16px;
   color: #ffde96;
   overflow: hidden;
@@ -110,8 +226,52 @@
   white-space: nowrap;
 }
 
+.char-level-line {
+  font-size: 12px;
+  color: #cbe0d6;
+  font-variant-numeric: tabular-nums;
+}
+
+.char-exp-track {
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+}
+
+.char-exp-track i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #e7bd77, #ffd982);
+  transition: width 0.2s ease;
+}
+
+.char-settings-tip {
+  margin: 0;
+  padding-top: 6px;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: #b7ccc1;
+}
+
+.char-settings-tip strong {
+  color: #ffe39f;
+}
+
+.char-restore-status {
+  width: 100%;
+  font-size: 11px;
+  color: #9cf2c5;
+}
+
+.char-restore-status:empty {
+  display: none;
+}
+
 .identity-edit-btn {
-  min-height: 36px;
+  min-height: 38px;
   padding: 6px 12px;
   border-radius: 10px;
   border: 1px solid rgba(226, 199, 139, 0.45);
@@ -127,26 +287,6 @@
 .identity-edit-btn:focus-visible {
   background: #27534a;
   border-color: #f6d59b;
-}
-
-.identity-input-wrap input {
-  box-sizing: border-box;
-  width: 100%;
-  min-height: 44px;
-  padding: 9px 12px;
-  border-radius: 10px;
-  border: 1px solid rgba(226, 199, 139, 0.52);
-  background: #14322d;
-  color: #ffffff;
-  font: inherit;
-  font-size: 16px;
-  user-select: text;
-  touch-action: auto;
-}
-
-.identity-input-wrap input:focus {
-  outline: 2px solid #f6d59b;
-  outline-offset: 1px;
 }
 
 .lobby-grid {
@@ -524,6 +664,17 @@
   box-shadow: 0 0 0 2px rgba(255, 211, 106, 0.28);
 }
 
+.avatar-card.is-locked {
+  opacity: 0.48;
+  cursor: not-allowed;
+  border-style: dashed;
+}
+
+.avatar-card.is-locked:hover {
+  transform: none;
+  border-color: #ffffff24;
+}
+
 .avatar-icon {
   width: 44px;
   height: 44px;
@@ -667,14 +818,33 @@
   gap: 6px;
 }
 
+.brand-user-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
 #current-user-name {
   font-size: 11px;
   font-weight: 600;
   color: #f6dc9c;
-  max-width: 115px;
+  max-width: 110px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+#current-user-level {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #cbe6d8;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+#current-user-level[hidden] {
+  display: none;
 }
 
 #home-btn,
@@ -753,7 +923,7 @@
     grid-template-columns: 1fr;
     gap: 16px;
   }
-  .lobby-identity {
+  .lobby-character-card {
     max-width: none;
   }
 }
@@ -915,8 +1085,7 @@
   .lobby-header h1 { font-size: 27px; margin: 3px 0; }
   .lobby-header { padding-bottom: 9px; }
   .lobby-lead { font-size: 12px; }
-  .identity-input-wrap, .identity-saved { padding: 8px 12px; }
-  .identity-input-wrap input { min-height: 38px; padding: 6px 10px; }
+  .lobby-character-card { padding: 9px 12px; gap: 6px; }
   .lobby-grid { margin-top: 10px; gap: 18px; }
   .map-card { min-height: 59px; padding: 5px 7px; }
   .map-card-thumb { height: 42px; }

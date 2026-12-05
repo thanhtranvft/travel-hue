@@ -2,7 +2,30 @@ import onlineConfig from "../src/data/online-config.json" with { type: "json" };
 import { normalizeEndpointPath } from "../src/core/network/endpoint.js";
 import { corsHeadersForHealth, isAllowedOrigin } from "../server/origin.js";
 import { Room } from "../server/Room.js";
+import {
+  getProgressionSaveIntervalMs,
+  MemoryAccountStore,
+  SqliteAccountStore,
+} from "../server/progression/AccountStore.js";
+import { RestoreRateLimiter } from "../server/progression/restoreCode.js";
+import {
+  extractClientIp,
+  handleAccountApiRequest,
+} from "../server/progression/accountApi.js";
 import { createWorkerAreasMap } from "./areasData.js";
+
+async function readBoundedJson(request, maxBytes = 2048) {
+  try {
+    const text = await request.text();
+    if (!text || text.length > maxBytes) return null;
+    const parsed = JSON.parse(text);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? parsed
+      : null;
+  } catch {
+    return null;
+  }
+}
 
 const textDecoder = new TextDecoder();
 
@@ -25,6 +48,8 @@ function decodeMessagePayload(data) {
 export class HueOnlineRoomController {
   constructor({
     env = {},
+    sql = null,
+    accountStore = null,
     now = () => Date.now(),
     areas = createWorkerAreasMap(),
     config = onlineConfig,
@@ -37,6 +62,18 @@ export class HueOnlineRoomController {
     this.config = config;
     this.WebSocketPairImpl = WebSocketPairImpl;
     this.createWebSocketResponse = createWebSocketResponse;
+    this.accountStore =
+      accountStore ||
+      (sql
+        ? new SqliteAccountStore(sql, {
+            pepper: env?.RESTORE_PEPPER || "",
+            now,
+          })
+        : new MemoryAccountStore({
+            pepper: env?.RESTORE_PEPPER || "",
+            now,
+          }));
+    this.restoreLimiter = new RestoreRateLimiter({ now });
     this.room = new Room(areas, {
       now,
       reconnectMs: (config.reconnectSeconds || 60) * 1000,
@@ -46,6 +83,30 @@ export class HueOnlineRoomController {
     this.sessions = new Set();
     this.tickTimer = null;
     this.expireTimer = null;
+    this.flushTimer = null;
+  }
+
+  async flushDirtyProfiles(specificPlayer = null) {
+    if (!this.accountStore) return 0;
+    if (specificPlayer) {
+      if (!specificPlayer.accountId || !specificPlayer.profileDirty) return 0;
+      const snapshot = this.room.exportPlayerProfile(specificPlayer);
+      if (!snapshot) return 0;
+      const saved = await this.accountStore.saveProgressionBatch([snapshot]);
+      if (saved > 0) specificPlayer.profileDirty = false;
+      return saved;
+    }
+    const dirty = this.room.collectDirtyProfiles();
+    if (dirty.length === 0) return 0;
+    const saved = await this.accountStore.saveProgressionBatch(
+      dirty.map((d) => d.snapshot),
+    );
+    if (saved > 0) {
+      for (const item of dirty) {
+        if (item.player.profileDirty) item.player.profileDirty = false;
+      }
+    }
+    return saved;
   }
 
   startLoops() {
@@ -62,6 +123,12 @@ export class HueOnlineRoomController {
         }
       }, 1000);
     }
+    if (!this.flushTimer) {
+      const flushIntervalMs = getProgressionSaveIntervalMs(this.config);
+      this.flushTimer = setInterval(() => {
+        void this.flushDirtyProfiles().catch(() => {});
+      }, flushIntervalMs);
+    }
   }
 
   stopLoops() {
@@ -73,6 +140,10 @@ export class HueOnlineRoomController {
       clearInterval(this.expireTimer);
       this.expireTimer = null;
     }
+    if (this.flushTimer) {
+      clearInterval(this.flushTimer);
+      this.flushTimer = null;
+    }
   }
 
   attachSocket(ws) {
@@ -81,6 +152,7 @@ export class HueOnlineRoomController {
     this.startLoops();
 
     let player = null;
+    let joining = false;
     let windowAt = this.now();
     let messages = 0;
     let closed = false;
@@ -111,14 +183,19 @@ export class HueOnlineRoomController {
       clearTimeout(deadline);
       this.sessions.delete(ws);
       if (player) {
-        this.room.disconnect(player, code === 1000);
+        const disconnectingPlayer = player;
+        if (disconnectingPlayer.accountId) {
+          disconnectingPlayer.profileDirty = true;
+          void this.flushDirtyProfiles(disconnectingPlayer).catch(() => {});
+        }
+        this.room.disconnect(disconnectingPlayer, code === 1000);
       }
       if (this.sessions.size === 0 && this.room.players.size === 0) {
         this.stopLoops();
       }
     };
 
-    ws.addEventListener("message", (event) => {
+    ws.addEventListener("message", async (event) => {
       const currentNow = this.now();
       if (currentNow - windowAt > 1000) {
         windowAt = currentNow;
@@ -152,16 +229,28 @@ export class HueOnlineRoomController {
       }
 
       if (!player) {
-        if (m.type !== "join") return;
-        const result = this.room.join(m, send);
-        if (result.error) {
-          send({ type: "error", code: result.error, message: result.message });
-          closeSocket(4003, result.error);
-          cleanup(4003);
-          return;
+        if (m.type !== "join" || joining) return;
+        joining = true;
+        try {
+          let accountData = null;
+          if (typeof m.sessionToken === "string" && m.sessionToken) {
+            accountData = await this.accountStore.getBySessionToken({
+              sessionToken: m.sessionToken,
+            });
+          }
+          if (closed) return;
+          const result = this.room.join(m, send, { accountData });
+          if (result.error) {
+            send({ type: "error", code: result.error, message: result.message });
+            closeSocket(4003, result.error);
+            cleanup(4003);
+            return;
+          }
+          player = result.player;
+          clearTimeout(deadline);
+        } finally {
+          joining = false;
         }
-        player = result.player;
-        clearTimeout(deadline);
       } else if (m.type === "state") {
         this.room.state(player, m);
       } else if (m.type === "pickup") {
@@ -188,6 +277,24 @@ export class HueOnlineRoomController {
     const url = new URL(request.url);
     const pathname = normalizeEndpointPath(url.pathname, "/");
     const expectedPath = normalizeEndpointPath(this.config.path, "/online");
+
+    if (pathname.startsWith("/api/account/")) {
+      const resSpec = await handleAccountApiRequest({
+        method: request.method,
+        pathname,
+        headers: request.headers,
+        readJsonBody: () => readBoundedJson(request),
+        clientIp: extractClientIp(request.headers),
+        store: this.accountStore,
+        rateLimiter: this.restoreLimiter,
+        config: this.config,
+        env: this.env,
+      });
+      return new Response(resSpec.body, {
+        status: resSpec.status,
+        headers: resSpec.headers,
+      });
+    }
 
     if (pathname === "/health") {
       const corsHeaders = corsHeadersForHealth(request, this.config, this.env);
@@ -240,7 +347,11 @@ export async function handleWorkerRequest(
   const pathname = normalizeEndpointPath(url.pathname, "/");
   const expectedPath = normalizeEndpointPath(config.path, "/online");
 
-  if (pathname === "/health" || pathname === expectedPath) {
+  if (
+    pathname === "/health" ||
+    pathname === expectedPath ||
+    pathname.startsWith("/api/account/")
+  ) {
     if (pathname === expectedPath) {
       const upgrade = String(request.headers.get("upgrade") || "").toLowerCase();
       if (upgrade !== "websocket") {

@@ -18,6 +18,15 @@ import {
   isAllowedOrigin,
 } from "./origin.js";
 import { Room } from "./Room.js";
+import {
+  getProgressionSaveIntervalMs,
+  MemoryAccountStore,
+} from "./progression/AccountStore.js";
+import { RestoreRateLimiter } from "./progression/restoreCode.js";
+import {
+  extractClientIp,
+  handleAccountApiRequest,
+} from "./progression/accountApi.js";
 
 export { corsHeadersForHealth, extractRequestHosts, isAllowedOrigin };
 
@@ -59,9 +68,63 @@ function cacheControlFor(path, ext) {
   if (path.startsWith("/assets/")) return "public, max-age=31536000, immutable";
   return "public, max-age=3600";
 }
+async function readNodeJsonBody(req, maxBytes = 2048) {
+  try {
+    const chunks = [];
+    let total = 0;
+    for await (const chunk of req) {
+      const buf = typeof chunk === "string" ? Buffer.from(chunk) : chunk;
+      total += buf.length;
+      if (total > maxBytes) return null;
+      chunks.push(buf);
+    }
+    if (total === 0) return null;
+    const parsed = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? parsed
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function handleNodeAccountRequest(req, res, online, pathnameOverride = "") {
+  if (!online?.accountStore) {
+    res.writeHead(503, {
+      "Content-Type": "application/json",
+      "Cache-Control": "no-store",
+    });
+    res.end(JSON.stringify({ ok: false, error: "STARTING" }));
+    return;
+  }
+  const rawPathname =
+    pathnameOverride ||
+    new URL(req.originalUrl || req.url || "/", "http://local").pathname;
+  const pathname = normalizeEndpointPath(rawPathname, "/");
+  const resSpec = await handleAccountApiRequest({
+    method: req.method,
+    pathname,
+    headers: req.headers,
+    readJsonBody: () => readNodeJsonBody(req, 2048),
+    clientIp: extractClientIp(req.headers, req.socket?.remoteAddress),
+    store: online.accountStore,
+    rateLimiter: online.restoreLimiter,
+    config: online.config,
+    env: process.env,
+  });
+  res.writeHead(resSpec.status, resSpec.headers);
+  res.end(resSpec.body);
+}
+
 export async function attachOnlineServer(
   server,
-  { now, reconnectMs, rejectUnknownUpgrade = false } = {},
+  {
+    now,
+    reconnectMs,
+    rejectUnknownUpgrade = false,
+    accountStore = null,
+    pepper = process.env.RESTORE_PEPPER || "",
+  } = {},
 ) {
   const catalog = JSON.parse(
     await readFile(resolve(root, "src/data/app-config.json"), "utf8"),
@@ -82,12 +145,38 @@ export async function attachOnlineServer(
     );
     areas.set(area.id, buildAreaRecord(area, data));
   }
+  const clock = typeof now === "function" ? now : () => Date.now();
+  const store =
+    accountStore || new MemoryAccountStore({ pepper, now: clock });
+  const restoreLimiter = new RestoreRateLimiter({ now: clock });
   const room = new Room(areas, {
     now,
     reconnectMs: reconnectMs ?? config.reconnectSeconds * 1000,
     maxPlayersPerRegion: config.maxPlayersPerRegion,
     maxTotalPlayers: config.maxTotalPlayers,
   });
+  async function flushDirtyProfiles(specificPlayer = null) {
+    if (!store) return 0;
+    if (specificPlayer) {
+      if (!specificPlayer.accountId || !specificPlayer.profileDirty) return 0;
+      const snapshot = room.exportPlayerProfile(specificPlayer);
+      if (!snapshot) return 0;
+      const saved = await store.saveProgressionBatch([snapshot]);
+      if (saved > 0) specificPlayer.profileDirty = false;
+      return saved;
+    }
+    const dirty = room.collectDirtyProfiles();
+    if (dirty.length === 0) return 0;
+    const saved = await store.saveProgressionBatch(
+      dirty.map((d) => d.snapshot),
+    );
+    if (saved > 0) {
+      for (const item of dirty) {
+        if (item.player.profileDirty) item.player.profileDirty = false;
+      }
+    }
+    return saved;
+  }
   const wss = new WebSocketServer({
     noServer: true,
     maxPayload: 2048,
@@ -124,6 +213,8 @@ export async function attachOnlineServer(
   });
   wss.on("connection", (ws) => {
     let player,
+      joining = false,
+      closed = false,
       windowAt = Date.now(),
       messages = 0;
     ws.alive = true;
@@ -140,7 +231,7 @@ export async function attachOnlineServer(
     const deadline = setTimeout(() => {
       if (!player) ws.close(4001, "Join timeout");
     }, 8000);
-    ws.on("message", (data) => {
+    ws.on("message", async (data) => {
       if (Date.now() - windowAt > 1000) {
         windowAt = Date.now();
         messages = 0;
@@ -154,15 +245,27 @@ export async function attachOnlineServer(
       }
       if (!m || typeof m !== "object") return ws.close(4002, "Invalid message");
       if (!player) {
-        if (m.type !== "join") return;
-        const result = room.join(m, send);
-        if (result.error) {
-          send({ type: "error", code: result.error, message: result.message });
-          ws.close(4003, result.error);
-          return;
+        if (m.type !== "join" || joining) return;
+        joining = true;
+        try {
+          let accountData = null;
+          if (typeof m.sessionToken === "string" && m.sessionToken) {
+            accountData = await store.getBySessionToken({
+              sessionToken: m.sessionToken,
+            });
+          }
+          if (closed || ws.readyState !== WebSocket.OPEN) return;
+          const result = room.join(m, send, { accountData });
+          if (result.error) {
+            send({ type: "error", code: result.error, message: result.message });
+            ws.close(4003, result.error);
+            return;
+          }
+          player = result.player;
+          clearTimeout(deadline);
+        } finally {
+          joining = false;
         }
-        player = result.player;
-        clearTimeout(deadline);
       } else if (m.type === "state") room.state(player, m);
       else if (m.type === "pickup") room.pickup(player, m.charmId);
       else if (m.type === "use_charm") room.useCharm(player, m.tier);
@@ -173,11 +276,22 @@ export async function attachOnlineServer(
       } else if (m.type === "leave") ws.close(1000, "Leaving");
     });
     ws.on("close", (code) => {
+      closed = true;
       clearTimeout(deadline);
-      if (player) room.disconnect(player, code === 1000);
+      if (player) {
+        if (player.accountId) {
+          player.profileDirty = true;
+          void flushDirtyProfiles(player).catch(() => {});
+        }
+        room.disconnect(player, code === 1000);
+      }
     });
   });
   const tick = setInterval(() => room.snapshot(), 50);
+  const flushIntervalMs = getProgressionSaveIntervalMs(config);
+  const flushTimer = setInterval(() => {
+    void flushDirtyProfiles().catch(() => {});
+  }, flushIntervalMs);
   const heartbeat = setInterval(() => {
     for (const ws of wss.clients) {
       if (!ws.alive) {
@@ -192,9 +306,14 @@ export async function attachOnlineServer(
     room,
     wss,
     config,
+    accountStore: store,
+    restoreLimiter,
+    flushDirtyProfiles,
     async close() {
       clearInterval(tick);
+      clearInterval(flushTimer);
       clearInterval(heartbeat);
+      await flushDirtyProfiles().catch(() => {});
       for (const ws of wss.clients) ws.terminate();
       await new Promise((r) => wss.close(r));
     },
@@ -205,13 +324,20 @@ export async function createGameServer({
   dist = resolve(root, "dist"),
   now,
   reconnectMs,
+  accountStore = null,
+  pepper = process.env.RESTORE_PEPPER || "",
 } = {}) {
   let online;
   const server = createServer(async (req, res) => {
     try {
-      const path = decodeURIComponent(
-        new URL(req.url, "http://local").pathname,
+      const path = normalizeEndpointPath(
+        decodeURIComponent(new URL(req.url, "http://local").pathname),
+        "/",
       );
+      if (path.startsWith("/api/account/")) {
+        await handleNodeAccountRequest(req, res, online, path);
+        return;
+      }
       if (path === "/health") {
         const corsHeaders = corsHeadersForHealth(
           req,
@@ -315,10 +441,14 @@ export async function createGameServer({
     now,
     reconnectMs,
     rejectUnknownUpgrade: true,
+    accountStore,
+    pepper,
   });
   return {
     server,
     room: online.room,
+    accountStore: online.accountStore,
+    flushDirtyProfiles: online.flushDirtyProfiles,
     async close() {
       await online.close();
       await new Promise((r) => server.close(r));

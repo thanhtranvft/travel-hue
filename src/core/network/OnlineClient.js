@@ -13,12 +13,17 @@ export class OnlineClient extends EventTarget {
     avatar = DEFAULT_AVATAR_ID,
     token = null,
     gameMode = DEFAULT_GAME_MODE_ID,
+    { sessionToken = null } = {},
   ) {
     super();
     this.name = name;
     this.region = region;
     this.avatar = cleanAvatarId(avatar);
     this.token = typeof token === "string" && token ? token : undefined;
+    this.sessionToken =
+      typeof sessionToken === "string" && sessionToken
+        ? sessionToken
+        : undefined;
     this.gameMode = cleanGameModeId(gameMode, region);
     this.status = "idle";
     this.stopped = false;
@@ -90,6 +95,7 @@ export class OnlineClient extends EventTarget {
         region: this.region,
         gameMode: this.gameMode,
         token: this.token,
+        ...(this.sessionToken ? { sessionToken: this.sessionToken } : {}),
       });
     };
     socket.onmessage = (event) => {

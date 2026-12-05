@@ -110,6 +110,16 @@ export function resolveOnlineEndpoints({
   }
 }
 
+export function resolveAccountApiBaseUrl(options = {}) {
+  const { healthUrl } = resolveOnlineEndpoints(options);
+  if (!healthUrl || healthUrl === "/health") return "";
+  try {
+    return new URL(healthUrl).origin;
+  } catch {
+    return "";
+  }
+}
+
 const probeCache = new Map();
 
 export function resetOnlineProbeCache() {

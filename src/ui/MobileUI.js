@@ -187,7 +187,7 @@ export function initializeAudioUI(audio) {
 
     settings.hidden = !audio.musicEnabled || !settingsOpen;
     expand.hidden = !audio.musicEnabled || settingsOpen;
-    expand.textContent = "⚙";
+    expand.textContent = "🎛";
     expand.title = "Chọn nhạc & âm lượng";
     expand.setAttribute("aria-label", "Mở bảng nhạc");
     expand.setAttribute(
