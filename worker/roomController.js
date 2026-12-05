@@ -389,6 +389,8 @@ export class HueOnlineRoomController {
         this.room.youthRideReward(player, m.rideId);
       } else if (m.type === "use_charm") {
         this.room.useCharm(player, m.tier);
+      } else if (m.type === "use_skill") {
+        this.room.useSkill?.(player, m.slot, m);
       } else if (m.type === "mode_action") {
         this.room.modeAction(player, m);
       } else if (m.type === "region") {
@@ -429,6 +431,11 @@ export class HueOnlineRoomController {
               message:
                 "Nhân vật này vừa đăng nhập ở trình duyệt/thiết bị khác. Tiến trình đã được lưu và phiên này đã đăng xuất.",
             }),
+          getLiveAccountSnapshot: (accountId) =>
+            this.room.getLiveAccountSnapshot?.(accountId) || null,
+          applySkillUpgradeToRoom: async (accountId, payload) => {
+            this.room.applySkillUpgrade?.(accountId, payload);
+          },
         },
         config: this.config,
         env: this.env,

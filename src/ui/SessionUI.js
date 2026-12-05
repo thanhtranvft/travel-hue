@@ -38,6 +38,7 @@ import {
   getLevelTitle,
   isAvatarUnlockedForLevel,
 } from "../core/progression/progressionCatalog.js";
+import { initializeSkillPanelUI } from "./SkillPanelUI.js";
 
 export const PLAYER_NAME_STORAGE_KEY = "hue-player-name";
 export const PLAYER_AVATAR_STORAGE_KEY = "hue-player-avatar";
@@ -557,6 +558,7 @@ export function chooseSession(
                   <button type="button" class="transport-btn" data-transport="foot" role="radio" aria-checked="${String(selectedTransport === "foot")}">🚶 Đi bộ</button>
                   <button type="button" class="transport-btn" data-transport="bike" role="radio" aria-checked="${String(selectedTransport === "bike")}">🚲 Xe đạp</button>
                 </div>
+                <button type="button" id="lobby-skills-btn" class="lobby-skills-btn">✨ Kỹ năng &amp; Nâng cấp</button>
               </div>
               <div id="lobby-avatar-grid-wrap">${renderAvatarGrid(selectedAvatar, { playerLevel: initialLvl })}</div>
             </section>
@@ -634,6 +636,7 @@ export function chooseSession(
     const charExpBarEl = overlay.querySelector("#lobby-char-exp-bar");
     const charNoticeEl = overlay.querySelector("#lobby-char-notice");
     const switchCharacterBtn = overlay.querySelector("#switch-character-btn");
+    const lobbySkillsBtn = overlay.querySelector("#lobby-skills-btn");
 
     const avatarGridWrap = overlay.querySelector("#lobby-avatar-grid-wrap");
     const errorEl = overlay.querySelector("#entry-error");
@@ -644,6 +647,7 @@ export function chooseSession(
     const gameModePickerEl = overlay.querySelector("#game-mode-picker");
     let currentLimit = maxPerRegion;
     let pendingConfirmCode = "";
+    let localSkillPanel = null;
 
     const clearRestoreConfirm = () => {
       pendingConfirmCode = "";
@@ -823,6 +827,8 @@ export function chooseSession(
     const cancelLobby = () => {
       if (allowCancel && !entryAccountSwitched) {
         disposed = true;
+        localSkillPanel?.dispose?.();
+        localSkillPanel = null;
         window.removeEventListener("keydown", onOverlayKeyDown);
         overlay.remove();
         resolve({ cancelled: true });
@@ -841,6 +847,7 @@ export function chooseSession(
 
     const onOverlayKeyDown = (event) => {
       if (event.key !== "Escape") return;
+      if (document.querySelector("#skill-panel-modal:not([hidden])")) return;
       if (currentStep === "entry" && canReturnExisting) {
         event.preventDefault();
         cancelEntry();
@@ -855,6 +862,35 @@ export function chooseSession(
     backLobbyBtn?.addEventListener("click", cancelEntry);
     restoreBackBtn?.addEventListener("click", cancelEntry);
     lobbyCloseBtn?.addEventListener("click", cancelLobby);
+
+    lobbySkillsBtn?.addEventListener("click", () => {
+      const handleUpdated = (res) => {
+        if (res?.account) {
+          activeAccount = res.account;
+          syncCharacterCard();
+        }
+      };
+      if (typeof options.onOpenSkills === "function") {
+        options.onOpenSkills({
+          avatarId: selectedAvatar,
+          account: activeAccount,
+          sessionToken: activeSessionToken,
+          onAccountUpdate: handleUpdated,
+        });
+        return;
+      }
+      if (!localSkillPanel) {
+        localSkillPanel = initializeSkillPanelUI({
+          getState: () => ({
+            avatarId: selectedAvatar,
+            account: activeAccount,
+            sessionToken: activeSessionToken,
+          }),
+          onAccountUpdate: handleUpdated,
+        });
+      }
+      localSkillPanel?.open(selectedAvatar);
+    });
 
     switchCharacterBtn?.addEventListener("click", () => {
       if (charNoticeEl) charNoticeEl.textContent = "";
@@ -1164,6 +1200,8 @@ export function chooseSession(
         return;
       }
       disposed = true;
+      localSkillPanel?.dispose?.();
+      localSkillPanel = null;
       window.removeEventListener("keydown", onOverlayKeyDown);
       savePlayerName(name);
       saveAvatar(selectedAvatar);

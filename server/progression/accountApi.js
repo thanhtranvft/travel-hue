@@ -304,5 +304,64 @@ export async function handleAccountApiRequest({
     );
   }
 
+  if (pathname === "/api/account/skills/upgrade" && method === "POST") {
+    const token = extractBearerToken(headers);
+    if (!token) {
+      return jsonResponse(
+        401,
+        { ok: false, error: "UNAUTHORIZED", message: "Thiếu phiên đăng nhập." },
+        corsHeaders,
+      );
+    }
+    const body = await readJsonBody();
+    if (body === null || typeof body.skillId !== "string" || !body.skillId) {
+      return jsonResponse(
+        400,
+        { ok: false, error: "BAD_JSON", message: "Thiếu mã kỹ năng hợp lệ." },
+        corsHeaders,
+      );
+    }
+    const found = await store.getBySessionToken({ sessionToken: token });
+    if (!found?.account?.id) {
+      return jsonResponse(
+        401,
+        { ok: false, error: "UNAUTHORIZED", message: "Phiên đăng nhập không hợp lệ." },
+        corsHeaders,
+      );
+    }
+    const liveSnapshot = sessionHooks?.getLiveAccountSnapshot?.(found.account.id) || null;
+    const upgraded = await store.upgradeSkill({
+      sessionToken: token,
+      skillId: body.skillId,
+      coinsOverride: liveSnapshot?.coins,
+      levelOverride: liveSnapshot?.level,
+    });
+    if (upgraded?.error) {
+      return jsonResponse(
+        upgraded.status || 400,
+        { ok: false, error: upgraded.error, message: upgraded.message },
+        corsHeaders,
+      );
+    }
+    if (sessionHooks?.applySkillUpgradeToRoom) {
+      await sessionHooks.applySkillUpgradeToRoom(upgraded.account.id, {
+        skill: upgraded.skill,
+        coins: upgraded.account.coins,
+        skills: upgraded.skills,
+      });
+    }
+    return jsonResponse(
+      200,
+      {
+        ok: true,
+        account: upgraded.account,
+        skill: upgraded.skill,
+        skills: upgraded.skills,
+        cost: upgraded.cost,
+      },
+      corsHeaders,
+    );
+  }
+
   return jsonResponse(404, { ok: false, error: "NOT_FOUND" }, corsHeaders);
 }

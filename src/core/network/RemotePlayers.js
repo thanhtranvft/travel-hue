@@ -5,6 +5,38 @@ import { disposeOldScene } from "../shared/resources/sceneResources.js";
 import { wrapAngle } from "../vehicle/BicycleMotion.js";
 import { cleanAvatarId, cleanBoatIndex, cleanStance } from "./protocol.js";
 import { SpeedAuraEffect } from "../world/CharmSceneFX.js";
+import { getSkillFxPalette } from "../world/SkillSceneFX.js";
+
+function createRemoteSkillFx() {
+  const group = new THREE.Group();
+  group.visible = false;
+  const ringMat = new THREE.MeshBasicMaterial({
+    color: "#ffd36a",
+    transparent: true,
+    opacity: 0.78,
+    depthWrite: false,
+  });
+  const ring = new THREE.Mesh(
+    new THREE.TorusGeometry(0.92, 0.044, 6, 26),
+    ringMat,
+  );
+  ring.rotation.x = Math.PI / 2;
+  ring.position.y = 0.2;
+  const haloMat = new THREE.MeshBasicMaterial({
+    color: "#86ebd1",
+    transparent: true,
+    opacity: 0.82,
+    depthWrite: false,
+  });
+  const halo = new THREE.Mesh(
+    new THREE.TorusGeometry(0.84, 0.038, 6, 24),
+    haloMat,
+  );
+  halo.position.y = 0.95;
+  halo.visible = false;
+  group.add(ring, halo);
+  return { group, ring, ringMat, halo, haloMat };
+}
 
 export class RemotePlayers {
   constructor({ mobile = false } = {}) {
@@ -28,7 +60,16 @@ export class RemotePlayers {
         if (!this.mobile) bike.loadDetailedModel().catch(() => {});
         const aura = new SpeedAuraEffect();
         aura.attachTo(bike);
-        entry = { bike, aura, target: player, fresh: true, last: performance.now() };
+        const skillFx = createRemoteSkillFx();
+        bike.add(skillFx.group);
+        entry = {
+          bike,
+          aura,
+          skillFx,
+          target: player,
+          fresh: true,
+          last: performance.now(),
+        };
         this.entries.set(player.id, entry);
         this.root.add(bike);
       } else if (entry.bike.avatarId !== avatarId) {
@@ -41,6 +82,10 @@ export class RemotePlayers {
     for (const [id, entry] of this.entries)
       if (!live.has(id)) {
         entry.aura?.dispose?.();
+        entry.skillFx?.ring?.geometry?.dispose?.();
+        entry.skillFx?.ringMat?.dispose?.();
+        entry.skillFx?.halo?.geometry?.dispose?.();
+        entry.skillFx?.haloMat?.dispose?.();
         entry.bike.disposed = true;
         entry.bike.removeFromParent();
         disposeOldScene(entry.bike, new THREE.Group());
@@ -117,11 +162,36 @@ export class RemotePlayers {
         tierId: target.boostTier || "10",
         speed,
       });
+      if (entry.skillFx) {
+        const rageOn = Boolean(target.skillRage);
+        const shielded = Boolean(target.skillShielded);
+        const hasFx = Boolean(target.skillFxType);
+        if (rageOn || shielded || hasFx) {
+          const pal = getSkillFxPalette(target.skillFxType);
+          entry.skillFx.group.visible = true;
+          entry.skillFx.ring.visible = rageOn || hasFx;
+          entry.skillFx.ringMat.color.set(pal.main);
+          const pulse = rageOn ? 1.15 + Math.sin(elapsed * 8) * 0.1 : 1.0;
+          entry.skillFx.ring.scale.setScalar(pulse);
+          entry.skillFx.ring.rotation.z = elapsed * (rageOn ? 2.5 : 1.4);
+          entry.skillFx.halo.visible = shielded;
+          if (shielded) {
+            entry.skillFx.haloMat.color.set(pal.sub || "#86ebd1");
+            entry.skillFx.halo.rotation.y = elapsed * 2.1;
+          }
+        } else {
+          entry.skillFx.group.visible = false;
+        }
+      }
     }
   }
   clear() {
-    for (const { bike, aura } of this.entries.values()) {
+    for (const { bike, aura, skillFx } of this.entries.values()) {
       aura?.dispose?.();
+      skillFx?.ring?.geometry?.dispose?.();
+      skillFx?.ringMat?.dispose?.();
+      skillFx?.halo?.geometry?.dispose?.();
+      skillFx?.haloMat?.dispose?.();
       bike.disposed = true;
     }
     disposeOldScene(this.root, new THREE.Group());

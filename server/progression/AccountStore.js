@@ -11,6 +11,14 @@ import {
   normalizeRestoreCode,
   sha256Hex,
 } from "./restoreCode.js";
+import { isAvatarUnlockedForLevel } from "../../src/core/progression/progressionCatalog.js";
+import {
+  clampSkillRank,
+  getNextUpgradeCost,
+  getSkillDefinition,
+  SKILL_MAX_RANK,
+  SKILL_MIN_RANK,
+} from "../../src/core/progression/skillsCatalog.js";
 
 export function expRequiredForLevel(level = 1) {
   const lvl = Math.max(1, Math.floor(Number(level) || 1));
@@ -48,6 +56,24 @@ export function sanitizeVisitedLandmarks(raw) {
     0,
     200,
   );
+}
+
+export function sanitizeSkillsList(raw) {
+  if (!Array.isArray(raw)) return [];
+  const byId = new Map();
+  for (const item of raw) {
+    if (!item || typeof item !== "object") continue;
+    const skillId = typeof item.skillId === "string" ? item.skillId : item.skill_id;
+    const def = getSkillDefinition(skillId);
+    if (!def) continue;
+    const skillLevel = clampSkillRank(item.skillLevel ?? item.skill_level ?? SKILL_MIN_RANK);
+    byId.set(def.id, {
+      skillId: def.id,
+      skillLevel,
+      slot: def.slot,
+    });
+  }
+  return [...byId.values()];
 }
 
 export function toPublicAccount(row) {
@@ -296,6 +322,90 @@ export class MemoryAccountStore {
     }
     record.updatedAt = now;
     return { account: toPublicAccount(record) };
+  }
+
+  async upgradeSkill({
+    sessionToken,
+    skillId,
+    coinsOverride = null,
+    levelOverride = null,
+    now = this.now(),
+  } = {}) {
+    if (!isValidSessionToken(sessionToken)) {
+      return {
+        error: "UNAUTHORIZED",
+        status: 401,
+        message: "Phiên đăng nhập không hợp lệ.",
+      };
+    }
+    const tokenHash = await computeSessionTokenHash(sessionToken);
+    const id = this.accountIdBySessionHash.get(tokenHash);
+    const record = id ? this.accountsById.get(id) : null;
+    if (!record) {
+      return {
+        error: "UNAUTHORIZED",
+        status: 401,
+        message: "Phiên đăng nhập không hợp lệ.",
+      };
+    }
+    const def = getSkillDefinition(skillId);
+    if (!def) {
+      return {
+        error: "INVALID_SKILL",
+        status: 400,
+        message: "Mã kỹ năng không hợp lệ.",
+      };
+    }
+    if (Number.isFinite(coinsOverride)) {
+      record.coins = Math.max(0, Math.floor(coinsOverride));
+    }
+    if (Number.isFinite(levelOverride)) {
+      record.level = Math.max(1, Math.floor(levelOverride));
+    }
+    if (!isAvatarUnlockedForLevel(def.avatarId, record.level || 1)) {
+      return {
+        error: "AVATAR_LOCKED",
+        status: 400,
+        message: "Cần mở khóa nhân vật này trước khi nâng cấp kỹ năng.",
+      };
+    }
+    const list = sanitizeSkillsList(this.skillsByAccountId.get(record.id) || []);
+    const existing = list.find((s) => s.skillId === def.id);
+    const currentRank = existing ? existing.skillLevel : SKILL_MIN_RANK;
+    if (currentRank >= SKILL_MAX_RANK) {
+      return {
+        error: "MAX_RANK",
+        status: 400,
+        message: "Kỹ năng này đã đạt Bậc tối đa (Bậc 5).",
+      };
+    }
+    const cost = getNextUpgradeCost(currentRank);
+    const currentCoins = Math.max(0, Math.floor(Number(record.coins) || 0));
+    if (!Number.isFinite(cost) || currentCoins < cost) {
+      return {
+        error: "INSUFFICIENT_COINS",
+        status: 400,
+        message: `Cần ${cost} Xu để nâng cấp (bạn hiện có ${currentCoins} Xu).`,
+      };
+    }
+    record.coins = currentCoins - cost;
+    record.updatedAt = now;
+    const nextRank = currentRank + 1;
+    const updatedSkill = {
+      skillId: def.id,
+      skillLevel: nextRank,
+      slot: def.slot,
+    };
+    const nextList = existing
+      ? list.map((s) => (s.skillId === def.id ? updatedSkill : s))
+      : [...list, updatedSkill];
+    this.skillsByAccountId.set(record.id, nextList);
+    return {
+      account: toPublicAccount(record),
+      skill: { ...updatedSkill },
+      skills: structuredClone(nextList),
+      cost,
+    };
   }
 
   async saveProgressionBatch(entries = []) {
@@ -667,6 +777,127 @@ export class SqliteAccountStore {
         name: nextName,
         updated_at: now,
       }),
+    };
+  }
+
+  async upgradeSkill({
+    sessionToken,
+    skillId,
+    coinsOverride = null,
+    levelOverride = null,
+    now = this.now(),
+  } = {}) {
+    await this.ensureSchema();
+    if (!isValidSessionToken(sessionToken)) {
+      return {
+        error: "UNAUTHORIZED",
+        status: 401,
+        message: "Phiên đăng nhập không hợp lệ.",
+      };
+    }
+    const tokenHash = await computeSessionTokenHash(sessionToken);
+    const row = this._firstRow(
+      this.sql.exec(
+        "SELECT * FROM accounts WHERE session_token_hash = ? LIMIT 1",
+        tokenHash,
+      ),
+    );
+    if (!row) {
+      return {
+        error: "UNAUTHORIZED",
+        status: 401,
+        message: "Phiên đăng nhập không hợp lệ.",
+      };
+    }
+    const def = getSkillDefinition(skillId);
+    if (!def) {
+      return {
+        error: "INVALID_SKILL",
+        status: 400,
+        message: "Mã kỹ năng không hợp lệ.",
+      };
+    }
+    const effectiveCoins = Number.isFinite(coinsOverride)
+      ? Math.max(0, Math.floor(coinsOverride))
+      : Math.max(0, Math.floor(Number(row.coins) || 0));
+    const effectiveLevel = Number.isFinite(levelOverride)
+      ? Math.max(1, Math.floor(levelOverride))
+      : Math.max(1, Math.floor(Number(row.level) || 1));
+
+    if (!isAvatarUnlockedForLevel(def.avatarId, effectiveLevel)) {
+      return {
+        error: "AVATAR_LOCKED",
+        status: 400,
+        message: "Cần mở khóa nhân vật này trước khi nâng cấp kỹ năng.",
+      };
+    }
+
+    const existingRow = this._firstRow(
+      this.sql.exec(
+        "SELECT skill_level FROM account_skills WHERE account_id = ? AND skill_id = ? LIMIT 1",
+        row.id,
+        def.id,
+      ),
+    );
+    const currentRank = existingRow
+      ? clampSkillRank(existingRow.skill_level)
+      : SKILL_MIN_RANK;
+    if (currentRank >= SKILL_MAX_RANK) {
+      return {
+        error: "MAX_RANK",
+        status: 400,
+        message: "Kỹ năng này đã đạt Bậc tối đa (Bậc 5).",
+      };
+    }
+    const cost = getNextUpgradeCost(currentRank);
+    if (!Number.isFinite(cost) || effectiveCoins < cost) {
+      return {
+        error: "INSUFFICIENT_COINS",
+        status: 400,
+        message: `Cần ${cost} Xu để nâng cấp (bạn hiện có ${effectiveCoins} Xu).`,
+      };
+    }
+    const nextCoins = effectiveCoins - cost;
+    const nextRank = currentRank + 1;
+
+    this.sql.exec(
+      "UPDATE accounts SET coins = ?, level = ?, updated_at = ? WHERE id = ?",
+      nextCoins,
+      effectiveLevel,
+      now,
+      row.id,
+    );
+    this.sql.exec(
+      `INSERT INTO account_skills (account_id, skill_id, skill_level, slot, updated_at)
+       VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT(account_id, skill_id) DO UPDATE SET
+         skill_level = excluded.skill_level,
+         slot = excluded.slot,
+         updated_at = excluded.updated_at`,
+      row.id,
+      def.id,
+      nextRank,
+      def.slot,
+      now,
+    );
+
+    const updatedRow = {
+      ...row,
+      coins: nextCoins,
+      level: effectiveLevel,
+      updated_at: now,
+    };
+    const rel = await this._loadRelations(row.id);
+    const sanitizedSkills = sanitizeSkillsList(rel.skills);
+    return {
+      account: toPublicAccount(updatedRow),
+      skill: {
+        skillId: def.id,
+        skillLevel: nextRank,
+        slot: def.slot,
+      },
+      skills: sanitizedSkills,
+      cost,
     };
   }
 
