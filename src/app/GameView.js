@@ -185,6 +185,41 @@ export class GameView {
     }
     this.updateCharmHud(game);
     this.updateSkillHud(game);
+    this.updateCombatHpHud(game);
+  }
+  updateCombatHpHud(game) {
+    if (typeof document === "undefined") return;
+    const summary = game.combatStats?.getHudSummary?.();
+    if (!summary) return;
+    const badge = document.querySelector("#player-hud-badge");
+    const hpTrack = document.querySelector(".player-hp-track");
+    const hpFill = document.querySelector("#current-user-hp-fill");
+    const hpText = document.querySelector("#current-user-hp-text");
+    if (badge) {
+      badge.classList?.toggle?.("is-ko", Boolean(summary.ko));
+    }
+    if (hpTrack) {
+      const nextMax = String(summary.maxHp);
+      const nextVal = String(summary.hp);
+      if (hpTrack.getAttribute("aria-valuemax") !== nextMax) {
+        hpTrack.setAttribute("aria-valuemax", nextMax);
+      }
+      if (hpTrack.getAttribute("aria-valuenow") !== nextVal) {
+        hpTrack.setAttribute("aria-valuenow", nextVal);
+      }
+    }
+    if (hpFill?.style) {
+      const pct = `${summary.hpPct}%`;
+      if (hpFill.style.width !== pct) {
+        hpFill.style.width = pct;
+      }
+    }
+    if (hpText) {
+      this._setText(
+        hpText,
+        summary.ko ? "CHOÁNG" : `${summary.hp}/${summary.maxHp} HP`,
+      );
+    }
   }
   updateSkillHud(game) {
     const bar = game.hud?.skillBar;

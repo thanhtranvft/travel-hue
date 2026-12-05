@@ -46,7 +46,7 @@ Mỗi giai đoạn dưới đây được thiết kế **độc lập, phạm vi
 
 ---
 
-## Giai đoạn 6 — Thanh Máu (HP), 6 Chỉ số RPG & Đường Tăng trưởng theo Lớp Nhân vật
+## Giai đoạn 6 *(Đã xong)* — Thanh Máu (HP), 6 Chỉ số RPG & Đường Tăng trưởng theo Lớp Nhân vật
 
 **Mục tiêu**: Biến mỗi nhân vật thành một thực thể chiến đấu thực thụ với thanh **HP**, **6 chỉ số RPG** và **4 đường tăng trưởng khác biệt theo lớp**.
 

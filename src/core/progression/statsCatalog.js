@@ -1,0 +1,236 @@
+import { AVATAR_CATALOG, cleanAvatarId, DEFAULT_AVATAR_ID } from "../network/protocol.js";
+import { getSkillByAvatarAndSlot, getSkillRankFromList, getSkillRankStats } from "./skillsCatalog.js";
+
+export const HP_RULES = Object.freeze({
+  regenDelayMs: 4500,
+  regenRatePerSecPct: 0.06,
+  pveStunMs: 5000,
+  pvpTimeoutMs: 120000,
+});
+
+export const CLASS_ARCHETYPES = Object.freeze({
+  heavy: Object.freeze({
+    id: "heavy",
+    label: "Đấu sĩ Hạng nặng",
+    badge: "Sức mạnh",
+    summary: "Máu tối đa và công vật lý cực cao, chịu đòn bằng lượng HP khổng lồ nhưng giáp và tốc độ xoay trở thấp.",
+    avatars: Object.freeze(["buffalo", "cow"]),
+  }),
+  vanguard: Object.freeze({
+    id: "vanguard",
+    label: "Tiên phong Phòng thủ",
+    badge: "Phòng thủ",
+    summary: "Giáp và HP tăng vững vàng, tấn công và nhanh nhẹn cân đối — trụ giao tranh bền bỉ trước quái và Boss.",
+    avatars: Object.freeze(["boy", "ao-dai-woman"]),
+  }),
+  agile: Object.freeze({
+    id: "agile",
+    label: "Sát thủ Chí mạng",
+    badge: "Nhanh nhẹn",
+    summary: "Nhanh nhẹn, tỉ lệ chí mạng và sát thương chí mạng vượt trội; đánh liên hoàn nhanh nhưng giáp mỏng, cần né chuẩn.",
+    avatars: Object.freeze(["cat", "dog"]),
+  }),
+  tactician: Object.freeze({
+    id: "tactician",
+    label: "Chiến thuật Kỹ năng",
+    badge: "Kỹ năng",
+    summary: "Cân đối công và bùng nổ sát thương chí mạng, cường hóa sức mạnh kỹ năng và khả năng khống chế.",
+    avatars: Object.freeze(["girl", "scholar"]),
+  }),
+});
+
+export const AVATAR_STAT_PROFILES = Object.freeze({
+  buffalo: Object.freeze({
+    classId: "heavy",
+    base: Object.freeze({ hp: 220, atk: 28, def: 12, agi: 8, critRate: 5, critDmg: 150, skillPowerPct: 0 }),
+    growth: Object.freeze({ hp: 34, atk: 5.5, def: 1.6, agi: 0.5, critRate: 0.25, critDmg: 2, skillPowerPct: 0.5 }),
+  }),
+  cow: Object.freeze({
+    classId: "heavy",
+    base: Object.freeze({ hp: 200, atk: 25, def: 14, agi: 10, critRate: 6, critDmg: 150, skillPowerPct: 0 }),
+    growth: Object.freeze({ hp: 30, atk: 5.0, def: 1.9, agi: 0.7, critRate: 0.3, critDmg: 2.5, skillPowerPct: 0.5 }),
+  }),
+  boy: Object.freeze({
+    classId: "vanguard",
+    base: Object.freeze({ hp: 150, atk: 18, def: 20, agi: 15, critRate: 8, critDmg: 155, skillPowerPct: 2 }),
+    growth: Object.freeze({ hp: 21, atk: 3.2, def: 4.2, agi: 1.5, critRate: 0.5, critDmg: 3, skillPowerPct: 0.8 }),
+  }),
+  "ao-dai-woman": Object.freeze({
+    classId: "vanguard",
+    base: Object.freeze({ hp: 155, atk: 17, def: 22, agi: 15, critRate: 8, critDmg: 155, skillPowerPct: 4 }),
+    growth: Object.freeze({ hp: 22, atk: 3.0, def: 4.4, agi: 1.4, critRate: 0.5, critDmg: 3, skillPowerPct: 1.0 }),
+  }),
+  cat: Object.freeze({
+    classId: "agile",
+    base: Object.freeze({ hp: 120, atk: 22, def: 8, agi: 26, critRate: 18, critDmg: 175, skillPowerPct: 2 }),
+    growth: Object.freeze({ hp: 14, atk: 4.3, def: 1.0, agi: 4.2, critRate: 1.8, critDmg: 6.5, skillPowerPct: 0.8 }),
+  }),
+  dog: Object.freeze({
+    classId: "agile",
+    base: Object.freeze({ hp: 132, atk: 21, def: 10, agi: 24, critRate: 15, critDmg: 168, skillPowerPct: 2 }),
+    growth: Object.freeze({ hp: 16, atk: 4.0, def: 1.3, agi: 3.8, critRate: 1.4, critDmg: 5.5, skillPowerPct: 0.8 }),
+  }),
+  girl: Object.freeze({
+    classId: "tactician",
+    base: Object.freeze({ hp: 138, atk: 20, def: 13, agi: 19, critRate: 11, critDmg: 165, skillPowerPct: 10 }),
+    growth: Object.freeze({ hp: 18, atk: 3.9, def: 2.2, agi: 2.3, critRate: 0.9, critDmg: 5.0, skillPowerPct: 2.0 }),
+  }),
+  scholar: Object.freeze({
+    classId: "tactician",
+    base: Object.freeze({ hp: 142, atk: 22, def: 14, agi: 17, critRate: 12, critDmg: 170, skillPowerPct: 14 }),
+    growth: Object.freeze({ hp: 18.5, atk: 4.2, def: 2.4, agi: 2.0, critRate: 1.0, critDmg: 5.5, skillPowerPct: 2.5 }),
+  }),
+});
+
+export function getAvatarStatProfile(avatarId = DEFAULT_AVATAR_ID) {
+  const cleaned = cleanAvatarId(avatarId);
+  return AVATAR_STAT_PROFILES[cleaned] || AVATAR_STAT_PROFILES.boy;
+}
+
+export function getClassArchetypeForAvatar(avatarId = DEFAULT_AVATAR_ID) {
+  const profile = getAvatarStatProfile(avatarId);
+  return CLASS_ARCHETYPES[profile.classId] || CLASS_ARCHETYPES.vanguard;
+}
+
+export function computeDamageReductionRatio(def = 0) {
+  const safeDef = Math.max(0, Number(def) || 0);
+  return 100 / (100 + safeDef);
+}
+
+export function computeCharacterStats({
+  avatarId = DEFAULT_AVATAR_ID,
+  level = 1,
+  skills = [],
+  activeBuffs = null,
+} = {}) {
+  const cleaned = cleanAvatarId(avatarId);
+  const profile = getAvatarStatProfile(cleaned);
+  const archetype = CLASS_ARCHETYPES[profile.classId] || CLASS_ARCHETYPES.vanguard;
+  const safeLevel = Math.max(1, Math.min(99, Math.floor(Number(level) || 1)));
+  const lvOffset = safeLevel - 1;
+
+  let maxHp = profile.base.hp + profile.growth.hp * lvOffset;
+  let atk = profile.base.atk + profile.growth.atk * lvOffset;
+  let def = profile.base.def + profile.growth.def * lvOffset;
+  let agi = profile.base.agi + profile.growth.agi * lvOffset;
+  let critRate = profile.base.critRate + profile.growth.critRate * lvOffset;
+  let critDmg = profile.base.critDmg + profile.growth.critDmg * lvOffset;
+  let skillPowerPct = profile.base.skillPowerPct + profile.growth.skillPowerPct * lvOffset;
+
+  // Apply subtle class-thematic bonuses from passive skill rank (keeps class hierarchy clear)
+  const passiveDef = getSkillByAvatarAndSlot(cleaned, "passive");
+  if (passiveDef && Array.isArray(skills) && skills.length > 0) {
+    const rank = getSkillRankFromList(skills, passiveDef.id);
+    const passiveStats = getSkillRankStats(passiveDef, rank, "free-roam") || {};
+    const rankSteps = Math.max(0, rank - 1);
+    if (profile.classId === "heavy") {
+      maxHp += rankSteps * 18;
+      atk += rankSteps * 2;
+    } else if (profile.classId === "vanguard") {
+      def += rankSteps * 3;
+      maxHp += rankSteps * 12;
+    } else if (profile.classId === "agile") {
+      agi += rankSteps * 2;
+      critRate += rankSteps * 0.8;
+    } else if (profile.classId === "tactician") {
+      skillPowerPct += rankSteps * 3;
+      critDmg += rankSteps * 4;
+    }
+    if (Number.isFinite(passiveStats.speedBonusPct)) {
+      agi += Math.round(passiveStats.speedBonusPct * 0.15);
+    }
+  }
+
+  if (activeBuffs && typeof activeBuffs === "object") {
+    if (Number.isFinite(activeBuffs.atkPct)) atk *= 1 + activeBuffs.atkPct / 100;
+    if (Number.isFinite(activeBuffs.defPct)) def *= 1 + activeBuffs.defPct / 100;
+    if (Number.isFinite(activeBuffs.agiPct)) agi *= 1 + activeBuffs.agiPct / 100;
+    if (Number.isFinite(activeBuffs.critRatePct)) critRate += activeBuffs.critRatePct;
+    if (Number.isFinite(activeBuffs.critDmgPct)) critDmg += activeBuffs.critDmgPct;
+  }
+
+  const finalMaxHp = Math.max(50, Math.round(maxHp));
+  const finalAtk = Math.max(5, Math.round(atk));
+  const finalDef = Math.max(0, Math.round(def));
+  const finalAgi = Math.max(1, Math.round(agi));
+  const finalCritRate = Math.max(1, Math.min(85, Math.round(critRate * 10) / 10));
+  const finalCritDmg = Math.max(120, Math.min(400, Math.round(critDmg)));
+  const finalSkillPowerPct = Math.max(0, Math.round(skillPowerPct * 10) / 10);
+
+  const damageMultiplierVsAtk = computeDamageReductionRatio(finalDef);
+  const damageReductionPct = Math.round((1 - damageMultiplierVsAtk) * 1000) / 10;
+  const moveSpeedBonusPct = Math.round(Math.min(16, Math.max(0, (finalAgi - 10) * 0.22)) * 10) / 10;
+  const attackCooldownMs = Math.round(Math.max(280, 560 - finalAgi * 3.8));
+  const dodgeCooldownMs = Math.round(Math.max(900, 1850 - finalAgi * 11));
+
+  const catalogMeta = AVATAR_CATALOG.find((a) => a.id === cleaned);
+  return {
+    avatarId: cleaned,
+    avatarLabel: catalogMeta?.label || cleaned,
+    classId: archetype.id,
+    classLabel: archetype.label,
+    classBadge: archetype.badge,
+    classSummary: archetype.summary,
+    level: safeLevel,
+    maxHp: finalMaxHp,
+    atk: finalAtk,
+    def: finalDef,
+    agi: finalAgi,
+    critRate: finalCritRate,
+    critDmg: finalCritDmg,
+    skillPowerPct: finalSkillPowerPct,
+    damageReductionPct,
+    moveSpeedBonusPct,
+    attackCooldownMs,
+    dodgeCooldownMs,
+  };
+}
+
+export function calculateCombatDamage({
+  attackerStats = null,
+  defenderStats = null,
+  rawDamage = null,
+  rawMultiplier = 1,
+  bonusFlat = 0,
+  isSkill = false,
+  skillPowerPct = 0,
+  critRoll = Math.random(),
+  allowCrit = true,
+} = {}) {
+  const baseAtk = Number.isFinite(rawDamage)
+    ? Math.max(0, Number(rawDamage))
+    : Math.max(1, Number(attackerStats?.atk) || 12) * Math.max(0, Number(rawMultiplier) || 1) +
+      Math.max(0, Number(bonusFlat) || 0);
+
+  const skillBoost = isSkill
+    ? 1 +
+      (Math.max(0, Number(attackerStats?.skillPowerPct) || 0) +
+        Math.max(0, Number(skillPowerPct) || 0)) /
+        100
+    : 1;
+
+  const effectiveRaw = baseAtk * skillBoost;
+  const def = Math.max(0, Number(defenderStats?.def) || 0);
+  const mitigation = computeDamageReductionRatio(def);
+
+  const critRate = allowCrit
+    ? Math.max(0, Math.min(95, Number(attackerStats?.critRate) || 0))
+    : 0;
+  const safeRoll = Number.isFinite(critRoll) ? Math.max(0, Math.min(0.999999, critRoll)) : Math.random();
+  const isCrit = critRate > 0 && safeRoll * 100 < critRate;
+  const critMultiplier = isCrit
+    ? Math.max(1, (Number(attackerStats?.critDmg) || 150) / 100)
+    : 1;
+
+  const finalDamage =
+    effectiveRaw <= 0 ? 0 : Math.max(1, Math.round(effectiveRaw * mitigation * critMultiplier));
+
+  return {
+    damage: finalDamage,
+    rawDamage: Math.round(effectiveRaw * 10) / 10,
+    def,
+    mitigation: Math.round(mitigation * 10000) / 10000,
+    isCrit,
+    critMultiplier,
+  };
+}

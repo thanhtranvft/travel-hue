@@ -17,6 +17,7 @@ import { VendorCalls } from "../core/world/VendorCalls.js";
 import { CharmController } from "../core/world/CharmController.js";
 import { ExpOrbController } from "../core/world/ExpOrbController.js";
 import { SkillController } from "../core/world/SkillController.js";
+import { CombatStatsController } from "../core/world/CombatStatsController.js";
 import { SpeedAuraEffect } from "../core/world/CharmSceneFX.js";
 import { ChurchBellController } from "../core/audio/ChurchBellController.js";
 import { sourcePan } from "../core/audio/spatial.js";
@@ -178,6 +179,7 @@ export class GamePresenter {
     this.expOrbs = new ExpOrbController(this);
     this.skills = new SkillController(this);
     this.skillFx = this.skills.fx;
+    this.combatStats = new CombatStatsController(this);
     this.visitedLandmarks = new Set();
     this.pendingLandmarks = new Set();
     this._lastYouthRewardAt = 0;
@@ -228,7 +230,7 @@ export class GamePresenter {
         e.metaKey ||
         e.altKey ||
         document.querySelector(
-          "#capture-modal:not([hidden]), #skill-panel-modal:not([hidden]), #game-settings-modal:not([hidden]), #session-overlay:not([hidden])",
+          "#capture-modal:not([hidden]), #skill-panel-modal:not([hidden]), #stats-panel-modal:not([hidden]), #game-settings-modal:not([hidden]), #session-overlay:not([hidden])",
         ) ||
         e.target.closest?.('input,select,textarea,[contenteditable="true"]')
       )
@@ -491,7 +493,13 @@ export class GamePresenter {
     return Boolean(used);
   }
   useSkill(slot) {
-    if (this.sessionActive === false || this.isLoadingRegion) return false;
+    if (
+      this.sessionActive === false ||
+      this.isLoadingRegion ||
+      this.combatStats?.isKoActive?.()
+    ) {
+      return false;
+    }
     const used = Boolean(this.skills?.useSkill?.(slot));
     this.updateHud();
     return used;
@@ -534,6 +542,7 @@ export class GamePresenter {
   setAvatar(avatarId) {
     const chosen = this.bike.setAvatar(avatarId);
     this.skills?.resetSessionBuffs?.({ keepRage: true });
+    this.combatStats?.setAvatar?.(chosen);
     this.syncMode();
     return chosen;
   }
@@ -565,7 +574,7 @@ export class GamePresenter {
     this.renderer.setAnimationLoop(() => this.frame());
   }
   jump() {
-    if(this.bike.transportMode !== "foot" || this.sessionActive === false || this.isLoadingRegion || this.stun > 0 || this.riverActivities?.isActive?.() || this.cafeLounge?.isActive?.() || this.snackStalls?.isActive?.() || this.youthRides?.isActive?.() || (this.online && !this.online.canMove))return false;
+    if(this.bike.transportMode !== "foot" || this.sessionActive === false || this.isLoadingRegion || this.stun > 0 || this.combatStats?.isKoActive?.() || this.riverActivities?.isActive?.() || this.cafeLounge?.isActive?.() || this.snackStalls?.isActive?.() || this.youthRides?.isActive?.() || (this.online && !this.online.canMove))return false;
     this.auto=false;
     const cdSec = 1.05 * (this.skills?.getJumpCooldownMultiplier?.() || 1);
     const jumped = Boolean(this.bike.jump(cdSec));
@@ -632,7 +641,7 @@ export class GamePresenter {
     }
     const oldX = this.bike.position.x,
       oldZ = this.bike.position.z;
-    if (this.stun > 0) {
+    if (this.stun > 0 || this.combatStats?.isKoActive?.()) {
       throttle = 0;
       steer = 0;
       brake = true;
@@ -640,7 +649,8 @@ export class GamePresenter {
     const speedMultiplier =
       (this.charms?.speedMultiplier || 1) *
       (this.gameMode?.speedMultiplier || 1) *
-      (this.skills?.speedMultiplier || 1);
+      (this.skills?.speedMultiplier || 1) *
+      (this.combatStats?.getMoveSpeedMultiplier?.() || 1);
     if (
       this.youthRides?.stepPhysics?.(dt) ||
       this.cafeLounge?.stepPhysics?.(dt) ||
@@ -844,6 +854,7 @@ export class GamePresenter {
     this.charms?.update(dt, this.elapsed);
     this.expOrbs?.update(dt, this.elapsed);
     this.skills?.update?.(dt, this.elapsed);
+    this.combatStats?.update?.(dt, this.elapsed);
     this.gameMode?.update(dt, this.elapsed);
     this.riverActivities?.update?.(dt, this.elapsed);
     this.cafeLounge?.update?.(dt, this.elapsed);

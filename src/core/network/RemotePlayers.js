@@ -6,6 +6,7 @@ import { wrapAngle } from "../vehicle/BicycleMotion.js";
 import { cleanAvatarId, cleanBoatIndex, cleanStance } from "./protocol.js";
 import { SpeedAuraEffect } from "../world/CharmSceneFX.js";
 import { getSkillFxPalette } from "../world/SkillSceneFX.js";
+import { disposeOverheadHpBar, updateOverheadHpBar } from "../vehicle/OverheadHpBar.js";
 
 function createRemoteSkillFx() {
   const group = new THREE.Group();
@@ -86,6 +87,7 @@ export class RemotePlayers {
         entry.skillFx?.ringMat?.dispose?.();
         entry.skillFx?.halo?.geometry?.dispose?.();
         entry.skillFx?.haloMat?.dispose?.();
+        disposeOverheadHpBar(entry.bike);
         entry.bike.disposed = true;
         entry.bike.removeFromParent();
         disposeOldScene(entry.bike, new THREE.Group());
@@ -183,6 +185,12 @@ export class RemotePlayers {
           entry.skillFx.group.visible = false;
         }
       }
+      updateOverheadHpBar(bike, {
+        hp: target.hp ?? target.maxHp ?? 100,
+        maxHp: target.maxHp ?? 100,
+        ko: Boolean(target.ko),
+        isRemote: true,
+      });
     }
   }
   clear() {
@@ -192,6 +200,7 @@ export class RemotePlayers {
       skillFx?.ringMat?.dispose?.();
       skillFx?.halo?.geometry?.dispose?.();
       skillFx?.haloMat?.dispose?.();
+      disposeOverheadHpBar(bike);
       bike.disposed = true;
     }
     disposeOldScene(this.root, new THREE.Group());

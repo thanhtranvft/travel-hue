@@ -44,7 +44,9 @@ import {
   getMaxCharacterLevel,
   isAvatarUnlockedForAccount,
 } from "../core/progression/progressionCatalog.js";
+import { computeCharacterStats } from "../core/progression/statsCatalog.js";
 import { initializeSkillPanelUI } from "./SkillPanelUI.js";
+import { initializeStatsPanelUI } from "./StatsPanelUI.js";
 
 export const PLAYER_NAME_STORAGE_KEY = "hue-player-name";
 export const PLAYER_AVATAR_STORAGE_KEY = "hue-player-avatar";
@@ -137,6 +139,9 @@ export function renderHudPlayerProfile({
   nextLevelExp = 100,
   coins = 0,
   title = "",
+  hp = null,
+  maxHp = null,
+  ko = false,
 } = {}) {
   const safeName = cleanPlayerName(name) || "Khách Huế";
   const safeAvatar = cleanAvatarId(avatarId);
@@ -147,9 +152,15 @@ export function renderHudPlayerProfile({
   const nextExp = Math.max(1, Math.floor(Number(nextLevelExp) || 100));
   const curCoins = Math.max(0, Math.floor(Number(coins) || 0));
   const rankTitle = title || getLevelTitle(lvl);
+  const computed = computeCharacterStats({ avatarId: safeAvatar, level: lvl });
+  const safeMaxHp = Number.isFinite(maxHp) ? Math.max(50, Math.round(maxHp)) : computed.maxHp;
+  const safeHp = Number.isFinite(hp)
+    ? Math.max(0, Math.min(safeMaxHp, Math.round(hp)))
+    : safeMaxHp;
+  const hpPct = Math.max(0, Math.min(100, Math.round((safeHp / Math.max(1, safeMaxHp)) * 100)));
   const rawPct = Math.min(100, Math.round((curExp / nextExp) * 100));
   const fillPct = curExp > 0 ? Math.max(6, rawPct) : 0;
-  return `<div class="player-hud-badge" title="${escapeHtml(`${safeName} · Lv.${lvl} ${rankTitle} · ${curExp}/${nextExp} EXP · ${curCoins} Xu`)}">
+  return `<div class="player-hud-badge${ko ? " is-ko" : ""}" id="player-hud-badge" title="${escapeHtml(`${safeName} · Lv.${lvl} ${rankTitle} · ${safeHp}/${safeMaxHp} HP · ${curExp}/${nextExp} EXP · ${curCoins} Xu`)}">
     <div class="player-avatar-wrap" style="--player-accent:${escapeHtml(accent)}">
       <span class="player-avatar-circle" id="current-user-avatar" aria-hidden="true">${chibiBadgeSvg(safeAvatar)}</span>
       <span class="player-level-badge" id="current-user-level">Lv.${lvl}</span>
@@ -158,6 +169,12 @@ export function renderHudPlayerProfile({
       <div class="player-name-row">
         <strong id="current-user-name">${escapeHtml(safeName)}</strong>
         <span class="player-coins-chip" id="current-user-coins">${curCoins} Xu</span>
+      </div>
+      <div class="player-hp-row">
+        <div class="player-hp-track" role="progressbar" aria-label="Máu nhân vật" aria-valuemin="0" aria-valuemax="${safeMaxHp}" aria-valuenow="${safeHp}">
+          <i class="player-hp-fill" id="current-user-hp-fill" style="width:${hpPct}%"></i>
+        </div>
+        <span class="player-hp-text" id="current-user-hp-text">${ko ? "CHOÁNG" : `${safeHp}/${safeMaxHp} HP`}</span>
       </div>
       <div class="player-xp-track" role="progressbar" aria-label="Kinh nghiệm cấp ${lvl}" aria-valuemin="0" aria-valuemax="${nextExp}" aria-valuenow="${curExp}">
         <i class="player-xp-fill" id="current-user-xp-fill" style="width:${fillPct}%"></i>
@@ -331,32 +348,53 @@ export function resolveInitialLobbyStep({
   return "entry";
 }
 
+export function renderLobbyCharacterStatsStrip(stats) {
+  if (!stats) return "";
+  return `<span class="char-stat-pill is-hp">❤️ ${stats.maxHp}</span>
+    <span class="char-stat-pill is-atk">⚔️ ${stats.atk}</span>
+    <span class="char-stat-pill is-def">🛡️ ${stats.def}</span>
+    <span class="char-stat-pill is-agi">💨 ${stats.agi}</span>
+    <span class="char-stat-pill is-crit">🎯 ${stats.critRate}%</span>
+    <span class="char-stat-pill is-cdmg">💥 ${stats.critDmg}%</span>`;
+}
+
 export function renderLobbyCharacterCard({
   name = "Khách Huế",
+  avatarId = DEFAULT_AVATAR_ID,
   level = 1,
   exp = 0,
   nextLevelExp = 100,
   coins = 0,
   title = "",
   notice = "",
+  skills = [],
 } = {}) {
   const safeName = cleanPlayerName(name) || "Khách Huế";
+  const safeAvatar = cleanAvatarId(avatarId);
   const lvl = Math.max(1, Math.floor(Number(level) || 1));
   const curExp = Math.max(0, Math.floor(Number(exp) || 0));
   const nextExp = Math.max(1, Math.floor(Number(nextLevelExp) || 100));
   const curCoins = Math.max(0, Math.floor(Number(coins) || 0));
   const rankTitle = title || getLevelTitle(lvl);
   const expPct = Math.min(100, Math.round((curExp / nextExp) * 100));
+  const stats = computeCharacterStats({
+    avatarId: safeAvatar,
+    level: lvl,
+    skills: Array.isArray(skills) ? skills : [],
+  });
   return `<div class="lobby-character-card" aria-label="Thông tin nhân vật">
     <div class="char-summary-row">
       <div class="char-identity-meta">
         <strong id="lobby-char-name">${escapeHtml(safeName)}</strong>
         <span class="char-level-line" id="lobby-char-level">Lv.${lvl} · ${escapeHtml(rankTitle)} · <span class="tabular-nums">${curExp}/${nextExp}</span> EXP · <span class="tabular-nums">${curCoins}</span> Xu</span>
+        <span class="char-class-pill" id="lobby-char-class">${escapeHtml(stats.classBadge)} · ${escapeHtml(stats.classLabel)}</span>
       </div>
       <div class="char-top-actions">
-        <button type="button" id="switch-character-btn" class="identity-edit-btn">Đổi / Khôi phục nhân vật</button>
+        <button type="button" id="lobby-stats-btn" class="identity-edit-btn lobby-stats-btn">📊 Chỉ số</button>
+        <button type="button" id="switch-character-btn" class="identity-edit-btn">Đổi / Khôi phục</button>
       </div>
     </div>
+    <div class="char-stats-strip" id="lobby-char-stats-strip" aria-label="6 chỉ số RPG cơ bản">${renderLobbyCharacterStatsStrip(stats)}</div>
     <div class="char-exp-track" aria-hidden="true"><i id="lobby-char-exp-bar" style="width:${expPct}%"></i></div>
     <p class="char-settings-tip">Mã khôi phục 10 ký tự nằm trong <strong>Cài đặt (⚙)</strong> sau khi vào game.</p>
     <span class="char-restore-status" id="lobby-char-notice" role="status">${escapeHtml(notice)}</span>
@@ -594,11 +632,13 @@ export function chooseSession(
           <div class="lobby-header-right">
             ${renderLobbyCharacterCard({
               name: displayName,
+              avatarId: selectedAvatar,
               level: initialLvl,
               exp: initialExp,
               nextLevelExp: initialNextExp,
               coins: Number(activeAccount?.coins) || 0,
               title: activeAccount?.title || getLevelTitle(initialLvl),
+              skills: activeAccount?.skills || initialStored?.skills || [],
             })}
             ${
               allowCancel
@@ -722,9 +762,12 @@ export function chooseSession(
     const lobbyCloseBtn = overlay.querySelector("#lobby-close-btn");
     const charNameEl = overlay.querySelector("#lobby-char-name");
     const charLevelEl = overlay.querySelector("#lobby-char-level");
+    const charClassEl = overlay.querySelector("#lobby-char-class");
+    const charStatsStripEl = overlay.querySelector("#lobby-char-stats-strip");
     const charExpBarEl = overlay.querySelector("#lobby-char-exp-bar");
     const charNoticeEl = overlay.querySelector("#lobby-char-notice");
     const switchCharacterBtn = overlay.querySelector("#switch-character-btn");
+    const lobbyStatsBtn = overlay.querySelector("#lobby-stats-btn");
     const lobbySkillsBtn = overlay.querySelector("#lobby-skills-btn");
 
     const avatarGridWrap = overlay.querySelector("#lobby-avatar-grid-wrap");
@@ -737,6 +780,7 @@ export function chooseSession(
     let currentLimit = maxPerRegion;
     let pendingConfirmCode = "";
     let localSkillPanel = null;
+    let localStatsPanel = null;
 
     const clearRestoreConfirm = () => {
       pendingConfirmCode = "";
@@ -781,9 +825,21 @@ export function chooseSession(
       const coins = Math.max(0, Math.floor(Number(activeAccount?.coins) || 0));
       const rankTitle = activeAccount?.title || getLevelTitle(lvl);
       const pct = Math.min(100, Math.round((exp / nextExp) * 100));
+      const skills = activeAccount?.skills || initialStored?.skills || [];
+      const stats = computeCharacterStats({
+        avatarId: selectedAvatar,
+        level: lvl,
+        skills,
+      });
 
       charNameEl.textContent = name;
       charLevelEl.textContent = `Lv.${lvl} · ${rankTitle} · ${exp}/${nextExp} EXP · ${coins} Xu`;
+      if (charClassEl) {
+        charClassEl.textContent = `${stats.classBadge} · ${stats.classLabel}`;
+      }
+      if (charStatsStripEl) {
+        charStatsStripEl.innerHTML = renderLobbyCharacterStatsStrip(stats);
+      }
       charExpBarEl.style.width = `${pct}%`;
     };
 
@@ -1035,6 +1091,8 @@ export function chooseSession(
         disposed = true;
         localSkillPanel?.dispose?.();
         localSkillPanel = null;
+        localStatsPanel?.dispose?.();
+        localStatsPanel = null;
         window.removeEventListener("keydown", onOverlayKeyDown);
         overlay.remove();
         resolve({ cancelled: true });
@@ -1053,7 +1111,13 @@ export function chooseSession(
 
     const onOverlayKeyDown = (event) => {
       if (event.key !== "Escape") return;
-      if (document.querySelector("#skill-panel-modal:not([hidden])")) return;
+      if (
+        document.querySelector(
+          "#skill-panel-modal:not([hidden]), #stats-panel-modal:not([hidden])",
+        )
+      ) {
+        return;
+      }
       if (currentStep === "entry" && canReturnExisting) {
         event.preventDefault();
         cancelEntry();
@@ -1068,6 +1132,19 @@ export function chooseSession(
     backLobbyBtn?.addEventListener("click", cancelEntry);
     restoreBackBtn?.addEventListener("click", cancelEntry);
     lobbyCloseBtn?.addEventListener("click", cancelLobby);
+
+    lobbyStatsBtn?.addEventListener("click", () => {
+      if (!localStatsPanel) {
+        localStatsPanel = initializeStatsPanelUI({
+          getState: () => ({
+            avatarId: selectedAvatar,
+            account: activeAccount,
+            skills: activeAccount?.skills || initialStored?.skills || [],
+          }),
+        });
+      }
+      localStatsPanel?.open(selectedAvatar);
+    });
 
     lobbySkillsBtn?.addEventListener("click", () => {
       const handleUpdated = (res) => {
@@ -1423,6 +1500,8 @@ export function chooseSession(
       disposed = true;
       localSkillPanel?.dispose?.();
       localSkillPanel = null;
+      localStatsPanel?.dispose?.();
+      localStatsPanel = null;
       window.removeEventListener("keydown", onOverlayKeyDown);
       savePlayerName(name);
       saveAvatar(selectedAvatar);

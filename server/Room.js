@@ -31,6 +31,11 @@ import {
   RAGE_CONFIG,
 } from "../src/core/progression/skillsCatalog.js";
 import {
+  calculateCombatDamage,
+  computeCharacterStats,
+  HP_RULES,
+} from "../src/core/progression/statsCatalog.js";
+import {
   generateRegionExpOrbs,
   ORB_TIERS,
   randomOrbRefreshMs,
@@ -289,6 +294,15 @@ export class Room {
         skillAutoCollectRadius: 0,
         skillSustainedMs: 0,
         lastRageSyncAt: 0,
+        hp: null,
+        maxHp: 150,
+        rpgStats: null,
+        lastCombatAt: 0,
+        lastHpRegenAt: 0,
+        lastHpSyncAt: 0,
+        _regenCarry: 0,
+        koUntil: 0,
+        koKind: null,
       };
       this.players.set(p.id, p);
       this.spawn(p, message.region, targetRoomKey);
@@ -350,6 +364,7 @@ export class Room {
         p.profileDirty = true;
       }
     }
+    this.syncPlayerCombatStats(p, { resetHp: !Number.isFinite(p.hp) });
     p.send = send;
     p.kick = typeof kick === "function" ? kick : null;
     p.evicted = false;
@@ -406,6 +421,7 @@ export class Room {
         active2Ms: Math.max(0, (p.skillCooldowns?.active2 || 0) - now),
       },
     });
+    this.sendStatsSync(p, "join");
     const modeSummary = modeState?.publicSummary?.(this);
     if (modeSummary) {
       this.send(p, { type: "mode_event", ...modeSummary });
@@ -496,9 +512,14 @@ export class Room {
     p.gameMode = nextGameMode;
     p.roomKey = nextRoomKey;
     this.spawn(p, id, nextRoomKey);
+    p.koUntil = 0;
+    p.koKind = null;
+    p.hp = p.maxHp || 150;
+    p.lastCombatAt = 0;
     const charmEntry = this.ensureRegionCharms(id, false, nextGameMode);
     const orbEntry = this.ensureRegionOrbs(id, false, nextGameMode);
     this.send(p, { type: "relocate", player: this.publicPlayer(p) });
+    this.sendStatsSync(p, "region");
     this.ensureModeState(nextRoomKey, nextGameMode)?.onJoin?.(p, this);
     this.send(p, {
       type: "charms",
@@ -692,6 +713,7 @@ export class Room {
     }
   }
   pickup(p, charmId) {
+    if (this.now() < (p?.koUntil || 0)) return;
     if (typeof charmId !== "string" || !charmId || charmId.length > 64) return;
     const roomKey = this.roomKeyForPlayer(p);
     const gameMode = p.gameMode || DEFAULT_GAME_MODE_ID;
@@ -847,6 +869,7 @@ export class Room {
     p.accountCharacters = result.characters;
     p.profileDirty = true;
     p.profileUpdatedAt = this.now();
+    this.syncPlayerCombatStats(p, { healDiff: result.levelUp });
 
     this.send(p, {
       type: "progression",
@@ -862,6 +885,9 @@ export class Room {
       ...(addedLandmark ? { landmarkId } : {}),
       profile: this.publicProfile(p),
     });
+    if (result.levelUp) {
+      this.sendStatsSync(p, "level_up");
+    }
 
     if (result.levelUp || addedLandmark || flushImmediate) {
       this.onFlushProfile?.(p);
@@ -869,6 +895,7 @@ export class Room {
     return result;
   }
   pickupOrb(p, orbId) {
+    if (this.now() < (p?.koUntil || 0)) return false;
     if (typeof orbId !== "string" || !orbId || orbId.length > 64) return false;
     const roomKey = this.roomKeyForPlayer(p);
     const gameMode = p.gameMode || DEFAULT_GAME_MODE_ID;
@@ -918,6 +945,7 @@ export class Room {
     return true;
   }
   visitLandmark(p, landmarkId) {
+    if (this.now() < (p?.koUntil || 0)) return false;
     if (!p?.accountId || onlineConfig.progressionEnabled === false) return false;
     if (typeof landmarkId !== "string" || !landmarkId || landmarkId.length > 64) {
       return false;
@@ -1197,6 +1225,16 @@ export class Room {
   useSkill(p, slotInput, options = {}) {
     if (!p || p.evicted || !ACTIVE_SKILL_SLOTS.includes(slotInput)) return false;
     const now = this.now();
+    if (now < (p.koUntil || 0)) {
+      this.send(p, {
+        type: "skill_ack",
+        rejected: true,
+        reason: "KO",
+        slot: slotInput,
+        rage: Math.round((p.rage || 0) * 10) / 10,
+      });
+      return false;
+    }
     const stance = cleanStance(p.stance, p.speed);
     if (["cafe", "snack", "fish", "ride"].includes(stance)) {
       this.send(p, {
@@ -1556,6 +1594,7 @@ export class Room {
       if (Array.isArray(skills)) {
         p.accountSkills = structuredClone(skills);
       }
+      this.syncPlayerCombatStats(p, { resetHp: false });
       p.profileUpdatedAt = this.now();
       p.profileDirty = false;
       this.send(p, {
@@ -1567,6 +1606,7 @@ export class Room {
         levelUp: false,
         profile: this.publicProfile(p),
       });
+      this.sendStatsSync(p, "skill_upgrade");
       updated = true;
     }
     return updated;
@@ -1593,7 +1633,11 @@ export class Room {
         : 1;
     const modeMult = Math.max(1, modeState?.speedMultiplierFor?.(p, now) ?? 1);
     const skillMult = this.skillSpeedMultiplierFor(p, now);
-    const activeMult = Math.max(boostMult, prevMult) * modeMult * skillMult;
+    const agileMoveMult =
+      (p.gameMode || DEFAULT_GAME_MODE_ID) !== "tag-chase"
+        ? 1 + Math.max(0, Number(p.rpgStats?.moveSpeedBonusPct) || 0) / 100
+        : 1;
+    const activeMult = Math.max(boostMult, prevMult) * modeMult * skillMult * agileMoveMult;
     const elapsed = Math.max(0, now - p.stamp) / 1000;
     p.credit = Math.min(2 * activeMult, p.credit + elapsed * 9.5 * activeMult);
     p.stamp = now;
@@ -1659,6 +1703,7 @@ export class Room {
       !currentArea.riverRings.some((r) => inside({ x: m.x, z: m.z }, r));
     if (
       now < p.stunnedUntil ||
+      now < (p.koUntil || 0) ||
       Math.abs(m.speed) > 9.1 * activeMult ||
       m.y < -5 ||
       m.y > 40 ||
@@ -1752,6 +1797,7 @@ export class Room {
     });
     if (avatarSwitched) {
       this.syncPlayerActiveCharacterStats(p);
+      this.syncPlayerCombatStats(p, { resetHp: false });
       p.profileDirty = true;
       p.profileUpdatedAt = now;
       this.send(p, {
@@ -1763,6 +1809,7 @@ export class Room {
         levelUp: false,
         profile: this.publicProfile(p),
       });
+      this.sendStatsSync(p, "avatar_switch");
     }
     if (distance > 0.05 && Math.abs(m.speed) >= RAGE_CONFIG.minMoveSpeed) {
       p.skillSustainedMs = Math.min(10000, (p.skillSustainedMs || 0) + elapsed * 1000);
@@ -1897,9 +1944,266 @@ export class Room {
       ...(skillFx ? { skillFxType: skillFx } : {}),
       skillShielded: (p.skillShieldHits || 0) > 0 && now < (p.skillShieldUntil || 0),
       connected: !!p.send,
+      hp: Math.max(0, Math.round(Number(p.hp ?? p.maxHp ?? 150) || 0)),
+      maxHp: Math.max(50, Math.round(Number(p.maxHp ?? p.rpgStats?.maxHp ?? 150) || 150)),
+      ko: now < (p.koUntil || 0),
       ...(p.accountId ? { level: p.accountLevel || 1 } : {}),
       ...(modeData ? { modeData } : {}),
     };
+  }
+  syncPlayerCombatStats(p, { resetHp = false, healDiff = false } = {}) {
+    if (!p) return null;
+    const avatarId = cleanAvatarId(p.avatar);
+    const level = Math.max(1, Math.floor(Number(p.accountLevel) || 1));
+    const stats = computeCharacterStats({
+      avatarId,
+      level,
+      skills: Array.isArray(p.accountSkills) ? p.accountSkills : [],
+    });
+    const prevMaxHp =
+      Number.isFinite(p.maxHp) && p.maxHp > 0 ? p.maxHp : stats.maxHp;
+    p.rpgStats = stats;
+    p.maxHp = stats.maxHp;
+    if (resetHp || !Number.isFinite(p.hp)) {
+      p.hp = p.maxHp;
+    } else if (healDiff && p.maxHp > prevMaxHp) {
+      p.hp = Math.min(p.maxHp, p.hp + (p.maxHp - prevMaxHp));
+    } else {
+      p.hp = Math.max(0, Math.min(p.maxHp, p.hp));
+    }
+    return stats;
+  }
+  sendStatsSync(p, reason = "sync") {
+    if (!p?.send) return;
+    const now = this.now();
+    const stats =
+      p.rpgStats ||
+      this.syncPlayerCombatStats(p, { resetHp: !Number.isFinite(p.hp) });
+    const maxHp = Math.max(50, Math.round(Number(p.maxHp ?? stats.maxHp) || 150));
+    const hp = Math.max(0, Math.min(maxHp, Math.round(Number(p.hp ?? maxHp) || 0)));
+    this.send(p, {
+      type: "stats_sync",
+      reason,
+      hp,
+      maxHp,
+      koUntil: p.koUntil || 0,
+      koRemainingMs: Math.max(0, (p.koUntil || 0) - now),
+      koKind: p.koKind || null,
+      lastCombatAt: p.lastCombatAt || 0,
+      stats,
+    });
+  }
+  applyDamageToPlayer(
+    targetPlayer,
+    {
+      attackerStats = null,
+      attackerName = "",
+      attackerId = null,
+      rawDamage = null,
+      rawMultiplier = 1,
+      bonusFlat = 0,
+      isSkill = false,
+      skillPowerPct = 0,
+      critRoll = Math.random(),
+      allowCrit = true,
+      kind = "pve",
+      respectShield = false,
+    } = {},
+  ) {
+    if (!targetPlayer || targetPlayer.evicted) return null;
+    const now = this.now();
+    if (now < (targetPlayer.koUntil || 0)) {
+      return { ignored: true, reason: "KO", hp: 0, maxHp: targetPlayer.maxHp || 150, ko: true };
+    }
+    if (
+      respectShield &&
+      (targetPlayer.skillShieldHits || 0) > 0 &&
+      now < (targetPlayer.skillShieldUntil || 0)
+    ) {
+      targetPlayer.skillShieldHits -= 1;
+      if (targetPlayer.skillShieldHits <= 0) {
+        targetPlayer.skillShieldUntil = 0;
+      }
+      return {
+        ignored: true,
+        shieldBlocked: true,
+        damage: 0,
+        isCrit: false,
+        hp: targetPlayer.hp,
+        maxHp: targetPlayer.maxHp,
+        ko: false,
+      };
+    }
+    const defenderStats =
+      targetPlayer.rpgStats ||
+      this.syncPlayerCombatStats(targetPlayer, {
+        resetHp: !Number.isFinite(targetPlayer.hp),
+      });
+    const hit = calculateCombatDamage({
+      attackerStats,
+      defenderStats,
+      rawDamage,
+      rawMultiplier,
+      bonusFlat,
+      isSkill,
+      skillPowerPct,
+      critRoll,
+      allowCrit,
+    });
+    const maxHp = Math.max(50, Math.round(Number(targetPlayer.maxHp ?? defenderStats.maxHp) || 150));
+    const prevHp = Math.max(0, Math.min(maxHp, Math.round(Number(targetPlayer.hp ?? maxHp) || 0)));
+    const nextHp = Math.max(0, prevHp - hit.damage);
+    targetPlayer.hp = nextHp;
+    targetPlayer.maxHp = maxHp;
+    targetPlayer.lastCombatAt = now;
+    targetPlayer.lastHpRegenAt = now;
+    targetPlayer._regenCarry = 0;
+    const triggeredKo = nextHp <= 0;
+    if (triggeredKo) {
+      const koMs = kind === "pvp" ? HP_RULES.pvpTimeoutMs : HP_RULES.pveStunMs;
+      targetPlayer.koKind = kind === "pvp" ? "pvp" : "pve";
+      targetPlayer.koUntil = now + koMs;
+      targetPlayer.stunnedUntil = Math.max(targetPlayer.stunnedUntil || 0, targetPlayer.koUntil);
+      targetPlayer.speed = 0;
+      targetPlayer.lean = 0;
+    }
+    const hitEvent = {
+      type: "combat_hit",
+      targetId: targetPlayer.id,
+      attackerId: attackerId || null,
+      attackerName: attackerName || "",
+      damage: hit.damage,
+      rawDamage: hit.rawDamage,
+      mitigation: hit.mitigation,
+      isCrit: hit.isCrit,
+      hp: nextHp,
+      maxHp,
+      ko: triggeredKo,
+      koUntil: targetPlayer.koUntil || 0,
+      koKind: targetPlayer.koKind || null,
+      kind,
+    };
+    this.publishToRoom(this.roomKeyForPlayer(targetPlayer), hitEvent);
+    this.sendStatsSync(targetPlayer, triggeredKo ? "ko" : "damage");
+    return {
+      ...hit,
+      hp: nextHp,
+      maxHp,
+      ko: triggeredKo,
+      koUntil: targetPlayer.koUntil || 0,
+    };
+  }
+  respawnPlayerSafely(p, now = this.now()) {
+    if (!p) return null;
+    const area = this.areas.get(p.region);
+    let safeSpot = area?.spawn || { x: p.x || 0, z: p.z || 0, heading: p.heading || 0 };
+    if (area) {
+      const candidates = [
+        area.spawn,
+        ...(Array.isArray(area.spawnSlots) ? area.spawnSlots : []),
+        ...(Array.isArray(area.landmarks) ? area.landmarks : []),
+      ].filter(
+        (pt) =>
+          pt &&
+          Number.isFinite(pt.x) &&
+          Number.isFinite(pt.z) &&
+          this.contains(area.region, pt.x, pt.z),
+      );
+      if (candidates.length > 0) {
+        let best = candidates[0];
+        let bestDist = Math.hypot((p.x || 0) - best.x, (p.z || 0) - best.z);
+        for (let i = 1; i < candidates.length; i++) {
+          const c = candidates[i];
+          const d = Math.hypot((p.x || 0) - c.x, (p.z || 0) - c.z);
+          if (d < bestDist) {
+            best = c;
+            bestDist = d;
+          }
+        }
+        safeSpot = best;
+      }
+    }
+    const stats =
+      p.rpgStats || this.syncPlayerCombatStats(p, { resetHp: false });
+    const fullHp = Math.max(50, Math.round(Number(p.maxHp ?? stats?.maxHp ?? 150)));
+    Object.assign(p, {
+      x: safeSpot.x,
+      z: safeSpot.z,
+      y: 0,
+      heading: Number.isFinite(safeSpot.heading) ? safeSpot.heading : p.heading || 0,
+      speed: 0,
+      lean: 0,
+      stance: "idle",
+      boatIndex: -1,
+      koUntil: 0,
+      koKind: null,
+      stunnedUntil: 0,
+      immuneUntil: now + 2000,
+      hp: fullHp,
+      maxHp: fullHp,
+      lastCombatAt: 0,
+      lastHpRegenAt: now,
+      _regenCarry: 0,
+    });
+    this.send(p, {
+      type: "relocate",
+      reason: "pve_respawn",
+      player: this.publicPlayer(p),
+    });
+    this.sendStatsSync(p, "respawn");
+    return safeSpot;
+  }
+  tickCombatHealth(now = this.now()) {
+    for (const p of this.players.values()) {
+      if (p.evicted) continue;
+      if (!p.rpgStats || !Number.isFinite(p.maxHp)) {
+        this.syncPlayerCombatStats(p, { resetHp: !Number.isFinite(p.hp) });
+      }
+      if ((p.koUntil || 0) > 0 && now >= p.koUntil) {
+        if (p.koKind !== "pvp") {
+          this.respawnPlayerSafely(p, now);
+        } else {
+          p.koUntil = 0;
+          p.koKind = null;
+          p.stunnedUntil = 0;
+          p.hp = p.maxHp;
+          p.lastCombatAt = 0;
+          p.lastHpRegenAt = now;
+          p._regenCarry = 0;
+          this.sendStatsSync(p, "respawn");
+        }
+        continue;
+      }
+      if ((p.koUntil || 0) > now) continue;
+      if (p.hp >= p.maxHp) {
+        p.lastHpRegenAt = now;
+        p._regenCarry = 0;
+        continue;
+      }
+      const combatClearAt = (p.lastCombatAt || 0) + HP_RULES.regenDelayMs;
+      if (now < combatClearAt) {
+        p.lastHpRegenAt = now;
+        continue;
+      }
+      const regenFrom = Math.max(p.lastHpRegenAt || 0, p.lastCombatAt ? combatClearAt : now);
+      const dtSec = Math.max(0, Math.min(30, (now - regenFrom) / 1000));
+      p.lastHpRegenAt = now;
+      if (dtSec <= 0) continue;
+      p._regenCarry = (p._regenCarry || 0) + p.maxHp * HP_RULES.regenRatePerSecPct * dtSec;
+      const wholeHeal = Math.floor(p._regenCarry);
+      if (wholeHeal >= 1) {
+        p._regenCarry -= wholeHeal;
+        p.hp = Math.min(p.maxHp, p.hp + wholeHeal);
+        if (p.hp >= p.maxHp) {
+          p._regenCarry = 0;
+          p.lastHpSyncAt = now;
+          this.sendStatsSync(p, "regen");
+        } else if (now - (p.lastHpSyncAt || 0) >= 400) {
+          p.lastHpSyncAt = now;
+          this.sendStatsSync(p, "regen");
+        }
+      }
+    }
   }
   isPlayerAvatarUnlocked(p, avatarId) {
     if (!p?.accountId) return true;
@@ -1986,6 +2290,15 @@ export class Room {
     if (!p?.accountId) return null;
     const characters = this.syncActiveAvatarToCharacters(p);
     const level = Math.max(1, Math.floor(Number(p.accountLevel) || 1));
+    const stats =
+      p.rpgStats ||
+      computeCharacterStats({
+        avatarId: cleanAvatarId(p.avatar),
+        level,
+        skills: Array.isArray(p.accountSkills) ? p.accountSkills : [],
+      });
+    const maxHp = Math.max(50, Math.round(Number(p.maxHp ?? stats.maxHp) || 150));
+    const hp = Math.max(0, Math.min(maxHp, Math.round(Number(p.hp ?? maxHp) || 0)));
     return {
       id: p.accountId,
       name: p.name,
@@ -2000,6 +2313,10 @@ export class Room {
       inventory: p.accountInventory || [],
       skills: p.accountSkills || [],
       characters: structuredClone(characters),
+      hp,
+      maxHp,
+      koUntil: p.koUntil || 0,
+      stats,
     };
   }
   exportPlayerProfile(p) {
@@ -2054,6 +2371,7 @@ export class Room {
     this.tickCharms();
     this.tickOrbs();
     const time = this.now();
+    this.tickCombatHealth(time);
     this.tickSkillZones(time);
     const byRoom = new Map();
     for (const p of this.players.values()) {

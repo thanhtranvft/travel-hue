@@ -65,6 +65,7 @@ export class OnlineSession {
       this.onToken?.(detail.token, detail.player, Boolean(detail.reconnected));
       if (detail?.profile) {
         this.hasServerProfile = true;
+        this.game.combatStats?.syncProfile?.(detail.profile);
         this.onProfile?.(detail.profile);
       } else {
         this.hasServerProfile = false;
@@ -103,6 +104,9 @@ export class OnlineSession {
     this.client.addEventListener("relocate", ({ detail }) => {
       this.awaitingRegion = false;
       this.applyPose(detail.player, true);
+      if (detail?.reason === "pve_respawn") {
+        game.combatStats?.onServerRespawn?.();
+      }
     });
     this.client.addEventListener("correct", ({ detail }) =>
       this.applyPose(detail.player, false),
@@ -150,6 +154,22 @@ export class OnlineSession {
     });
     this.client.addEventListener("rage_sync", ({ detail }) => {
       game.skills?.applyServerRageSync?.(detail);
+    });
+    this.client.addEventListener("stats_sync", ({ detail }) => {
+      game.combatStats?.applyServerStatsSync?.(detail);
+      if (game.session?.account && detail?.stats) {
+        game.session.account = {
+          ...game.session.account,
+          hp: detail.hp,
+          maxHp: detail.maxHp,
+          koUntil: detail.koUntil || 0,
+          stats: detail.stats,
+        };
+      }
+      this.onProfile?.(game.session?.account || null, { statsOnly: true, statsDetail: detail });
+    });
+    this.client.addEventListener("combat_hit", ({ detail }) => {
+      game.combatStats?.applyCombatHit?.(detail);
     });
     this.client.addEventListener("skill_fx", ({ detail }) => {
       if (detail?.casterId && detail.casterId !== this.client.id) {

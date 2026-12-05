@@ -13,6 +13,7 @@ import {
   PEDAL_BOAT_SPECS,
 } from "../world/PedalBoatBuilder.js";
 import { createDragonCruiseBoat } from "../world/DragonBoatBuilder.js";
+import { syncOverheadHpBarPosition } from "./OverheadHpBar.js";
 
 export class TouringBike extends THREE.Group {
   constructor({ avatar = DEFAULT_AVATAR_ID, mode = "foot" } = {}) {
@@ -86,6 +87,7 @@ export class TouringBike extends THREE.Group {
         this.identityTag.position.set(0, this.headTopY + 0.34, 0);
       }
     }
+    syncOverheadHpBarPosition(this);
   }
   setBoat(boatIndex) {
     const next = cleanBoatIndex(boatIndex, "boat");

@@ -10,6 +10,7 @@ import "./core/world/youth-rides.css";
 import "./ui/capture-share.css";
 import "./ui/account-settings.css";
 import "./ui/skill-panel.css";
+import "./ui/stats-panel.css";
 import onlineConfig from "./data/online-config.json" with { type: "json" };
 import {
   chooseSession,
@@ -57,6 +58,7 @@ import {
 import { initializeCaptureShareUI } from "./ui/CaptureShareUI.js";
 import { initializeAccountSettingsUI } from "./ui/AccountSettingsUI.js";
 import { initializeSkillPanelUI } from "./ui/SkillPanelUI.js";
+import { initializeStatsPanelUI } from "./ui/StatsPanelUI.js";
 import { bindMultiTouchAction } from "./core/input/TouchControls.js";
 import { loadGeography } from "./modules/areas/AreaModel.js";
 import { areaIsEnabled, defaultArea } from "./app/catalog.js";
@@ -67,7 +69,7 @@ document.querySelector("#app").innerHTML = `
   <div id="scene-loading" role="status"><div class="loading-box"><span data-loading-text>Đang chuẩn bị hành trình bên sông Hương…</span><span class="loading-track"><i class="loading-fill" data-loading-bar></i></span><small class="loading-pct" data-loading-pct>6%</small><div class="loading-actions" data-loading-actions hidden></div></div></div><div id="asset-notice" role="status" hidden>Một số cảnh vật chưa tải được. Đang dùng mô hình dự phòng.</div>
   <div class="hud">
     <div class="topbar">
-      <div class="brand"><div><small>Huế · City Tour</small><h1 id="brand-area-title">${defaultArea?.title || "Huế · City Tour"}</h1><div class="map-note">Tọa độ OSM · kiến trúc ước lượng</div></div><div class="brand-account" id="brand-account" hidden><div class="brand-user-meta" id="brand-user-meta">${renderHudPlayerProfile()}</div><div class="brand-actions"><button id="home-btn" type="button" title="Về Trang chủ / Đổi chế độ">Về Trang chủ / Đổi chế độ</button></div></div></div>
+      <div class="brand"><div><small>Huế · City Tour</small><h1 id="brand-area-title">${defaultArea?.title || "Huế · City Tour"}</h1><div class="map-note">Tọa độ OSM · kiến trúc ước lượng</div></div><div class="brand-account" id="brand-account" hidden><div class="brand-user-meta" id="brand-user-meta">${renderHudPlayerProfile()}</div><div class="brand-actions"><button id="stats-panel-open-btn" type="button" title="Xem 6 chỉ số RPG nhân vật">📊 Chỉ số</button><button id="home-btn" type="button" title="Về Trang chủ / Đổi chế độ">Về Trang chủ / Đổi chế độ</button></div></div></div>
       <div id="hud-top-center" class="hud-top-center">
         <aside id="boost-banner" role="status" hidden><span class="boost-label">⚡ +10% TỐC ĐỘ</span><i class="boost-track"><b class="boost-fill"></b></i></aside>
         <aside id="charm-toast" role="status" hidden>✨ Vật phẩm bùa tăng tốc vừa làm mới ngẫu nhiên trên bản đồ!</aside>
@@ -316,14 +318,25 @@ if (game) {
   let activePanel = null;
   let accountSettings = null;
   let skillPanel = null;
+  let statsPanel = null;
   const userAccountEl = document.querySelector("#brand-account");
   const userMetaEl = document.querySelector("#brand-user-meta");
-  const syncAccountHud = (profile, { name, avatarId } = {}) => {
+  const syncAccountHud = (
+    profile,
+    { name, avatarId, statsOnly = false, statsDetail = null } = {},
+  ) => {
     if (Array.isArray(profile?.visitedLandmarks) && game.visitedLandmarks) {
       for (const lmId of profile.visitedLandmarks) {
         game.visitedLandmarks.add(lmId);
       }
     }
+    const resolvedAvatar = cleanAvatarId(
+      profile?.selectedAvatar ||
+        avatarId ||
+        game.bike?.avatarId ||
+        session?.avatar ||
+        getSavedAvatar(),
+    );
     const resolvedSkills = Array.isArray(profile?.skills)
       ? profile.skills
       : Array.isArray(loadStoredAccount()?.skills)
@@ -332,31 +345,39 @@ if (game) {
     if (Array.isArray(resolvedSkills)) {
       game.skills?.syncAccountSkills?.(resolvedSkills);
     }
+    if (!statsOnly) {
+      game.combatStats?.syncProfile?.(profile || session?.account || null);
+    }
+    const hpSummary = game.combatStats?.getHudSummary?.();
     skillPanel?.sync?.({
-      avatarId:
-        profile?.selectedAvatar ||
-        avatarId ||
-        game.bike?.avatarId ||
-        session?.avatar ||
-        getSavedAvatar(),
+      avatarId: resolvedAvatar,
       account: profile || session?.account || null,
       skills: resolvedSkills || undefined,
       sessionToken: session?.sessionToken || loadStoredAccount()?.sessionToken || null,
     });
+    statsPanel?.sync?.({
+      avatarId: resolvedAvatar,
+      account: profile || session?.account || null,
+      skills: resolvedSkills || undefined,
+      hp: statsDetail?.hp ?? hpSummary?.hp,
+      maxHp: statsDetail?.maxHp ?? hpSummary?.maxHp,
+    });
+    if (statsOnly) {
+      game.view?.updateCombatHpHud?.(game);
+      return;
+    }
     if (!userMetaEl) return;
     userMetaEl.innerHTML = renderHudPlayerProfile({
       name: profile?.name || name || session?.name || "Khách Huế",
-      avatarId:
-        profile?.selectedAvatar ||
-        avatarId ||
-        game.bike?.avatarId ||
-        session?.avatar ||
-        getSavedAvatar(),
+      avatarId: resolvedAvatar,
       level: profile?.level || 1,
       exp: profile?.exp || 0,
       nextLevelExp: profile?.nextLevelExp || 100,
       coins: profile?.coins || 0,
       title: profile?.title || getLevelTitle(profile?.level || 1),
+      hp: profile?.hp ?? hpSummary?.hp,
+      maxHp: profile?.maxHp ?? hpSummary?.maxHp,
+      ko: Boolean((profile?.koUntil || 0) > Date.now() || hpSummary?.ko),
     });
   };
 
@@ -512,6 +533,7 @@ if (game) {
     }
     accountSettings?.close?.();
     skillPanel?.close?.();
+    statsPanel?.close?.();
     game.sessionActive = false;
     game.input.reset();
     game.bike.motion.speed = 0;
@@ -604,6 +626,7 @@ if (game) {
     game.gameMode?.dispose?.();
     accountSettings?.close?.();
     skillPanel?.close?.();
+    statsPanel?.close?.();
     activePanel?.remove?.();
     activePanel = null;
     session = null;
@@ -679,6 +702,9 @@ if (game) {
         ? activeAccount.skills
         : storedAccount?.skills || [],
     );
+    if (!session.restored) {
+      game.combatStats?.recomputeStats?.({ resetHp: true });
+    }
     game.syncMode();
     syncAccountHud(activeAccount, { name: session.name, avatarId });
     accountSettings?.sync?.({
@@ -767,7 +793,16 @@ if (game) {
                 session.onlineToken = tok;
                 saveActiveSession({ onlineToken: tok });
               },
-              onProfile: (profile) => {
+              onProfile: (profile, meta = {}) => {
+                if (meta?.statsOnly) {
+                  syncAccountHud(profile || session.account, {
+                    name: session.name,
+                    avatarId: profile?.selectedAvatar || avatarId,
+                    statsOnly: true,
+                    statsDetail: meta?.statsDetail || null,
+                  });
+                  return;
+                }
                 session.account = profile;
                 saveStoredAccount({
                   account: profile,
@@ -895,6 +930,7 @@ if (game) {
         const merged = { ...account, skills: nextSkills };
         if (session) session.account = merged;
         game.skills?.syncAccountSkills?.(nextSkills);
+        game.combatStats?.syncProfile?.(merged);
         syncAccountHud(merged, { name: session?.name });
         accountSettings?.sync?.({
           name: session?.name || merged.name,
@@ -904,6 +940,25 @@ if (game) {
       }
     },
   });
+  statsPanel = initializeStatsPanelUI({
+    getState: () => {
+      const stored = loadStoredAccount();
+      const hpSummary = game.combatStats?.getHudSummary?.();
+      return {
+        avatarId: game.bike?.avatarId || session?.avatar || getSavedAvatar(),
+        account: session?.account || stored?.account || null,
+        skills: session?.account?.skills || stored?.skills || [],
+        hp: hpSummary?.hp ?? null,
+        maxHp: hpSummary?.maxHp ?? null,
+        onOpen: () => game?.input?.reset?.(),
+      };
+    },
+  });
+  document
+    .querySelector("#stats-panel-open-btn")
+    ?.addEventListener("click", () => {
+      statsPanel?.open(game.bike?.avatarId || session?.avatar);
+    });
   document
     .querySelector("#skill-bar [data-skill-passive]")
     ?.addEventListener("click", () => {

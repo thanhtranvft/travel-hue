@@ -1,0 +1,383 @@
+import { cleanAvatarId, DEFAULT_AVATAR_ID } from "../network/protocol.js";
+import {
+  calculateCombatDamage,
+  computeCharacterStats,
+  HP_RULES,
+} from "../progression/statsCatalog.js";
+import { updateOverheadHpBar } from "../vehicle/OverheadHpBar.js";
+
+export class CombatStatsController {
+  constructor(game, { now = () => Date.now() } = {}) {
+    this.game = game;
+    this.now = now;
+    this.level = 1;
+    this.accountSkills = [];
+    this.stats = computeCharacterStats({
+      avatarId: cleanAvatarId(game?.bike?.avatarId || DEFAULT_AVATAR_ID),
+      level: 1,
+      skills: [],
+    });
+    this.maxHp = this.stats.maxHp;
+    this.hp = this.stats.maxHp;
+    this.lastCombatAt = 0;
+    this.lastRegenTickAt = this.now();
+    this._regenCarry = 0;
+    this.koUntil = 0;
+    this.koKind = null;
+    this.noticeEl = null;
+    this._noticeBound = false;
+  }
+
+  get avatarId() {
+    return cleanAvatarId(this.game?.bike?.avatarId || DEFAULT_AVATAR_ID);
+  }
+
+  _ensureNoticeEl() {
+    if (this._noticeBound || typeof document === "undefined") {
+      return this.noticeEl;
+    }
+    this._noticeBound = true;
+    const host =
+      document.querySelector("#hud-top-center") ||
+      document.querySelector("#app");
+    if (!host) return null;
+    let el = document.querySelector("#ko-toast");
+    if (!el) {
+      el = document.createElement("aside");
+      el.id = "ko-toast";
+      el.hidden = true;
+      el.setAttribute("role", "status");
+      host.append(el);
+    }
+    this.noticeEl = el;
+    return el;
+  }
+
+  recomputeStats({ resetHp = false, healDiff = false } = {}) {
+    const nextStats = computeCharacterStats({
+      avatarId: this.avatarId,
+      level: this.level,
+      skills: this.accountSkills,
+    });
+    const prevMaxHp = this.maxHp || nextStats.maxHp;
+    this.stats = nextStats;
+    this.maxHp = nextStats.maxHp;
+    if (resetHp || !Number.isFinite(this.hp)) {
+      this.hp = this.maxHp;
+    } else if (healDiff && this.maxHp > prevMaxHp) {
+      this.hp = Math.min(this.maxHp, this.hp + (this.maxHp - prevMaxHp));
+    } else {
+      this.hp = Math.max(0, Math.min(this.maxHp, Math.round(this.hp)));
+    }
+    this._syncOverhead();
+    return this.stats;
+  }
+
+  syncProfile(profile = null) {
+    if (!profile) {
+      this.recomputeStats({ resetHp: false });
+      return this.stats;
+    }
+    const prevLevel = this.level;
+    const nextLevel = Math.max(1, Math.floor(Number(profile.level) || 1));
+    this.level = nextLevel;
+    if (Array.isArray(profile.skills)) {
+      this.accountSkills = [...profile.skills];
+    }
+    if (profile.stats && typeof profile.stats === "object") {
+      this.stats = { ...profile.stats };
+      if (Number.isFinite(profile.maxHp)) {
+        this.maxHp = Math.max(50, Math.round(profile.maxHp));
+      } else if (Number.isFinite(profile.stats.maxHp)) {
+        this.maxHp = Math.max(50, Math.round(profile.stats.maxHp));
+      }
+      if (Number.isFinite(profile.hp)) {
+        this.hp = Math.max(0, Math.min(this.maxHp, Math.round(profile.hp)));
+      }
+      if (Number.isFinite(profile.koUntil)) {
+        this.koUntil = Math.max(0, profile.koUntil);
+      }
+      this._syncOverhead();
+      return this.stats;
+    }
+    return this.recomputeStats({
+      resetHp: false,
+      healDiff: nextLevel > prevLevel,
+    });
+  }
+
+  setAvatar(avatarId = null) {
+    if (avatarId && this.stats?.avatarId !== cleanAvatarId(avatarId)) {
+      this.recomputeStats({ resetHp: false });
+    } else {
+      this.recomputeStats({ resetHp: false });
+    }
+  }
+
+  applyServerStatsSync(msg) {
+    if (!msg || typeof msg !== "object") return;
+    if (msg.stats && typeof msg.stats === "object") {
+      this.stats = { ...msg.stats };
+      if (Number.isFinite(msg.stats.level)) {
+        this.level = Math.max(1, Math.floor(msg.stats.level));
+      }
+    }
+    if (Number.isFinite(msg.maxHp)) {
+      this.maxHp = Math.max(50, Math.round(msg.maxHp));
+    } else if (Number.isFinite(this.stats?.maxHp)) {
+      this.maxHp = Math.max(50, Math.round(this.stats.maxHp));
+    }
+    if (Number.isFinite(msg.hp)) {
+      this.hp = Math.max(0, Math.min(this.maxHp, Math.round(msg.hp)));
+    }
+    if (Number.isFinite(msg.koUntil)) {
+      this.koUntil = Math.max(0, msg.koUntil);
+    } else if (Number.isFinite(msg.koRemainingMs)) {
+      this.koUntil = msg.koRemainingMs > 0 ? this.now() + msg.koRemainingMs : 0;
+    }
+    this.koKind = msg.koKind || null;
+    if (Number.isFinite(msg.lastCombatAt)) {
+      this.lastCombatAt = msg.lastCombatAt;
+    }
+    this._syncOverhead();
+    this._syncKoNotice(this.now());
+  }
+
+  applyCombatHit(msg) {
+    if (!msg || typeof msg !== "object") return;
+    const selfId = this.game?.online?.client?.id;
+    if (msg.targetId && selfId && msg.targetId !== selfId) {
+      return;
+    }
+    if (Number.isFinite(msg.maxHp)) {
+      this.maxHp = Math.max(50, Math.round(msg.maxHp));
+    }
+    if (Number.isFinite(msg.hp)) {
+      this.hp = Math.max(0, Math.min(this.maxHp, Math.round(msg.hp)));
+    }
+    this.lastCombatAt = this.now();
+    this._regenCarry = 0;
+    if (msg.ko) {
+      this.koKind = msg.koKind || "pve";
+      this.koUntil = Number.isFinite(msg.koUntil) && msg.koUntil > 0
+        ? msg.koUntil
+        : this.now() + HP_RULES.pveStunMs;
+      if (this.game?.bike?.motion) {
+        this.game.bike.motion.speed = 0;
+      }
+    }
+    this._syncOverhead();
+    this._syncKoNotice(this.now());
+  }
+
+  applyDamage({
+    attackerStats = null,
+    rawDamage = null,
+    rawMultiplier = 1,
+    bonusFlat = 0,
+    isSkill = false,
+    skillPowerPct = 0,
+    critRoll = Math.random(),
+    allowCrit = true,
+    kind = "pve",
+  } = {}) {
+    const now = this.now();
+    if (now < (this.koUntil || 0)) {
+      return { ignored: true, reason: "KO", hp: 0, maxHp: this.maxHp, ko: true };
+    }
+    const hit = calculateCombatDamage({
+      attackerStats,
+      defenderStats: this.stats,
+      rawDamage,
+      rawMultiplier,
+      bonusFlat,
+      isSkill,
+      skillPowerPct,
+      critRoll,
+      allowCrit,
+    });
+    this.hp = Math.max(0, this.hp - hit.damage);
+    this.lastCombatAt = now;
+    this.lastRegenTickAt = now;
+    this._regenCarry = 0;
+    const ko = this.hp <= 0;
+    if (ko) {
+      this.koKind = kind === "pvp" ? "pvp" : "pve";
+      this.koUntil =
+        now + (kind === "pvp" ? HP_RULES.pvpTimeoutMs : HP_RULES.pveStunMs);
+      if (this.game?.bike?.motion) {
+        this.game.bike.motion.speed = 0;
+      }
+    }
+    this._syncOverhead();
+    this._syncKoNotice(now);
+    return {
+      ...hit,
+      hp: this.hp,
+      maxHp: this.maxHp,
+      ko,
+      koUntil: this.koUntil,
+    };
+  }
+
+  isKoActive(now = this.now()) {
+    return now < (this.koUntil || 0);
+  }
+
+  getKoRemainingMs(now = this.now()) {
+    return Math.max(0, (this.koUntil || 0) - now);
+  }
+
+  getMoveSpeedMultiplier() {
+    if ((this.game?.gameMode?.modeId || "free-roam") === "tag-chase") {
+      return 1;
+    }
+    const bonusPct = Math.max(0, Number(this.stats?.moveSpeedBonusPct) || 0);
+    return 1 + bonusPct / 100;
+  }
+
+  respawnLocally(now = this.now()) {
+    const district = this.game?.district;
+    let target = district?.spawn || {
+      x: this.game?.bike?.position?.x || 0,
+      z: this.game?.bike?.position?.z || 0,
+      heading: this.game?.bike?.motion?.heading || 0,
+    };
+    const landmarkPts = this.game?.world?.landmarks?.values
+      ? [...this.game.world.landmarks.values()].map((lm) => ({
+          x: lm.position?.x,
+          z: lm.position?.z,
+        }))
+      : [];
+    const candidates = [
+      district?.spawn,
+      ...(Array.isArray(district?.spawnSlots) ? district.spawnSlots : []),
+      ...landmarkPts,
+    ].filter((pt) => pt && Number.isFinite(pt.x) && Number.isFinite(pt.z));
+    if (candidates.length > 0 && this.game?.bike?.position) {
+      const px = this.game.bike.position.x || 0;
+      const pz = this.game.bike.position.z || 0;
+      let best = candidates[0];
+      let bestDist = Math.hypot(px - best.x, pz - best.z);
+      for (let i = 1; i < candidates.length; i++) {
+        const c = candidates[i];
+        const d = Math.hypot(px - c.x, pz - c.z);
+        if (d < bestDist) {
+          best = c;
+          bestDist = d;
+        }
+      }
+      target = best;
+    }
+    this.koUntil = 0;
+    this.koKind = null;
+    this.hp = this.maxHp;
+    this.lastCombatAt = 0;
+    this.lastRegenTickAt = now;
+    this._regenCarry = 0;
+    this.game?.setPose?.(
+      target.x,
+      target.z,
+      Number.isFinite(target.heading) ? target.heading : undefined,
+    );
+    this._syncOverhead();
+    this._syncKoNotice(now);
+  }
+
+  onServerRespawn() {
+    const now = this.now();
+    this.koUntil = 0;
+    this.koKind = null;
+    this.hp = this.maxHp;
+    this.lastCombatAt = 0;
+    this.lastRegenTickAt = now;
+    this._regenCarry = 0;
+    this._syncOverhead();
+    this._syncKoNotice(now);
+    const el = this._ensureNoticeEl();
+    if (el) {
+      el.textContent = "💚 Đã hồi phục 100% HP tại điểm an toàn!";
+      el.hidden = false;
+      setTimeout(() => {
+        if (!this.isKoActive()) {
+          el.hidden = true;
+        }
+      }, 2800);
+    }
+  }
+
+  _syncOverhead() {
+    if (!this.game?.bike) return;
+    updateOverheadHpBar(this.game.bike, {
+      hp: this.hp,
+      maxHp: this.maxHp,
+      ko: this.isKoActive(),
+      isRemote: false,
+    });
+  }
+
+  _syncKoNotice(now = this.now()) {
+    const el = this._ensureNoticeEl();
+    if (!el) return;
+    const remMs = this.getKoRemainingMs(now);
+    if (remMs > 0) {
+      const sec = (remMs / 1000).toFixed(1);
+      el.textContent = `💫 Đang bị choáng (${sec}s) · Hồi sinh miễn phí với 100% HP…`;
+      el.hidden = false;
+    } else {
+      el.hidden = true;
+    }
+  }
+
+  update(_dt, _elapsed) {
+    const now = this.now();
+    if (!this.game?.online) {
+      if ((this.koUntil || 0) > 0 && now >= this.koUntil) {
+        this.respawnLocally(now);
+        return;
+      }
+      if (!this.isKoActive(now) && this.hp < this.maxHp) {
+        const combatClearAt = (this.lastCombatAt || 0) + HP_RULES.regenDelayMs;
+        if (now >= combatClearAt) {
+          const regenFrom = Math.max(
+            this.lastRegenTickAt || 0,
+            this.lastCombatAt ? combatClearAt : now,
+          );
+          const dtSec = Math.max(0, Math.min(30, (now - regenFrom) / 1000));
+          this.lastRegenTickAt = now;
+          if (dtSec > 0) {
+            this._regenCarry +=
+              this.maxHp * HP_RULES.regenRatePerSecPct * dtSec;
+            const heal = Math.floor(this._regenCarry);
+            if (heal >= 1) {
+              this._regenCarry -= heal;
+              this.hp = Math.min(this.maxHp, this.hp + heal);
+            }
+          }
+        } else {
+          this.lastRegenTickAt = now;
+        }
+      } else {
+        this.lastRegenTickAt = now;
+        this._regenCarry = 0;
+      }
+    }
+    this._syncOverhead();
+    this._syncKoNotice(now);
+  }
+
+  getHudSummary() {
+    const maxHp = Math.max(50, Math.round(Number(this.maxHp) || 150));
+    const hp = Math.max(0, Math.min(maxHp, Math.round(Number(this.hp) || 0)));
+    const hpPct = Math.max(0, Math.min(100, Math.round((hp / maxHp) * 100)));
+    return {
+      hp,
+      maxHp,
+      hpPct,
+      ko: this.isKoActive(),
+      koRemainingMs: this.getKoRemainingMs(),
+      stats: this.stats,
+      level: this.level,
+    };
+  }
+}
