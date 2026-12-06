@@ -31,6 +31,22 @@ function normalizeAngle(rad) {
   return a;
 }
 
+function hasClearStrikeLine(from, to, canStand) {
+  const dist = Math.hypot(to.x - from.x, to.z - from.z);
+  const stopMargin = Math.max(0.15, (Number(to.radius) || 0.35) * 0.75);
+  const maxCheck = Math.max(0, dist - stopMargin);
+  if (maxCheck <= 0.05) return true;
+  const steps = Math.max(1, Math.ceil(maxCheck / 0.14));
+  const y = Number(from.y) || 0.25;
+  for (let i = 1; i <= steps; i++) {
+    const u = (i / steps) * (maxCheck / dist);
+    const px = from.x + (to.x - from.x) * u;
+    const pz = from.z + (to.z - from.z) * u;
+    if (!canStand(px, pz, y)) return false;
+  }
+  return true;
+}
+
 export class MonsterWorldSim {
   constructor(spawns = [], { now = Date.now(), rng = Math.random } = {}) {
     this.rng = rng;
@@ -426,16 +442,25 @@ export class MonsterWorldSim {
           mob.state = "patrol";
           mob.hp = mob.maxHp;
           mob.x = mob.homeX;
-          mob.y = mob.homeY;
+          mob.y =
+            typeof groundAt === "function"
+              ? groundAt(mob.homeX, mob.homeZ, mob.homeY) ?? mob.homeY
+              : mob.homeY;
           mob.z = mob.homeZ;
           mob.speed = 0;
           mob.stance = "idle";
           mob.targetId = null;
+          mob.patrolTarget = null;
           mob.telegraph = null;
           mob.attackSpec = null;
+          mob.lastWindup = null;
+          mob.lastSkill = null;
+          mob.lastAggro = null;
           mob.hitAt = 0;
           mob.windupUntil = 0;
           mob.hitUntil = 0;
+          mob.attackAnimUntil = 0;
+          mob.cooldownUntil = 0;
           mob.damageByPlayer.clear();
           mob.lastDamagedBy = null;
           mob.nextPatrolAt = now + 800;
@@ -626,8 +651,7 @@ export class MonsterWorldSim {
         continue;
       }
       if (typeof canStand === "function") {
-        const path = sweepMove(attacker, mob, canStand);
-        if (Math.hypot(path.x - mob.x, path.z - mob.z) > mob.radius + 0.55) {
+        if (!hasClearStrikeLine(attacker, mob, canStand)) {
           continue;
         }
       }

@@ -30,7 +30,8 @@ import {
 } from "../src/core/vehicle/OverheadHpBar.js";
 import { createGameServer } from "../server/index.js";
 import { SqliteAccountStore } from "../server/progression/AccountStore.js";
-import { ensureRoomMonsters, tickCombat, tickRoomMonsters } from "../server/combat.js";
+import { ensureRoomMonsters, tickCombat, tickRoomMonsters, combatPath } from "../server/combat.js";
+import { CombatStatsController } from "../src/core/world/CombatStatsController.js";
 import { roomKeyFor } from "../src/modules/game-modes/registry.js";
 
 function createDurableSqlAdapter(db) {
@@ -746,4 +747,161 @@ test("Stage 8 smart proactive AI: long-range aggro, pack alert, obstacle detour,
   assert.equal(boss.telegraph?.id, "slam", "Boss must counter flanking player with 360° Slam");
   const snap = sim.publicList(now).find((m) => m.id === "boss-smart");
   assert.equal(snap?.enraged, true);
+});
+
+test("Stage 8 post-respawn combat: KO player respawns on combatPath-safe ground and hits both live & respawned monsters", async () => {
+  const db = new DatabaseSync(":memory:");
+  let now = 800_000;
+  const accountStore = new SqliteAccountStore(createDurableSqlAdapter(db), {
+    pepper: "stage8-respawn-combat-pepper",
+    now: () => now,
+  });
+  const app = await createGameServer({ now: () => now, accountStore });
+  await new Promise((r) => app.server.listen(0, "127.0.0.1", r));
+  const { port } = app.server.address();
+  const baseHttp = `http://127.0.0.1:${port}`;
+  const baseWs = `ws://127.0.0.1:${port}/online`;
+
+  let ws = null;
+  try {
+    const res = await fetch(`${baseHttp}/api/account/guest`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ name: "Hồi Sinh Chiến", selectedAvatar: "boy" }),
+    });
+    const { sessionToken } = await res.json();
+
+    ws = new WebSocket(baseWs);
+    const msgs = [];
+    ws.on("message", (b) => msgs.push(JSON.parse(b.toString())));
+    await once(ws, "open");
+    ws.send(
+      JSON.stringify({
+        type: "join",
+        version: PROTOCOL_VERSION,
+        name: "Hồi Sinh Chiến",
+        region: "quoc-hoc",
+        avatar: "boy",
+        sessionToken,
+      }),
+    );
+
+    const welcome = await waitFor(() => msgs.find((m) => m.type === "welcome"));
+    const player = app.room.players.get(welcome.id);
+    const roomKey = roomKeyFor("quoc-hoc", "free-roam");
+    const sim = ensureRoomMonsters(app.room, roomKey, "quoc-hoc", "free-roam");
+    const hbtMob = sim.monsters.find((m) => m.zoneTag === "school-hai-ba-trung");
+    assert.ok(hbtMob);
+
+    // KO player right next to Hai Ba Trung (whose raw landmark point sits inside building!)
+    player.ready = true;
+    player.x = hbtMob.x;
+    player.z = hbtMob.z + 1.8;
+    player.y = hbtMob.y;
+    app.room.applyDamageToPlayer(player, {
+      rawDamage: player.maxHp + 500,
+      allowCrit: false,
+      attackerName: hbtMob.name,
+      kind: "pve",
+    });
+    assert.ok(player.koUntil > now);
+
+    // Advance past KO duration -> server respawns player safely
+    now = player.koUntil + 50;
+    app.room.tickCombatHealth(now);
+    const relocateMsg = await waitFor(() =>
+      msgs.find((m) => m.type === "relocate" && m.reason === "pve_respawn"),
+    );
+    const pathFn = combatPath(app.room, player);
+    assert.equal(
+      pathFn(player.x, player.z, player.y),
+      true,
+      `Respawned spot (${player.x}, ${player.y}, ${player.z}) must be combatPath-safe (never inside building)`,
+    );
+    assert.ok(relocateMsg.player.y > 0, "Respawn y must match terrain ground height");
+
+    // Client clock skew test: koRemainingMs=0 must clear KO even if client clock lagged
+    const skewedStats = new CombatStatsController(
+      { bike: { avatarId: "boy", position: { x: 0, z: 0 } }, stun: 0 },
+      { now: () => 1000 },
+    );
+    skewedStats.koUntil = 999999;
+    skewedStats.applyServerStatsSync({ hp: 600, maxHp: 600, koUntil: 805000, koRemainingMs: 0 });
+    assert.equal(skewedStats.isKoActive(1000), false);
+
+    // Walk back next to monster after respawn and attack -> MUST hit & deal damage!
+    player.x = hbtMob.x;
+    player.z = hbtMob.z + 1.6;
+    player.y = hbtMob.y;
+    player.heading = Math.PI;
+    player.stance = "idle";
+    player.immuneUntil = 0;
+
+    ws.send(
+      JSON.stringify({
+        type: "combat",
+        action: "attack",
+        seq: 101,
+        direction: Math.PI,
+      }),
+    );
+    const actMsg = await waitFor(() =>
+      msgs.find((m) => m.type === "combat_action" && m.action?.id === 101),
+    );
+    const hpBefore = hbtMob.hp;
+    now = Math.max(now, actMsg.action.hitAt) + 5;
+    tickCombat(app.room, now);
+    assert.ok(hbtMob.hp < hpBefore, "Player must hit and damage monster after player respawn");
+
+    // Defeat monster, wait 60s for monster respawn, then attack respawned monster -> MUST hit!
+    now = Math.max(now, actMsg.action.endsAt) + 50;
+    hbtMob.hp = 5;
+    ws.send(
+      JSON.stringify({
+        type: "combat",
+        action: "attack",
+        seq: 102,
+        direction: Math.PI,
+      }),
+    );
+    const killAct = await waitFor(() =>
+      msgs.find((m) => m.type === "combat_action" && m.action?.id === 102),
+    );
+    now = Math.max(now, killAct.action.hitAt) + 5;
+    tickCombat(app.room, now);
+    assert.equal(hbtMob.state, "dead");
+
+    now += 60_200;
+    tickRoomMonsters(app.room, now);
+    assert.equal(hbtMob.state, "patrol");
+    assert.equal(hbtMob.hp, hbtMob.maxHp);
+
+    player.x = hbtMob.x;
+    player.z = hbtMob.z + 1.5;
+    player.y = hbtMob.y;
+    ws.send(
+      JSON.stringify({
+        type: "combat",
+        action: "attack",
+        seq: 103,
+        direction: Math.PI,
+      }),
+    );
+    const postMobRespawnAct = await waitFor(() =>
+      msgs.find((m) => m.type === "combat_action" && m.action?.id === 103),
+    );
+    now = Math.max(now, postMobRespawnAct.action.hitAt) + 5;
+    tickCombat(app.room, now);
+    assert.ok(
+      hbtMob.hp < hbtMob.maxHp,
+      "Player must hit and damage monster after 60s monster respawn",
+    );
+  } finally {
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.close();
+      await once(ws, "close").catch(() => {});
+    }
+    await app.close();
+    db.close();
+  }
 });

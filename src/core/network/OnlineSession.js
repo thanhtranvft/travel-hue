@@ -116,6 +116,8 @@ export class OnlineSession {
       this.applyPose(detail.player, true);
       if (detail?.reason === "pve_respawn") {
         game.combatStats?.onServerRespawn?.();
+        game.bike?.motion?.resetJump?.();
+        this.nextSend = 0;
       }
     });
     this.client.addEventListener("correct", ({ detail }) =>

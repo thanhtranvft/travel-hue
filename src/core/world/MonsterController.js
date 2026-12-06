@@ -736,6 +736,7 @@ export class MonsterController {
           }
         }
       }
+      const wasDead = !entry.prevAlive;
       entry.prevAlive = aliveNow;
 
       if (!aliveNow) {
@@ -743,6 +744,11 @@ export class MonsterController {
         if (entry.telegraphVis) entry.telegraphVis.root.visible = false;
         entry.fresh = false;
         continue;
+      }
+      if (wasDead && aliveNow) {
+        entry.fresh = true;
+        entry.localHitUntil = 0;
+        entry.attackPhase = 0;
       }
       const inRange =
         !playerPos ||

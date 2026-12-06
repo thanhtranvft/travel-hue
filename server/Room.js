@@ -2346,49 +2346,104 @@ export class Room {
   respawnPlayerSafely(p, now = this.now()) {
     if (!p) return null;
     const area = this.areas.get(p.region);
-    let safeSpot = area?.spawn || { x: p.x || 0, z: p.z || 0, heading: p.heading || 0 };
-    if (area) {
-      const candidates = [
-        area.spawn,
-        ...(Array.isArray(area.spawnSlots) ? area.spawnSlots : []),
-        ...(Array.isArray(area.landmarks) ? area.landmarks : []),
-      ].filter(
-        (pt) =>
-          pt &&
-          Number.isFinite(pt.x) &&
-          Number.isFinite(pt.z) &&
-          this.contains(area.region, pt.x, pt.z),
-      );
-      if (candidates.length > 0) {
-        let best = candidates[0];
-        let bestDist = Math.hypot((p.x || 0) - best.x, (p.z || 0) - best.z);
-        for (let i = 1; i < candidates.length; i++) {
-          const c = candidates[i];
-          const d = Math.hypot((p.x || 0) - c.x, (p.z || 0) - c.z);
-          if (d < bestDist) {
-            best = c;
-            bestDist = d;
+    const sampler = area ? this.createRoadSampler(p.region) : null;
+    const pathFn = area ? combatPath(this, p) : null;
+    const isSpotSafe = (pt) => {
+      if (!pt || !Number.isFinite(pt.x) || !Number.isFinite(pt.z)) return false;
+      if (area && !this.contains(area.region, pt.x, pt.z)) return false;
+      const gy = sampler ? sampler.groundAt(pt.x, pt.z) : 0.25;
+      if (!Number.isFinite(gy) || gy > 1.35 || gy < -0.5) return false;
+      if (pathFn && !pathFn(pt.x, pt.z, gy)) return false;
+      if (
+        pathFn &&
+        ![
+          [0.35, 0],
+          [-0.35, 0],
+          [0, 0.35],
+          [0, -0.35],
+        ].every(([dx, dz]) => pathFn(pt.x + dx, pt.z + dz, gy))
+      ) {
+        return false;
+      }
+      return true;
+    };
+
+    const rawAnchors = [
+      area?.spawn,
+      ...(Array.isArray(area?.spawnSlots) ? area.spawnSlots : []),
+      ...(Array.isArray(area?.landmarks) ? area.landmarks : []),
+    ].filter((pt) => pt && Number.isFinite(pt.x) && Number.isFinite(pt.z));
+
+    const candidates = [];
+    for (const pt of rawAnchors) {
+      if (isSpotSafe(pt)) {
+        candidates.push({
+          x: pt.x,
+          z: pt.z,
+          heading: Number.isFinite(pt.heading) ? pt.heading : undefined,
+        });
+        continue;
+      }
+      // If landmark center sits inside a building/courtyard prop, probe nearby walkable points
+      for (const r of [14, 24, 34]) {
+        let found = false;
+        for (let k = 0; k < 8; k++) {
+          const ang = (k * Math.PI) / 4;
+          const probe = {
+            x: pt.x + Math.cos(ang) * r,
+            z: pt.z + Math.sin(ang) * r,
+          };
+          if (isSpotSafe(probe)) {
+            candidates.push(probe);
+            found = true;
+            break;
           }
         }
-        safeSpot = best;
+        if (found) break;
       }
     }
+
+    let safeSpot = area?.spawn || {
+      x: p.x || 0,
+      z: p.z || 0,
+      heading: p.heading || 0,
+    };
+    if (candidates.length > 0) {
+      let best = candidates[0];
+      let bestDist = Math.hypot((p.x || 0) - best.x, (p.z || 0) - best.z);
+      for (let i = 1; i < candidates.length; i++) {
+        const c = candidates[i];
+        const d = Math.hypot((p.x || 0) - c.x, (p.z || 0) - c.z);
+        if (d < bestDist) {
+          best = c;
+          bestDist = d;
+        }
+      }
+      safeSpot = best;
+    }
+
+    const groundY = sampler ? sampler.groundAt(safeSpot.x, safeSpot.z) : 0.25;
+    const safeY = Number.isFinite(groundY) ? groundY : 0.25;
     const stats =
       p.rpgStats || this.syncPlayerCombatStats(p, { resetHp: false });
     const fullHp = Math.max(50, Math.round(Number(p.maxHp ?? stats?.maxHp ?? 150)));
+    p.combatState?.cancel();
     Object.assign(p, {
       x: safeSpot.x,
       z: safeSpot.z,
-      y: 0,
+      y: safeY,
       heading: Number.isFinite(safeSpot.heading) ? safeSpot.heading : p.heading || 0,
       speed: 0,
       lean: 0,
       stance: "idle",
+      jumpHeight: 0,
       boatIndex: -1,
       koUntil: 0,
       koKind: null,
       stunnedUntil: 0,
       immuneUntil: now + 2000,
+      credit: 2,
+      stamp: now,
       hp: fullHp,
       maxHp: fullHp,
       lastCombatAt: 0,
@@ -2401,7 +2456,7 @@ export class Room {
       player: this.publicPlayer(p),
     });
     this.sendStatsSync(p, "respawn");
-    return safeSpot;
+    return { ...safeSpot, y: safeY };
   }
   tickCombatHealth(now = this.now()) {
     for (const p of this.players.values()) {

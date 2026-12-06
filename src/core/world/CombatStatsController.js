@@ -131,10 +131,10 @@ export class CombatStatsController {
     if (Number.isFinite(msg.hp)) {
       this.hp = Math.max(0, Math.min(this.maxHp, Math.round(msg.hp)));
     }
-    if (Number.isFinite(msg.koUntil)) {
-      this.koUntil = Math.max(0, msg.koUntil);
-    } else if (Number.isFinite(msg.koRemainingMs)) {
+    if (Number.isFinite(msg.koRemainingMs)) {
       this.koUntil = msg.koRemainingMs > 0 ? this.now() + msg.koRemainingMs : 0;
+    } else if (Number.isFinite(msg.koUntil)) {
+      this.koUntil = Math.max(0, msg.koUntil);
     }
     this.koKind = msg.koKind || null;
     if (Number.isFinite(msg.lastCombatAt)) {
@@ -243,22 +243,56 @@ export class CombatStatsController {
 
   respawnLocally(now = this.now()) {
     const district = this.game?.district;
+    const world = this.game?.world;
+    const isSpotSafe = (pt) => {
+      if (!pt || !Number.isFinite(pt.x) || !Number.isFinite(pt.z)) return false;
+      if (!world) return true;
+      const gy = world.groundAt(pt.x, pt.z, 0.25);
+      if (!Number.isFinite(gy) || gy > 1.35 || gy < -0.5) return false;
+      return Boolean(world.canRide(pt.x, pt.z, gy));
+    };
+
+    const landmarkPts = world?.landmarks?.values
+      ? [...world.landmarks.values()].map((lm) => ({
+          x: lm.position?.x,
+          z: lm.position?.z,
+        }))
+      : [];
+    const rawAnchors = [
+      district?.spawn,
+      ...(Array.isArray(district?.spawnSlots) ? district.spawnSlots : []),
+      ...landmarkPts,
+    ].filter((pt) => pt && Number.isFinite(pt.x) && Number.isFinite(pt.z));
+
+    const candidates = [];
+    for (const pt of rawAnchors) {
+      if (isSpotSafe(pt)) {
+        candidates.push(pt);
+        continue;
+      }
+      for (const r of [14, 24, 34]) {
+        let found = false;
+        for (let k = 0; k < 8; k++) {
+          const ang = (k * Math.PI) / 4;
+          const probe = {
+            x: pt.x + Math.cos(ang) * r,
+            z: pt.z + Math.sin(ang) * r,
+          };
+          if (isSpotSafe(probe)) {
+            candidates.push(probe);
+            found = true;
+            break;
+          }
+        }
+        if (found) break;
+      }
+    }
+
     let target = district?.spawn || {
       x: this.game?.bike?.position?.x || 0,
       z: this.game?.bike?.position?.z || 0,
       heading: this.game?.bike?.motion?.heading || 0,
     };
-    const landmarkPts = this.game?.world?.landmarks?.values
-      ? [...this.game.world.landmarks.values()].map((lm) => ({
-          x: lm.position?.x,
-          z: lm.position?.z,
-        }))
-      : [];
-    const candidates = [
-      district?.spawn,
-      ...(Array.isArray(district?.spawnSlots) ? district.spawnSlots : []),
-      ...landmarkPts,
-    ].filter((pt) => pt && Number.isFinite(pt.x) && Number.isFinite(pt.z));
     if (candidates.length > 0 && this.game?.bike?.position) {
       const px = this.game.bike.position.x || 0;
       const pz = this.game.bike.position.z || 0;
@@ -280,6 +314,14 @@ export class CombatStatsController {
     this.lastCombatAt = 0;
     this.lastRegenTickAt = now;
     this._regenCarry = 0;
+    if (this.game) {
+      this.game.stun = 0;
+      this.game.collisionCooldown = 0;
+      if (this.game.bike) {
+        this.game.bike.combatHitUntil = 0;
+        this.game.bike.combatPose = null;
+      }
+    }
     this.game?.setPose?.(
       target.x,
       target.z,
@@ -297,6 +339,18 @@ export class CombatStatsController {
     this.lastCombatAt = 0;
     this.lastRegenTickAt = now;
     this._regenCarry = 0;
+    if (this.game) {
+      this.game.stun = 0;
+      this.game.collisionCooldown = 0;
+      if (this.game.bike) {
+        this.game.bike.combatHitUntil = 0;
+        this.game.bike.combatPose = null;
+      }
+      if (this.game.combat) {
+        this.game.combat.state?.cancel?.();
+        this.game.combat.bufferedAttackUntil = 0;
+      }
+    }
     this._syncOverhead();
     this._syncKoNotice(now);
     const el = this._ensureNoticeEl();
