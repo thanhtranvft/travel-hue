@@ -436,7 +436,7 @@ export class SkillController {
           3.4,
       });
     }
-    this.game?.audio?.playSkillCast?.(isRage ? "rage" : slot, def.fxType);
+    this.game?.audio?.playSkillCast?.(isRage ? "rage" : slot, def.fxType, this.avatarId);
     this._setFeedback(`✨ ${def.name}`, isRage ? "rage" : "info", 1800, now);
   }
 

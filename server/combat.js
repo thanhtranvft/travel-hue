@@ -8,8 +8,8 @@ import { MonsterWorldSim } from "../src/core/combat/monsterAI.js";
 import { carriagewayClearance } from "../src/core/world/streetPlacement.js";
 import { DEFAULT_GAME_MODE_ID } from "../src/modules/game-modes/registry.js";
 
-function combatAllowed(p, now) {
-  return p?.ready && !p.paused && p.send && !p.evicted && footStance(p.stance) && now >= (p.koUntil || 0) && now >= (p.stunnedUntil || 0) && !(p.jumpHeight > 0.03);
+function combatAllowed(p, now, { ignoreStun = false } = {}) {
+  return p?.ready && !p.paused && p.send && !p.evicted && footStance(p.stance) && now >= (p.koUntil || 0) && (ignoreStun || now >= (p.stunnedUntil || 0)) && !(p.jumpHeight > 0.03);
 }
 function combatPath(room, p) {
   const sampler = room.createRoadSampler(p.region);
