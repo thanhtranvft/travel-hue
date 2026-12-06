@@ -1,0 +1,31 @@
+✔ mobile renderQuality keeps crisp DPR and wide culling distance (0.6091ms)
+✔ optimizeMobileStaticScene preserves emissive meshes instead of flattening them (1.736ms)
+✔ GameView landmark notification shows gently on entry and auto-dismisses after timeout (0.9645ms)
+(node:4124) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ Stage 6 computeCharacterStats differentiates 4 archetypes & Lv.10 growth curves (1.6349ms)
+✔ Stage 6 calculateCombatDamage applies 100/(100+DEF) mitigation and CRIT_DMG multiplier (0.3677ms)
+✔ Stage 6 Room syncs stats_sync, enforces KO stun lock, heals out of combat, and auto-respawns PvE KO at 100% HP with zero penalty (174.8587ms)
+✔ Stage 6 CombatStatsController handles solo damage, regen, 5s KO respawn, and tag-chase move-speed parity (0.7903ms)
+✔ Stage 6 OverheadHpBar hides at 100% HP and displays when injured or KO (0.8554ms)
+✔ Stage 6 HUD HP bar, Lobby character card, and 6-stat detail modal HTML render accurately (0.7191ms)
+✔ five area packages cover their own tour and reject remote coordinates (15.2118ms)
+✔ mobile quality caps resolution, shadows and physics catch-up work (0.2309ms)
+✔ dodge joystick direction matches camera-relative movement; keyboard left/right remain consistent (0.8043ms)
+✔ canceling on pause or region change does not erase cooldowns or replay protection (0.4434ms)
+✔ client obstacle cap can shorten a dodge but never extend the server distance (0.1894ms)
+✔ combo has 3 ordered hits, no hit before windup and one hit per action; cooldown rejects spam/replay (0.2239ms)
+✔ dodge interrupts pending attack, has bounded movement and 350ms invulnerability; no repeat dodge or attack while dodging (0.1628ms)
+✔ strike cone excludes behind, out of range and another bridge level; swept radius stops at thin blockers (0.1482ms)
+✔ all eight rigs show combat poses and return to neutral without retained rotations (74.429ms)
+✔ server rejects public training when disabled and never damages other players/NPCs (0.9453ms)
+✔ server training receives timed hits; dodge damage boundaries are authoritative and snapshot has action pose (1.8469ms)
+✔ server blocks actions in activities/KO/pause and cannot cross an OSM building (0.4338ms)
+ℹ tests 21
+ℹ suites 0
+ℹ pass 21
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 424.0089

@@ -57,6 +57,7 @@ export class AreaPresenter {
         game.charms?.attachScene?.(game.scene);
         game.expOrbs?.attachScene?.(game.scene);
         game.skills?.attachScene?.(game.scene);
+        game.combat?.attachScene?.(game.scene);
         game.scene.add(game.bike, game.impact);
         game.audio.venues = game.world.venues;
         game.isLoadingRegion = false;

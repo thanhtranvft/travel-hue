@@ -100,7 +100,10 @@ export function buildAreaRecord(area, data) {
       ? { x: 449, z: -311 }
       : null;
 
-  return { ...area, region: data.region, roads, riverRings, landmarks, youthCenter };
+  const combatBuildings=elements.filter(f=>f.tags?.building && f.geometry?.length>2).map(pointsOf);
+  const combatBarriers=elements.filter(f=>['wall','fence','railing'].includes(f.tags?.barrier)&&f.geometry?.length>1).map(pointsOf);
+  const combatParks=elements.filter(f=>f.tags?.leisure==='park'&&f.geometry?.length>2).map(pointsOf);
+  return { ...area, region: data.region, roads, riverRings, landmarks, youthCenter, combatBuildings, combatBarriers, combatParks };
 }
 
 export function buildAreasMap(catalog, osmById) {

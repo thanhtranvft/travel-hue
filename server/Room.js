@@ -78,7 +78,12 @@ const BOARDWALK_WAY_IDS = new Set([683633953, 1167513733, 1167513732]);
 const LATERAL_BOARDWALK_IDS = new Set([1473289702, 1493443035, 1493443034, 1493443036]);
 
 // One server room manager per process. Each (region, gameMode) room allows up to 10 players independently.
+import { handleCombat, tickCombat, publicCombat, combatPath,castCombatSkill,combatAllowed } from './combat.js';
+import {effectiveCombatStats} from '../src/core/progression/combatSkills.js';
+import { sweepMove, footStance as footStanceForCombat } from '../src/core/combat/rules.js';
+
 export class Room {
+  combatAction(p, message) { return handleCombat(this,p,message); }
   constructor(
     areas,
     {
@@ -87,9 +92,11 @@ export class Room {
       maxPlayersPerRegion = onlineConfig.maxPlayersPerRegion || MAX_PLAYERS,
       maxTotalPlayers = onlineConfig.maxTotalPlayers || 80,
       onFlushProfile = null,
+      combatTrainingEnabled = false,
     } = {},
   ) {
     this.areas = areas;
+    this.combatTrainingEnabled = combatTrainingEnabled === true;
     this.players = new Map();
     this.regionCharms = new Map();
     this.regionOrbs = new Map();
@@ -439,6 +446,7 @@ export class Room {
     );
   }
   spawn(p, id, targetRoomKey = this.roomKeyForPlayer(p)) {
+    p.combatState?.cancel();p.combatDummy=null;
     const area = this.areas.get(id),
       { spawn } = area;
     // Try spaced positions on the route; no user-provided spawn coordinates.
@@ -1248,6 +1256,9 @@ export class Room {
     }
     const ctx = this.playerSkillContext(p, slotInput, now);
     if (!ctx.def || !ctx.stats) return false;
+    if(ctx.stats.combatSkill && (!combatAllowed(p,now)||p.combatState?.action && now<p.combatState.action.endsAt)){
+      this.send(p,{type:'skill_ack',rejected:true,reason:'BUSY_STANCE',slot:slotInput});return false;
+    }
     const passive = this.playerPassiveStats(p);
     const canBypassStun = Boolean(
       ctx.stats.cleanseAll || ctx.stats.cleanseHalf || ctx.stats.cleanseSelfAndAllies,
@@ -1303,6 +1314,7 @@ export class Room {
       });
     }
 
+    if(ctx.stats.combatSkill)return castCombatSkill(this,p,ctx,now,effectiveCdMs);
     const durationMs = ctx.stats.durationMs || 2500;
     if (ctx.stats.speedPct) {
       this.grantSkillSpeed(p, ctx.stats.speedPct, durationMs, now);
@@ -1612,6 +1624,8 @@ export class Room {
     return updated;
   }
   state(p, m) {
+    // Combat movement is integrated by the server; attacks hold their origin.
+    if (p.combatState?.action && this.now() < p.combatState.action.endsAt) return;
     if (m.region !== p.region || !Number.isSafeInteger(m.seq) || m.seq <= p.seq)
       return;
     if (
@@ -1777,6 +1791,7 @@ export class Room {
         ? prevAvatar
         : requestedAvatar;
     const avatarSwitched = Boolean(p.accountId && nextAvatar !== prevAvatar);
+    if(nextAvatar!==prevAvatar){p.combatBuff=null;p.combatState?.cancel();}
     if (avatarSwitched) {
       this.syncActiveAvatarToCharacters(p);
     }
@@ -1862,6 +1877,8 @@ export class Room {
     }
   }
   pause(p, reason = 'background') {
+    p.combatState?.cancel();
+    p.combatDummy=null;
     // Background tabs stop sending motion, but their loaded avatar stays present.
     // Only unloading a region makes its last pose unavailable for rendering.
     p.paused = true;
@@ -1924,6 +1941,7 @@ export class Room {
       color,
       avatar: cleanAvatarId(avatar),
       stance: cleanS,
+      combat: publicCombat(p, now),
       jumpHeight: ["idle","walk","run"].includes(cleanS) ? p.jumpHeight || 0 : 0,
       boatIndex: cleanBoatIndex(boatIndex, cleanS),
       riverScore: riverScore || 0,
@@ -2008,10 +2026,15 @@ export class Room {
       allowCrit = true,
       kind = "pve",
       respectShield = false,
+      knockback = false,
     } = {},
   ) {
     if (!targetPlayer || targetPlayer.evicted) return null;
     const now = this.now();
+    if(now < (targetPlayer.combatState?.invulnerableUntil || 0)) {
+      this.publishToRoom(this.roomKeyForPlayer(targetPlayer),{type:'combat_evade',playerId:targetPlayer.id,x:targetPlayer.x,y:targetPlayer.y,z:targetPlayer.z});
+      return {ignored:true,reason:'DODGE',damage:0,hp:targetPlayer.hp};
+    }
     if (now < (targetPlayer.koUntil || 0)) {
       return { ignored: true, reason: "KO", hp: 0, maxHp: targetPlayer.maxHp || 150, ko: true };
     }
@@ -2041,7 +2064,7 @@ export class Room {
       });
     const hit = calculateCombatDamage({
       attackerStats,
-      defenderStats,
+      defenderStats:effectiveCombatStats(defenderStats,targetPlayer.combatBuff,now),
       rawDamage,
       rawMultiplier,
       bonusFlat,
@@ -2056,6 +2079,11 @@ export class Room {
     targetPlayer.hp = nextHp;
     targetPlayer.maxHp = maxHp;
     targetPlayer.lastCombatAt = now;
+    if(targetPlayer.combatState){targetPlayer.combatState.action=null;targetPlayer.combatState.comboUntil=0;}
+    if(knockback && hit.damage>0 && nextHp>0 && footStanceForCombat(targetPlayer.stance)){
+      const pushed=sweepMove(targetPlayer,{x:targetPlayer.x-Math.sin(targetPlayer.heading)*.18,z:targetPlayer.z-Math.cos(targetPlayer.heading)*.18},combatPath(this,targetPlayer));
+      targetPlayer.x=pushed.x;targetPlayer.z=pushed.z;
+    }
     targetPlayer.lastHpRegenAt = now;
     targetPlayer._regenCarry = 0;
     const triggeredKo = nextHp <= 0;
@@ -2072,6 +2100,7 @@ export class Room {
       targetId: targetPlayer.id,
       attackerId: attackerId || null,
       attackerName: attackerName || "",
+      x:targetPlayer.x,y:targetPlayer.y,z:targetPlayer.z,
       damage: hit.damage,
       rawDamage: hit.rawDamage,
       mitigation: hit.mitigation,
@@ -2372,6 +2401,7 @@ export class Room {
     this.tickOrbs();
     const time = this.now();
     this.tickCombatHealth(time);
+    tickCombat(this, time);
     this.tickSkillZones(time);
     const byRoom = new Map();
     for (const p of this.players.values()) {

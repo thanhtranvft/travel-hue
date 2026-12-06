@@ -18,6 +18,7 @@ import { CharmController } from "../core/world/CharmController.js";
 import { ExpOrbController } from "../core/world/ExpOrbController.js";
 import { SkillController } from "../core/world/SkillController.js";
 import { CombatStatsController } from "../core/world/CombatStatsController.js";
+import { CombatController } from '../core/world/CombatController.js';
 import { SpeedAuraEffect } from "../core/world/CharmSceneFX.js";
 import { ChurchBellController } from "../core/audio/ChurchBellController.js";
 import { sourcePan } from "../core/audio/spatial.js";
@@ -180,6 +181,7 @@ export class GamePresenter {
     this.skills = new SkillController(this);
     this.skillFx = this.skills.fx;
     this.combatStats = new CombatStatsController(this);
+    this.combat = new CombatController(this);
     this.visitedLandmarks = new Set();
     this.pendingLandmarks = new Set();
     this._lastYouthRewardAt = 0;
@@ -377,7 +379,7 @@ export class GamePresenter {
     try {
       this.renderer = this.createRenderer(newCanvas);
       this.bindContextEvents(newCanvas);
-      this.input?.touch?.rebindGameCanvas?.(newCanvas);
+      this.input?.rebindGameCanvas?.(newCanvas);
       this.contextLost = false;
       this.resize();
       if (!this.isLoadingRegion) {
@@ -405,6 +407,7 @@ export class GamePresenter {
     }
   }
   travelTo(id) {
+    this.combat?.reset();
     if (this.isLoadingRegion) {
       this.pendingRegion = id;
       return this.regionLoadPromise;
@@ -493,6 +496,7 @@ export class GamePresenter {
     return Boolean(used);
   }
   useSkill(slot) {
+    if(this.combat?.state.action)return false;
     if (
       this.sessionActive === false ||
       this.isLoadingRegion ||
@@ -505,6 +509,7 @@ export class GamePresenter {
     return used;
   }
   setPose(x, z, heading = 0, y = null) {
+    this.combat?.reset();
     if (!Number.isFinite(x) || !Number.isFinite(z)) return false;
     const refY = Number.isFinite(y) ? y : this.bike.position.y;
     const groundY = this.world.groundAt(x, z, refY);
@@ -540,7 +545,9 @@ export class GamePresenter {
     this.view.syncMode(this);
   }
   setAvatar(avatarId) {
+    const previous=this.bike.avatarId;
     const chosen = this.bike.setAvatar(avatarId);
+    if(previous!==chosen && this.combat){this.combat.reset();this.combat.buff=null;}
     this.skills?.resetSessionBuffs?.({ keepRage: true });
     this.combatStats?.setAvatar?.(chosen);
     this.syncMode();
@@ -574,6 +581,7 @@ export class GamePresenter {
     this.renderer.setAnimationLoop(() => this.frame());
   }
   jump() {
+    if(this.combat?.state.action)return false;
     if(this.bike.transportMode !== "foot" || this.sessionActive === false || this.isLoadingRegion || this.stun > 0 || this.combatStats?.isKoActive?.() || this.riverActivities?.isActive?.() || this.cafeLounge?.isActive?.() || this.snackStalls?.isActive?.() || this.youthRides?.isActive?.() || (this.online && !this.online.canMove))return false;
     this.auto=false;
     const cdSec = 1.05 * (this.skills?.getJumpCooldownMultiplier?.() || 1);
@@ -598,6 +606,7 @@ export class GamePresenter {
       this.bike.motion.speed = 0;
       return;
     }
+    if(this.combat?.step(dt))return;
     let throttle = this.input.throttle,
       steer = this.input.steer,
       brake = this.bike.transportMode === "foot" ? false : this.input.brake,
@@ -855,6 +864,7 @@ export class GamePresenter {
     this.expOrbs?.update(dt, this.elapsed);
     this.skills?.update?.(dt, this.elapsed);
     this.combatStats?.update?.(dt, this.elapsed);
+    this.combat?.update(dt);
     this.gameMode?.update(dt, this.elapsed);
     this.riverActivities?.update?.(dt, this.elapsed);
     this.cafeLounge?.update?.(dt, this.elapsed);

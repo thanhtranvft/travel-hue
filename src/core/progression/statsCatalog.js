@@ -109,7 +109,9 @@ export function computeCharacterStats({
   const safeLevel = Math.max(1, Math.min(99, Math.floor(Number(level) || 1)));
   const lvOffset = safeLevel - 1;
 
-  let maxHp = profile.base.hp + profile.growth.hp * lvOffset;
+  // RPG encounters need room to react to critical hits, at low and high levels.
+  // Preserve class HP differences while outpacing stacked late-game damage bonuses.
+  let maxHp = 4 * (profile.base.hp + profile.growth.hp * lvOffset) + lvOffset ** 2;
   let atk = profile.base.atk + profile.growth.atk * lvOffset;
   let def = profile.base.def + profile.growth.def * lvOffset;
   let agi = profile.base.agi + profile.growth.agi * lvOffset;
@@ -119,10 +121,16 @@ export function computeCharacterStats({
 
   // Apply subtle class-thematic bonuses from passive skill rank (keeps class hierarchy clear)
   const passiveDef = getSkillByAvatarAndSlot(cleaned, "passive");
-  if (passiveDef && Array.isArray(skills) && skills.length > 0) {
+  if (passiveDef) {
     const rank = getSkillRankFromList(skills, passiveDef.id);
     const passiveStats = getSkillRankStats(passiveDef, rank, "free-roam") || {};
     const rankSteps = Math.max(0, rank - 1);
+    maxHp *= 1+(passiveStats.hpPct||0)/100;
+    atk *= 1+(passiveStats.atkPct||0)/100;
+    def *= 1+(passiveStats.defPct||0)/100;
+    critRate += passiveStats.critRatePct||0;
+    critDmg += passiveStats.critDmgPct||0;
+    skillPowerPct += passiveStats.skillPowerPct||0;
     if (profile.classId === "heavy") {
       maxHp += rankSteps * 18;
       atk += rankSteps * 2;

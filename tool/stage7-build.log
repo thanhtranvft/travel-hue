@@ -1,0 +1,123 @@
+
+> cun-con-di-dao-hue@0.1.0 build
+> vite build
+
+vite v7.3.8 building client environment for production...
+transforming...
+Module "src/core/network/sessionPersistence.js" tried to import "src/data/online-config.json" with "type": "json" attributes, but it was already imported elsewhere with no attributes. Please ensure that import attributes for the same module are always consistent.
+Module "src/core/network/accountClient.js" tried to import "src/data/online-config.json" with "type": "json" attributes, but it was already imported elsewhere with no attributes. Please ensure that import attributes for the same module are always consistent.
+Module "src/ui/SessionUI.js" tried to import "src/data/online-config.json" with "type": "json" attributes, but it was already imported elsewhere with no attributes. Please ensure that import attributes for the same module are always consistent.
+Module "src/core/network/OnlineClient.js" tried to import "src/data/online-config.json" with "type": "json" attributes, but it was already imported elsewhere with no attributes. Please ensure that import attributes for the same module are always consistent.
+✓ 226 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html                                                                   4.68 kB │ gzip:   1.40 kB
+dist/assets/Cẩn thận bạn ơi (2026-11-23 08-10-28)-DXFwGy1u.mp3                    8.88 kB
+dist/assets/Ăn sáng con ơi (2026-11-23 08-09-59)-D0b0D2yU.mp3                    10.39 kB
+dist/assets/Đi đứng kiểu chi rứa hả (2026-11-18 21-11-47)-BRX3kAK5.mp3           10.56 kB
+dist/assets/Cẩn thận bạn ơi (2026-11-23 08-10-36)-BRZs7LQ_.mp3                   11.69 kB
+dist/assets/Chạy xe cẩn thận đi! (2026-11-19 15-24-17)-kmxszwx6.mp3              12.07 kB
+dist/assets/Mại dô mại dô (2026-11-29 13-51-49)-DptKxIIv.mp3                     12.41 kB
+dist/assets/Ui cha mạ ơi ! (2026-11-19 15-19-26)-B0OmnaQu.mp3                    12.45 kB
+dist/assets/Bị đui hay răng mà không thấy (2026-11-18 21-12-11)-CkY7XOgx.mp3     13.10 kB
+dist/assets/Làm tí xôi cho nóng con (2026-11-23 08-09-19)-BsScQqAI.mp3           14.11 kB
+dist/assets/Chạy xe như ri là thôi xong rồi (2026-11-19 15-36-01)-5uw-QWXD.mp3   14.52 kB
+dist/assets/trees_v4-BXpdZfGs.glb                                               185.34 kB
+dist/assets/Khúc Tình Bên Bến Ngự-D4Y52XdL.mp3                                  186.38 kB
+dist/assets/Khoảnh Khắc Huế-DuNyUxZq.mp3                                        191.06 kB
+dist/assets/Chiều Tràng Tiền Nghiêng Bóng-TrAS3Ar_.mp3                          192.24 kB
+dist/assets/Lặng Yên Nghe Huế Thở-Cf0ISaeu.mp3                                  197.35 kB
+dist/assets/Phin Cà Phê Bên Dòng Hương Giang-D8VD5fjw.mp3                       200.54 kB
+dist/assets/ho-doi-dap-song-huong-02-Ds76xlN0.mp3                               447.07 kB
+dist/assets/ho-doi-dap-song-huong-03-B0VTfZ1n.mp3                               636.77 kB
+dist/assets/ho-doi-dap-song-huong-04-oq3p143r.mp3                               657.22 kB
+dist/assets/ho-doi-dap-song-huong-01-BInvs0YP.mp3                               699.41 kB
+dist/assets/index-KJfNf-XK.css                                                   99.96 kB │ gzip:  20.18 kB
+dist/assets/quang-trung-BqYZ07m9.js                                               0.05 kB │ gzip:   0.07 kB
+dist/assets/campuses-BAF5f8pP.js                                                  0.07 kB │ gzip:   0.08 kB
+dist/assets/cityLayout-R741nEe3.js                                                0.14 kB │ gzip:   0.14 kB
+dist/assets/activeGeography-CdC_QahO.js                                           0.43 kB │ gzip:   0.25 kB
+dist/assets/roadProfile-rdOhOomz.js                                               0.56 kB │ gzip:   0.37 kB
+dist/assets/KyDai-CaT0duQn.js                                                     0.63 kB │ gzip:   0.48 kB
+dist/assets/NpcFace-D1VtC3fO.js                                                   0.84 kB │ gzip:   0.53 kB
+dist/assets/school-gates-DZCX2ulQ.js                                              0.97 kB │ gzip:   0.49 kB
+dist/assets/NgoMon-7XoMgSMm.js                                                    1.05 kB │ gzip:   0.68 kB
+dist/assets/shared-AwKp73pg.js                                                    1.09 kB │ gzip:   0.66 kB
+dist/assets/PedalBoatBuilder-H3UDiY4p.js                                          1.13 kB │ gzip:   0.61 kB
+dist/assets/architecture-BTd_E4l8.js                                              1.18 kB │ gzip:   0.70 kB
+dist/assets/roadSurface-Bkj6eh5g.js                                               1.21 kB │ gzip:   0.64 kB
+dist/assets/geometry-DjBGUmru.js                                                  1.21 kB │ gzip:   0.65 kB
+dist/assets/TruongTien-DEPFvtE3.js                                                1.26 kB │ gzip:   0.78 kB
+dist/assets/sceneResources-bTwoQtKP.js                                            1.27 kB │ gzip:   0.62 kB
+dist/assets/campuses-CKdldY2c.js                                                  1.31 kB │ gzip:   0.65 kB
+dist/assets/streetPlacement-6zbwE1SP.js                                           3.00 kB │ gzip:   1.50 kB
+dist/assets/campuses-RgLG0NKX.js                                                  3.09 kB │ gzip:   1.41 kB
+dist/assets/RiverFish-BjcY0QuX.js                                                 3.28 kB │ gzip:   1.40 kB
+dist/assets/imperial-city-C81nUcQc.js                                             3.49 kB │ gzip:   0.97 kB
+dist/assets/CITParking-UzWShtiR.js                                                3.73 kB │ gzip:   1.87 kB
+dist/assets/turfTextures-D6ksn6dS.js                                              4.42 kB │ gzip:   2.10 kB
+dist/assets/TrafficSystem-lZ6RLF_r.js                                             5.78 kB │ gzip:   2.54 kB
+dist/assets/VincomPlazaHue-C71Cik5S.js                                            6.13 kB │ gzip:   2.77 kB
+dist/assets/HueStation-BA1kjlNU.js                                                6.84 kB │ gzip:   3.42 kB
+dist/assets/NorthBankVista-Jglq_aAt.js                                            7.51 kB │ gzip:   3.47 kB
+dist/assets/SnackVendors-GPbYSE42.js                                              7.79 kB │ gzip:   3.60 kB
+dist/assets/QuangTrungVendors-BOoQHu15.js                                         8.53 kB │ gzip:   3.50 kB
+dist/assets/PhuXuanBridgeView-CMJndVtS.js                                         8.61 kB │ gzip:   3.53 kB
+dist/assets/TrafficBoard-DXjAs8O5.js                                              8.88 kB │ gzip:   3.34 kB
+dist/assets/BenhVienRhmHue-BmJ5pAvr.js                                            9.10 kB │ gzip:   3.93 kB
+dist/assets/BiaQuocHoc-BsdEPaj3.js                                               10.11 kB │ gzip:   4.33 kB
+dist/assets/CampusStudents-DiozevVT.js                                           11.59 kB │ gzip:   4.53 kB
+dist/assets/People-GvONFdxd.js                                                   12.46 kB │ gzip:   4.65 kB
+dist/assets/CaoThangCampus-ITKYRxfQ.js                                           12.59 kB │ gzip:   5.33 kB
+dist/assets/HueCentralHospital-Dx0OgxW7.js                                       13.03 kB │ gzip:   5.46 kB
+dist/assets/UbndHuePalace-oKtF2oIQ.js                                            14.27 kB │ gzip:   5.83 kB
+dist/assets/VietnameseCars-CbYX4joZ.js                                           14.31 kB │ gzip:   5.36 kB
+dist/assets/BenTrangCafe-DsYTUdzV.js                                             14.54 kB │ gzip:   5.86 kB
+dist/assets/CampusWalls-DLfx5YIz.js                                              14.60 kB │ gzip:   4.58 kB
+dist/assets/QuangTrungCafes-CwDV0MXI.js                                          14.78 kB │ gzip:   6.25 kB
+dist/assets/OnlineSession-BC4DQtF5.js                                            15.45 kB │ gzip:   5.46 kB
+dist/assets/TruongTienSurroundings-FQKZW3Q-.js                                   16.30 kB │ gzip:   7.05 kB
+dist/assets/HoChiMinhMuseum-DDDhPyTK.js                                          16.46 kB │ gzip:   6.61 kB
+dist/assets/BridgeView-DpBDouX8.js                                               16.58 kB │ gzip:   6.58 kB
+dist/assets/RiversideParkLife-DA6Tp3U0.js                                        17.16 kB │ gzip:   6.34 kB
+dist/assets/PhuXuanParkWalk-CGibwjIC.js                                          17.63 kB │ gzip:   6.87 kB
+dist/assets/HueCITBuilding-dlTEBncW.js                                           18.12 kB │ gzip:   7.33 kB
+dist/assets/north-bank-j3QkfIm8.js                                               18.30 kB │ gzip:   3.86 kB
+dist/assets/BoardwalkView-CHCYaR0X.js                                            18.32 kB │ gzip:   6.87 kB
+dist/assets/SchoolGates-B7r8y6zC.js                                              18.40 kB │ gzip:   6.84 kB
+dist/assets/FireflyTreePark-D-LQoCKY.js                                          20.44 kB │ gzip:   8.46 kB
+dist/assets/BiaQuocHocPark-CXNqq0Hc.js                                           20.47 kB │ gzip:   8.52 kB
+dist/assets/MuseumParkingAndCaySiCafe-DLh5dkHK.js                                22.00 kB │ gzip:   8.54 kB
+dist/assets/DragonBoatBuilder-BgBApeG5.js                                        23.60 kB │ gzip:   8.27 kB
+dist/assets/DongChuaCuuTheChurch-ZnB_DC4k.js                                     26.03 kB │ gzip:  10.07 kB
+dist/assets/NguyenChiDieuCampus-QBvbrG9r.js                                      26.67 kB │ gzip:  10.12 kB
+dist/assets/QuocHocSchoolCampus-Ded58TX5.js                                      27.37 kB │ gzip:  10.47 kB
+dist/assets/HaiBaTrungSchoolCampus-BipxiH8Y.js                                   27.41 kB │ gzip:  10.32 kB
+dist/assets/DongDaCorridor-Cc2lhs2C.js                                           29.22 kB │ gzip:  11.23 kB
+dist/assets/FountainPark-Q0m6mpgI.js                                             30.44 kB │ gzip:  11.67 kB
+dist/assets/QuangTrungEastPrecinct-Bz0v2xLS.js                                   30.57 kB │ gzip:  11.30 kB
+dist/assets/nguyen-chi-dieu-D4AQIywL.js                                          31.81 kB │ gzip:   6.35 kB
+dist/assets/AreaModel-Da-7R1NJ.js                                                33.48 kB │ gzip:  11.88 kB
+dist/assets/truong-tien-4aTb-yw0.js                                              41.25 kB │ gzip:   6.85 kB
+dist/assets/QuangTrungCampus-BncrnZw-.js                                         41.95 kB │ gzip:  14.73 kB
+dist/assets/south-bank-rvmOMjBo.js                                               42.19 kB │ gzip:   7.07 kB
+dist/assets/ChibiCharacters-C9RloQH8.js                                          44.59 kB │ gzip:  14.55 kB
+dist/assets/three-addons-DVUqTE89.js                                             70.66 kB │ gzip:  20.16 kB
+dist/assets/YouthPlayground-D7C4O7Lt.js                                          76.95 kB │ gzip:  25.03 kB
+dist/assets/south-bank-Dymoht0N.js                                               83.40 kB │ gzip:  19.73 kB
+dist/assets/quoc-hoc-Eu9LdTzp.js                                                 87.91 kB │ gzip:  14.65 kB
+dist/assets/SkillSceneFX-l7AOma0q.js                                            114.44 kB │ gzip:  36.94 kB
+dist/assets/nguyen-chi-dieu-CF_Vp1m0.js                                         122.13 kB │ gzip:  25.23 kB
+dist/assets/quang-trung-T5uUiz6J.js                                             124.26 kB │ gzip:  25.05 kB
+dist/assets/imperial-city-DedQczE2.js                                           128.98 kB │ gzip:  27.37 kB
+dist/assets/north-bank-ziRqOxDI.js                                              136.55 kB │ gzip:  28.28 kB
+dist/assets/quoc-hoc-D4dnaEiy.js                                                178.44 kB │ gzip:  39.84 kB
+dist/assets/truong-tien-BDxtHJ-x.js                                             328.54 kB │ gzip:  66.36 kB
+dist/assets/index-D0J9MWlp.js                                                   572.14 kB │ gzip: 161.40 kB
+dist/assets/three-core-C5iBkQi7.js                                              589.49 kB │ gzip: 154.32 kB
+
+(!) Some chunks are larger than 500 kB after minification. Consider:
+- Using dynamic import() to code-split the application
+- Use build.rollupOptions.output.manualChunks to improve chunking: https://rollupjs.org/configuration-options/#output-manualchunks
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+✓ built in 3.03s

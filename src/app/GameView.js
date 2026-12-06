@@ -17,6 +17,12 @@ const STANCE_LABELS = {
   snack: "Đang thưởng thức ẩm thực sông Hương",
   ride: "Đang chơi trò chơi · Trung tâm Thanh Thiếu Nhi",
 };
+const combatLabel = game => {
+  const p=game.bike.combatPose;
+  return p?.kind==='attack'?`Đánh thường · Nhịp ${p.combo}/3`
+    :p?.kind==='dodge'?'Đang lướt né':p?.kind==='hit'?'Vừa trúng đòn'
+    :p?.kind==='ko'?'Đang hồi phục':null;
+};
 
 export class GameView {
   constructor() {
@@ -63,7 +69,7 @@ export class GameView {
     const isBike = game.bike.transportMode === "bike";
     const jumpButton=document.querySelector("#touch-jump");
     if(jumpButton)jumpButton.hidden=isBike || Boolean(game.riverActivities?.isActive?.()) || Boolean(game.cafeLounge?.isActive?.()) || Boolean(game.snackStalls?.isActive?.()) || Boolean(game.youthRides?.isActive?.());
-    const stanceText = STANCE_LABELS[game.bike.stance] || "Đi bộ tự do";
+    const stanceText = combatLabel(game) || STANCE_LABELS[game.bike.stance] || "Đi bộ tự do";
     if (game.hud.mode) {
       game.hud.mode.textContent = stanceText;
     }
@@ -108,7 +114,7 @@ export class GameView {
       game.hud.speed,
       Math.round(Math.abs(game.bike.motion.speed) * 3.6),
     );
-    const stanceLabel = STANCE_LABELS[game.bike.stance];
+    const stanceLabel = combatLabel(game) || STANCE_LABELS[game.bike.stance];
     this._setText(game.hud.mode, stanceLabel || "Đi bộ tự do");
     this._setText(game.hud.distance, stanceLabel || "Tự do khám phá");
     if (game.hud.progress) {

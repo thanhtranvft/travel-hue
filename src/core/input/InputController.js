@@ -1,12 +1,23 @@
 import { TouchControls } from "./TouchControls.js";
 import { drivingKey } from "./keyboardInput.js";
+import { CombatInput } from "./combatInput.js";
 export class InputController {
   constructor(canvas) {
     this.keys = new Set();
+    this.combat = new CombatInput();
+    this.combatSurface = canvas;
+    const combatAvailable = () => !document.querySelector(
+      '#capture-modal:not([hidden]), #skill-panel-modal:not([hidden]), #stats-panel-modal:not([hidden]), #game-settings-modal:not([hidden]), #session-entry:not([hidden])'
+    );
+    document.querySelector("#app").addEventListener("pointerdown", (event) => {
+      if (event.target !== this.combatSurface || !combatAvailable()) return;
+      this.combat.request(event, "canvas");
+    });
     this.drag = { active: false, x: 0, y: 0, yaw: 0, pitch: 0.38 };
     addEventListener("keydown", (e) => {
       if (e.target.closest?.('input,select,textarea,[contenteditable="true"]'))
         return;
+      if (combatAvailable()) this.combat.request(e, "keyboard");
       const key = drivingKey(e);
       if (!key) return;
       e.preventDefault();
@@ -30,7 +41,13 @@ export class InputController {
   }
   reset() {
     this.keys.clear();
+    this.combat.reset();
     this.touch.reset();
+  }
+  rebindGameCanvas(canvas) {
+    this.reset();
+    this.combatSurface = canvas;
+    this.touch.rebindGameCanvas(canvas);
   }
   get hasKeyboardInput() {
     return (

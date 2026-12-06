@@ -1,0 +1,94 @@
+{
+  "base": {
+    "position": [
+      349.5611987460833,
+      0.32,
+      -320.76955506329415
+    ],
+    "hp": 600,
+    "stance": "idle"
+  },
+  "attack": {
+    "kind": "attack",
+    "combo": 1
+  },
+  "combo": 2,
+  "third": 3,
+  "dodge": {
+    "kind": "dodge",
+    "pose": {
+      "kind": "dodge",
+      "combo": 0,
+      "duration": 350,
+      "progress": 0.2914285714285714,
+      "id": 1796513262227
+    },
+    "position": [
+      350.20656617768174,
+      0.31999999999999995,
+      -321.3593655315262
+    ]
+  },
+  "after": {
+    "position": [
+      351.77569483490146,
+      0.32,
+      -322.79341451311
+    ],
+    "hp": 600,
+    "action": null
+  },
+  "trainingHit": {
+    "hp": 582,
+    "maxHp": 600
+  },
+  "mobileAttack": {
+    "kind": "attack",
+    "buttons": [
+      {
+        "id": "touch-attack",
+        "x": 744,
+        "y": 209,
+        "width": 76,
+        "height": 76
+      },
+      {
+        "id": "touch-dodge",
+        "x": 668,
+        "y": 291,
+        "width": 64,
+        "height": 64
+      },
+      {
+        "id": "touch-jump",
+        "x": 758,
+        "y": 304,
+        "width": 62,
+        "height": 62
+      }
+    ]
+  },
+  "twoHands": {
+    "power": 0.6349238996297819,
+    "kind": "attack"
+  },
+  "noOverlap": true,
+  "solo": {
+    "online": false,
+    "dummyHp": 572,
+    "maxHp": 600
+  },
+  "remote": [
+    {
+      "name": "Combat Mobile",
+      "combat": {
+        "kind": "attack",
+        "combo": 1,
+        "duration": 503,
+        "progress": 0.7773359840954275,
+        "id": 1796513280657
+      }
+    }
+  ],
+  "errors": []
+}

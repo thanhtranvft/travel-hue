@@ -68,7 +68,11 @@ Mỗi giai đoạn dưới đây được thiết kế **độc lập, phạm vi
 
 ---
 
-## Giai đoạn 7 — Cử động Tấn công, Lướt Né 3D & Điều khiển Chiến đấu (`Click / J`, `Shift`)
+## Giai đoạn 7 *(Đã xong — 06/12/2026)* — Cử động Tấn công, Lướt Né 3D & Điều khiển Chiến đấu (`Chuột phải / J`, `Shift`)
+
+**Rà soát chuẩn bị ngày 05/12/2026:** xem [RPG_STAGE7_REVIEW.md](RPG_STAGE7_REVIEW.md). Chưa triển khai. Đề xuất tách 7A logic/server, 7B input/animation, 7C FX/bia tập; giải quyết xung đột click kéo camera và Shift chạy nhanh, chưa cho đánh người chơi/NPC công cộng. Tham số chi tiết và phạm vi nghiệm thu tại tài liệu này là bản bổ sung cho mô tả ban đầu bên dưới.
+
+**Kết quả triển khai ngày 06/12/2026:** đã hoàn thành phạm vi 7A–7C được duyệt. Xem [bàn giao giai đoạn 7](RPG_STAGE7_HANDOFF.md) cho cách chạy, kiểm chứng và giới hạn. Phần “rà soát chuẩn bị” trên là lịch sử trước triển khai. Chưa mở quái/Boss hoặc PvP công cộng.
 
 **Mục tiêu**: Nâng cấp cử động 3D sống động cho 8 nhân vật khi chiến đấu: **đánh thường 3 nhịp**, **lướt nhảy né đòn (`i-frames`)**, phản hồi trúng đòn và hiệu ứng sát thương.
 
@@ -78,7 +82,7 @@ Mỗi giai đoạn dưới đây được thiết kế **độc lập, phạm vi
      - Động tác **Lướt né (`dodge`)**: vọt nhanh theo hướng di chuyển kèm tư thế lướt/nhảy né, vệt bóng mờ & bụi đất.
      - Phản ứng trúng đòn: chớp sáng, giật lùi nhẹ (`knockback`), hiện số sát thương & chữ **`CHÍ MẠNG!`** bay lên trên màn hình 3D.
   2. **Hệ thống Điều khiển PC & Mobile**:
-     - **PC**: **Click chuột trái** (trên canvas 3D) hoặc phím **`J`** để đánh thường (nếu đang đi xe đạp sẽ tự xuống xe để vào thế đánh); phím **`Shift`** kích hoạt Lướt né tức thì (`i-frames ~0.35s`, cooldown giảm dần theo `AGI`; giữ tiếp `Shift` sau khi né sẽ nối sang chạy nhanh).
+     - **PC**: **Click chuột phải** (trên canvas 3D) hoặc phím **`J`** để đánh thường; chuột trái kéo camera như hiện tại (nếu đang đi xe đạp sẽ tự xuống xe để vào thế đánh); phím **`Shift`** kích hoạt Lướt né tức thì (`i-frames ~0.35s`, cooldown giảm dần theo `AGI`; giữ tiếp `Shift` sau khi né sẽ nối sang chạy nhanh).
      - **Mobile**: Bố trí cụm nút bên phải gồm nút **Đánh** cỡ lớn, nút **Né** và nút **Nhảy** gọn dưới ngón cái.
   3. **Xác thực trên Server (`Room.js`)**:
      - Kiểm tra cooldown đòn đánh theo `AGI`, vùng quét hình nón trước mặt (`range` + `arc`), và cửa sổ bất tử `i-frames` khi né tránh.
@@ -107,6 +111,8 @@ Mỗi giai đoạn dưới đây được thiết kế **độc lập, phạm vi
 ---
 
 ## Giai đoạn 9 — Bộ 8–10 Kỹ năng mỗi Nhân vật & Chọn 4 Ô Ra Trận (`Q / E / R / F`)
+
+Tài liệu thiết kế bổ sung: [Quy tắc mở khóa và nâng cấp kỹ năng theo level](RPG_STAGE9_SKILL_RULES.md). Chỉ phục vụ giai đoạn 9, chưa áp dụng vào gameplay. Gồm mốc bậc kỹ năng nền Lv.1/10/20/30/40, lộ trình kỹ năng mở muộn, bảo toàn dữ liệu cũ và điểm cần chốt về nội tại so với 4 nút kích hoạt.
 
 **Mục tiêu**: Mở rộng chiều sâu chiến thuật: mỗi nhân vật sở hữu **8–10 kỹ năng riêng** theo cấp độ nhưng chỉ được chọn **4 kỹ năng** mang vào chiến đấu.
 

@@ -24,3 +24,14 @@
 .touch-jump-action small { font-size: 10px; font-weight: 700; }
 .touch-jump-action[hidden] { display: none !important; }
 .touch-jump-action:active { background: #47795c; }
+.touch-combat-action{position:fixed;z-index:55;border:2px solid #b9c9aa;border-radius:50%;background:#183c38df;color:#fff6d9;display:grid;place-content:center;font-size:27px;touch-action:none;user-select:none;-webkit-user-select:none;pointer-events:auto;box-shadow:0 3px 12px #0005}
+.touch-combat-action small{font:700 11px sans-serif;letter-spacing:.05em}
+.touch-attack{right:max(24px,env(safe-area-inset-right));bottom:max(105px,env(safe-area-inset-bottom));width:76px;height:76px;background:#75452de8}
+.touch-dodge{right:max(112px,env(safe-area-inset-right));bottom:max(35px,env(safe-area-inset-bottom));width:64px;height:64px}
+.touch-controls #touch-jump{right:max(24px,env(safe-area-inset-right));bottom:max(24px,env(safe-area-inset-bottom));width:62px;height:62px}
+.touch-combat-action[hidden]{display:none!important}
+.combat-training-button{position:fixed;left:50%;bottom:20px;z-index:70;padding:8px 14px;background:#234b44;color:#fff6db;border:1px solid #c7ac73;border-radius:12px}
+@media(pointer:coarse),(max-width:760px),(max-height:500px){
+  /* Reserve the bottom-right corner for the three combat actions. */
+  .charm-bar{bottom:max(200px,calc(env(safe-area-inset-bottom) + 180px))}
+}

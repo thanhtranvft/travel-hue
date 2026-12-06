@@ -54,6 +54,8 @@ export class OnlineSession {
         }[detail],
       );
       if (detail !== "connected") {
+        this.combatReady = false;
+        game.combat?.reset();
         game.input.reset();
         game.bike.motion.speed = 0;
         this.avatars.root.visible = false;
@@ -112,6 +114,7 @@ export class OnlineSession {
       this.applyPose(detail.player, false),
     );
     this.client.addEventListener("snapshot", ({ detail }) => {
+      this.combatReady = Boolean(detail.players?.find(p=>p.id===this.client.id)?.ready);
       this.avatars.sync(detail.players, this.client.id);
       panel.snapshot(detail, this.client.id, areas);
       game.gameMode?.onSnapshot?.(detail, this.client.id);
@@ -170,7 +173,9 @@ export class OnlineSession {
     });
     this.client.addEventListener("combat_hit", ({ detail }) => {
       game.combatStats?.applyCombatHit?.(detail);
+      game.combat?.receive({type:'combat_hit',...detail});
     });
+    for(const type of ['combat_action','combat_training','combat_evade','combat_contact'])this.client.addEventListener(type,({detail})=>game.combat?.receive({type,...detail}));
     this.client.addEventListener("skill_fx", ({ detail }) => {
       if (detail?.casterId && detail.casterId !== this.client.id) {
         game.skillFx?.spawnSkillBurst?.(detail);

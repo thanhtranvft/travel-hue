@@ -385,6 +385,7 @@ export class SkillController {
 
     const { def, rank, stats } = this._ctx(slotKey);
     if (!def || !stats) return false;
+    if(stats.combatSkill && (!game.combat?.available?.() || game.combat.state.action || game.bike.motion.jumpHeight>.03))return false;
 
     const canBypassStun = Boolean(
       stats.cleanseAll || stats.cleanseHalf || stats.cleanseSelfAndAllies,
@@ -423,6 +424,7 @@ export class SkillController {
     }
 
     // Offline / Solo simulation
+    if(stats.combatSkill && !game.combat.beginSkill(stats,def.id))return false;
     const passive = this._ctx("passive").stats || {};
     const durationMs = stats.durationMs || 2500;
     if (slotKey === "rage") {
@@ -478,6 +480,10 @@ export class SkillController {
       };
       this._pulseInvalid(slot, msgMap[detail.reason] || "Không thể dùng kỹ năng lúc này", now);
       return;
+    }
+    if(this.game.combat && 'combatBuff' in detail){
+      const offset=Date.now()-detail.serverTime;
+      this.game.combat.buff=detail.combatBuff?{...detail.combatBuff,endsAt:detail.combatBuff.endsAt+offset,effects:detail.combatBuff.effects.map(b=>({...b,endsAt:b.endsAt+offset}))}:null;
     }
 
     const slot = detail.slot;

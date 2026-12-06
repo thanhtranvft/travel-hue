@@ -1,0 +1,51 @@
+{
+  "gap": 2.5666909122266968,
+  "melee": {
+    "dummyHp": 581,
+    "maxHp": 600,
+    "impacts": 1
+  },
+  "skillQDamage": 33,
+  "defense": {
+    "base": 22,
+    "effective": 29,
+    "pickupBonus": 0,
+    "speedBuff": 1
+  },
+  "contacts": [
+    {
+      "type": "combat_contact",
+      "playerId": "e04449f8-159a-4b62-a80c-0b383825abd2",
+      "actionId": 1796514969918,
+      "contact": {
+        "x": 350.2255475727287,
+        "y": 1.17,
+        "z": -321.37671289823896
+      },
+      "isCrit": false
+    },
+    {
+      "type": "combat_contact",
+      "playerId": "e04449f8-159a-4b62-a80c-0b383825abd2",
+      "actionId": "skill-boy-active1-1796514978549",
+      "contact": {
+        "x": 350.2255475727287,
+        "y": 1.17,
+        "z": -321.37671289823896
+      },
+      "isCrit": false
+    },
+    {
+      "type": "combat_contact",
+      "playerId": "e04449f8-159a-4b62-a80c-0b383825abd2",
+      "actionId": "skill-boy-active2-1796514979121",
+      "contact": {
+        "x": 350.2255475727287,
+        "y": 1.17,
+        "z": -321.37671289823896
+      },
+      "isCrit": false
+    }
+  ],
+  "errors": []
+}

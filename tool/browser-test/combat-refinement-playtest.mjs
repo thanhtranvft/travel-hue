@@ -1,0 +1,44 @@
+import {chromium} from 'playwright';
+import {createServer} from 'vite';
+import {mkdir,writeFile} from 'node:fs/promises';
+import assert from 'node:assert/strict';
+process.env.COMBAT_TRAINING='1';
+const server=await createServer({server:{port:5190,strictPort:true}});await server.listen();
+const browser=await chromium.launch({headless:true,executablePath:'C:/Users/Admin/AppData/Local/ms-playwright/chromium-1200/chrome-win64/chrome.exe'});
+const output=new URL('./combat-refinement/',import.meta.url);await mkdir(output,{recursive:true});
+let page;
+try{
+ page=await browser.newPage({viewport:{width:1366,height:768}});const errors=[],contacts=[];
+ page.on('pageerror',e=>errors.push(e.message));
+ page.on('websocket',ws=>ws.on('framereceived',({payload})=>{try{const m=JSON.parse(payload);if(m.type==='combat_contact')contacts.push(m);}catch{}}));
+ await page.route('**/src/main.js*',async route=>{const response=await route.fetch();await route.fulfill({response,body:(await response.text())+'\nwindow.__testGame=game;'});});
+ await page.goto('http://localhost:5190/?combatTraining=1',{waitUntil:'networkidle'});
+ await page.locator('#entry-create-name').fill('Kiểm tra đòn đánh');await page.locator('#entry-create-form button[type=submit]').click();await page.locator('.lobby-cta').last().click();
+ await page.locator('#scene-loading').waitFor({state:'hidden',timeout:60000});
+ await page.waitForFunction(()=>window.__testGame?.online?.combatReady);
+ await page.keyboard.press('KeyT');await page.waitForFunction(()=>Boolean(window.__testGame.combat.dummy));
+ await page.keyboard.down('s');await page.waitForTimeout(750);await page.keyboard.up('s');await page.waitForTimeout(350);
+ const gap=await page.evaluate(()=>{const g=window.__testGame;return Math.hypot(g.bike.position.x-g.combat.dummy.x,g.bike.position.z-g.combat.dummy.z);});
+ assert.ok(gap>1.9&&gap<2.95,`gap ${gap}`);
+ await page.mouse.move(600,370);await page.mouse.down();await page.mouse.move(770,370,{steps:12});await page.mouse.up();await page.waitForTimeout(350);
+ await page.keyboard.press('KeyJ');
+ await page.waitForFunction(()=>window.__testGame.combat.dummy.hp<window.__testGame.combat.dummy.maxHp);
+ const melee=await page.evaluate(()=>{const g=window.__testGame;return {dummyHp:g.combat.dummy.hp,maxHp:g.combat.dummy.maxHp,impacts:g.combat.fx.items.filter(i=>i.impact.visible&&i.life>0).length};});
+ assert.ok(melee.impacts>0);assert.ok(contacts.length>0);assert.ok(contacts[0].contact.y>.7);
+ await page.screenshot({path:new URL('contact.png',output).pathname.replace(/^\/([A-Z]:)/,'$1')});
+ await page.waitForFunction(()=>!window.__testGame.combat.state.action);
+ const beforeQ=await page.evaluate(()=>window.__testGame.combat.dummy.hp);
+ await page.keyboard.press('KeyQ');
+ await page.waitForFunction(()=>window.__testGame.combat.state.action?.skillId==='boy-active1');
+ await page.waitForFunction(before=>window.__testGame.combat.dummy.hp<before,beforeQ);
+ const afterQ=await page.evaluate(()=>window.__testGame.combat.dummy.hp);assert.ok(beforeQ-afterQ>0);
+ await page.waitForFunction(()=>!window.__testGame.combat.state.action);
+ await page.keyboard.press('KeyE');
+ await page.waitForFunction(()=>Boolean(window.__testGame.combat.buff));
+ const defense=await page.evaluate(()=>{const g=window.__testGame;return {base:g.combatStats.stats.def,effective:g.combatStats.getHudSummary().stats.def,pickupBonus:g.skills.pickupBonusRadius,speedBuff:g.skills.speedBuffMult};});
+ assert.ok(defense.effective>defense.base);assert.equal(defense.pickupBonus,0);assert.equal(defense.speedBuff,1);
+ await page.screenshot({path:new URL('combat-skills.png',output).pathname.replace(/^\/([A-Z]:)/,'$1')});
+ assert.deepEqual(errors,[]);
+ const result={gap,melee,skillQDamage:beforeQ-afterQ,defense,contacts,errors};await writeFile(new URL('result.json',output),JSON.stringify(result,null,2));console.log(JSON.stringify(result));
+}catch(error){if(page){console.log((await page.locator('body').innerText()).slice(0,2200));await page.screenshot({path:new URL('failure.png',output).pathname.replace(/^\/([A-Z]:)/,'$1')});}throw error;}
+finally{await browser.close();await server.close();}

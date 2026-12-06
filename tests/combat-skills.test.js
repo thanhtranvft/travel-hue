@@ -1,0 +1,87 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {Room} from '../server/Room.js';
+import {tickCombat} from '../server/combat.js';
+import {SKILL_DEFINITIONS,getSkillRankStats,getSkillByAvatarAndSlot} from '../src/core/progression/skillsCatalog.js';
+import {computeCharacterStats,calculateCombatDamage,AVATAR_STAT_PROFILES} from '../src/core/progression/statsCatalog.js';
+import {inStrikeCone,meleeReach,strikeContact} from '../src/core/combat/rules.js';
+import {effectiveCombatStats,mergeCombatBuff} from '../src/core/progression/combatSkills.js';
+
+test('all 32 skills are combat oriented and no longer grant charm/pickup/currency bonuses',()=>{
+  assert.equal(SKILL_DEFINITIONS.length,32);
+  for(const def of SKILL_DEFINITIONS)for(const rank of [1,5]){
+    const s=getSkillRankStats(def,rank);
+    for(const key of ['speedPct','pickupBonus','magnetRadius','autoCollectRadius','coinBonusPct','expBonusPct','charmBonusPct','bonusCoinOnCast'])assert.equal(s[key],undefined,def.id+' '+key);
+    if(def.slot!=='passive'){assert.equal(s.combatSkill,true);assert.ok(s.damageMultiplier>0);assert.ok(s.range>0);}
+  }
+});
+test('passives are active at rank 1 and ranks improve combat stats without granting pickup perks',()=>{
+  const boy=computeCharacterStats({avatarId:'boy'});assert.ok(boy.atk>AVATAR_STAT_PROFILES.boy.base.atk);assert.ok(boy.def>AVATAR_STAT_PROFILES.boy.base.def);
+  const cat=computeCharacterStats({avatarId:'cat'});assert.ok(cat.critRate>AVATAR_STAT_PROFILES.cat.base.critRate);
+  const scholar=computeCharacterStats({avatarId:'scholar'});assert.ok(scholar.skillPowerPct>AVATAR_STAT_PROFILES.scholar.base.skillPowerPct);
+});
+test('melee reaches the target surface in front and contact point is on the torso instead of ground/target centre',()=>{
+  const a={x:0,y:.2,z:0,heading:0},b={x:0,y:.2,z:2.8,radius:.35};
+  assert.ok(inStrikeCone(a,b,meleeReach('boy')));
+  assert.equal(inStrikeCone(a,{...b,z:3.2},meleeReach('boy')),false);
+  assert.equal(inStrikeCone(a,{...b,z:-2},meleeReach('boy')),false);
+  assert.ok(meleeReach('scholar')>meleeReach('boy'));
+  const contact=strikeContact(a,b);assert.ok(Math.abs(contact.z-2.45)<1e-9);assert.equal(contact.y,1.05);
+});
+function fixture(avatar='boy'){
+  let now=10000;const messages=[];
+  const area={region:{path:[[-20,0],[20,0]],radius:30},roads:[],riverRings:[]};
+  const room=new Room(new Map([['quoc-hoc',area]]),{now:()=>now,combatTrainingEnabled:true});
+  const stats=computeCharacterStats({avatarId:avatar,level:10});
+  const p={id:'p',name:'Test',avatar,region:'quoc-hoc',gameMode:'free-roam',ready:true,stance:'idle',x:0,y:.25,z:0,heading:0,speed:0,send:m=>messages.push(m),rpgStats:stats,hp:stats.maxHp,maxHp:stats.maxHp,accountSkills:[],rage:100};
+  p.combatDummy={x:0,y:.25,z:2.8,hp:1000,maxHp:1000,region:p.region};room.players.set(p.id,p);
+  return {room,p,messages,setNow:t=>now=t};
+}
+test('server skill Q deals real timed damage, respects cooldown and emits a contact point without awarding currency',()=>{
+  const {room,p,messages,setNow}=fixture();
+  assert.equal(room.useSkill(p,'active1'),true);
+  const a=p.combatState.action;assert.ok(a.skillStats.damageMultiplier>1);
+  tickCombat(room,a.hitAt-1);assert.equal(p.combatDummy.hp,1000);
+  setNow(a.hitAt);tickCombat(room,a.hitAt);assert.ok(p.combatDummy.hp<1000);
+  assert.ok(messages.some(m=>m.type==='combat_contact'&&m.contact.y>p.y));
+  const ready=p.skillCooldowns.active1;
+  assert.equal(room.useSkill(p,'active1'),false);assert.equal(p.skillCooldowns.active1,ready);
+  assert.equal(p.accountCoins,undefined);
+  setNow(a.endsAt+1);tickCombat(room,a.endsAt+1);assert.equal(room.useSkill(p,'active1'),false);
+});
+test('defensive skill E reduces incoming combat damage temporarily and expires; rage is spent only on valid cast',()=>{
+  const {room,p,setNow}=fixture();
+  assert.ok(room.useSkill(p,'active2'));const buff=p.combatBuff;
+  assert.ok(effectiveCombatStats(p.rpgStats,buff,10001).def>p.rpgStats.def);
+  assert.equal(effectiveCombatStats(p.rpgStats,buff,buff.endsAt).def,p.rpgStats.def);
+  assert.equal(room.useSkill(p,'rage'),false);assert.ok(p.rage>=100);
+  const end=p.combatState.action.endsAt+1;setNow(end);tickCombat(room,end);
+  assert.ok(room.useSkill(p,'rage'));assert.equal(p.rage,0);
+});
+test('casting Q does not erase defense; simultaneous buffs use strongest value and expire independently',()=>{
+  const base=computeCharacterStats({avatarId:'boy'});
+  let buff=mergeCombatBuff(null,{defPct:30,durationMs:4000},1000);
+  buff=mergeCombatBuff(buff,{damageMultiplier:1.7},1200);
+  assert.ok(effectiveCombatStats(base,buff,1201).def>base.def);
+  buff=mergeCombatBuff(buff,{defPct:20,atkPct:18,durationMs:6000},1300);
+  assert.equal(effectiveCombatStats(base,buff,2000).def,Math.round(base.def*1.3));
+  assert.equal(effectiveCombatStats(base,buff,5100).def,Math.round(base.def*1.2));
+  assert.equal(effectiveCombatStats(base,buff,7300).def,base.def);
+});
+test('white ao dai healing restores real HP without exceeding max HP',()=>{
+  const {room,p}=fixture('ao-dai-woman');p.hp=p.maxHp-5;
+  assert.ok(room.useSkill(p,'active2'));assert.equal(p.hp,p.maxHp);
+});
+test('rank 5 skills plus rage attack buff cannot one-shot a full-HP same-level class at benchmark levels',()=>{
+  for(const level of [1,10,30,60,99])for(const avatarId of Object.keys(AVATAR_STAT_PROFILES)){
+    const base=computeCharacterStats({avatarId,level,skills:[{skillId:getSkillByAvatarAndSlot(avatarId,'passive').id,skillLevel:5}]});
+    const rage=getSkillRankStats(getSkillByAvatarAndSlot(avatarId,'rage'),5);
+    const attackerStats=effectiveCombatStats(base,mergeCombatBuff(null,rage,1000),1001);
+    for(const targetId of Object.keys(AVATAR_STAT_PROFILES))for(const slot of ['active1','active2','rage']){
+      const defender=computeCharacterStats({avatarId:targetId,level,skills:[{skillId:getSkillByAvatarAndSlot(targetId,'passive').id,skillLevel:5}]});
+      const skill=getSkillRankStats(getSkillByAvatarAndSlot(avatarId,slot),5);
+      const hit=calculateCombatDamage({attackerStats,defenderStats:{...defender,def:defender.def*(1-(skill.armorPiercePct||0)/100)},rawMultiplier:skill.damageMultiplier,isSkill:true,critRoll:0});
+      assert.ok(hit.damage<defender.maxHp,`${avatarId}/${slot} Lv${level}: ${hit.damage} vs ${targetId} ${defender.maxHp}HP`);
+    }
+  }
+});

@@ -43,6 +43,7 @@ import {
   getLevelTitle,
   getMaxCharacterLevel,
   isAvatarUnlockedForAccount,
+  isAvatarUnlockedForLevel,
 } from "../core/progression/progressionCatalog.js";
 import { computeCharacterStats } from "../core/progression/statsCatalog.js";
 import { initializeSkillPanelUI } from "./SkillPanelUI.js";
@@ -525,11 +526,8 @@ export function chooseSession(
     areas[0]?.id ||
     "quoc-hoc";
   let selectedMode = cleanMode(options.initialMode || "online");
-  let selectedGameMode = cleanGameModeId(
-    options.initialGameMode || options.initialActivity || DEFAULT_GAME_MODE_ID,
-    selectedRegion,
-  );
-  let selectedTransport = cleanTransport(options.initialTransport || "foot");
+  let selectedGameMode = "free-roam";
+  let selectedTransport = "foot";
   const regionCounts = {};
   const roomCounts = {};
 
@@ -676,11 +674,8 @@ export function chooseSession(
 
             <section class="lobby-section" aria-labelledby="lobby-avatar-heading">
               <div class="lobby-section-head">
-                <h2 id="lobby-avatar-heading">2. Nhân vật &amp; Phương tiện</h2>
-                <div class="transport-switch" role="radiogroup" aria-label="Chọn phương tiện xuất phát">
-                  <button type="button" class="transport-btn" data-transport="foot" role="radio" aria-checked="${String(selectedTransport === "foot")}">🚶 Đi bộ</button>
-                  <button type="button" class="transport-btn" data-transport="bike" role="radio" aria-checked="${String(selectedTransport === "bike")}">🚲 Xe đạp</button>
-                </div>
+                <h2 id="lobby-avatar-heading">2. Nhân vật</h2>
+                <span class="lobby-hint">🚶 Đi bộ</span>
                 <button type="button" id="lobby-skills-btn" class="lobby-skills-btn">✨ Kỹ năng &amp; Nâng cấp</button>
               </div>
               <div id="lobby-avatar-grid-wrap">${renderAvatarGrid(selectedAvatar, {
@@ -694,41 +689,11 @@ export function chooseSession(
           </div>
 
           <aside class="lobby-aside">
-            <section class="lobby-section" aria-labelledby="lobby-mode-heading">
-              <div class="lobby-section-head">
-                <h2 id="lobby-mode-heading">3. Chế độ chơi</h2>
-                <span class="lobby-hint" data-room-occupancy>Online · ${maxPerRegion} người/map</span>
-              </div>
-              ${
-                exploreAllowed
-                  ? `<div class="mode-picker" role="radiogroup" aria-label="Chọn chế độ kết nối">
-                      <button type="button" class="mode-card" data-mode="online" role="radio" aria-checked="${String(selectedMode === "online")}" ${config.enabled ? "" : "disabled"}>
-                        <span class="mode-card-head">
-                          <strong>Online · Phòng ${maxPerRegion} người/map</strong>
-                          <span class="mode-occupancy" data-selected-map-occupancy>0/${maxPerRegion} người</span>
-                        </span>
-                        <span class="mode-card-desc">Gặp gỡ người chơi cùng map, săn bùa tốc độ và tương tác trực tiếp.</span>
-                      </button>
-                      <button type="button" class="mode-card" data-mode="explore" role="radio" aria-checked="${String(selectedMode === "explore")}">
-                        <span class="mode-card-head">
-                          <strong>Khám phá · Chơi đơn</strong>
-                          <span class="mode-occupancy">Một mình</span>
-                        </span>
-                        <span class="mode-card-desc">Tự do dạo phố Huế và thử bùa tăng tốc một mình.</span>
-                      </button>
-                    </div>`
-                  : ""
-              }
-              <div class="activity-picker" id="game-mode-picker" role="radiogroup" aria-label="Chọn chế độ chơi">
-                ${renderGameModePicker(selectedRegion, selectedGameMode, roomCounts, maxPerRegion)}
-              </div>
-            </section>
-
             <div class="lobby-launch">
               <p class="lobby-selection-summary" id="lobby-selection-summary"></p>
               <p id="entry-error" role="alert"></p>
               <button type="submit" class="lobby-cta">Vào Map Online</button>
-              <p class="session-note">Mã khôi phục nhân vật được giữ riêng trong Cài đặt (⚙) khi vào game · Giữ nguyên khu vực và phương tiện.</p>
+              <p class="session-note">Mã khôi phục nhân vật được giữ riêng trong Cài đặt (⚙) khi vào game · Tự do khám phá · Xuất phát đi bộ.</p>
             </div>
           </aside>
         </div>
@@ -994,7 +959,7 @@ export function chooseSession(
     };
 
     const refreshModePicker = () => {
-      selectedGameMode = cleanGameModeId(selectedGameMode, selectedRegion);
+      selectedGameMode = "free-roam";
       if (gameModePickerEl) {
         gameModePickerEl.innerHTML = renderGameModePicker(
           selectedRegion,
@@ -1487,7 +1452,7 @@ export function chooseSession(
         createErrorEl.textContent = "Hãy tạo hoặc khôi phục nhân vật trước khi vào bản đồ.";
         return;
       }
-      const gameMode = cleanGameModeId(selectedGameMode, selectedRegion);
+      const gameMode = "free-roam";
       const activeRoomKey = roomKeyFor(selectedRegion, gameMode);
       if (
         mode === "online" &&
@@ -1513,7 +1478,7 @@ export function chooseSession(
         gameMode,
         avatar: selectedAvatar,
         region: selectedRegion,
-        transportMode: selectedTransport,
+        transportMode: "foot",
         activity: gameMode,
         account: activeAccount,
         sessionToken: activeSessionToken,

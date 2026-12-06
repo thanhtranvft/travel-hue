@@ -8,6 +8,7 @@ import {
 } from "../network/protocol.js";
 import { disposeOldScene } from "../shared/resources/sceneResources.js";
 import { animateChibiActor, buildChibiActor } from "./ChibiCharacters.js";
+import { applyCombatPose, clearCombatPose } from './CombatPose.js';
 import {
   createPedalBoat,
   PEDAL_BOAT_SPECS,
@@ -255,6 +256,7 @@ export class TouringBike extends THREE.Group {
     });
   }
   update(dt, throttle, steer, brake = false, options = {}) {
+    clearCombatPose(this.rig);
     const sprint = Boolean(options?.sprint);
     const speedMultiplier = Number.isFinite(options?.speedMultiplier)
       ? options.speedMultiplier
@@ -345,7 +347,8 @@ export class TouringBike extends THREE.Group {
     });
     const jumpHeight = this.activityStance || !["idle","walk","run"].includes(stance) ? 0 : Math.max(0,Math.min(1.85,options.jumpHeight ?? this.motion.jumpHeight ?? 0));
     if(!this.activityStance) this.rig.actor.position.y = jumpHeight;
-    if(jumpHeight > .03){
+    applyCombatPose(this.rig, options.combat || this.combatPose);
+    if(jumpHeight > .03 && !this.combatPose){
       const character=this.rig.character;
       if(character.kind === "human"){
         character.leftArm.rotation.x=-.7;character.rightArm.rotation.x=-.7;

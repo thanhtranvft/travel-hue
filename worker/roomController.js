@@ -79,6 +79,7 @@ export class HueOnlineRoomController {
       reconnectMs: (config.reconnectSeconds || 60) * 1000,
       maxPlayersPerRegion: config.maxPlayersPerRegion,
       maxTotalPlayers: config.maxTotalPlayers,
+      combatTrainingEnabled: config.combatTrainingEnabled === true,
       onFlushProfile: (p) => {
         void this.flushDirtyProfiles(p).catch(() => {});
       },
@@ -391,6 +392,8 @@ export class HueOnlineRoomController {
         this.room.useCharm(player, m.tier);
       } else if (m.type === "use_skill") {
         this.room.useSkill?.(player, m.slot, m);
+      } else if (m.type === "combat") {
+        this.room.combatAction(player, m);
       } else if (m.type === "mode_action") {
         this.room.modeAction(player, m);
       } else if (m.type === "region") {

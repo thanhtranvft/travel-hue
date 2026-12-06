@@ -153,7 +153,9 @@ export class RemotePlayers {
       bike.motion.steering = 0;
       if (stance === "boat") bike.setBoat?.(boatIndex);
       entry.jumpHeight = (entry.jumpHeight || 0) + ((target.jumpHeight || 0)-(entry.jumpHeight || 0))*alpha;
-      bike.update(dt, 0, 0, false, { stance, boatIndex, poseOnly: true, jumpHeight:entry.jumpHeight });
+      const combat = target.ko ? {kind:'ko',progress:0} : Date.now()<(bike.combatHitUntil||0) ? {kind:'hit',progress:1-(bike.combatHitUntil-Date.now())/240} : target.combat
+        ? {...target.combat,progress:target.combat.progress+(performance.now()-last)/Math.max(280,target.combat.duration||500)} : null;
+      bike.update(dt, 0, 0, false, { stance, boatIndex, poseOnly: true, jumpHeight:entry.jumpHeight, combat:combat?.progress>=1?null:combat });
       bike.position.set(poseX, poseY, poseZ);
       bike.motion.heading = heading;
       bike.rotation.y = heading;

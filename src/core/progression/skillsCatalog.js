@@ -1,4 +1,5 @@
 import { AVATAR_CATALOG, cleanAvatarId, DEFAULT_AVATAR_ID } from "../network/protocol.js";
+import {asCombatSkill} from './combatSkills.js';
 
 export const SKILL_MIN_RANK = 1;
 export const SKILL_MAX_RANK = 5;
@@ -50,630 +51,234 @@ export function getAvatarAccentColor(avatarId) {
   return meta?.accent || "#f6d59b";
 }
 
-function scaleByRank(base, step, rank) {
-  return base + step * (clampSkillRank(rank) - 1);
-}
 
+// Stable IDs preserve purchased ranks; combat behavior lives in combatSkills.js.
 export const SKILL_DEFINITIONS = Object.freeze([
-  // 1. boy — Học sinh nam
   {
-    id: "boy-passive",
-    avatarId: "boy",
-    slot: "passive",
-    keyLabel: "",
-    name: "Nhịp Đều Bền Bỉ",
-    shortLabel: "Bền bỉ",
-    fxType: "wind-stride",
-    description:
-      "Duy trì di chuyển liên tục giúp tăng tốc độ chạy và tích Nộ nhanh hơn.",
-    buildStats: (rank) => ({
-      sustainedDelayMs: Math.max(1600, 2600 - (rank - 1) * 200),
-      speedBonusPct: scaleByRank(5, 2, rank),
-      moveRagePct: scaleByRank(10, 5, rank),
-    }),
+    "id": "boy-passive",
+    "avatarId": "boy",
+    "slot": "passive",
+    "keyLabel": "",
+    "fxType": "wind-stride"
   },
   {
-    id: "boy-active1",
-    avatarId: "boy",
-    slot: "active1",
-    keyLabel: "Q",
-    name: "Bứt Tốc Sân Trường",
-    shortLabel: "Bứt tốc",
-    fxType: "sprint-dash",
-    description:
-      "Lướt nhanh về phía trước và tăng mạnh tốc độ di chuyển trong thời gian ngắn.",
-    buildStats: (rank) => ({
-      cooldownMs: Math.max(7500, 10500 - (rank - 1) * 600),
-      durationMs: scaleByRank(2600, 350, rank),
-      speedPct: scaleByRank(18, 3, rank),
-      dashMeters: scaleByRank(4.5, 0.8, rank),
-    }),
+    "id": "boy-active1",
+    "avatarId": "boy",
+    "slot": "active1",
+    "keyLabel": "Q",
+    "fxType": "sprint-dash"
   },
   {
-    id: "boy-active2",
-    avatarId: "boy",
-    slot: "active2",
-    keyLabel: "E",
-    name: "Khăn Quàng Hộ Thân",
-    shortLabel: "Hộ thân",
-    fxType: "scarf-guard",
-    description:
-      "Tạo lá chắn chặn va chạm hoặc đòn bắt và tăng tốc phản công khi đỡ trúng.",
-    buildStats: (rank) => ({
-      cooldownMs: Math.max(10500, 14000 - (rank - 1) * 700),
-      durationMs: scaleByRank(3500, 450, rank),
-      shieldHits: rank >= 4 ? 2 : 1,
-      counterSpeedPct: scaleByRank(14, 2, rank),
-      counterDurationMs: 1800,
-      slowImmune: true,
-    }),
+    "id": "boy-active2",
+    "avatarId": "boy",
+    "slot": "active2",
+    "keyLabel": "E",
+    "fxType": "scarf-guard"
   },
   {
-    id: "boy-rage",
-    avatarId: "boy",
-    slot: "rage",
-    keyLabel: "R",
-    name: "Tinh Thần Quốc Học",
-    shortLabel: "Quốc Học",
-    fxType: "royal-crest",
-    description:
-      "Bùng nổ Nộ: giải trừ làm chậm, tăng tốc cho bản thân và đồng đội xung quanh.",
-    buildStats: (rank) => ({
-      durationMs: scaleByRank(6000, 600, rank),
-      speedPct: scaleByRank(22, 3, rank),
-      cleanseHalf: true,
-      stunImmuneMs: scaleByRank(1800, 300, rank),
-      allyRadius: scaleByRank(12, 1.5, rank),
-      allySpeedPct: scaleByRank(12, 2, rank),
-      allyRageGain: 12,
-      expBonusPct: scaleByRank(15, 5, rank),
-    }),
-  },
-
-  // 2. girl — Học sinh nữ
-  {
-    id: "girl-passive",
-    avatarId: "girl",
-    slot: "passive",
-    keyLabel: "",
-    name: "Bước Nhẹ Gió Mai",
-    shortLabel: "Gió mai",
-    fxType: "blossom-breeze",
-    description:
-      "Kéo dài hiệu lực bùa tăng tốc và giảm nhẹ thời gian hồi chiêu kỹ năng.",
-    buildStats: (rank) => ({
-      charmBonusPct: scaleByRank(12, 5, rank),
-      cooldownReducePct: scaleByRank(5, 3, rank),
-    }),
+    "id": "boy-rage",
+    "avatarId": "boy",
+    "slot": "rage",
+    "keyLabel": "R",
+    "fxType": "royal-crest"
   },
   {
-    id: "girl-active1",
-    avatarId: "girl",
-    slot: "active1",
-    keyLabel: "Q",
-    name: "Nơ Lụa Lướt Gió",
-    shortLabel: "Lướt gió",
-    fxType: "ribbon-evade",
-    description:
-      "Lách né linh hoạt sang hướng rẽ hoặc phía trước, kháng làm chậm tạm thời.",
-    buildStats: (rank) => ({
-      cooldownMs: Math.max(7000, 9800 - (rank - 1) * 550),
-      durationMs: scaleByRank(2400, 300, rank),
-      speedPct: scaleByRank(16, 3, rank),
-      dashMeters: scaleByRank(4.2, 0.7, rank),
-      lateralEvade: true,
-      slowImmune: true,
-    }),
+    "id": "girl-passive",
+    "avatarId": "girl",
+    "slot": "passive",
+    "keyLabel": "",
+    "fxType": "blossom-breeze"
   },
   {
-    id: "girl-active2",
-    avatarId: "girl",
-    slot: "active2",
-    keyLabel: "E",
-    name: "Hương Hoa Sông Hương",
-    shortLabel: "Hương hoa",
-    fxType: "petal-ring",
-    description:
-      "Mở vùng hào quang hoa mai tăng tốc đồng minh, giảm hồi chiêu và làm chậm đối thủ.",
-    buildStats: (rank) => ({
-      cooldownMs: Math.max(11000, 14500 - (rank - 1) * 700),
-      durationMs: scaleByRank(4000, 400, rank),
-      zoneRadius: scaleByRank(10, 1.4, rank),
-      zoneDurationMs: scaleByRank(3500, 400, rank),
-      allySpeedPct: scaleByRank(14, 2.5, rank),
-      allyCooldownTrimMs: scaleByRank(900, 250, rank),
-      enemySlowMs: scaleByRank(1200, 250, rank),
-    }),
+    "id": "girl-active1",
+    "avatarId": "girl",
+    "slot": "active1",
+    "keyLabel": "Q",
+    "fxType": "ribbon-evade"
   },
   {
-    id: "girl-rage",
-    avatarId: "girl",
-    slot: "rage",
-    keyLabel: "R",
-    name: "Vũ Điệu Hoa Mai Huế",
-    shortLabel: "Hoa Mai",
-    fxType: "mai-blossom-storm",
-    description:
-      "Bùng nổ Nộ: thanh tẩy choáng/chậm cho mình và đồng đội, hút ngọc & bùa từ xa.",
-    buildStats: (rank) => ({
-      durationMs: scaleByRank(6200, 600, rank),
-      speedPct: scaleByRank(20, 3, rank),
-      cleanseSelfAndAllies: true,
-      allyRadius: scaleByRank(14, 1.5, rank),
-      allySpeedPct: scaleByRank(16, 2, rank),
-      magnetRadius: scaleByRank(4.0, 0.8, rank),
-      expBonusPct: scaleByRank(18, 5, rank),
-    }),
-  },
-
-  // 3. dog — Chú chó con
-  {
-    id: "dog-passive",
-    avatarId: "dog",
-    slot: "passive",
-    keyLabel: "",
-    name: "Khứu Giác Thính Nhạy",
-    shortLabel: "Thính nhạy",
-    fxType: "scent-trail",
-    description:
-      "Tăng tầm hút Bùa Tốc Độ / Ngọc Di Sản và rút ngắn hồi nhảy đi bộ.",
-    buildStats: (rank) => ({
-      pickupBonus: scaleByRank(1.4, 0.45, rank),
-      jumpCooldownMult: Math.max(0.68, 0.9 - (rank - 1) * 0.05),
-      turnGripBonus: true,
-    }),
+    "id": "girl-active2",
+    "avatarId": "girl",
+    "slot": "active2",
+    "keyLabel": "E",
+    "fxType": "petal-ring"
   },
   {
-    id: "dog-active1",
-    avatarId: "dog",
-    slot: "active1",
-    keyLabel: "Q",
-    name: "Vọt Chân Siêu Tốc",
-    shortLabel: "Vọt chân",
-    fxType: "paw-dash",
-    description:
-      "Phóng vọt lên phía trước kèm cú tăng tốc dũng mãnh và mở rộng tầm nhặt.",
-    buildStats: (rank) => ({
-      cooldownMs: Math.max(6800, 9500 - (rank - 1) * 550),
-      durationMs: scaleByRank(2500, 320, rank),
-      speedPct: scaleByRank(19, 3, rank),
-      dashMeters: scaleByRank(5.0, 0.85, rank),
-      pickupBonus: scaleByRank(1.5, 0.35, rank),
-    }),
+    "id": "girl-rage",
+    "avatarId": "girl",
+    "slot": "rage",
+    "keyLabel": "R",
+    "fxType": "mai-blossom-storm"
   },
   {
-    id: "dog-active2",
-    avatarId: "dog",
-    slot: "active2",
-    keyLabel: "E",
-    name: "Tiếng Sủa Vang Phố",
-    shortLabel: "Sủa vang",
-    fxType: "sonic-bark",
-    description:
-      "Phát sóng âm đẩy lùi, làm chậm đối thủ gần và kích lệ đồng minh quanh mình.",
-    buildStats: (rank) => ({
-      cooldownMs: Math.max(10000, 13200 - (rank - 1) * 650),
-      durationMs: scaleByRank(3000, 350, rank),
-      sonicRadius: scaleByRank(8.5, 1.2, rank),
-      pushRadius: scaleByRank(8.5, 1.2, rank),
-      enemySlowMs: scaleByRank(1400, 280, rank),
-      allyRadius: scaleByRank(10, 1, rank),
-      allyRageGain: scaleByRank(8, 2, rank),
-    }),
+    "id": "dog-passive",
+    "avatarId": "dog",
+    "slot": "passive",
+    "keyLabel": "",
+    "fxType": "scent-trail"
   },
   {
-    id: "dog-rage",
-    avatarId: "dog",
-    slot: "rage",
-    keyLabel: "R",
-    name: "Cún Thần Hộ Mệnh",
-    shortLabel: "Hộ mệnh",
-    fxType: "golden-hound",
-    description:
-      "Bùng nổ Nộ: miễn nhiễm choáng/chậm, tự động gom vật phẩm ở khoảng cách xa.",
-    buildStats: (rank) => ({
-      durationMs: scaleByRank(6200, 600, rank),
-      speedPct: scaleByRank(24, 3, rank),
-      stunImmune: true,
-      slowImmune: true,
-      magnetRadius: scaleByRank(4.5, 0.9, rank),
-      autoCollectRadius: scaleByRank(5.5, 0.8, rank),
-      orbRewardPct: scaleByRank(15, 5, rank),
-    }),
-  },
-
-  // 4. cat — Chú mèo vàng
-  {
-    id: "cat-passive",
-    avatarId: "cat",
-    slot: "passive",
-    keyLabel: "",
-    name: "Thân Pháp Mềm Dẻo",
-    shortLabel: "Thân pháp",
-    fxType: "feline-grace",
-    description:
-      "Vào cua bám đường chắc hơn, giảm hồi nhảy và giảm thời gian choáng khi va chạm.",
-    buildStats: (rank) => ({
-      turnGripBonus: true,
-      jumpCooldownMult: Math.max(0.65, 0.88 - (rank - 1) * 0.05),
-      stunDurationMult: Math.max(0.55, 0.85 - (rank - 1) * 0.07),
-      moveRagePct: scaleByRank(8, 3, rank),
-    }),
+    "id": "dog-active1",
+    "avatarId": "dog",
+    "slot": "active1",
+    "keyLabel": "Q",
+    "fxType": "paw-dash"
   },
   {
-    id: "cat-active1",
-    avatarId: "cat",
-    slot: "active1",
-    keyLabel: "Q",
-    name: "Bước Nhảy Mèo Mướp",
-    shortLabel: "Nhảy vọt",
-    fxType: "cat-leap",
-    description:
-      "Lướt né nhanh qua các khúc cua hẹp, tăng tốc tức thì trong vài giây.",
-    buildStats: (rank) => ({
-      cooldownMs: Math.max(6500, 9200 - (rank - 1) * 550),
-      durationMs: scaleByRank(2300, 300, rank),
-      speedPct: scaleByRank(20, 3, rank),
-      dashMeters: scaleByRank(4.8, 0.8, rank),
-      lateralEvade: true,
-    }),
+    "id": "dog-active2",
+    "avatarId": "dog",
+    "slot": "active2",
+    "keyLabel": "E",
+    "fxType": "sonic-bark"
   },
   {
-    id: "cat-active2",
-    avatarId: "cat",
-    slot: "active2",
-    keyLabel: "E",
-    name: "Móng Vuốt Thoát Hiểm",
-    shortLabel: "Thoát hiểm",
-    fxType: "amber-reflex",
-    description:
-      "Giải nửa thời gian choáng/chậm, bật khiên phản xạ né đòn và tăng tốc.",
-    buildStats: (rank) => ({
-      cooldownMs: Math.max(9800, 12800 - (rank - 1) * 600),
-      durationMs: scaleByRank(3200, 400, rank),
-      cleanseHalf: true,
-      shieldHits: 1,
-      counterSpeedPct: scaleByRank(18, 3, rank),
-      counterDurationMs: 2000,
-    }),
+    "id": "dog-rage",
+    "avatarId": "dog",
+    "slot": "rage",
+    "keyLabel": "R",
+    "fxType": "golden-hound"
   },
   {
-    id: "cat-rage",
-    avatarId: "cat",
-    slot: "rage",
-    keyLabel: "R",
-    name: "Mèo Vàng Siêu Phàm",
-    shortLabel: "Siêu phàm",
-    fxType: "solar-cat",
-    description:
-      "Bùng nổ Nộ: tốc độ tối đa, thanh tẩy hoàn toàn bất lợi và kháng va chạm giao thông.",
-    buildStats: (rank) => ({
-      durationMs: scaleByRank(6000, 550, rank),
-      speedPct: scaleByRank(26, 3.5, rank),
-      cleanseAll: true,
-      trafficImmune: true,
-      slowImmune: true,
-      expBonusPct: scaleByRank(15, 5, rank),
-    }),
-  },
-
-  // 5. ao-dai-woman — Nữ sinh áo dài
-  {
-    id: "aodai-passive",
-    avatarId: "ao-dai-woman",
-    slot: "passive",
-    keyLabel: "",
-    name: "Duyên Dáng Cố Đô",
-    shortLabel: "Duyên dáng",
-    fxType: "silk-grace",
-    description:
-      "Tăng thêm EXP và Xu khi ghé thăm địa danh văn hóa và dạo sông Hương.",
-    buildStats: (rank) => ({
-      expBonusPct: scaleByRank(10, 4, rank),
-      landmarkCoinPct: scaleByRank(15, 6, rank),
-      charmBonusPct: scaleByRank(8, 3, rank),
-    }),
+    "id": "cat-passive",
+    "avatarId": "cat",
+    "slot": "passive",
+    "keyLabel": "",
+    "fxType": "feline-grace"
   },
   {
-    id: "aodai-active1",
-    avatarId: "ao-dai-woman",
-    slot: "active1",
-    keyLabel: "Q",
-    name: "Tà Áo Tung Bay",
-    shortLabel: "Áo bay",
-    fxType: "silk-glide",
-    description:
-      "Lướt nhẹ thanh thoát và giải nửa thời gian làm chậm hoặc choáng.",
-    buildStats: (rank) => ({
-      cooldownMs: Math.max(7600, 10600 - (rank - 1) * 600),
-      durationMs: scaleByRank(2800, 350, rank),
-      speedPct: scaleByRank(16, 3, rank),
-      cleanseHalf: true,
-      slowImmune: true,
-    }),
+    "id": "cat-active1",
+    "avatarId": "cat",
+    "slot": "active1",
+    "keyLabel": "Q",
+    "fxType": "cat-leap"
   },
   {
-    id: "aodai-active2",
-    avatarId: "ao-dai-woman",
-    slot: "active2",
-    keyLabel: "E",
-    name: "Nón Bài Thơ Che Chở",
-    shortLabel: "Nón thơ",
-    fxType: "poem-shield",
-    description:
-      "Bật lá chắn nón lá và lan tỏa vệt hoa cúc tăng tốc cho bạn đồng hành.",
-    buildStats: (rank) => ({
-      cooldownMs: Math.max(10800, 14200 - (rank - 1) * 700),
-      durationMs: scaleByRank(3800, 400, rank),
-      shieldHits: rank >= 5 ? 2 : 1,
-      daisyTrailRadius: scaleByRank(10, 1.2, rank),
-      allySpeedPct: scaleByRank(13, 2.5, rank),
-      counterSpeedPct: scaleByRank(15, 2.5, rank),
-      counterDurationMs: 1800,
-    }),
+    "id": "cat-active2",
+    "avatarId": "cat",
+    "slot": "active2",
+    "keyLabel": "E",
+    "fxType": "amber-reflex"
   },
   {
-    id: "aodai-rage",
-    avatarId: "ao-dai-woman",
-    slot: "rage",
-    keyLabel: "R",
-    name: "Sen Vàng Hương Giang",
-    shortLabel: "Sen vàng",
-    fxType: "lotus-bloom",
-    description:
-      "Bùng nổ Nộ: giải trừ mọi bất lợi cho đồng đội, nhân thưởng Ngọc Di Sản & Nộ.",
-    buildStats: (rank) => ({
-      durationMs: scaleByRank(6500, 600, rank),
-      speedPct: scaleByRank(20, 3, rank),
-      cleanseSelfAndAllies: true,
-      allyRadius: scaleByRank(14, 1.5, rank),
-      allySpeedPct: scaleByRank(15, 2, rank),
-      allyRageGain: scaleByRank(10, 2, rank),
-      orbRewardPct: scaleByRank(25, 6, rank),
-      coinBonusPct: scaleByRank(15, 5, rank),
-    }),
-  },
-
-  // 6. cow — Chú bò vàng
-  {
-    id: "cow-passive",
-    avatarId: "cow",
-    slot: "passive",
-    keyLabel: "",
-    name: "Bước Chân Vững Chãi",
-    shortLabel: "Vững chãi",
-    fxType: "steady-hoof",
-    description:
-      "Giảm sâu thời gian choáng khi va chạm và tăng lượng EXP nhận được.",
-    buildStats: (rank) => ({
-      stunDurationMult: Math.max(0.45, 0.8 - (rank - 1) * 0.08),
-      expBonusPct: scaleByRank(8, 3, rank),
-      pedestrianBumpImmune: rank >= 3,
-    }),
+    "id": "cat-rage",
+    "avatarId": "cat",
+    "slot": "rage",
+    "keyLabel": "R",
+    "fxType": "solar-cat"
   },
   {
-    id: "cow-active1",
-    avatarId: "cow",
-    slot: "active1",
-    keyLabel: "Q",
-    name: "Húc Lao Phong Ba",
-    shortLabel: "Húc lao",
-    fxType: "horn-charge",
-    description:
-      "Lao mạnh về phía trước, húc văng đối thủ cản đường và miễn choáng giao thông.",
-    buildStats: (rank) => ({
-      cooldownMs: Math.max(8000, 11000 - (rank - 1) * 650),
-      durationMs: scaleByRank(2600, 350, rank),
-      speedPct: scaleByRank(18, 3, rank),
-      dashMeters: scaleByRank(4.6, 0.75, rank),
-      pushRadius: scaleByRank(6.5, 0.8, rank),
-      enemySlowMs: scaleByRank(1100, 250, rank),
-      trafficImmune: true,
-    }),
+    "id": "aodai-passive",
+    "avatarId": "ao-dai-woman",
+    "slot": "passive",
+    "keyLabel": "",
+    "fxType": "silk-grace"
   },
   {
-    id: "cow-active2",
-    avatarId: "cow",
-    slot: "active2",
-    keyLabel: "E",
-    name: "Tiếng Chuông Bền Sức",
-    shortLabel: "Chuông cổ",
-    fxType: "bronze-bell",
-    description:
-      "Rung chuông tạo lá chắn cứng cáp, miễn nhiễm choáng và hồi Nộ cho đồng đội.",
-    buildStats: (rank) => ({
-      cooldownMs: Math.max(11000, 14500 - (rank - 1) * 700),
-      durationMs: scaleByRank(4200, 450, rank),
-      shieldHits: rank >= 3 ? 2 : 1,
-      stunImmune: true,
-      allyRadius: scaleByRank(10, 1.2, rank),
-      allyRageGain: scaleByRank(10, 2.5, rank),
-    }),
+    "id": "aodai-active1",
+    "avatarId": "ao-dai-woman",
+    "slot": "active1",
+    "keyLabel": "Q",
+    "fxType": "silk-glide"
   },
   {
-    id: "cow-rage",
-    avatarId: "cow",
-    slot: "rage",
-    keyLabel: "R",
-    name: "Kim Ngưu Trấn Thành",
-    shortLabel: "Kim Ngưu",
-    fxType: "golden-bull",
-    description:
-      "Bùng nổ Nộ: tạo sóng xung kích hất tung đối thủ và càn lướt không thể cản phá.",
-    buildStats: (rank) => ({
-      durationMs: scaleByRank(6500, 600, rank),
-      speedPct: scaleByRank(22, 3, rank),
-      cleanseAll: true,
-      stunImmune: true,
-      slowImmune: true,
-      trafficImmune: true,
-      shockwaveRadius: scaleByRank(9.5, 1.2, rank),
-      enemySlowMs: scaleByRank(1600, 300, rank),
-      coinBonusPct: scaleByRank(15, 5, rank),
-    }),
-  },
-
-  // 7. buffalo — Chú trâu đen
-  {
-    id: "buffalo-passive",
-    avatarId: "buffalo",
-    slot: "passive",
-    keyLabel: "",
-    name: "Da Đồng Mình Sắt",
-    shortLabel: "Mình sắt",
-    fxType: "iron-hide",
-    description:
-      "Miễn va chạm nhẹ với người đi bộ và tích Nộ nhanh khi di chuyển đường dài.",
-    buildStats: (rank) => ({
-      pedestrianBumpImmune: true,
-      stunDurationMult: Math.max(0.4, 0.78 - (rank - 1) * 0.09),
-      moveRagePct: scaleByRank(12, 5, rank),
-    }),
+    "id": "aodai-active2",
+    "avatarId": "ao-dai-woman",
+    "slot": "active2",
+    "keyLabel": "E",
+    "fxType": "poem-shield"
   },
   {
-    id: "buffalo-active1",
-    avatarId: "buffalo",
-    slot: "active1",
-    keyLabel: "Q",
-    name: "Trâu Rừng Xung Phong",
-    shortLabel: "Xung phong",
-    fxType: "stampede-rush",
-    description:
-      "Bứt tốc mạnh mẽ và miễn nhiễm mọi choáng giao thông trong lúc xung phong.",
-    buildStats: (rank) => ({
-      cooldownMs: Math.max(8200, 11400 - (rank - 1) * 650),
-      durationMs: scaleByRank(3000, 400, rank),
-      speedPct: scaleByRank(20, 3, rank),
-      dashMeters: scaleByRank(4.4, 0.75, rank),
-      trafficImmune: true,
-      stunImmune: true,
-    }),
+    "id": "aodai-rage",
+    "avatarId": "ao-dai-woman",
+    "slot": "rage",
+    "keyLabel": "R",
+    "fxType": "lotus-bloom"
   },
   {
-    id: "buffalo-active2",
-    avatarId: "buffalo",
-    slot: "active2",
-    keyLabel: "E",
-    name: "Giậm Đất Chấn Động",
-    shortLabel: "Chấn động",
-    fxType: "earth-stomp",
-    description:
-      "Tạo địa chấn làm chậm và đẩy lùi đối thủ xung quanh, kèm lá chắn hộ thể.",
-    buildStats: (rank) => ({
-      cooldownMs: Math.max(11500, 15000 - (rank - 1) * 750),
-      durationMs: scaleByRank(3500, 400, rank),
-      shockwaveRadius: scaleByRank(9.0, 1.3, rank),
-      enemySlowMs: scaleByRank(1500, 300, rank),
-      shieldHits: rank >= 4 ? 2 : 1,
-      counterSpeedPct: scaleByRank(12, 2.5, rank),
-      counterDurationMs: 1800,
-    }),
+    "id": "cow-passive",
+    "avatarId": "cow",
+    "slot": "passive",
+    "keyLabel": "",
+    "fxType": "steady-hoof"
   },
   {
-    id: "buffalo-rage",
-    avatarId: "buffalo",
-    slot: "rage",
-    keyLabel: "R",
-    name: "Huyền Vũ Phá Trận",
-    shortLabel: "Phá trận",
-    fxType: "obsidian-titan",
-    description:
-      "Bùng nổ Nộ: hóa thân bất khuất, giải trừ mọi khống chế và tạo xung chấn lớn.",
-    buildStats: (rank) => ({
-      durationMs: scaleByRank(6800, 650, rank),
-      speedPct: scaleByRank(22, 3, rank),
-      cleanseAll: true,
-      stunImmune: true,
-      slowImmune: true,
-      trafficImmune: true,
-      shieldHits: 2,
-      shockwaveRadius: scaleByRank(11, 1.5, rank),
-      enemySlowMs: scaleByRank(1800, 300, rank),
-      expBonusPct: scaleByRank(15, 5, rank),
-    }),
-  },
-
-  // 8. scholar — Thầy đồ
-  {
-    id: "scholar-passive",
-    avatarId: "scholar",
-    slot: "passive",
-    keyLabel: "",
-    name: "Minh Triết Cố Đô",
-    shortLabel: "Minh triết",
-    fxType: "ink-wisdom",
-    description:
-      "Giảm mạnh hồi chiêu kỹ năng, tăng lượng EXP và Xu nhận được từ mọi hoạt động.",
-    buildStats: (rank) => ({
-      cooldownReducePct: scaleByRank(8, 3.5, rank),
-      expBonusPct: scaleByRank(12, 4, rank),
-      landmarkCoinPct: scaleByRank(12, 5, rank),
-    }),
+    "id": "cow-active1",
+    "avatarId": "cow",
+    "slot": "active1",
+    "keyLabel": "Q",
+    "fxType": "horn-charge"
   },
   {
-    id: "scholar-active1",
-    avatarId: "scholar",
-    slot: "active1",
-    keyLabel: "Q",
-    name: "Bút Lông Điểm Tốc",
-    shortLabel: "Điểm tốc",
-    fxType: "calligraphy-ink",
-    description:
-      "Vung bút mực tăng tốc bản thân, thu hút ngọc quanh người và nhận thêm Xu dạo phố.",
-    buildStats: (rank) => ({
-      cooldownMs: Math.max(7800, 10800 - (rank - 1) * 600),
-      durationMs: scaleByRank(3000, 350, rank),
-      speedPct: scaleByRank(16, 3, rank),
-      pickupBonus: scaleByRank(2.0, 0.5, rank),
-      bonusCoinOnCast: scaleByRank(4, 2, rank),
-    }),
+    "id": "cow-active2",
+    "avatarId": "cow",
+    "slot": "active2",
+    "keyLabel": "E",
+    "fxType": "bronze-bell"
   },
   {
-    id: "scholar-active2",
-    avatarId: "scholar",
-    slot: "active2",
-    keyLabel: "E",
-    name: "Trận Đồ Bát Quái",
-    shortLabel: "Bát quái",
-    fxType: "imperial-seal",
-    description:
-      "Trải ấn trận hỗ trợ: giải bất lợi, rút ngắn hồi chiêu đồng đội và làm chậm kẻ đuổi.",
-    buildStats: (rank) => ({
-      cooldownMs: Math.max(11200, 14800 - (rank - 1) * 700),
-      durationMs: scaleByRank(4200, 450, rank),
-      zoneRadius: scaleByRank(11, 1.5, rank),
-      zoneDurationMs: scaleByRank(3800, 450, rank),
-      allySpeedPct: scaleByRank(14, 2.5, rank),
-      allyCooldownTrimMs: scaleByRank(1200, 300, rank),
-      enemySlowMs: scaleByRank(1400, 300, rank),
-      cleanseHalf: true,
-    }),
+    "id": "cow-rage",
+    "avatarId": "cow",
+    "slot": "rage",
+    "keyLabel": "R",
+    "fxType": "golden-bull"
   },
   {
-    id: "scholar-rage",
-    avatarId: "scholar",
-    slot: "rage",
-    keyLabel: "R",
-    name: "Kim Bảng Đề Danh",
-    shortLabel: "Kim Bảng",
-    fxType: "imperial-decree",
-    description:
-      "Bùng nổ Nộ: thanh tẩy toàn đội, gom ngọc diện rộng và tăng vọt EXP + Xu thưởng.",
-    buildStats: (rank) => ({
-      durationMs: scaleByRank(6800, 650, rank),
-      speedPct: scaleByRank(21, 3, rank),
-      cleanseSelfAndAllies: true,
-      allyRadius: scaleByRank(15, 1.6, rank),
-      allySpeedPct: scaleByRank(16, 2, rank),
-      allyCooldownTrimMs: scaleByRank(1500, 350, rank),
-      magnetRadius: scaleByRank(4.5, 0.8, rank),
-      autoCollectRadius: scaleByRank(6.0, 0.8, rank),
-      expBonusPct: scaleByRank(25, 6, rank),
-      coinBonusPct: scaleByRank(25, 6, rank),
-      orbRewardPct: scaleByRank(20, 6, rank),
-    }),
+    "id": "buffalo-passive",
+    "avatarId": "buffalo",
+    "slot": "passive",
+    "keyLabel": "",
+    "fxType": "iron-hide"
   },
-]);
+  {
+    "id": "buffalo-active1",
+    "avatarId": "buffalo",
+    "slot": "active1",
+    "keyLabel": "Q",
+    "fxType": "stampede-rush"
+  },
+  {
+    "id": "buffalo-active2",
+    "avatarId": "buffalo",
+    "slot": "active2",
+    "keyLabel": "E",
+    "fxType": "earth-stomp"
+  },
+  {
+    "id": "buffalo-rage",
+    "avatarId": "buffalo",
+    "slot": "rage",
+    "keyLabel": "R",
+    "fxType": "obsidian-titan"
+  },
+  {
+    "id": "scholar-passive",
+    "avatarId": "scholar",
+    "slot": "passive",
+    "keyLabel": "",
+    "fxType": "ink-wisdom"
+  },
+  {
+    "id": "scholar-active1",
+    "avatarId": "scholar",
+    "slot": "active1",
+    "keyLabel": "Q",
+    "fxType": "calligraphy-ink"
+  },
+  {
+    "id": "scholar-active2",
+    "avatarId": "scholar",
+    "slot": "active2",
+    "keyLabel": "E",
+    "fxType": "imperial-seal"
+  },
+  {
+    "id": "scholar-rage",
+    "avatarId": "scholar",
+    "slot": "rage",
+    "keyLabel": "R",
+    "fxType": "imperial-decree"
+  }
+].map(asCombatSkill));
 
 const SKILLS_BY_ID = new Map(SKILL_DEFINITIONS.map((def) => [def.id, def]));
 const SKILLS_BY_AVATAR = new Map();
@@ -756,6 +361,16 @@ export function formatSkillEffectSummary(def, rank = SKILL_MIN_RANK, modeId = "f
   const stats = getSkillRankStats(def, rank, modeId);
   if (!stats) return "";
   const parts = [];
+  if(stats.damageMultiplier)parts.push(`${Math.round(stats.damageMultiplier*100)}% ATK sát thương`);
+  if(stats.range)parts.push(`Tầm ${stats.range}m`);
+  if(stats.armorPiercePct)parts.push(`Xuyên ${stats.armorPiercePct}% giáp`);
+  if(stats.atkPct)parts.push(`+${stats.atkPct}% công`);
+  if(stats.defPct)parts.push(`+${stats.defPct}% giáp`);
+  if(stats.hpPct)parts.push(`+${stats.hpPct}% HP tối đa`);
+  if(stats.skillPowerPct)parts.push(`+${stats.skillPowerPct}% sức mạnh kỹ năng`);
+  if(stats.critRatePct)parts.push(`+${stats.critRatePct}% chí mạng`);
+  if(stats.critDmgPct)parts.push(`+${stats.critDmgPct}% sát thương chí mạng`);
+  if(stats.healPct)parts.push(`Hồi ${stats.healPct}% HP`);
   if (stats.speedPct) parts.push(`+${Math.round(stats.speedPct)}% tốc`);
   if (stats.speedBonusPct) parts.push(`+${Math.round(stats.speedBonusPct)}% tốc bền`);
   if (stats.dashMeters) parts.push(`Lướt ${stats.dashMeters.toFixed(1)}m`);

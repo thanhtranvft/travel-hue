@@ -219,6 +219,7 @@ export async function attachOnlineServer(
     reconnectMs: reconnectMs ?? config.reconnectSeconds * 1000,
     maxPlayersPerRegion: config.maxPlayersPerRegion,
     maxTotalPlayers: config.maxTotalPlayers,
+    combatTrainingEnabled: process.env.COMBAT_TRAINING === '1',
     onFlushProfile: (p) => {
       void flushDirtyProfiles(p).catch(() => {});
     },
@@ -407,6 +408,7 @@ export async function attachOnlineServer(
       else if (m.type === "youth_reward") room.youthRideReward(player, m.rideId);
       else if (m.type === "use_charm") room.useCharm(player, m.tier);
       else if (m.type === "use_skill") room.useSkill?.(player, m.slot, m);
+      else if (m.type === "combat") room.combatAction(player, m);
       else if (m.type === "mode_action") room.modeAction(player, m);
       else if (m.type === "region") room.region(player, m.region);
       else if (m.type === "pause") {

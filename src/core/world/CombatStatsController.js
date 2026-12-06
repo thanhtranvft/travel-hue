@@ -5,6 +5,7 @@ import {
   HP_RULES,
 } from "../progression/statsCatalog.js";
 import { updateOverheadHpBar } from "../vehicle/OverheadHpBar.js";
+import {effectiveCombatStats} from '../progression/combatSkills.js';
 
 export class CombatStatsController {
   constructor(game, { now = () => Date.now() } = {}) {
@@ -185,9 +186,13 @@ export class CombatStatsController {
     if (now < (this.koUntil || 0)) {
       return { ignored: true, reason: "KO", hp: 0, maxHp: this.maxHp, ko: true };
     }
+    if(now < (this.game.combat?.state.invulnerableUntil || 0)) {
+      this.game.combat?.fx.show('NÉ!',this.game.bike.position,'#9fe9ef');
+      return {ignored:true,reason:'DODGE',damage:0,hp:this.hp,maxHp:this.maxHp};
+    }
     const hit = calculateCombatDamage({
       attackerStats,
-      defenderStats: this.stats,
+      defenderStats: effectiveCombatStats(this.stats,this.game.combat?.buff,now),
       rawDamage,
       rawMultiplier,
       bonusFlat,
@@ -376,7 +381,7 @@ export class CombatStatsController {
       hpPct,
       ko: this.isKoActive(),
       koRemainingMs: this.getKoRemainingMs(),
-      stats: this.stats,
+      stats: effectiveCombatStats(this.stats,this.game.combat?.buff,this.now()),
       level: this.level,
     };
   }

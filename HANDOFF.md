@@ -1,5 +1,13 @@
 # Handoff
 
+## Đòn đánh và kỹ năng chiến đấu — 06/12/2026
+
+Đã tăng tầm hợp lý theo nhân vật, đo tới bề mặt mục tiêu, duỗi tay/vươn thân và thêm điểm chạm trên thân. Chuyển 32 kỹ năng sang sát thương/phòng thủ/chí mạng/xuyên giáp/hồi HP; giữ nguyên ID và bậc đã mua. Không áp dụng khóa level giai đoạn 9 và chưa mở PvP công cộng. Quy tắc/thông số: [RPG_COMBAT_SKILLS.md](docs/RPG_COMBAT_SKILLS.md). Playtest online đã kiểm tra đánh ở khoảng 2,52–2,57 m, Q gây sát thương và E tăng giáp thật; kiểm thử toàn project 271/271 trước các bổ sung kiểm thử cuối, nhóm kỹ năng cuối 8/8, build Vite/Worker thành công. Cần khởi động lại server để nạp catalog mới.
+
+## Giai đoạn 7 RPG — 06/12/2026
+
+Đã hoàn thành điều khiển chuột phải/J đánh, Shift né/giữ chạy, combo 3 nhịp, animation cho 8 avatar, FX, nút mobile và xác thực server Node/Worker. Không đánh người chơi/NPC công cộng; có bia tập chỉ bật trong môi trường phát triển. Xem [hướng dẫn và kiểm chứng](docs/RPG_STAGE7_HANDOFF.md).
+
 ## Thời lượng quay 1–2 phút — 2026-11-27
 
 Theo lỗi chọn 1 phút nhưng file ngắn và yêu cầu thêm 2 phút. Recorder dùng canvas trung gian ổn định kể cả khi tắt watermark, tiếp tục lấy canvas game mới sau phục hồi WebGL; bỏ nhánh dừng clip chỉ vì canvas cũ bị mất context. Đo thời gian bằng performance.now, giới hạn tối đa theo CLIP_DURATION_OPTIONS = 15/30/60/120 giây; UI có 1 phút và 2 phút.

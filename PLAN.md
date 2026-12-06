@@ -1,5 +1,9 @@
 # Plan
 
+## Giai đoạn 7 RPG — xác nhận và hoàn thành 06/12/2026
+
+Người dùng yêu cầu “hãy hoàn thành hết giai đoạn 7”, sau khi đã chốt chuột phải/J đánh, chuột trái kéo camera. Đã triển khai combo, né, pose 8 avatar, mobile, server và bia tập phát triển theo [bản rà soát](docs/RPG_STAGE7_REVIEW.md). Quái/Boss, khóa kỹ năng theo level và PvP nằm ngoài đợt này. Kiểm chứng và cách chạy: [bàn giao](docs/RPG_STAGE7_HANDOFF.md).
+
 ## Khám phá Huế kết hợp tranh tài — đề xuất 2026-11-24
 
 **Đã duyệt triển khai bằng `/implement idea 3` ngày 2026-11-24; đã triển khai nhóm gameplay này.** Giữ Huế và khám phá thành phố là trọng tâm. Hai bản đồ hiện có không đổi bố cục.
