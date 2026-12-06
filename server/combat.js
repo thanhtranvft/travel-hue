@@ -64,8 +64,8 @@ function tickCombat(room, now) {
       dummy.hp = Math.max(0, dummy.hp - hit.damage);
       dummy.replyAt ||= now + COMBAT.trainingReplyMs;
       const contact=strikeContact(p,dummy);
-      room.send(p, { type: "combat_training", dummy: { ...dummy }, hit: { ...hit, x: dummy.x, y: dummy.y, z: dummy.z,contact } });
-      room.publishToRoom(room.roomKeyForPlayer(p),{type:'combat_contact',playerId:p.id,actionId:action.id,contact,isCrit:hit.isCrit});
+      room.send(p, { type: "combat_training", dummy: { ...dummy }, hit: { ...hit, x: dummy.x, y: dummy.y, z: dummy.z,contact,combo:action.combo } });
+      room.publishToRoom(room.roomKeyForPlayer(p),{type:'combat_contact',playerId:p.id,actionId:action.id,contact,isCrit:hit.isCrit,combo:action.combo});
       room.addRage(p,8,'combat',{now,forceSync:true});
       p.lastCombatAt = now;
     });

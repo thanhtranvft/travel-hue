@@ -1690,6 +1690,82 @@ export class CityAudio {
     const t = this.ctx.currentTime;
     pluck(this.ctx, this.master, 60, t, 0.1, 0.18);
   }
+  playMeleeSwing(combo = 1, avatarId = "boy") {
+    if (!this.enabled || !this.ctx || this.ctx.state !== "running") return;
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+    const heavy = avatarId === "cow" || avatarId === "buffalo";
+    const agile = avatarId === "cat" || avatarId === "dog";
+    const isFinisher = combo === 3;
+
+    if (this.noiseBuffer) {
+      const src = ctx.createBufferSource();
+      src.buffer = this.noiseBuffer;
+      const bp = ctx.createBiquadFilter();
+      bp.type = "bandpass";
+      bp.Q.value = heavy ? 1.1 : 1.5;
+      const startFreq = heavy ? 520 : agile ? 1350 : 920;
+      const endFreq = isFinisher ? startFreq * 1.55 : combo === 2 ? startFreq * 1.2 : startFreq * 0.65;
+      bp.frequency.setValueAtTime(startFreq, t);
+      bp.frequency.exponentialRampToValueAtTime(Math.max(180, endFreq), t + (isFinisher ? 0.17 : 0.12));
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.001, t);
+      gain.gain.linearRampToValueAtTime(isFinisher ? 0.16 : 0.11, t + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + (isFinisher ? 0.18 : 0.13));
+      src.connect(bp).connect(gain).connect(this.master);
+      src.start(t);
+      src.stop(t + 0.2);
+      src.onended = () => {
+        src.disconnect();
+        bp.disconnect();
+        gain.disconnect();
+      };
+    }
+
+    const osc = ctx.createOscillator();
+    const oscGain = ctx.createGain();
+    osc.type = heavy ? "triangle" : "sine";
+    const baseHz = (heavy ? 145 : agile ? 255 : 195) * (combo === 2 ? 1.12 : combo === 3 ? 1.24 : 1);
+    osc.frequency.setValueAtTime(baseHz, t);
+    osc.frequency.exponentialRampToValueAtTime(baseHz * 0.48, t + (isFinisher ? 0.14 : 0.09));
+    oscGain.gain.setValueAtTime(0.001, t);
+    oscGain.gain.linearRampToValueAtTime(isFinisher ? 0.12 : 0.08, t + 0.014);
+    oscGain.gain.exponentialRampToValueAtTime(0.0001, t + (isFinisher ? 0.15 : 0.1));
+    osc.connect(oscGain).connect(this.master);
+    osc.start(t);
+    osc.stop(t + 0.17);
+    osc.onended = () => {
+      osc.disconnect();
+      oscGain.disconnect();
+    };
+  }
+  playMeleeHit(isCrit = false, combo = 1) {
+    if (!this.enabled || !this.ctx || this.ctx.state !== "running") return;
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+    const heavy = isCrit || combo === 3;
+    if (this.noiseBuffer) {
+      this.noiseBurst(t, heavy ? 0.14 : 0.09, heavy ? 0.18 : 0.12, isCrit ? 2400 : 1650);
+    }
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = "triangle";
+    osc.frequency.setValueAtTime(heavy ? 185 : 150, t);
+    osc.frequency.exponentialRampToValueAtTime(52, t + (heavy ? 0.13 : 0.09));
+    g.gain.setValueAtTime(0.001, t);
+    g.gain.linearRampToValueAtTime(heavy ? 0.22 : 0.15, t + 0.008);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + (heavy ? 0.14 : 0.1));
+    osc.connect(g).connect(this.master);
+    osc.start(t);
+    osc.stop(t + 0.16);
+    osc.onended = () => {
+      osc.disconnect();
+      g.disconnect();
+    };
+    if (isCrit) {
+      pluck(ctx, this.master, 88, t + 0.01, 0.11, 0.28);
+    }
+  }
   dispose() {
     clearInterval(this.timer);
     this.stopCaHueMedia(true);

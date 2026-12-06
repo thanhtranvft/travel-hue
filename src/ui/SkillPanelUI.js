@@ -4,6 +4,7 @@ import {
   getAvatarMinLevel,
   isAvatarUnlockedForAccount,
 } from "../core/progression/progressionCatalog.js";
+import { getClassArchetypeForAvatar } from "../core/progression/statsCatalog.js";
 import {
   formatSkillEffectSummary,
   getAvatarAccentColor,
@@ -79,6 +80,37 @@ function escapeHtml(text) {
   });
 }
 
+export function getScopedSkillPanelData({
+  avatarId = DEFAULT_AVATAR_ID,
+  account = null,
+  skills = [],
+} = {}) {
+  const activeAvatar = cleanAvatarId(
+    avatarId || account?.selectedAvatar || DEFAULT_AVATAR_ID,
+  );
+  const avatarMeta =
+    AVATAR_CATALOG.find((a) => a.id === activeAvatar) || AVATAR_CATALOG[0];
+  const archetype = getClassArchetypeForAvatar(activeAvatar);
+  const accent = getAvatarAccentColor(activeAvatar);
+  const playerLevel = Math.max(1, Math.floor(Number(account?.level) || 1));
+  const skillList = Array.isArray(skills)
+    ? skills
+    : Array.isArray(account?.skills)
+      ? account.skills
+      : [];
+  const defs = getSkillsForAvatar(activeAvatar);
+  return {
+    activeAvatar,
+    avatarLabel: avatarMeta?.label || activeAvatar,
+    characterName: typeof account?.name === "string" ? account.name.trim() : "",
+    playerLevel,
+    archetype,
+    accent,
+    skillList,
+    defs,
+  };
+}
+
 export function initializeSkillPanelUI({ getState, onAccountUpdate } = {}) {
   if (typeof document === "undefined") {
     return { open() {}, close() {}, sync() {}, dispose() {} };
@@ -97,7 +129,7 @@ export function initializeSkillPanelUI({ getState, onAccountUpdate } = {}) {
       <div class="skill-panel-dialog">
         <header class="skill-panel-header">
           <div>
-            <span class="skill-panel-kicker">Bộ kỹ năng nhân vật</span>
+            <span class="skill-panel-kicker">Bộ kỹ năng lớp nhân vật</span>
             <h2 id="skill-panel-title">Kỹ năng &amp; Nâng cấp</h2>
           </div>
           <div class="skill-panel-header-right">
@@ -105,7 +137,7 @@ export function initializeSkillPanelUI({ getState, onAccountUpdate } = {}) {
             <button type="button" class="skill-panel-close" id="skill-panel-close" aria-label="Đóng bảng kỹ năng">✕</button>
           </div>
         </header>
-        <div class="skill-avatar-tabs" id="skill-avatar-tabs" role="tablist" aria-label="Chọn nhân vật xem kỹ năng"></div>
+        <div class="skill-class-banner" id="skill-class-banner"></div>
         <p class="skill-panel-status" id="skill-panel-status" role="status"></p>
         <div class="skill-cards-list" id="skill-cards-list"></div>
       </div>
@@ -113,7 +145,7 @@ export function initializeSkillPanelUI({ getState, onAccountUpdate } = {}) {
     document.body.append(modal);
   }
 
-  const tabsEl = modal.querySelector("#skill-avatar-tabs");
+  const classBannerEl = modal.querySelector("#skill-class-banner");
   const coinsEl = modal.querySelector("#skill-panel-coins");
   const statusEl = modal.querySelector("#skill-panel-status");
   const listEl = modal.querySelector("#skill-cards-list");
@@ -145,7 +177,7 @@ export function initializeSkillPanelUI({ getState, onAccountUpdate } = {}) {
         ? override.sessionToken
         : ext.sessionToken ?? viewState.sessionToken;
     const avatarId = cleanAvatarId(
-      override.avatarId || ext.avatarId || viewState.avatarId || account?.selectedAvatar || DEFAULT_AVATAR_ID,
+      override.avatarId || ext.avatarId || account?.selectedAvatar || viewState.avatarId || DEFAULT_AVATAR_ID,
     );
     viewState = { avatarId, account, skills: skills || [], sessionToken };
     return ext;
@@ -153,17 +185,28 @@ export function initializeSkillPanelUI({ getState, onAccountUpdate } = {}) {
 
   const render = () => {
     const account = viewState.account || {};
-    const playerLevel = Math.max(1, Math.floor(Number(account.level) || 1));
+    const scoped = getScopedSkillPanelData({
+      avatarId: viewState.avatarId,
+      account,
+      skills: viewState.skills,
+    });
+    const {
+      activeAvatar,
+      avatarLabel,
+      characterName,
+      playerLevel,
+      archetype,
+      accent,
+      defs,
+    } = scoped;
     const characters = Array.isArray(account.characters) ? account.characters : [];
     const coins = Math.max(0, Math.floor(Number(account.coins) || 0));
     const hasToken = Boolean(viewState.sessionToken);
-    const activeAvatar = cleanAvatarId(viewState.avatarId);
     const avatarUnlocked = isAvatarUnlockedForAccount(activeAvatar, {
       characters,
       level: playerLevel,
     });
     const minLevel = getAvatarMinLevel(activeAvatar);
-    const accent = getAvatarAccentColor(activeAvatar);
 
     modal.style.setProperty("--skill-panel-accent", accent);
     if (coinsEl) {
@@ -174,30 +217,22 @@ export function initializeSkillPanelUI({ getState, onAccountUpdate } = {}) {
       statusEl.dataset.tone = statusTone;
     }
 
-    if (tabsEl) {
-      tabsEl.innerHTML = AVATAR_CATALOG.map((av) => {
-        const unlocked = isAvatarUnlockedForAccount(av.id, {
-          characters,
-          level: playerLevel,
-        });
-        const selected = av.id === activeAvatar;
-        const reqLvl = getAvatarMinLevel(av.id);
-        return `
-          <button
-            type="button"
-            class="skill-avatar-tab${selected ? " is-selected" : ""}${unlocked ? "" : " is-locked"}"
-            data-skill-avatar="${escapeHtml(av.id)}"
-            role="tab"
-            aria-selected="${String(selected)}"
-          >
-            <span>${escapeHtml(av.label)}</span>
-            ${unlocked ? "" : `<small>Lv.${reqLvl}</small>`}
-          </button>
-        `;
-      }).join("");
+    if (classBannerEl) {
+      const displayTitle = characterName
+        ? `${characterName} · ${avatarLabel}`
+        : avatarLabel;
+      classBannerEl.innerHTML = `
+        <div class="skill-class-banner-top">
+          <div>
+            <span class="skill-class-badge">${escapeHtml(archetype.badge)} · ${escapeHtml(archetype.label)}</span>
+            <h3 class="skill-class-name">${escapeHtml(displayTitle)} <small>Lv.${playerLevel}</small></h3>
+          </div>
+          <span class="skill-class-lock-pill">${avatarUnlocked ? "Đang sử dụng" : `Mở khóa Lv.${minLevel}`}</span>
+        </div>
+        <p class="skill-class-summary">${escapeHtml(archetype.summary)}</p>
+      `;
     }
 
-    const defs = getSkillsForAvatar(activeAvatar);
     if (listEl) {
       listEl.innerHTML = defs
         .map((def) => {
@@ -295,13 +330,6 @@ export function initializeSkillPanelUI({ getState, onAccountUpdate } = {}) {
   const onModalClick = async (event) => {
     if (event.target === modal) {
       close();
-      return;
-    }
-    const tabBtn = event.target.closest?.("[data-skill-avatar]");
-    if (tabBtn) {
-      viewState.avatarId = cleanAvatarId(tabBtn.dataset.skillAvatar);
-      statusMessage = "";
-      render();
       return;
     }
     const upgradeBtn = event.target.closest?.("[data-upgrade-skill]");
