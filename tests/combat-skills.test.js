@@ -7,8 +7,8 @@ import {computeCharacterStats,calculateCombatDamage,AVATAR_STAT_PROFILES} from '
 import {inStrikeCone,meleeReach,strikeContact} from '../src/core/combat/rules.js';
 import {effectiveCombatStats,mergeCombatBuff} from '../src/core/progression/combatSkills.js';
 
-test('all 32 skills are combat oriented and no longer grant charm/pickup/currency bonuses',()=>{
-  assert.equal(SKILL_DEFINITIONS.length,32);
+test('all 80 skills are combat oriented and no longer grant charm/pickup/currency bonuses',()=>{
+  assert.equal(SKILL_DEFINITIONS.length,80);
   for(const def of SKILL_DEFINITIONS)for(const rank of [1,5]){
     const s=getSkillRankStats(def,rank);
     for(const key of ['speedPct','pickupBonus','magnetRadius','autoCollectRadius','coinBonusPct','expBonusPct','charmBonusPct','bonusCoinOnCast'])assert.equal(s[key],undefined,def.id+' '+key);
@@ -73,11 +73,12 @@ test('white ao dai healing restores real HP without exceeding max HP',()=>{
   assert.ok(room.useSkill(p,'active2'));assert.equal(p.hp,p.maxHp);
 });
 test('rank 5 skills plus rage attack buff cannot one-shot a full-HP same-level class at benchmark levels',()=>{
+  const activeSlots=['active1','active2','rage','skill10','skill20','skill30','skill40','skill50','rage2'];
   for(const level of [1,10,30,60,99])for(const avatarId of Object.keys(AVATAR_STAT_PROFILES)){
     const base=computeCharacterStats({avatarId,level,skills:[{skillId:getSkillByAvatarAndSlot(avatarId,'passive').id,skillLevel:5}]});
     const rage=getSkillRankStats(getSkillByAvatarAndSlot(avatarId,'rage'),5);
     const attackerStats=effectiveCombatStats(base,mergeCombatBuff(null,rage,1000),1001);
-    for(const targetId of Object.keys(AVATAR_STAT_PROFILES))for(const slot of ['active1','active2','rage']){
+    for(const targetId of Object.keys(AVATAR_STAT_PROFILES))for(const slot of activeSlots){
       const defender=computeCharacterStats({avatarId:targetId,level,skills:[{skillId:getSkillByAvatarAndSlot(targetId,'passive').id,skillLevel:5}]});
       const skill=getSkillRankStats(getSkillByAvatarAndSlot(avatarId,slot),5);
       const hit=calculateCombatDamage({attackerStats,defenderStats:{...defender,def:defender.def*(1-(skill.armorPiercePct||0)/100)},rawMultiplier:skill.damageMultiplier,isSkill:true,critRoll:0});

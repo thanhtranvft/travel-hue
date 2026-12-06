@@ -2,8 +2,8 @@ import { CombatState, combatPose, footStance, inStrikeCone, sweepMove, COMBAT,me
 import {effectiveCombatStats,mergeCombatBuff} from '../src/core/progression/combatSkills.js';
 import { calculateCombatDamage } from "../src/core/progression/statsCatalog.js";
 import { inside, nearestPoint } from "../src/core/shared/geography/geometry.js";
-function combatAllowed(p, now) {
-  return p?.ready && !p.paused && p.send && !p.evicted && footStance(p.stance) && now >= (p.koUntil || 0) && now >= (p.stunnedUntil || 0) && !(p.jumpHeight > 0.03);
+function combatAllowed(p, now, { ignoreStun = false } = {}) {
+  return p?.ready && !p.paused && p.send && !p.evicted && footStance(p.stance) && now >= (p.koUntil || 0) && (ignoreStun || now >= (p.stunnedUntil || 0)) && !(p.jumpHeight > 0.03);
 }
 function combatPath(room, p) {
   const sampler = room.createRoadSampler(p.region);
@@ -64,7 +64,7 @@ function tickCombat(room, now) {
       dummy.hp = Math.max(0, dummy.hp - hit.damage);
       dummy.replyAt ||= now + COMBAT.trainingReplyMs;
       const contact=strikeContact(p,dummy);
-      room.send(p, { type: "combat_training", dummy: { ...dummy }, hit: { ...hit, x: dummy.x, y: dummy.y, z: dummy.z,contact,combo:action.combo } });
+      room.send(p, { type: "combat_training", dummy: { ...dummy }, hit: { ...hit, x: dummy.x, y: dummy.y, z: dummy.z, contact, combo: action.combo, slowedMs: skill?.enemySlowMs || 0, knockback: skill?.knockback || 0 } });
       room.publishToRoom(room.roomKeyForPlayer(p),{type:'combat_contact',playerId:p.id,actionId:action.id,contact,isCrit:hit.isCrit,combo:action.combo});
       room.addRage(p,8,'combat',{now,forceSync:true});
       p.lastCombatAt = now;
@@ -87,16 +87,138 @@ function tickCombat(room, now) {
 function publicCombat(p, now) {
   return combatPose(p.combatState?.action, now);
 }
-export function castCombatSkill(room,p,ctx,now,effectiveCdMs){
+export function castCombatSkill(room, p, ctx, now, effectiveCdMs, slotKey = ctx.def.slot, options = {}) {
   p.combatState ||= new CombatState();
-  const action=p.combatState.beginSkill(`skill-${ctx.def.id}-${now}`,now,p,ctx.stats,ctx.def.id);
-  if(!action)return false;
-  p.combatBuff=mergeCombatBuff(p.combatBuff,ctx.stats,now);
-  if(ctx.stats.healPct>0){p.hp=Math.min(p.maxHp,p.hp+Math.round(p.maxHp*ctx.stats.healPct/100));room.sendStatsSync(p,'skill_heal');}
-  p.lastCombatAt=now;
-  room.send(p,{type:'skill_ack',rejected:false,slot:ctx.def.slot,skillId:ctx.def.id,rank:ctx.rank,fxType:ctx.def.fxType,cooldownMs:effectiveCdMs,durationMs:ctx.stats.durationMs||0,rage:p.rage,rageActiveRemainingMs:Math.max(0,(p.skillRageUntil||0)-now),combatBuff:p.combatBuff,serverTime:now});
-  room.publishToRoom(room.roomKeyForPlayer(p),{type:'combat_action',playerId:p.id,avatarId:p.avatar,time:now,action});
-  room.publishToRoom(room.roomKeyForPlayer(p),{type:'skill_fx',casterId:p.id,avatarId:p.avatar,slot:ctx.def.slot,fxType:ctx.def.fxType,x:p.x,y:p.y,z:p.z,zoneRadius:ctx.stats.range});
+  const stats = ctx.stats || {};
+  let relocate = null;
+  if (stats.dashMeters > 0) {
+    const heading = Number.isFinite(options?.heading) ? options.heading : (p.heading || 0);
+    const canStand = combatPath(room, p);
+    const target = {
+      x: (p.x || 0) + Math.sin(heading) * stats.dashMeters,
+      z: (p.z || 0) + Math.cos(heading) * stats.dashMeters,
+      y: p.y || 0.25,
+    };
+    const swept = sweepMove({ x: p.x || 0, y: p.y || 0.25, z: p.z || 0 }, target, canStand);
+    const landed = Math.hypot(swept.x - (p.x || 0), swept.z - (p.z || 0)) >= 0.15
+      ? swept
+      : room.safeDashTarget?.(p, stats.dashMeters, heading, false, 0);
+    if (landed) {
+      p.x = landed.x;
+      p.z = landed.z;
+      p.heading = heading;
+      p.credit = Math.max(p.credit || 0, stats.dashMeters + 2.5);
+      relocate = { x: p.x, z: p.z, heading: p.heading };
+    }
+  }
+  if (p.stance === "bike") {
+    p.stance = "idle";
+    p.speed = 0;
+  }
+  p.jumpHeight = 0;
+  p.speed = 0;
+
+  const action = p.combatState.beginSkill(`skill-${ctx.def.id}-${now}`, now, p, stats, ctx.def.id);
+  if (!action) return false;
+
+  const durationMs = Math.max(1200, stats.durationMs || 4000);
+  p.combatBuff = mergeCombatBuff(p.combatBuff, stats, now);
+
+  if (stats.cleanseHalf) {
+    if ((p.stunnedUntil || 0) > now) {
+      p.stunnedUntil = now + Math.round((p.stunnedUntil - now) * 0.5);
+    }
+    if ((p.slowedUntil || 0) > now) {
+      p.slowedUntil = now + Math.round((p.slowedUntil - now) * 0.5);
+    }
+  }
+  if (stats.cleanseAll || stats.cleanseSelfAndAllies) {
+    p.stunnedUntil = 0;
+    p.slowedUntil = 0;
+  }
+  if (stats.shieldHits > 0) {
+    p.skillShieldHits = Math.max(p.skillShieldHits || 0, stats.shieldHits);
+    p.skillShieldUntil = Math.max(p.skillShieldUntil || 0, now + durationMs);
+    p.skillShieldSkillId = ctx.def.id;
+  }
+  if (stats.slowImmune) {
+    p.skillSlowImmuneUntil = Math.max(p.skillSlowImmuneUntil || 0, now + durationMs);
+  }
+  if (stats.stunImmune) {
+    p.skillStunImmuneUntil = Math.max(p.skillStunImmuneUntil || 0, now + durationMs);
+  }
+  if (stats.healPct > 0) {
+    p.hp = Math.min(p.maxHp, p.hp + Math.round(p.maxHp * stats.healPct / 100));
+    room.sendStatsSync(p, "skill_heal");
+  }
+
+  const pRoomKey = room.roomKeyForPlayer(p);
+  if (stats.allyRadius > 0) {
+    for (const other of room.roomPlayers(pRoomKey, p)) {
+      if (!other.send) continue;
+      if (Math.hypot((other.x || 0) - (p.x || 0), (other.z || 0) - (p.z || 0)) > stats.allyRadius) {
+        continue;
+      }
+      if (!room.isAllyForSkill(p, other)) continue;
+      if (stats.allySpeedPct > 0) {
+        room.grantSkillSpeed(other, stats.allySpeedPct, Math.min(4500, durationMs), now);
+      }
+      if (stats.cleanseSelfAndAllies) {
+        other.stunnedUntil = 0;
+        other.slowedUntil = 0;
+      }
+      if (stats.allyHealPct > 0) {
+        const healAmt = Math.round((other.maxHp || 150) * stats.allyHealPct / 100);
+        other.hp = Math.min(other.maxHp || 150, (other.hp || 0) + healAmt);
+        room.sendStatsSync(other, "ally_heal");
+      }
+    }
+  }
+
+  p.skillActiveFxType = ctx.def.fxType;
+  p.skillActiveFxUntil = now + Math.max(1200, Math.min(durationMs, 9000));
+  p.lastCombatAt = now;
+
+  room.send(p, {
+    type: "skill_ack",
+    rejected: false,
+    slot: slotKey,
+    resolvedSlot: ctx.slotKey || slotKey,
+    skillId: ctx.def.id,
+    rank: ctx.rank,
+    fxType: ctx.def.fxType,
+    cooldownMs: effectiveCdMs,
+    durationMs: stats.durationMs || 0,
+    rage: Math.round((p.rage || 0) * 10) / 10,
+    rageActiveRemainingMs: Math.max(0, (p.skillRageUntil || 0) - now),
+    combatBuff: p.combatBuff,
+    relocate,
+    cooldowns: room.buildClientCooldownSnapshot?.(p, now),
+    serverTime: now,
+  });
+  room.publishToRoom(pRoomKey, {
+    type: "combat_action",
+    playerId: p.id,
+    avatarId: p.avatar,
+    time: now,
+    action,
+  });
+  room.publishToRoom(pRoomKey, {
+    type: "skill_fx",
+    casterId: p.id,
+    avatarId: p.avatar,
+    slot: slotKey,
+    skillId: ctx.def.id,
+    fxType: ctx.def.fxType,
+    x: p.x,
+    y: p.y,
+    z: p.z,
+    heading: p.heading || 0,
+    durationMs,
+    zoneRadius: stats.range || 3.5,
+    arc: stats.arc || 90,
+    relocate,
+  });
   return true;
 }
 export {

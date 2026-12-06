@@ -436,8 +436,13 @@ export class HueOnlineRoomController {
             }),
           getLiveAccountSnapshot: (accountId) =>
             this.room.getLiveAccountSnapshot?.(accountId) || null,
+          isPlayerInCombatOrBusy: (accountId) =>
+            this.room.isPlayerInCombatOrBusy?.(accountId) || null,
           applySkillUpgradeToRoom: async (accountId, payload) => {
             this.room.applySkillUpgrade?.(accountId, payload);
+          },
+          applySkillLoadoutToRoom: async (accountId, payload) => {
+            this.room.applySkillLoadout?.(accountId, payload);
           },
           applyAvatarUnlockToRoom: async (accountId, payload) => {
             this.room.applyAvatarUnlock?.(accountId, payload);

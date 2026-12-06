@@ -7,6 +7,15 @@ function readHeader(headers, name) {
   return headers[name] || headers[name.toLowerCase()] || "";
 }
 
+const API_MUTATION_LOCKS = new Map();
+async function withApiMutationLock(accountId, fn) {
+  if (!accountId) return fn();
+  const prev = API_MUTATION_LOCKS.get(accountId) || Promise.resolve();
+  const next = prev.then(fn, fn);
+  API_MUTATION_LOCKS.set(accountId, next.catch(() => {}));
+  return next;
+}
+
 export function extractBearerToken(headers) {
   const auth = String(readHeader(headers, "authorization")).trim();
   if (!auth) return "";
@@ -111,6 +120,7 @@ export async function handleAccountApiRequest({
         inventory: created.inventory,
         skills: created.skills,
         characters: created.characters || created.account?.characters || [],
+        loadouts: created.loadouts || {},
       },
       corsHeaders,
     );
@@ -205,6 +215,7 @@ export async function handleAccountApiRequest({
         inventory: restored.inventory,
         skills: restored.skills,
         characters: restored.characters || restored.account?.characters || [],
+        loadouts: restored.loadouts || {},
       },
       corsHeaders,
     );
@@ -235,6 +246,7 @@ export async function handleAccountApiRequest({
         inventory: found.inventory,
         skills: found.skills,
         characters: found.characters || found.account?.characters || [],
+        loadouts: found.loadouts || {},
       },
       corsHeaders,
     );
@@ -303,6 +315,7 @@ export async function handleAccountApiRequest({
         ok: true,
         account: updated.account,
         characters: updated.characters || updated.account?.characters || [],
+        loadouts: updated.loadouts || {},
       },
       corsHeaders,
     );
@@ -333,38 +346,43 @@ export async function handleAccountApiRequest({
         corsHeaders,
       );
     }
-    const liveSnapshot = sessionHooks?.getLiveAccountSnapshot?.(found.account.id) || null;
-    const unlocked = await store.unlockAvatar({
-      sessionToken: token,
-      avatarId: body.avatarId,
-      coinsOverride: liveSnapshot?.coins,
-      maxLevelOverride: liveSnapshot?.maxLevel ?? liveSnapshot?.level,
-    });
-    if (unlocked?.error) {
+    const result = await withApiMutationLock(found.account.id, async () => {
+      const liveSnapshot = sessionHooks?.getLiveAccountSnapshot?.(found.account.id) || null;
+      const unlocked = await store.unlockAvatar({
+        sessionToken: token,
+        avatarId: body.avatarId,
+        coinsOverride: liveSnapshot?.coins,
+        maxLevelOverride: liveSnapshot?.maxLevel ?? liveSnapshot?.level,
+      });
+      if (unlocked?.error) {
+        return jsonResponse(
+          unlocked.status || 400,
+          { ok: false, error: unlocked.error, message: unlocked.message },
+          corsHeaders,
+        );
+      }
+      if (sessionHooks?.applyAvatarUnlockToRoom) {
+        await sessionHooks.applyAvatarUnlockToRoom(unlocked.account.id, {
+          avatarId: body.avatarId,
+          coins: unlocked.account.coins,
+          characters: unlocked.characters,
+          loadouts: unlocked.loadouts,
+        });
+      }
       return jsonResponse(
-        unlocked.status || 400,
-        { ok: false, error: unlocked.error, message: unlocked.message },
+        200,
+        {
+          ok: true,
+          account: unlocked.account,
+          character: unlocked.character,
+          characters: unlocked.characters,
+          loadouts: unlocked.loadouts || {},
+          cost: unlocked.cost,
+        },
         corsHeaders,
       );
-    }
-    if (sessionHooks?.applyAvatarUnlockToRoom) {
-      await sessionHooks.applyAvatarUnlockToRoom(unlocked.account.id, {
-        avatarId: body.avatarId,
-        coins: unlocked.account.coins,
-        characters: unlocked.characters,
-      });
-    }
-    return jsonResponse(
-      200,
-      {
-        ok: true,
-        account: unlocked.account,
-        character: unlocked.character,
-        characters: unlocked.characters,
-        cost: unlocked.cost,
-      },
-      corsHeaders,
-    );
+    });
+    return result;
   }
 
   if (pathname === "/api/account/skills/upgrade" && method === "POST") {
@@ -392,40 +410,141 @@ export async function handleAccountApiRequest({
         corsHeaders,
       );
     }
-    const liveSnapshot = sessionHooks?.getLiveAccountSnapshot?.(found.account.id) || null;
-    const upgraded = await store.upgradeSkill({
-      sessionToken: token,
-      skillId: body.skillId,
-      coinsOverride: liveSnapshot?.coins,
-      levelOverride: liveSnapshot?.level,
-      maxLevelOverride: liveSnapshot?.maxLevel ?? liveSnapshot?.level,
-    });
-    if (upgraded?.error) {
+    const result = await withApiMutationLock(found.account.id, async () => {
+      const liveSnapshot = sessionHooks?.getLiveAccountSnapshot?.(found.account.id) || null;
+      const upgraded = await store.upgradeSkill({
+        sessionToken: token,
+        skillId: body.skillId,
+        coinsOverride: liveSnapshot?.coins,
+        levelOverride: liveSnapshot?.level,
+        characterLevelsOverride: liveSnapshot?.characterLevels,
+        maxLevelOverride: liveSnapshot?.maxLevel ?? liveSnapshot?.level,
+      });
+      if (upgraded?.error) {
+        return jsonResponse(
+          upgraded.status || 400,
+          {
+            ok: false,
+            error: upgraded.error,
+            message: upgraded.message,
+            requiredLevel: upgraded.requiredLevel,
+            unlockLevel: upgraded.unlockLevel,
+          },
+          corsHeaders,
+        );
+      }
+      if (sessionHooks?.applySkillUpgradeToRoom) {
+        await sessionHooks.applySkillUpgradeToRoom(upgraded.account.id, {
+          skill: upgraded.skill,
+          coins: upgraded.account.coins,
+          skills: upgraded.skills,
+          loadouts: upgraded.loadouts,
+        });
+      }
       return jsonResponse(
-        upgraded.status || 400,
-        { ok: false, error: upgraded.error, message: upgraded.message },
+        200,
+        {
+          ok: true,
+          account: upgraded.account,
+          skill: upgraded.skill,
+          skills: upgraded.skills,
+          characters: upgraded.characters || upgraded.account?.characters || [],
+          loadouts: upgraded.loadouts || {},
+          cost: upgraded.cost,
+        },
+        corsHeaders,
+      );
+    });
+    return result;
+  }
+
+  if (pathname === "/api/account/skills/loadout" && method === "POST") {
+    const token = extractBearerToken(headers);
+    if (!token) {
+      return jsonResponse(
+        401,
+        { ok: false, error: "UNAUTHORIZED", message: "Thiếu phiên đăng nhập." },
         corsHeaders,
       );
     }
-    if (sessionHooks?.applySkillUpgradeToRoom) {
-      await sessionHooks.applySkillUpgradeToRoom(upgraded.account.id, {
-        skill: upgraded.skill,
-        coins: upgraded.account.coins,
-        skills: upgraded.skills,
-      });
+    const body = await readJsonBody();
+    if (
+      body === null ||
+      typeof body.avatarId !== "string" ||
+      !body.avatarId ||
+      !body.loadout ||
+      typeof body.loadout !== "object"
+    ) {
+      return jsonResponse(
+        400,
+        { ok: false, error: "BAD_JSON", message: "Thiếu bộ kỹ năng hợp lệ." },
+        corsHeaders,
+      );
     }
-    return jsonResponse(
-      200,
-      {
-        ok: true,
-        account: upgraded.account,
-        skill: upgraded.skill,
-        skills: upgraded.skills,
-        characters: upgraded.characters || upgraded.account?.characters || [],
-        cost: upgraded.cost,
-      },
-      corsHeaders,
-    );
+    const found = await store.getBySessionToken({ sessionToken: token });
+    if (!found?.account?.id) {
+      return jsonResponse(
+        401,
+        { ok: false, error: "UNAUTHORIZED", message: "Phiên đăng nhập không hợp lệ." },
+        corsHeaders,
+      );
+    }
+    const result = await withApiMutationLock(found.account.id, async () => {
+      const combatBlock = sessionHooks?.isPlayerInCombatOrBusy?.(found.account.id);
+      if (combatBlock) {
+        return jsonResponse(
+          409,
+          {
+            ok: false,
+            error: combatBlock.error || "IN_COMBAT",
+            message:
+              combatBlock.message ||
+              "Không thể đổi bộ kỹ năng khi đang giao tranh hoặc bị khống chế.",
+          },
+          corsHeaders,
+        );
+      }
+      const liveSnapshot = sessionHooks?.getLiveAccountSnapshot?.(found.account.id) || null;
+      const updated = await store.updateSkillLoadout({
+        sessionToken: token,
+        avatarId: body.avatarId,
+        loadout: body.loadout,
+        characterLevelsOverride: liveSnapshot?.characterLevels,
+        maxLevelOverride: liveSnapshot?.maxLevel ?? liveSnapshot?.level,
+      });
+      if (updated?.error) {
+        return jsonResponse(
+          updated.status || 400,
+          {
+            ok: false,
+            error: updated.error,
+            message: updated.message,
+            requiredLevel: updated.requiredLevel,
+          },
+          corsHeaders,
+        );
+      }
+      if (sessionHooks?.applySkillLoadoutToRoom) {
+        await sessionHooks.applySkillLoadoutToRoom(updated.account.id, {
+          avatarId: updated.avatarId,
+          loadout: updated.loadout,
+          loadouts: updated.loadouts,
+        });
+      }
+      return jsonResponse(
+        200,
+        {
+          ok: true,
+          account: updated.account,
+          avatarId: updated.avatarId,
+          loadout: updated.loadout,
+          loadouts: updated.loadouts || {},
+          characters: updated.characters || updated.account?.characters || [],
+        },
+        corsHeaders,
+      );
+    });
+    return result;
   }
 
   return jsonResponse(404, { ok: false, error: "NOT_FOUND" }, corsHeaders);

@@ -463,7 +463,32 @@ test("Stage 5 early Xu unlock API, live Room character switching, per-character 
     assert.equal(switchProg.profile.exp, 0);
     assert.equal(switchProg.profile.coins, 100);
 
-    // Skill upgrade works for coin-unlocked 'cat' without promoting 'cat' to 'boy' Lv.2
+    // Under Stage 9 rules, coin-unlocked 'cat' starts at Lv.1 and must reach cat Lv.10 to upgrade Rank 2
+    const earlyCatRes = await fetch(`${baseHttp}/api/account/skills/upgrade`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        Authorization: `Bearer ${sessionToken}`,
+      },
+      body: JSON.stringify({ skillId: "cat-active1" }),
+    });
+    assert.equal(earlyCatRes.status, 400);
+    assert.equal((await earlyCatRes.json()).error, "LEVEL_LOCKED");
+
+    // Grant EXP on 'cat' only (1000 max per anti-cheat award × 4 = 4000 EXP) so 'cat' reaches Lv.10 while 'boy' stays Lv.2
+    for (let i = 0; i < 4; i++) {
+      app.room.grantProgression(player, {
+        exp: 1000,
+        coins: 0,
+        source: "orb",
+        label: "Ngọc Di Sản",
+      });
+    }
+    const catLv10Prog = await waitFor(() =>
+      msgs.find((m) => m.type === "progression" && m.newLevel >= 10),
+    );
+    assert.ok(catLv10Prog.newLevel >= 10);
+
     const upCatRes = await fetch(`${baseHttp}/api/account/skills/upgrade`, {
       method: "POST",
       headers: {
@@ -475,9 +500,8 @@ test("Stage 5 early Xu unlock API, live Room character switching, per-character 
     assert.equal(upCatRes.status, 200);
     const upCatData = await upCatRes.json();
     assert.equal(upCatData.skill.skillLevel, 2);
-    assert.equal(
-      upCatData.characters.find((c) => c.avatarId === "cat").level,
-      1,
+    assert.ok(
+      upCatData.characters.find((c) => c.avatarId === "cat").level >= 10,
     );
     assert.equal(
       upCatData.characters.find((c) => c.avatarId === "boy").level,
@@ -521,6 +545,10 @@ test("Stage 5 early Xu unlock API, live Room character switching, per-character 
     );
     assert.equal(
       afterRestart.characters.find((c) => c.avatarId === "cat").level,
+      catLv10Prog.newLevel,
+    );
+    assert.equal(
+      afterRestart.characters.find((c) => c.avatarId === "girl").level,
       1,
     );
     assert.equal(afterRestart.account.coins, 70); // 100 - 30 skill upgrade cost

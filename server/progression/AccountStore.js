@@ -21,11 +21,13 @@ import {
   isAvatarUnlockedForLevel,
 } from "../../src/core/progression/progressionCatalog.js";
 import {
+  canUpgradeSkill,
   clampSkillRank,
-  getNextUpgradeCost,
   getSkillDefinition,
-  SKILL_MAX_RANK,
+  sanitizeAccountLoadouts,
+  sanitizeSkillLoadout,
   SKILL_MIN_RANK,
+  validateSkillLoadoutUpdate,
 } from "../../src/core/progression/skillsCatalog.js";
 
 const VALID_AVATAR_IDS = new Set(AVATAR_CATALOG.map((a) => a.id));
@@ -238,6 +240,23 @@ export class MemoryAccountStore {
     this.inventoryByAccountId = new Map();
     this.skillsByAccountId = new Map();
     this.charactersByAccountId = new Map();
+    this.loadoutsByAccountId = new Map();
+    this._accountLocks = new Map();
+  }
+
+  async _withAccountLock(accountId, fn) {
+    const prev = this._accountLocks.get(accountId) || Promise.resolve();
+    const run = prev.then(fn, fn);
+    this._accountLocks.set(accountId, run.catch(() => {}));
+    return run;
+  }
+
+  _ensureLoadouts(accountId, characters) {
+    const raw = this.loadoutsByAccountId.get(accountId) || {};
+    const unlockedAvatars = characters.filter((c) => c.unlocked).map((c) => c.avatarId);
+    const sanitized = sanitizeAccountLoadouts(raw, { characters, unlockedAvatars });
+    this.loadoutsByAccountId.set(accountId, sanitized);
+    return structuredClone(sanitized);
   }
 
   async ensureSchema() {}
@@ -315,6 +334,7 @@ export class MemoryAccountStore {
     this.inventoryByAccountId.set(id, []);
     this.skillsByAccountId.set(id, []);
     this.charactersByAccountId.set(id, characters);
+    const loadouts = this._ensureLoadouts(id, characters);
 
     return {
       account: toPublicAccount(record, characters),
@@ -323,6 +343,7 @@ export class MemoryAccountStore {
       inventory: [],
       skills: [],
       characters: structuredClone(characters),
+      loadouts,
     };
   }
 
@@ -379,12 +400,14 @@ export class MemoryAccountStore {
     this.accountIdBySessionHash.set(nextSessionHash, record.id);
 
     const characters = this._ensureCharacters(record);
+    const loadouts = this._ensureLoadouts(record.id, characters);
     return {
       account: toPublicAccount(record, characters),
       sessionToken: nextToken,
       inventory: structuredClone(this.inventoryByAccountId.get(record.id) || []),
       skills: structuredClone(this.skillsByAccountId.get(record.id) || []),
       characters,
+      loadouts,
     };
   }
 
@@ -395,11 +418,13 @@ export class MemoryAccountStore {
     const record = id ? this.accountsById.get(id) : null;
     if (!record) return null;
     const characters = this._ensureCharacters(record);
+    const loadouts = this._ensureLoadouts(record.id, characters);
     return {
       account: toPublicAccount(record, characters),
       inventory: structuredClone(this.inventoryByAccountId.get(record.id) || []),
       skills: structuredClone(this.skillsByAccountId.get(record.id) || []),
       characters,
+      loadouts,
     };
   }
 
@@ -450,9 +475,11 @@ export class MemoryAccountStore {
     }
     record.updatedAt = now;
     const characters = this._ensureCharacters(record);
+    const loadouts = this._ensureLoadouts(record.id, characters);
     return {
       account: toPublicAccount(record, characters),
       characters,
+      loadouts,
     };
   }
 
@@ -487,49 +514,53 @@ export class MemoryAccountStore {
         message: "Mã nhân vật không hợp lệ.",
       };
     }
-    if (Number.isFinite(coinsOverride)) {
-      record.coins = Math.max(0, Math.floor(coinsOverride));
-    }
-    let characters = this._ensureCharacters(record);
-    const maxLvl = Number.isFinite(maxLevelOverride)
-      ? Math.max(1, Math.floor(maxLevelOverride))
-      : record.level || 1;
-    if (
-      isAvatarUnlockedForAccount(avatarId, {
-        characters,
-        level: maxLvl,
-      })
-    ) {
+    return this._withAccountLock(record.id, async () => {
+      if (Number.isFinite(coinsOverride)) {
+        record.coins = Math.max(0, Math.floor(coinsOverride));
+      }
+      let characters = this._ensureCharacters(record);
+      const maxLvl = Number.isFinite(maxLevelOverride)
+        ? Math.max(1, Math.floor(maxLevelOverride))
+        : record.level || 1;
+      if (
+        isAvatarUnlockedForAccount(avatarId, {
+          characters,
+          level: maxLvl,
+        })
+      ) {
+        return {
+          error: "ALREADY_UNLOCKED",
+          status: 400,
+          message: "Nhân vật này đã được mở khóa rồi.",
+        };
+      }
+      const cost = getAvatarUnlockCost(avatarId);
+      const currentCoins = Math.max(0, Math.floor(Number(record.coins) || 0));
+      if (currentCoins < cost) {
+        return {
+          error: "INSUFFICIENT_COINS",
+          status: 400,
+          message: `Cần ${cost} Xu để mở khóa sớm (bạn hiện có ${currentCoins} Xu).`,
+        };
+      }
+      record.coins = currentCoins - cost;
+      record.updatedAt = now;
+      characters = characters.map((c) =>
+        c.avatarId === avatarId
+          ? { ...c, unlocked: true, unlockedVia: cost > 0 ? "coins" : "level" }
+          : c,
+      );
+      this.charactersByAccountId.set(record.id, characters);
+      const loadouts = this._ensureLoadouts(record.id, characters);
+      const unlockedChar = characters.find((c) => c.avatarId === avatarId);
       return {
-        error: "ALREADY_UNLOCKED",
-        status: 400,
-        message: "Nhân vật này đã được mở khóa rồi.",
+        account: toPublicAccount(record, characters),
+        character: unlockedChar ? { ...unlockedChar } : null,
+        characters: structuredClone(characters),
+        loadouts,
+        cost,
       };
-    }
-    const cost = getAvatarUnlockCost(avatarId);
-    const currentCoins = Math.max(0, Math.floor(Number(record.coins) || 0));
-    if (currentCoins < cost) {
-      return {
-        error: "INSUFFICIENT_COINS",
-        status: 400,
-        message: `Cần ${cost} Xu để mở khóa sớm (bạn hiện có ${currentCoins} Xu).`,
-      };
-    }
-    record.coins = currentCoins - cost;
-    record.updatedAt = now;
-    characters = characters.map((c) =>
-      c.avatarId === avatarId
-        ? { ...c, unlocked: true, unlockedVia: cost > 0 ? "coins" : "level" }
-        : c,
-    );
-    this.charactersByAccountId.set(record.id, characters);
-    const unlockedChar = characters.find((c) => c.avatarId === avatarId);
-    return {
-      account: toPublicAccount(record, characters),
-      character: unlockedChar ? { ...unlockedChar } : null,
-      characters: structuredClone(characters),
-      cost,
-    };
+    });
   }
 
   async upgradeSkill({
@@ -537,6 +568,7 @@ export class MemoryAccountStore {
     skillId,
     coinsOverride = null,
     levelOverride = null,
+    characterLevelsOverride = null,
     maxLevelOverride = null,
     now = this.now(),
   } = {}) {
@@ -565,82 +597,189 @@ export class MemoryAccountStore {
         message: "Mã kỹ năng không hợp lệ.",
       };
     }
-    if (Number.isFinite(coinsOverride)) {
-      record.coins = Math.max(0, Math.floor(coinsOverride));
-    }
-    let characters = this._ensureCharacters(record);
-    if (Number.isFinite(levelOverride)) {
-      const safeLvl = Math.max(1, Math.floor(levelOverride));
+    return this._withAccountLock(record.id, async () => {
+      if (Number.isFinite(coinsOverride)) {
+        record.coins = Math.max(0, Math.floor(coinsOverride));
+      }
+      let characters = this._ensureCharacters(record);
       const activeId = cleanAvatarId(record.selectedAvatar);
-      characters = characters.map((c) =>
-        c.avatarId === activeId && safeLvl > c.level ? { ...c, level: safeLvl } : c,
-      );
-      characters = buildAccountCharacters({
-        selectedAvatar: activeId,
-        existing: characters,
-      });
-      this.charactersByAccountId.set(record.id, characters);
+      if (characterLevelsOverride && typeof characterLevelsOverride === "object") {
+        characters = characters.map((c) => {
+          const ov = Number(characterLevelsOverride[c.avatarId]);
+          return Number.isFinite(ov) && ov > c.level
+            ? { ...c, level: Math.floor(ov) }
+            : c;
+        });
+        characters = buildAccountCharacters({
+          selectedAvatar: activeId,
+          existing: characters,
+        });
+        this.charactersByAccountId.set(record.id, characters);
+      } else if (Number.isFinite(levelOverride)) {
+        const safeLvl = Math.max(1, Math.floor(levelOverride));
+        characters = characters.map((c) =>
+          c.avatarId === activeId && safeLvl > c.level ? { ...c, level: safeLvl } : c,
+        );
+        characters = buildAccountCharacters({
+          selectedAvatar: activeId,
+          existing: characters,
+        });
+        this.charactersByAccountId.set(record.id, characters);
+      }
       const activeChar = characters.find((c) => c.avatarId === activeId);
       if (activeChar) {
         record.level = activeChar.level;
         record.exp = activeChar.exp;
       }
-    }
-    const unlockCheckLevel = Math.max(
-      Number.isFinite(levelOverride) ? Math.floor(levelOverride) : 1,
-      Number.isFinite(maxLevelOverride) ? Math.floor(maxLevelOverride) : 1,
-      record.level || 1,
-    );
-    if (
-      !isAvatarUnlockedForAccount(def.avatarId, {
+
+      const maxCharLvl = characters.reduce((m, c) => Math.max(m, Number(c.level) || 1), 1);
+      const unlockCheckLevel = Math.max(
+        maxCharLvl,
+        Number.isFinite(maxLevelOverride) ? Math.floor(maxLevelOverride) : 1,
+        record.level || 1,
+      );
+      const avatarUnlocked = isAvatarUnlockedForAccount(def.avatarId, {
         characters,
         level: unlockCheckLevel,
-      })
-    ) {
+      });
+      const targetChar = characters.find((c) => c.avatarId === def.avatarId);
+      const charLevel = targetChar
+        ? Math.max(1, Math.floor(Number(targetChar.level) || 1))
+        : 1;
+
+      const list = sanitizeSkillsList(this.skillsByAccountId.get(record.id) || []);
+      const existing = list.find((s) => s.skillId === def.id);
+      const currentRank = existing ? existing.skillLevel : SKILL_MIN_RANK;
+      const currentCoins = Math.max(0, Math.floor(Number(record.coins) || 0));
+
+      const check = canUpgradeSkill({
+        def,
+        currentRank,
+        characterLevel: charLevel,
+        avatarUnlocked,
+        coins: currentCoins,
+      });
+      if (!check.ok) {
+        return {
+          error: check.error,
+          status: 400,
+          message: check.message,
+          requiredLevel: check.requiredLevel,
+          unlockLevel: check.unlockLevel,
+          nextRank: check.nextRank,
+        };
+      }
+
+      record.coins = currentCoins - check.cost;
+      record.updatedAt = now;
+      const updatedSkill = {
+        skillId: def.id,
+        skillLevel: check.nextRank,
+        slot: def.slot,
+      };
+      const nextList = existing
+        ? list.map((s) => (s.skillId === def.id ? updatedSkill : s))
+        : [...list, updatedSkill];
+      this.skillsByAccountId.set(record.id, nextList);
+      const loadouts = this._ensureLoadouts(record.id, characters);
       return {
-        error: "AVATAR_LOCKED",
-        status: 400,
-        message: "Cần mở khóa nhân vật này trước khi nâng cấp kỹ năng.",
+        account: toPublicAccount(record, characters),
+        skill: { ...updatedSkill },
+        skills: structuredClone(nextList),
+        characters: structuredClone(characters),
+        loadouts,
+        cost: check.cost,
+      };
+    });
+  }
+
+  async updateSkillLoadout({
+    sessionToken,
+    avatarId,
+    loadout,
+    characterLevelsOverride = null,
+    maxLevelOverride = null,
+    now = this.now(),
+  } = {}) {
+    if (!isValidSessionToken(sessionToken)) {
+      return {
+        error: "UNAUTHORIZED",
+        status: 401,
+        message: "Phiên đăng nhập không hợp lệ.",
       };
     }
-    const list = sanitizeSkillsList(this.skillsByAccountId.get(record.id) || []);
-    const existing = list.find((s) => s.skillId === def.id);
-    const currentRank = existing ? existing.skillLevel : SKILL_MIN_RANK;
-    if (currentRank >= SKILL_MAX_RANK) {
+    const tokenHash = await computeSessionTokenHash(sessionToken);
+    const id = this.accountIdBySessionHash.get(tokenHash);
+    const record = id ? this.accountsById.get(id) : null;
+    if (!record) {
       return {
-        error: "MAX_RANK",
-        status: 400,
-        message: "Kỹ năng này đã đạt Bậc tối đa (Bậc 5).",
+        error: "UNAUTHORIZED",
+        status: 401,
+        message: "Phiên đăng nhập không hợp lệ.",
       };
     }
-    const cost = getNextUpgradeCost(currentRank);
-    const currentCoins = Math.max(0, Math.floor(Number(record.coins) || 0));
-    if (!Number.isFinite(cost) || currentCoins < cost) {
+    if (typeof avatarId !== "string" || !VALID_AVATAR_IDS.has(avatarId)) {
       return {
-        error: "INSUFFICIENT_COINS",
+        error: "INVALID_AVATAR",
         status: 400,
-        message: `Cần ${cost} Xu để nâng cấp (bạn hiện có ${currentCoins} Xu).`,
+        message: "Mã nhân vật không hợp lệ.",
       };
     }
-    record.coins = currentCoins - cost;
-    record.updatedAt = now;
-    const nextRank = currentRank + 1;
-    const updatedSkill = {
-      skillId: def.id,
-      skillLevel: nextRank,
-      slot: def.slot,
-    };
-    const nextList = existing
-      ? list.map((s) => (s.skillId === def.id ? updatedSkill : s))
-      : [...list, updatedSkill];
-    this.skillsByAccountId.set(record.id, nextList);
-    return {
-      account: toPublicAccount(record, characters),
-      skill: { ...updatedSkill },
-      skills: structuredClone(nextList),
-      characters: structuredClone(characters),
-      cost,
-    };
+    return this._withAccountLock(record.id, async () => {
+      let characters = this._ensureCharacters(record);
+      const activeId = cleanAvatarId(record.selectedAvatar);
+      if (characterLevelsOverride && typeof characterLevelsOverride === "object") {
+        characters = characters.map((c) => {
+          const ov = Number(characterLevelsOverride[c.avatarId]);
+          return Number.isFinite(ov) && ov > c.level
+            ? { ...c, level: Math.floor(ov) }
+            : c;
+        });
+        characters = buildAccountCharacters({
+          selectedAvatar: activeId,
+          existing: characters,
+        });
+        this.charactersByAccountId.set(record.id, characters);
+      }
+      const targetChar = characters.find((c) => c.avatarId === avatarId);
+      const charLevel = targetChar
+        ? Math.max(1, Math.floor(Number(targetChar.level) || 1))
+        : 1;
+      const unlockCheckLevel = Math.max(
+        characters.reduce((m, c) => Math.max(m, Number(c.level) || 1), 1),
+        Number.isFinite(maxLevelOverride) ? Math.floor(maxLevelOverride) : 1,
+        record.level || 1,
+      );
+      const avatarUnlocked = isAvatarUnlockedForAccount(avatarId, {
+        characters,
+        level: unlockCheckLevel,
+      });
+      const validation = validateSkillLoadoutUpdate({
+        loadout,
+        avatarId,
+        characterLevel: charLevel,
+        avatarUnlocked,
+      });
+      if (!validation.ok) {
+        return {
+          error: validation.error,
+          status: 400,
+          message: validation.message,
+          requiredLevel: validation.requiredLevel,
+        };
+      }
+      const existingLoadouts = this._ensureLoadouts(record.id, characters);
+      existingLoadouts[avatarId] = validation.loadout;
+      this.loadoutsByAccountId.set(record.id, existingLoadouts);
+      record.updatedAt = now;
+      return {
+        account: toPublicAccount(record, characters),
+        avatarId,
+        loadout: structuredClone(validation.loadout),
+        loadouts: structuredClone(existingLoadouts),
+        characters: structuredClone(characters),
+      };
+    });
   }
 
   async saveProgressionBatch(entries = []) {
@@ -704,6 +843,14 @@ export class SqliteAccountStore {
     this.pepper = String(pepper || "");
     this.now = now;
     this.schemaReady = false;
+    this._accountLocks = new Map();
+  }
+
+  async _withAccountLock(accountId, fn) {
+    const prev = this._accountLocks.get(accountId) || Promise.resolve();
+    const run = prev.then(fn, fn);
+    this._accountLocks.set(accountId, run.catch(() => {}));
+    return run;
   }
 
   async ensureSchema() {
@@ -747,6 +894,13 @@ export class SqliteAccountStore {
         exp INTEGER NOT NULL DEFAULT 0,
         unlocked INTEGER NOT NULL DEFAULT 0,
         unlocked_via TEXT NOT NULL DEFAULT 'level',
+        updated_at INTEGER NOT NULL,
+        PRIMARY KEY (account_id, avatar_id)
+      );
+      CREATE TABLE IF NOT EXISTS account_loadouts (
+        account_id TEXT NOT NULL,
+        avatar_id TEXT NOT NULL,
+        loadout_json TEXT NOT NULL DEFAULT '{}',
         updated_at INTEGER NOT NULL,
         PRIMARY KEY (account_id, avatar_id)
       );
@@ -891,6 +1045,7 @@ export class SqliteAccountStore {
       isMigration: false,
     });
     this._upsertCharacters(id, characters, now);
+    const loadouts = this._ensureAccountLoadouts(id, characters, now);
 
     const created = this._firstRow(
       this.sql.exec("SELECT * FROM accounts WHERE id = ? LIMIT 1", id),
@@ -903,7 +1058,49 @@ export class SqliteAccountStore {
       inventory: [],
       skills: [],
       characters,
+      loadouts,
     };
+  }
+
+  _upsertLoadout(accountId, avatarId, loadout, now = this.now()) {
+    this.sql.exec(
+      `INSERT INTO account_loadouts (account_id, avatar_id, loadout_json, updated_at)
+       VALUES (?, ?, ?, ?)
+       ON CONFLICT(account_id, avatar_id) DO UPDATE SET
+         loadout_json = excluded.loadout_json,
+         updated_at = excluded.updated_at`,
+      accountId,
+      avatarId,
+      JSON.stringify(loadout || {}),
+      now,
+    );
+  }
+
+  _ensureAccountLoadouts(accountId, characters, now = this.now()) {
+    const rows = this._allRows(
+      this.sql.exec(
+        "SELECT avatar_id, loadout_json FROM account_loadouts WHERE account_id = ?",
+        accountId,
+      ),
+    );
+    const raw = {};
+    for (const r of rows) {
+      try {
+        raw[r.avatar_id] = JSON.parse(r.loadout_json || "{}");
+      } catch {
+        raw[r.avatar_id] = null;
+      }
+    }
+    const unlockedAvatars = characters.filter((c) => c.unlocked).map((c) => c.avatarId);
+    const sanitized = sanitizeAccountLoadouts(raw, { characters, unlockedAvatars });
+    const rowMap = new Map(rows.map((r) => [r.avatar_id, raw[r.avatar_id]]));
+    for (const [avId, loadout] of Object.entries(sanitized)) {
+      const prev = rowMap.get(avId);
+      if (!prev || JSON.stringify(prev) !== JSON.stringify(loadout)) {
+        this._upsertLoadout(accountId, avId, loadout, now);
+      }
+    }
+    return sanitized;
   }
 
   async _loadRelations(accountRow) {
@@ -924,6 +1121,7 @@ export class SqliteAccountStore {
       typeof accountRow === "object" && accountRow
         ? this._ensureAccountCharacters(accountRow)
         : [];
+    const loadouts = this._ensureAccountLoadouts(accountId, characters);
     return {
       inventory: inventoryRows.map((r) => ({
         itemId: r.item_id,
@@ -933,9 +1131,10 @@ export class SqliteAccountStore {
       skills: skillRows.map((r) => ({
         skillId: r.skill_id,
         skillLevel: Number(r.skill_level) || 1,
-        slot: Number(r.slot) || 0,
+        slot: r.slot,
       })),
       characters,
+      loadouts,
     };
   }
 
@@ -1008,6 +1207,7 @@ export class SqliteAccountStore {
       inventory: rel.inventory,
       skills: rel.skills,
       characters: rel.characters,
+      loadouts: rel.loadouts,
     };
   }
 
@@ -1028,6 +1228,7 @@ export class SqliteAccountStore {
       inventory: rel.inventory,
       skills: rel.skills,
       characters: rel.characters,
+      loadouts: rel.loadouts,
     };
   }
 
@@ -1117,9 +1318,11 @@ export class SqliteAccountStore {
       exp: nextExp,
       updated_at: now,
     };
+    const loadouts = this._ensureAccountLoadouts(row.id, characters, now);
     return {
       account: toPublicAccount(updatedRow, characters),
       characters,
+      loadouts,
     };
   }
 
@@ -1139,13 +1342,13 @@ export class SqliteAccountStore {
       };
     }
     const tokenHash = await computeSessionTokenHash(sessionToken);
-    const row = this._firstRow(
+    const initialRow = this._firstRow(
       this.sql.exec(
         "SELECT * FROM accounts WHERE session_token_hash = ? LIMIT 1",
         tokenHash,
       ),
     );
-    if (!row) {
+    if (!initialRow) {
       return {
         error: "UNAUTHORIZED",
         status: 401,
@@ -1159,76 +1362,84 @@ export class SqliteAccountStore {
         message: "Mã nhân vật không hợp lệ.",
       };
     }
-    const effectiveCoins = Number.isFinite(coinsOverride)
-      ? Math.max(0, Math.floor(coinsOverride))
-      : Math.max(0, Math.floor(Number(row.coins) || 0));
-    let characters = this._ensureAccountCharacters(row, now);
-    const maxLvl = Number.isFinite(maxLevelOverride)
-      ? Math.max(1, Math.floor(maxLevelOverride))
-      : Math.max(1, Math.floor(Number(row.level) || 1));
+    return this._withAccountLock(initialRow.id, async () => {
+      const row =
+        this._firstRow(
+          this.sql.exec("SELECT * FROM accounts WHERE id = ? LIMIT 1", initialRow.id),
+        ) || initialRow;
+      const effectiveCoins = Number.isFinite(coinsOverride)
+        ? Math.max(0, Math.floor(coinsOverride))
+        : Math.max(0, Math.floor(Number(row.coins) || 0));
+      let characters = this._ensureAccountCharacters(row, now);
+      const maxLvl = Number.isFinite(maxLevelOverride)
+        ? Math.max(1, Math.floor(maxLevelOverride))
+        : Math.max(1, Math.floor(Number(row.level) || 1));
 
-    if (
-      isAvatarUnlockedForAccount(avatarId, {
+      if (
+        isAvatarUnlockedForAccount(avatarId, {
+          characters,
+          level: maxLvl,
+        })
+      ) {
+        return {
+          error: "ALREADY_UNLOCKED",
+          status: 400,
+          message: "Nhân vật này đã được mở khóa rồi.",
+        };
+      }
+
+      const cost = getAvatarUnlockCost(avatarId);
+      if (effectiveCoins < cost) {
+        return {
+          error: "INSUFFICIENT_COINS",
+          status: 400,
+          message: `Cần ${cost} Xu để mở khóa sớm (bạn hiện có ${effectiveCoins} Xu).`,
+        };
+      }
+      const nextCoins = effectiveCoins - cost;
+      this.sql.exec(
+        "UPDATE accounts SET coins = ?, updated_at = ? WHERE id = ?",
+        nextCoins,
+        now,
+        row.id,
+      );
+      const targetChar = characters.find((c) => c.avatarId === avatarId) || {
+        avatarId,
+        level: 1,
+        exp: 0,
+      };
+      const nextVia = cost > 0 ? "coins" : "level";
+      this.sql.exec(
+        `INSERT INTO account_characters (
+          account_id, avatar_id, level, exp, unlocked, unlocked_via, updated_at
+        ) VALUES (?, ?, ?, ?, 1, ?, ?)
+        ON CONFLICT(account_id, avatar_id) DO UPDATE SET
+          unlocked = 1,
+          unlocked_via = excluded.unlocked_via,
+          updated_at = excluded.updated_at`,
+        row.id,
+        avatarId,
+        targetChar.level,
+        targetChar.exp,
+        nextVia,
+        now,
+      );
+      characters = characters.map((c) =>
+        c.avatarId === avatarId
+          ? { ...c, unlocked: true, unlockedVia: nextVia }
+          : c,
+      );
+      const loadouts = this._ensureAccountLoadouts(row.id, characters, now);
+      const unlockedChar = characters.find((c) => c.avatarId === avatarId);
+      const updatedRow = { ...row, coins: nextCoins, updated_at: now };
+      return {
+        account: toPublicAccount(updatedRow, characters),
+        character: unlockedChar ? { ...unlockedChar } : null,
         characters,
-        level: maxLvl,
-      })
-    ) {
-      return {
-        error: "ALREADY_UNLOCKED",
-        status: 400,
-        message: "Nhân vật này đã được mở khóa rồi.",
+        loadouts,
+        cost,
       };
-    }
-
-    const cost = getAvatarUnlockCost(avatarId);
-    if (effectiveCoins < cost) {
-      return {
-        error: "INSUFFICIENT_COINS",
-        status: 400,
-        message: `Cần ${cost} Xu để mở khóa sớm (bạn hiện có ${effectiveCoins} Xu).`,
-      };
-    }
-    const nextCoins = effectiveCoins - cost;
-    this.sql.exec(
-      "UPDATE accounts SET coins = ?, updated_at = ? WHERE id = ?",
-      nextCoins,
-      now,
-      row.id,
-    );
-    const targetChar = characters.find((c) => c.avatarId === avatarId) || {
-      avatarId,
-      level: 1,
-      exp: 0,
-    };
-    const nextVia = cost > 0 ? "coins" : "level";
-    this.sql.exec(
-      `INSERT INTO account_characters (
-        account_id, avatar_id, level, exp, unlocked, unlocked_via, updated_at
-      ) VALUES (?, ?, ?, ?, 1, ?, ?)
-      ON CONFLICT(account_id, avatar_id) DO UPDATE SET
-        unlocked = 1,
-        unlocked_via = excluded.unlocked_via,
-        updated_at = excluded.updated_at`,
-      row.id,
-      avatarId,
-      targetChar.level,
-      targetChar.exp,
-      nextVia,
-      now,
-    );
-    characters = characters.map((c) =>
-      c.avatarId === avatarId
-        ? { ...c, unlocked: true, unlockedVia: nextVia }
-        : c,
-    );
-    const unlockedChar = characters.find((c) => c.avatarId === avatarId);
-    const updatedRow = { ...row, coins: nextCoins, updated_at: now };
-    return {
-      account: toPublicAccount(updatedRow, characters),
-      character: unlockedChar ? { ...unlockedChar } : null,
-      characters,
-      cost,
-    };
+    });
   }
 
   async upgradeSkill({
@@ -1236,6 +1447,7 @@ export class SqliteAccountStore {
     skillId,
     coinsOverride = null,
     levelOverride = null,
+    characterLevelsOverride = null,
     maxLevelOverride = null,
     now = this.now(),
   } = {}) {
@@ -1248,13 +1460,13 @@ export class SqliteAccountStore {
       };
     }
     const tokenHash = await computeSessionTokenHash(sessionToken);
-    const row = this._firstRow(
+    const initialRow = this._firstRow(
       this.sql.exec(
         "SELECT * FROM accounts WHERE session_token_hash = ? LIMIT 1",
         tokenHash,
       ),
     );
-    if (!row) {
+    if (!initialRow) {
       return {
         error: "UNAUTHORIZED",
         status: 401,
@@ -1269,113 +1481,230 @@ export class SqliteAccountStore {
         message: "Mã kỹ năng không hợp lệ.",
       };
     }
-    const effectiveCoins = Number.isFinite(coinsOverride)
-      ? Math.max(0, Math.floor(coinsOverride))
-      : Math.max(0, Math.floor(Number(row.coins) || 0));
-    const effectiveLevel = Number.isFinite(levelOverride)
-      ? Math.max(1, Math.floor(levelOverride))
-      : Math.max(1, Math.floor(Number(row.level) || 1));
 
-    let characters = this._ensureAccountCharacters(row, now);
-    if (Number.isFinite(levelOverride)) {
+    return this._withAccountLock(initialRow.id, async () => {
+      const row =
+        this._firstRow(
+          this.sql.exec("SELECT * FROM accounts WHERE id = ? LIMIT 1", initialRow.id),
+        ) || initialRow;
+      const effectiveCoins = Number.isFinite(coinsOverride)
+        ? Math.max(0, Math.floor(coinsOverride))
+        : Math.max(0, Math.floor(Number(row.coins) || 0));
+
+      let characters = this._ensureAccountCharacters(row, now);
       const activeId = cleanAvatarId(row.selected_avatar);
-      const nextChars = characters.map((c) =>
-        c.avatarId === activeId && effectiveLevel > c.level
-          ? { ...c, level: effectiveLevel }
-          : c,
-      );
-      characters = buildAccountCharacters({
-        selectedAvatar: activeId,
-        existing: nextChars,
-      });
-      this._upsertCharacters(row.id, characters, now);
-    }
+      if (characterLevelsOverride && typeof characterLevelsOverride === "object") {
+        const nextChars = characters.map((c) => {
+          const ov = Number(characterLevelsOverride[c.avatarId]);
+          return Number.isFinite(ov) && ov > c.level ? { ...c, level: Math.floor(ov) } : c;
+        });
+        characters = buildAccountCharacters({
+          selectedAvatar: activeId,
+          existing: nextChars,
+        });
+        this._upsertCharacters(row.id, characters, now);
+      } else if (Number.isFinite(levelOverride)) {
+        const safeLvl = Math.max(1, Math.floor(levelOverride));
+        const nextChars = characters.map((c) =>
+          c.avatarId === activeId && safeLvl > c.level
+            ? { ...c, level: safeLvl }
+            : c,
+        );
+        characters = buildAccountCharacters({
+          selectedAvatar: activeId,
+          existing: nextChars,
+        });
+        this._upsertCharacters(row.id, characters, now);
+      }
 
-    const unlockCheckLevel = Math.max(
-      effectiveLevel,
-      Number.isFinite(maxLevelOverride) ? Math.floor(maxLevelOverride) : 1,
-    );
-    if (
-      !isAvatarUnlockedForAccount(def.avatarId, {
+      const activeChar = characters.find((c) => c.avatarId === activeId);
+      const effectiveActiveLevel = activeChar
+        ? activeChar.level
+        : Math.max(1, Math.floor(Number(row.level) || 1));
+
+      const maxCharLvl = characters.reduce((m, c) => Math.max(m, Number(c.level) || 1), 1);
+      const unlockCheckLevel = Math.max(
+        maxCharLvl,
+        Number.isFinite(maxLevelOverride) ? Math.floor(maxLevelOverride) : 1,
+        effectiveActiveLevel,
+      );
+      const avatarUnlocked = isAvatarUnlockedForAccount(def.avatarId, {
         characters,
         level: unlockCheckLevel,
-      })
-    ) {
-      return {
-        error: "AVATAR_LOCKED",
-        status: 400,
-        message: "Cần mở khóa nhân vật này trước khi nâng cấp kỹ năng.",
-      };
-    }
+      });
+      const targetChar = characters.find((c) => c.avatarId === def.avatarId);
+      const charLevel = targetChar
+        ? Math.max(1, Math.floor(Number(targetChar.level) || 1))
+        : 1;
 
-    const existingRow = this._firstRow(
+      const existingRow = this._firstRow(
+        this.sql.exec(
+          "SELECT skill_level FROM account_skills WHERE account_id = ? AND skill_id = ? LIMIT 1",
+          row.id,
+          def.id,
+        ),
+      );
+      const currentRank = existingRow
+        ? clampSkillRank(existingRow.skill_level)
+        : SKILL_MIN_RANK;
+
+      const check = canUpgradeSkill({
+        def,
+        currentRank,
+        characterLevel: charLevel,
+        avatarUnlocked,
+        coins: effectiveCoins,
+      });
+      if (!check.ok) {
+        return {
+          error: check.error,
+          status: 400,
+          message: check.message,
+          requiredLevel: check.requiredLevel,
+          unlockLevel: check.unlockLevel,
+          nextRank: check.nextRank,
+        };
+      }
+
+      const nextCoins = effectiveCoins - check.cost;
       this.sql.exec(
-        "SELECT skill_level FROM account_skills WHERE account_id = ? AND skill_id = ? LIMIT 1",
+        "UPDATE accounts SET coins = ?, level = ?, updated_at = ? WHERE id = ?",
+        nextCoins,
+        effectiveActiveLevel,
+        now,
+        row.id,
+      );
+      this.sql.exec(
+        `INSERT INTO account_skills (account_id, skill_id, skill_level, slot, updated_at)
+         VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT(account_id, skill_id) DO UPDATE SET
+           skill_level = excluded.skill_level,
+           slot = excluded.slot,
+           updated_at = excluded.updated_at`,
         row.id,
         def.id,
+        check.nextRank,
+        def.slot,
+        now,
+      );
+
+      const updatedRow = {
+        ...row,
+        coins: nextCoins,
+        level: effectiveActiveLevel,
+        updated_at: now,
+      };
+      const rel = await this._loadRelations(updatedRow);
+      const sanitizedSkills = sanitizeSkillsList(rel.skills);
+      return {
+        account: toPublicAccount(updatedRow, rel.characters),
+        skill: {
+          skillId: def.id,
+          skillLevel: check.nextRank,
+          slot: def.slot,
+        },
+        skills: sanitizedSkills,
+        characters: rel.characters,
+        loadouts: rel.loadouts,
+        cost: check.cost,
+      };
+    });
+  }
+
+  async updateSkillLoadout({
+    sessionToken,
+    avatarId,
+    loadout,
+    characterLevelsOverride = null,
+    maxLevelOverride = null,
+    now = this.now(),
+  } = {}) {
+    await this.ensureSchema();
+    if (!isValidSessionToken(sessionToken)) {
+      return {
+        error: "UNAUTHORIZED",
+        status: 401,
+        message: "Phiên đăng nhập không hợp lệ.",
+      };
+    }
+    const tokenHash = await computeSessionTokenHash(sessionToken);
+    const initialRow = this._firstRow(
+      this.sql.exec(
+        "SELECT * FROM accounts WHERE session_token_hash = ? LIMIT 1",
+        tokenHash,
       ),
     );
-    const currentRank = existingRow
-      ? clampSkillRank(existingRow.skill_level)
-      : SKILL_MIN_RANK;
-    if (currentRank >= SKILL_MAX_RANK) {
+    if (!initialRow) {
       return {
-        error: "MAX_RANK",
-        status: 400,
-        message: "Kỹ năng này đã đạt Bậc tối đa (Bậc 5).",
+        error: "UNAUTHORIZED",
+        status: 401,
+        message: "Phiên đăng nhập không hợp lệ.",
       };
     }
-    const cost = getNextUpgradeCost(currentRank);
-    if (!Number.isFinite(cost) || effectiveCoins < cost) {
+    if (typeof avatarId !== "string" || !VALID_AVATAR_IDS.has(avatarId)) {
       return {
-        error: "INSUFFICIENT_COINS",
+        error: "INVALID_AVATAR",
         status: 400,
-        message: `Cần ${cost} Xu để nâng cấp (bạn hiện có ${effectiveCoins} Xu).`,
+        message: "Mã nhân vật không hợp lệ.",
       };
     }
-    const nextCoins = effectiveCoins - cost;
-    const nextRank = currentRank + 1;
-
-    this.sql.exec(
-      "UPDATE accounts SET coins = ?, level = ?, updated_at = ? WHERE id = ?",
-      nextCoins,
-      effectiveLevel,
-      now,
-      row.id,
-    );
-    this.sql.exec(
-      `INSERT INTO account_skills (account_id, skill_id, skill_level, slot, updated_at)
-       VALUES (?, ?, ?, ?, ?)
-       ON CONFLICT(account_id, skill_id) DO UPDATE SET
-         skill_level = excluded.skill_level,
-         slot = excluded.slot,
-         updated_at = excluded.updated_at`,
-      row.id,
-      def.id,
-      nextRank,
-      def.slot,
-      now,
-    );
-
-    const updatedRow = {
-      ...row,
-      coins: nextCoins,
-      level: effectiveLevel,
-      updated_at: now,
-    };
-    const rel = await this._loadRelations(updatedRow);
-    const sanitizedSkills = sanitizeSkillsList(rel.skills);
-    return {
-      account: toPublicAccount(updatedRow, rel.characters),
-      skill: {
-        skillId: def.id,
-        skillLevel: nextRank,
-        slot: def.slot,
-      },
-      skills: sanitizedSkills,
-      characters: rel.characters,
-      cost,
-    };
+    return this._withAccountLock(initialRow.id, async () => {
+      const row =
+        this._firstRow(
+          this.sql.exec("SELECT * FROM accounts WHERE id = ? LIMIT 1", initialRow.id),
+        ) || initialRow;
+      let characters = this._ensureAccountCharacters(row, now);
+      const activeId = cleanAvatarId(row.selected_avatar);
+      if (characterLevelsOverride && typeof characterLevelsOverride === "object") {
+        const nextChars = characters.map((c) => {
+          const ov = Number(characterLevelsOverride[c.avatarId]);
+          return Number.isFinite(ov) && ov > c.level ? { ...c, level: Math.floor(ov) } : c;
+        });
+        characters = buildAccountCharacters({
+          selectedAvatar: activeId,
+          existing: nextChars,
+        });
+        this._upsertCharacters(row.id, characters, now);
+      }
+      const targetChar = characters.find((c) => c.avatarId === avatarId);
+      const charLevel = targetChar
+        ? Math.max(1, Math.floor(Number(targetChar.level) || 1))
+        : 1;
+      const unlockCheckLevel = Math.max(
+        characters.reduce((m, c) => Math.max(m, Number(c.level) || 1), 1),
+        Number.isFinite(maxLevelOverride) ? Math.floor(maxLevelOverride) : 1,
+        Number(row.level) || 1,
+      );
+      const avatarUnlocked = isAvatarUnlockedForAccount(avatarId, {
+        characters,
+        level: unlockCheckLevel,
+      });
+      const validation = validateSkillLoadoutUpdate({
+        loadout,
+        avatarId,
+        characterLevel: charLevel,
+        avatarUnlocked,
+      });
+      if (!validation.ok) {
+        return {
+          error: validation.error,
+          status: 400,
+          message: validation.message,
+          requiredLevel: validation.requiredLevel,
+        };
+      }
+      this._upsertLoadout(row.id, avatarId, validation.loadout, now);
+      this.sql.exec("UPDATE accounts SET updated_at = ? WHERE id = ?", now, row.id);
+      const updatedRow = { ...row, updated_at: now };
+      const loadouts = this._ensureAccountLoadouts(row.id, characters, now);
+      return {
+        account: toPublicAccount(updatedRow, characters),
+        avatarId,
+        loadout: structuredClone(validation.loadout),
+        loadouts,
+        characters,
+      };
+    });
   }
 
   async saveProgressionBatch(entries = []) {

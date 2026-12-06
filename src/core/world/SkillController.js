@@ -1,14 +1,20 @@
 import { cleanAvatarId, cleanStance, DEFAULT_AVATAR_ID } from "../network/protocol.js";
 import { DEFAULT_GAME_MODE_ID } from "../../modules/game-modes/registry.js";
+import { isAvatarUnlockedForAccount } from "../progression/progressionCatalog.js";
 import {
-  ACTIVE_SKILL_SLOTS,
+  BATTLE_SLOT_KEYS,
+  BATTLE_SLOT_LABELS,
   computeEffectiveCooldownMs,
   getAvatarAccentColor,
   getSkillByAvatarAndSlot,
   getSkillDefinition,
   getSkillRankFromList,
   getSkillRankStats,
+  isSkillUnlockedForCharacter,
   RAGE_CONFIG,
+  resolveEquippedSkillId,
+  resolveSkillSlotAlias,
+  sanitizeAccountLoadouts,
 } from "../progression/skillsCatalog.js";
 import { SkillSceneFX } from "./SkillSceneFX.js";
 
@@ -19,11 +25,15 @@ export class SkillController {
     this.game = game;
     this.fx = new SkillSceneFX(game?.scene || null);
     this.accountSkills = [];
+    this.accountCharacters = [];
+    this.accountLoadouts = {};
 
     this.rage = 0;
     this.rageActiveUntil = 0;
     this.rageFxType = null;
 
+    this.cooldownEndsBySkill = {};
+    this.cooldownTotalsBySkill = {};
     this.cooldownEnds = { active1: 0, active2: 0 };
     this.cooldownTotals = { active1: 9000, active2: 12000 };
     this.pendingSlot = null;
@@ -46,7 +56,15 @@ export class SkillController {
 
     this.sustainedMoveMs = 0;
     this.feedback = null;
-    this.invalidPulses = { active1: 0, active2: 0, rage: 0 };
+    this.invalidPulses = {
+      slot1: 0,
+      slot2: 0,
+      slot3: 0,
+      slot4: 0,
+      active1: 0,
+      active2: 0,
+      rage: 0,
+    };
   }
 
   get avatarId() {
@@ -57,15 +75,121 @@ export class SkillController {
     return this.game?.gameMode?.modeId || DEFAULT_GAME_MODE_ID;
   }
 
-  _ctx(slotKey) {
-    const def = getSkillByAvatarAndSlot(this.avatarId, slotKey);
+  getCharacterLevel(avatarId = this.avatarId) {
+    const cleanId = cleanAvatarId(avatarId);
+    const chars =
+      this.accountCharacters?.length > 0
+        ? this.accountCharacters
+        : Array.isArray(this.game?.session?.account?.characters)
+          ? this.game.session.account.characters
+          : [];
+    const found = chars.find((c) => c.avatarId === cleanId);
+    if (found && Number.isFinite(Number(found.level))) {
+      return Math.max(1, Math.floor(Number(found.level)));
+    }
+    const activeSelected = cleanAvatarId(
+      this.game?.session?.account?.selectedAvatar || this.avatarId,
+    );
+    if (cleanId === activeSelected) {
+      return Math.max(
+        1,
+        Math.floor(
+          Number(this.game?.combatStats?.level) ||
+            Number(this.game?.session?.account?.level) ||
+            1,
+        ),
+      );
+    }
+    return 1;
+  }
+
+  isAvatarUnlocked(avatarId = this.avatarId) {
+    const cleanId = cleanAvatarId(avatarId);
+    const chars =
+      this.accountCharacters?.length > 0
+        ? this.accountCharacters
+        : Array.isArray(this.game?.session?.account?.characters)
+          ? this.game.session.account.characters
+          : [];
+    if (chars.length === 0) return true;
+    return isAvatarUnlockedForAccount(cleanId, {
+      characters: chars,
+      level: this.getCharacterLevel(cleanId),
+    });
+  }
+
+  _ctx(slotInput) {
+    if (slotInput === "passive") {
+      const def = getSkillByAvatarAndSlot(this.avatarId, "passive");
+      const rank = def ? getSkillRankFromList(this.accountSkills, def.id) : 1;
+      const stats = def ? getSkillRankStats(def, rank, this.modeId) : null;
+      return {
+        slotKey: "passive",
+        def,
+        rank,
+        stats,
+        unlocked: true,
+        equipped: Boolean(def),
+      };
+    }
+    const charLevel = this.getCharacterLevel(this.avatarId);
+    const avatarUnlocked = this.isAvatarUnlocked(this.avatarId);
+    const loadout = this.accountLoadouts?.[this.avatarId] || null;
+    const resolved = resolveEquippedSkillId(loadout, this.avatarId, slotInput, {
+      characterLevel: charLevel,
+      avatarUnlocked,
+    });
+    const def = resolved.def;
     const rank = def ? getSkillRankFromList(this.accountSkills, def.id) : 1;
+    const unlocked = Boolean(
+      def && isSkillUnlockedForCharacter(def, charLevel, avatarUnlocked),
+    );
     const stats = def ? getSkillRankStats(def, rank, this.modeId) : null;
-    return { def, rank, stats };
+    return {
+      slotKey: resolved.slotKey,
+      def,
+      rank,
+      stats,
+      unlocked,
+      equipped: Boolean(def),
+    };
   }
 
   syncAccountSkills(skillsList = []) {
     this.accountSkills = Array.isArray(skillsList) ? [...skillsList] : [];
+  }
+
+  syncAccountLoadouts(loadouts = null, characters = null) {
+    if (Array.isArray(characters)) {
+      this.accountCharacters = [...characters];
+    }
+    if (loadouts && typeof loadouts === "object") {
+      const chars =
+        this.accountCharacters?.length > 0
+          ? this.accountCharacters
+          : Array.isArray(this.game?.session?.account?.characters)
+            ? this.game.session.account.characters
+            : [];
+      this.accountLoadouts = sanitizeAccountLoadouts(loadouts, {
+        characters: chars,
+      });
+    }
+    // Intentionally never clears cooldownEndsBySkill or rage when swapping slots.
+  }
+
+  getCooldownRemainingMs(skillId, now = Date.now()) {
+    if (!skillId) return 0;
+    return Math.max(0, (this.cooldownEndsBySkill[skillId] || 0) - now);
+  }
+
+  _getEquippedRageKeyLabel() {
+    for (const key of BATTLE_SLOT_KEYS) {
+      const ctx = this._ctx(key);
+      if (ctx.def?.category === "rage") {
+        return BATTLE_SLOT_LABELS[key] || "R";
+      }
+    }
+    return "R";
   }
 
   resetSessionBuffs({ keepRage = true } = {}) {
@@ -74,6 +198,8 @@ export class SkillController {
     }
     this.rageActiveUntil = 0;
     this.rageFxType = null;
+    this.cooldownEndsBySkill = {};
+    this.cooldownTotalsBySkill = {};
     this.cooldownEnds = { active1: 0, active2: 0 };
     this.pendingSlot = null;
     this.pendingUntil = 0;
@@ -93,7 +219,15 @@ export class SkillController {
     this.activeFxUntil = 0;
     this.sustainedMoveMs = 0;
     this.feedback = null;
-    this.invalidPulses = { active1: 0, active2: 0, rage: 0 };
+    this.invalidPulses = {
+      slot1: 0,
+      slot2: 0,
+      slot3: 0,
+      slot4: 0,
+      active1: 0,
+      active2: 0,
+      rage: 0,
+    };
   }
 
   _setFeedback(text, tone = "info", durationMs = 2000, now = Date.now()) {
@@ -117,15 +251,19 @@ export class SkillController {
   _addLocalRage(amount, now = Date.now()) {
     if (this.game?.online) return;
     if (!Number.isFinite(amount) || amount <= 0 || this._isRageActive(now)) return;
-    const passive = this._ctx("passive").stats || {};
     const prev = this.rage;
     const next = Math.min(RAGE_CONFIG.max, prev + amount);
     this.rage = next;
     if (prev < RAGE_CONFIG.max && next >= RAGE_CONFIG.max) {
       this.game?.audio?.playRageReady?.();
-      this._setFeedback("🔥 Nộ đã đầy! Nhấn [R] để kích hoạt", "rage", 2600, now);
+      const rageKey = this._getEquippedRageKeyLabel();
+      this._setFeedback(
+        `🔥 Nộ đã đầy! Nhấn [${rageKey}] để kích hoạt`,
+        "rage",
+        2600,
+        now,
+      );
     }
-    void passive;
   }
 
   get speedMultiplier() {
@@ -133,14 +271,6 @@ export class SkillController {
     let mult = 1;
     if (now < this.speedBuffUntil && Number.isFinite(this.speedBuffMult)) {
       mult = Math.max(1, this.speedBuffMult);
-    }
-    const passive = this._ctx("passive").stats || {};
-    if (
-      this.avatarId === "boy" &&
-      this.sustainedMoveMs >= (Number(passive.sustainedDelayMs) || 2400) &&
-      (this.game?.stun || 0) <= 0
-    ) {
-      mult *= 1 + (Number(passive.speedBonusPct) || 0) / 100;
     }
     return Math.min(1.5, mult);
   }
@@ -173,6 +303,10 @@ export class SkillController {
     return now < this.trafficImmuneUntil || now < this.stunImmuneUntil;
   }
 
+  isSlowImmune() {
+    return Date.now() < this.slowImmuneUntil;
+  }
+
   tryConsumeShield(actor) {
     const now = Date.now();
     if (this.shieldHits <= 0 || now >= this.shieldUntil) {
@@ -185,7 +319,7 @@ export class SkillController {
       this.shieldUntil = 0;
     }
     if (actor) actor.pause = 1.4;
-    this.game.collisionCooldown = 1.8;
+    if (this.game) this.game.collisionCooldown = 1.8;
 
     if (this.shieldSkillId) {
       const def = getSkillDefinition(this.shieldSkillId);
@@ -214,21 +348,7 @@ export class SkillController {
   }
 
   getPickupRadiusBonus() {
-    const now = Date.now();
-    const passive = this._ctx("passive").stats || {};
-    let bonus = Number(passive.pickupBonus) || 0;
-    if (now < this.pickupBonusUntil) {
-      bonus += Number(this.pickupBonusRadius) || 0;
-    }
-    if (now < this.autoCollectUntil) {
-      bonus += Number(this.autoCollectRadius) || 0;
-    }
-    if (this._isRageActive(now)) {
-      const rage = this._ctx("rage").stats || {};
-      bonus += Number(rage.magnetRadius) || Number(rage.pickupBonus) || 0;
-    }
-    const maxCap = this.modeId === "tag-chase" ? 4.0 : 9.0;
-    return Math.max(0, Math.min(maxCap, bonus));
+    return 0;
   }
 
   onCharmCollected(tier) {
@@ -236,31 +356,11 @@ export class SkillController {
   }
 
   getCharmDurationMultiplier() {
-    const passive = this._ctx("passive").stats || {};
-    return 1 + Math.max(0, Number(passive.charmBonusPct) || 0) / 100;
+    return 1;
   }
 
-  getRewardBonusMultipliers(source = "orb") {
-    const now = Date.now();
-    const passive = this._ctx("passive").stats || {};
-    let expPct = Number(passive.expBonusPct) || 0;
-    let coinPct = 0;
-    if (source === "landmark" || source === "river") {
-      coinPct += Number(passive.landmarkCoinPct) || 0;
-    }
-    if (this._isRageActive(now)) {
-      const rage = this._ctx("rage").stats || {};
-      expPct += Number(rage.expBonusPct) || 0;
-      coinPct += Number(rage.coinBonusPct) || 0;
-      if (source === "orb") {
-        expPct += Number(rage.orbRewardPct) || 0;
-        coinPct += Number(rage.orbRewardPct) || 0;
-      }
-    }
-    return {
-      expMult: 1 + Math.max(0, expPct) / 100,
-      coinMult: 1 + Math.max(0, coinPct) / 100,
-    };
+  getRewardBonusMultipliers(_source = "orb") {
+    return { expMult: 1, coinMult: 1 };
   }
 
   onOrbCollected(tier) {
@@ -273,9 +373,14 @@ export class SkillController {
 
   _applyEffectsLocally({ slot, def, stats, durationMs }, now = Date.now()) {
     if (!def || !stats) return;
+    const isRage = def.category === "rage" || slot === "rage";
 
-    if (stats.speedPct > 0) {
-      const nextMult = 1 + Math.min(40, stats.speedPct) / 100;
+    const speedBonus = Math.max(
+      Number(stats.speedPct) || 0,
+      Number(stats.allySpeedPct) || 0,
+    );
+    if (speedBonus > 0) {
+      const nextMult = 1 + Math.min(40, speedBonus) / 100;
       if (now >= this.speedBuffUntil || nextMult >= this.speedBuffMult) {
         this.speedBuffMult = nextMult;
       }
@@ -306,14 +411,6 @@ export class SkillController {
     if (stats.trafficImmune) {
       this.trafficImmuneUntil = Math.max(this.trafficImmuneUntil, now + durationMs);
     }
-    if (stats.pickupBonus > 0 && slot !== "rage") {
-      this.pickupBonusRadius = Math.max(this.pickupBonusRadius, stats.pickupBonus);
-      this.pickupBonusUntil = Math.max(this.pickupBonusUntil, now + durationMs);
-    }
-    if (stats.autoCollectRadius > 0) {
-      this.autoCollectRadius = Math.max(this.autoCollectRadius, stats.autoCollectRadius);
-      this.autoCollectUntil = Math.max(this.autoCollectUntil, now + 1800);
-    }
 
     this.activeFxType = def.fxType;
     this.activeFxUntil = Math.max(
@@ -325,6 +422,8 @@ export class SkillController {
     if (pos) {
       this.fx.spawnSkillBurst({
         slot,
+        category: def.category,
+        isRage,
         fxType: def.fxType,
         x: pos.x,
         y: pos.y,
@@ -333,12 +432,12 @@ export class SkillController {
           stats.zoneRadius ||
           stats.shockwaveRadius ||
           stats.allyRadius ||
-          stats.sonicRadius ||
+          stats.range ||
           3.4,
       });
     }
-    this.game?.audio?.playSkillCast?.(slot, def.fxType);
-    this._setFeedback(`✨ ${def.name}`, slot === "rage" ? "rage" : "info", 1800, now);
+    this.game?.audio?.playSkillCast?.(isRage ? "rage" : slot, def.fxType);
+    this._setFeedback(`✨ ${def.name}`, isRage ? "rage" : "info", 1800, now);
   }
 
   _performLocalDash(stats) {
@@ -373,50 +472,89 @@ export class SkillController {
     if (bike.motion.speed < kick) bike.motion.speed = kick;
   }
 
-  useSkill(slotKey) {
-    if (!ACTIVE_SKILL_SLOTS.includes(slotKey)) return false;
+  useSkill(slotInput) {
+    const alias = resolveSkillSlotAlias(slotInput);
+    if (!alias) return false;
+
     const now = Date.now();
     const game = this.game;
     const stance = cleanStance(game?.bike?.stance, game?.bike?.motion?.speed || 0);
     if (BUSY_STANCES.has(stance)) {
-      this._pulseInvalid(slotKey, "Đang tham gia hoạt động · Tạm khóa kỹ năng", now);
+      this._pulseInvalid(
+        alias,
+        "Đang tham gia hoạt động · Tạm khóa kỹ năng",
+        now,
+      );
       return false;
     }
 
-    const { def, rank, stats } = this._ctx(slotKey);
-    if (!def || !stats) return false;
-    if(stats.combatSkill && (!game.combat?.available?.() || game.combat.state.action || game.bike.motion.jumpHeight>.03))return false;
+    const { slotKey, def, rank, stats, unlocked, equipped } = this._ctx(slotInput);
+    const uiSlot = slotKey || alias;
+    if (!equipped || !def || !stats) {
+      this._pulseInvalid(
+        uiSlot,
+        "Ô kỹ năng đang trống · Mở Kỹ năng để trang bị",
+        now,
+      );
+      return false;
+    }
+    if (!unlocked) {
+      this._pulseInvalid(
+        uiSlot,
+        `Cần Lv.${def.unlockLevel} để mở khóa ${def.name}`,
+        now,
+      );
+      return false;
+    }
 
     const canBypassStun = Boolean(
       stats.cleanseAll || stats.cleanseHalf || stats.cleanseSelfAndAllies,
     );
-    if ((game?.stun || 0) > 0 && !canBypassStun) {
-      this._pulseInvalid(slotKey, "Đang bị choáng · Chưa thể dùng chiêu", now);
+    if (
+      stats.combatSkill &&
+      game?.combat &&
+      (!game.combat.available?.(canBypassStun) ||
+        game.combat.state?.action ||
+        (game.bike?.motion?.jumpHeight || 0) > 0.03)
+    ) {
       return false;
     }
 
-    if (slotKey === "rage") {
+    if ((game?.stun || 0) > 0 && !canBypassStun) {
+      this._pulseInvalid(uiSlot, "Đang bị choáng · Chưa thể dùng chiêu", now);
+      return false;
+    }
+
+    const isRage = def.category === "rage";
+    if (isRage) {
       if (this._isRageActive(now)) {
-        this._pulseInvalid(slotKey, "Nộ đang kích hoạt!", now);
+        this._pulseInvalid(uiSlot, "Nộ đang kích hoạt!", now);
         return false;
       }
       if (this.rage < RAGE_CONFIG.max) {
-        this._pulseInvalid(slotKey, `Chưa đủ 100% Nộ (${Math.floor(this.rage)}%)`, now);
+        this._pulseInvalid(
+          uiSlot,
+          `Chưa đủ 100% Nộ (${Math.floor(this.rage)}%)`,
+          now,
+        );
         return false;
       }
-    } else if (now < (this.cooldownEnds[slotKey] || 0)) {
-      const rem = ((this.cooldownEnds[slotKey] - now) / 1000).toFixed(1);
-      this._pulseInvalid(slotKey, `Đang hồi chiêu (${rem}s)`, now);
-      return false;
+    } else {
+      const remMs = this.getCooldownRemainingMs(def.id, now);
+      if (remMs > 0) {
+        const rem = (remMs / 1000).toFixed(1);
+        this._pulseInvalid(uiSlot, `Đang hồi chiêu (${rem}s)`, now);
+        return false;
+      }
     }
 
     if (game?.online) {
-      if (this.pendingSlot === slotKey && now < this.pendingUntil) {
+      if (this.pendingSlot === uiSlot && now < this.pendingUntil) {
         return false;
       }
-      this.pendingSlot = slotKey;
+      this.pendingSlot = uiSlot;
       this.pendingUntil = now + 400;
-      game.online.sendUseSkill(slotKey, {
+      game.online.sendUseSkill(uiSlot, {
         heading: game.bike?.motion?.heading || 0,
         steerDir: game.input?.steer || 0,
       });
@@ -424,32 +562,60 @@ export class SkillController {
     }
 
     // Offline / Solo simulation
-    if(stats.combatSkill && !game.combat.beginSkill(stats,def.id))return false;
+    this._performLocalDash(stats);
+    if (stats.combatSkill && game?.combat) {
+      if (!game.combat.beginSkill(stats, def.id)) return false;
+    } else if (stats.healPct > 0 && game?.combatStats) {
+      game.combatStats.hp = Math.min(
+        game.combatStats.maxHp,
+        game.combatStats.hp +
+          Math.round((game.combatStats.maxHp * stats.healPct) / 100),
+      );
+    }
+
     const passive = this._ctx("passive").stats || {};
     const durationMs = stats.durationMs || 2500;
-    if (slotKey === "rage") {
+    if (isRage) {
       this.rage = 0;
       this.rageActiveUntil = now + durationMs;
       this.rageFxType = def.fxType;
     } else {
       const cdMs = computeEffectiveCooldownMs(stats.cooldownMs, passive);
-      this.cooldownTotals[slotKey] = cdMs;
-      this.cooldownEnds[slotKey] = now + cdMs;
+      this.cooldownTotalsBySkill[def.id] = cdMs;
+      this.cooldownEndsBySkill[def.id] = now + cdMs;
+      if (uiSlot === "slot1" || uiSlot === "active1") {
+        this.cooldownTotals.active1 = cdMs;
+        this.cooldownEnds.active1 = now + cdMs;
+      } else if (uiSlot === "slot2" || uiSlot === "active2") {
+        this.cooldownTotals.active2 = cdMs;
+        this.cooldownEnds.active2 = now + cdMs;
+      }
       this._addLocalRage(RAGE_CONFIG.activeCastGain, now);
     }
 
-    this._performLocalDash(stats);
-    this._applyEffectsLocally({ slot: slotKey, def, rank, stats, durationMs }, now);
-
-    if (stats.bonusCoinOnCast > 0 && this.modeId === "free-roam") {
-      game?.handleLocalProgressionGain?.({
-        coins: stats.bonusCoinOnCast,
-        exp: 15,
-        source: "skill",
-        label: def.name,
-      });
-    }
+    this._applyEffectsLocally(
+      { slot: uiSlot, def, rank, stats, durationMs },
+      now,
+    );
     return true;
+  }
+
+  _syncServerCooldownMap(cooldowns, now = Date.now()) {
+    if (!cooldowns || typeof cooldowns !== "object") return;
+    if (cooldowns.bySkill && typeof cooldowns.bySkill === "object") {
+      for (const [skillId, remMs] of Object.entries(cooldowns.bySkill)) {
+        const cleanRem = Math.max(0, Number(remMs) || 0);
+        this.cooldownEndsBySkill[skillId] = cleanRem > 0 ? now + cleanRem : 0;
+      }
+    }
+    if (Number.isFinite(cooldowns.active1Ms)) {
+      this.cooldownEnds.active1 =
+        cooldowns.active1Ms > 0 ? now + cooldowns.active1Ms : 0;
+    }
+    if (Number.isFinite(cooldowns.active2Ms)) {
+      this.cooldownEnds.active2 =
+        cooldowns.active2Ms > 0 ? now + cooldowns.active2Ms : 0;
+    }
   }
 
   applyServerSkillAck(detail) {
@@ -463,13 +629,28 @@ export class SkillController {
     }
     if (Number.isFinite(detail.rageActiveRemainingMs)) {
       this.rageActiveUntil =
-        detail.rageActiveRemainingMs > 0 ? now + detail.rageActiveRemainingMs : 0;
+        detail.rageActiveRemainingMs > 0
+          ? now + detail.rageActiveRemainingMs
+          : 0;
     }
+    this._syncServerCooldownMap(detail.cooldowns, now);
 
     if (detail.rejected) {
-      const slot = ACTIVE_SKILL_SLOTS.includes(detail.slot) ? detail.slot : "active1";
-      if (detail.reason === "COOLDOWN" && Number.isFinite(detail.remainingCdMs)) {
-        this.cooldownEnds[slot] = now + detail.remainingCdMs;
+      const slot =
+        resolveSkillSlotAlias(detail.slot) || detail.slot || "slot1";
+      if (
+        detail.reason === "COOLDOWN" &&
+        Number.isFinite(detail.remainingCdMs)
+      ) {
+        const cdSkillId = detail.skillId || this._ctx(slot).def?.id;
+        if (cdSkillId) {
+          this.cooldownEndsBySkill[cdSkillId] = now + detail.remainingCdMs;
+        }
+        if (slot === "slot1" || slot === "active1") {
+          this.cooldownEnds.active1 = now + detail.remainingCdMs;
+        } else if (slot === "slot2" || slot === "active2") {
+          this.cooldownEnds.active2 = now + detail.remainingCdMs;
+        }
       }
       const msgMap = {
         BUSY_STANCE: "Đang bận hoạt động · Tạm khóa kỹ năng",
@@ -477,29 +658,60 @@ export class SkillController {
         COOLDOWN: "Kỹ năng đang hồi chiêu",
         NO_RAGE: "Chưa đủ 100% Nộ",
         RAGE_ACTIVE: "Tuyệt kỹ Nộ đang hiệu lực",
+        NOT_EQUIPPED: "Ô kỹ năng đang trống · Mở Kỹ năng để trang bị",
+        SKILL_LOCKED: detail.unlockLevel
+          ? `Cần Lv.${detail.unlockLevel} để dùng kỹ năng này`
+          : "Kỹ năng chưa mở khóa",
       };
-      this._pulseInvalid(slot, msgMap[detail.reason] || "Không thể dùng kỹ năng lúc này", now);
+      this._pulseInvalid(
+        slot,
+        msgMap[detail.reason] || "Không thể dùng kỹ năng lúc này",
+        now,
+      );
       return;
     }
-    if(this.game.combat && 'combatBuff' in detail){
-      const offset=Date.now()-detail.serverTime;
-      this.game.combat.buff=detail.combatBuff?{...detail.combatBuff,endsAt:detail.combatBuff.endsAt+offset,effects:detail.combatBuff.effects.map(b=>({...b,endsAt:b.endsAt+offset}))}:null;
+
+    if (this.game?.combat && "combatBuff" in detail) {
+      const offset = Date.now() - detail.serverTime;
+      this.game.combat.buff = detail.combatBuff
+        ? {
+            ...detail.combatBuff,
+            endsAt: detail.combatBuff.endsAt + offset,
+            effects: detail.combatBuff.effects.map((b) => ({
+              ...b,
+              endsAt: b.endsAt + offset,
+            })),
+          }
+        : null;
     }
 
-    const slot = detail.slot;
+    const slot = resolveSkillSlotAlias(detail.slot) || detail.slot || "slot1";
     const def = getSkillDefinition(detail.skillId) || this._ctx(slot).def;
-    const rank = def ? getSkillRankFromList(this.accountSkills, def.id) : detail.rank || 1;
+    const rank = def
+      ? getSkillRankFromList(this.accountSkills, def.id)
+      : detail.rank || 1;
     const stats = def ? getSkillRankStats(def, rank, this.modeId) : {};
     const durationMs = Number(detail.durationMs) || stats?.durationMs || 2500;
+    const isRage =
+      def?.category === "rage" ||
+      detail.category === "rage" ||
+      detail.slot === "rage";
 
-    if (slot === "rage") {
+    if (isRage) {
       this.rage = 0;
       this.rageActiveUntil = now + durationMs;
       this.rageFxType = def?.fxType || detail.fxType || null;
-    } else if (slot === "active1" || slot === "active2") {
+    } else if (def?.id) {
       const cdMs = Number(detail.cooldownMs) || stats?.cooldownMs || 9000;
-      this.cooldownTotals[slot] = cdMs;
-      this.cooldownEnds[slot] = now + cdMs;
+      this.cooldownTotalsBySkill[def.id] = cdMs;
+      this.cooldownEndsBySkill[def.id] = now + cdMs;
+      if (slot === "slot1" || slot === "active1") {
+        this.cooldownTotals.active1 = cdMs;
+        this.cooldownEnds.active1 = now + cdMs;
+      } else if (slot === "slot2" || slot === "active2") {
+        this.cooldownTotals.active2 = cdMs;
+        this.cooldownEnds.active2 = now + cdMs;
+      }
     }
 
     this._applyEffectsLocally({ slot, def, rank, stats, durationMs }, now);
@@ -514,21 +726,20 @@ export class SkillController {
     }
     if (Number.isFinite(detail.rageActiveRemainingMs)) {
       this.rageActiveUntil =
-        detail.rageActiveRemainingMs > 0 ? now + detail.rageActiveRemainingMs : 0;
+        detail.rageActiveRemainingMs > 0
+          ? now + detail.rageActiveRemainingMs
+          : 0;
     }
-    if (detail.cooldowns && typeof detail.cooldowns === "object") {
-      if (Number.isFinite(detail.cooldowns.active1Ms)) {
-        this.cooldownEnds.active1 =
-          detail.cooldowns.active1Ms > 0 ? now + detail.cooldowns.active1Ms : 0;
-      }
-      if (Number.isFinite(detail.cooldowns.active2Ms)) {
-        this.cooldownEnds.active2 =
-          detail.cooldowns.active2Ms > 0 ? now + detail.cooldowns.active2Ms : 0;
-      }
-    }
+    this._syncServerCooldownMap(detail.cooldowns, now);
     if (prev < RAGE_CONFIG.max && this.rage >= RAGE_CONFIG.max) {
       this.game?.audio?.playRageReady?.();
-      this._setFeedback("🔥 Nộ đã đầy! Nhấn [R] để bùng nổ", "rage", 2600, now);
+      const rageKey = this._getEquippedRageKeyLabel();
+      this._setFeedback(
+        `🔥 Nộ đã đầy! Nhấn [${rageKey}] để bùng nổ`,
+        "rage",
+        2600,
+        now,
+      );
     }
   }
 
@@ -541,7 +752,7 @@ export class SkillController {
     if (this.feedback && now >= this.feedback.until) {
       this.feedback = null;
     }
-    for (const k of ACTIVE_SKILL_SLOTS) {
+    for (const k of Object.keys(this.invalidPulses)) {
       if (this.invalidPulses[k] && now >= this.invalidPulses[k]) {
         this.invalidPulses[k] = 0;
       }
@@ -580,36 +791,45 @@ export class SkillController {
   getHudSummary() {
     const now = Date.now();
     const passiveCtx = this._ctx("passive");
-    const passiveStats = passiveCtx.stats || {};
-    const passiveActive =
-      this.avatarId === "boy"
-        ? this.sustainedMoveMs >= (Number(passiveStats.sustainedDelayMs) || 2400)
-        : true;
+    const slots = {};
 
-    const slotSummary = (slotKey) => {
-      const { def, rank, stats } = this._ctx(slotKey);
-      const isRage = slotKey === "rage";
-      const remainingCdMs = isRage
-        ? 0
-        : Math.max(0, (this.cooldownEnds[slotKey] || 0) - now);
-      const totalCdMs = isRage
-        ? 1
-        : Math.max(1, this.cooldownTotals[slotKey] || stats?.cooldownMs || 9000);
+    for (const slotKey of BATTLE_SLOT_KEYS) {
+      const { def, rank, stats, unlocked } = this._ctx(slotKey);
+      const equipped = Boolean(def);
+      const isRage = def?.category === "rage";
+      const remainingCdMs =
+        equipped && !isRage ? this.getCooldownRemainingMs(def.id, now) : 0;
+      const totalCdMs =
+        equipped && !isRage
+          ? Math.max(
+              1,
+              this.cooldownTotalsBySkill[def.id] || stats?.cooldownMs || 9000,
+            )
+          : 1;
       const rageActive = isRage && this._isRageActive(now);
       const activeRemainingMs = rageActive
         ? Math.max(0, this.rageActiveUntil - now)
         : 0;
-      const ready = isRage
-        ? !rageActive && this.rage >= RAGE_CONFIG.max
-        : remainingCdMs <= 0;
+      const ready =
+        equipped &&
+        unlocked &&
+        (isRage
+          ? !rageActive && this.rage >= RAGE_CONFIG.max
+          : remainingCdMs <= 0);
 
-      return {
-        id: def?.id || `${this.avatarId}-${slotKey}`,
-        name: def?.name || slotKey,
-        shortLabel: def?.shortLabel || def?.name || slotKey,
-        rank,
+      slots[slotKey] = {
+        slotKey,
+        id: def?.id || null,
+        name: def?.name || "Ô trống",
+        shortLabel: def ? def.shortLabel || def.name : "Trống",
+        rank: equipped ? rank : 0,
         fxType: def?.fxType || "",
-        keyLabel: def?.keyLabel || (isRage ? "R" : slotKey === "active1" ? "Q" : "E"),
+        keyLabel: BATTLE_SLOT_LABELS[slotKey],
+        equipped,
+        unlocked: Boolean(equipped && unlocked),
+        unlockLevel: def?.unlockLevel || 1,
+        isRage: Boolean(isRage),
+        category: def?.category || "empty",
         ready,
         remainingCdMs,
         totalCdMs,
@@ -617,13 +837,16 @@ export class SkillController {
         rageActive,
         invalidPulse: now < (this.invalidPulses[slotKey] || 0),
       };
-    };
+    }
 
     const rageValue = Math.max(0, Math.min(100, Math.floor(this.rage)));
     const rageProgress = Math.max(0, Math.min(1, this.rage / RAGE_CONFIG.max));
+    const equippedRageSlot =
+      Object.values(slots).find((s) => s.isRage) || slots.slot3;
 
     return {
       accentColor: getAvatarAccentColor(this.avatarId),
+      characterLevel: this.getCharacterLevel(this.avatarId),
       rageValue,
       rageProgress,
       rageReady: !this._isRageActive(now) && this.rage >= RAGE_CONFIG.max,
@@ -631,11 +854,12 @@ export class SkillController {
         name: passiveCtx.def?.name || "Bị động",
         shortLabel: passiveCtx.def?.shortLabel || "Bị động",
         rank: passiveCtx.rank || 1,
-        active: passiveActive,
+        active: true,
       },
-      active1: slotSummary("active1"),
-      active2: slotSummary("active2"),
-      rage: slotSummary("rage"),
+      slots,
+      active1: slots.slot1,
+      active2: slots.slot2,
+      rage: equippedRageSlot,
       feedback: this.feedback && now < this.feedback.until ? this.feedback : null,
     };
   }
