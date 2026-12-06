@@ -1,8 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { once } from "node:events";
+import { DatabaseSync } from "node:sqlite";
 import { WebSocket } from "ws";
 import { Room } from "../server/Room.js";
+import { SqliteAccountStore } from "../server/progression/AccountStore.js";
+import { BicycleMotion } from "../src/core/vehicle/BicycleMotion.js";
 import {
   createGameServer,
   isAllowedOrigin,
@@ -33,9 +36,11 @@ const areas = new Map(
 );
 const join = (room, name = "Cún", extra = {}) => {
   const messages = [];
+  const { accountData, ...msgExtra } = extra;
   const result = room.join(
-    { version: PROTOCOL_VERSION, name, region: "a", ...extra },
+    { version: PROTOCOL_VERSION, name, region: "a", ...msgExtra },
     (m) => messages.push(structuredClone(m)),
+    accountData ? { accountData } : undefined,
   );
   return { ...result, messages };
 };
@@ -653,5 +658,184 @@ test("Cloudflare Worker + Durable Object controller serves /health JSON, routes 
     controller.stopLoops();
   }
 });
+
+function createSqlAdapter(db) {
+  return {
+    exec(query, ...params) {
+      const trimmed = query.trim();
+      if (
+        params.length === 0 &&
+        trimmed.includes(";") &&
+        !/^(SELECT|WITH|PRAGMA)\b/i.test(trimmed)
+      ) {
+        db.exec(trimmed);
+        return {
+          toArray: () => [],
+          one: () => null,
+          [Symbol.iterator]: () => [][Symbol.iterator](),
+        };
+      }
+      const stmt = db.prepare(trimmed);
+      if (/^(SELECT|WITH|PRAGMA)\b/i.test(trimmed)) {
+        const rows = stmt.all(...params);
+        return {
+          toArray: () => rows,
+          one: () => rows[0] || null,
+          [Symbol.iterator]: () => rows[Symbol.iterator](),
+        };
+      }
+      stmt.run(...params);
+      return {
+        toArray: () => [],
+        one: () => null,
+        [Symbol.iterator]: () => [][Symbol.iterator](),
+      };
+    },
+  };
+}
+
+test("reconnect resumes last validated pose across expiry and SQLite restart, while freshSpawn and out-of-region coords use spawn", async () => {
+  let now = 1000;
+  const db = new DatabaseSync(":memory:");
+  const store = new SqliteAccountStore(createSqlAdapter(db), {
+    pepper: "online-pose-resume-pepper",
+    now: () => now,
+  });
+  const created = await store.createGuestAccount({
+    name: "Thư",
+    selectedAvatar: "boy",
+  });
+  assert.ok(created.account?.id);
+
+  // 1. Live room recentPoses survives both reconnectMs expiration and intentional reload
+  const room1 = new Room(areas, { now: () => now, reconnectMs: 5000 });
+  const initialJoin = join(room1, "Thư", {
+    accountData: { account: created.account },
+  });
+  assert.equal(initialJoin.player.x, 0);
+  assert.equal(initialJoin.player.z, 0);
+
+  now += 500;
+  room1.state(initialJoin.player, {
+    ...move(initialJoin.player, 1, 1.25, 3.5, 4),
+    heading: 0.75,
+  });
+  now += 500;
+  room1.state(initialJoin.player, {
+    ...move(initialJoin.player, 2, 1.25, 7.25, 4),
+    heading: 0.75,
+  });
+  assert.equal(initialJoin.player.z, 7.25);
+
+  const exported = room1.exportPlayerProfile(initialJoin.player);
+  assert.equal(exported.lastPose?.z, 7.25);
+  await store.saveProgressionBatch([exported]);
+
+  // Simulate disconnect + expiration beyond reconnectMs
+  room1.disconnect(initialJoin.player, false);
+  now += 6000;
+  room1.expire();
+  assert.equal(room1.players.size, 0);
+
+  const resumedFromRecent = join(room1, "Thư", {
+    token: initialJoin.player.token,
+    freshSpawn: false,
+    accountData: { account: created.account },
+  });
+  assert.equal(resumedFromRecent.player.z, 7.25);
+  assert.equal(resumedFromRecent.player.x, 1.25);
+  assert.equal(resumedFromRecent.messages[0]?.reconnected, true);
+
+  // Explicit freshSpawn ignores saved pose and goes back to area.spawn
+  room1.disconnect(resumedFromRecent.player, true);
+  const explicitFresh = join(room1, "Thư", {
+    token: resumedFromRecent.player.token,
+    freshSpawn: true,
+    accountData: { account: created.account },
+  });
+  assert.equal(explicitFresh.player.x, 0);
+  assert.equal(explicitFresh.player.z, 0);
+  assert.equal(explicitFresh.messages[0]?.reconnected, false);
+
+  // 2. Fresh Room instance (simulating server/DO restart) resumes persisted SQLite lastPose
+  const reloadedAccount = await store.getBySessionToken({
+    sessionToken: created.sessionToken,
+  });
+  assert.equal(reloadedAccount.account.lastPose?.z, 7.25);
+
+  const room2 = new Room(areas, { now: () => now, reconnectMs: 5000 });
+  const afterRestart = join(room2, "Thư", {
+    freshSpawn: false,
+    accountData: reloadedAccount,
+  });
+  assert.equal(afterRestart.player.x, 1.25);
+  assert.equal(afterRestart.player.z, 7.25);
+  assert.equal(afterRestart.messages[0]?.reconnected, true);
+
+  // Invalid out-of-region persisted lastPose falls back safely to spawn
+  const badRestart = join(room2, "Thư", {
+    freshSpawn: false,
+    accountData: {
+      account: {
+        ...reloadedAccount.account,
+        id: "acc-invalid-pose",
+        lastPose: { region: "a", gameMode: "free-roam", x: 999, y: 0, z: 999, heading: 0 },
+      },
+    },
+  });
+  assert.equal(badRestart.player.x, 0);
+  assert.equal(badRestart.player.z, 0);
+});
+
+test("same-account stale socket is cleanly replaced without SESSION error while unauthenticated duplicate fails", () => {
+  let now = 1000;
+  const room = new Room(areas, { now: () => now });
+  const kickedEvents = [];
+  const p1Msgs = [];
+  const res1 = room.join(
+    { version: PROTOCOL_VERSION, name: "Huy", region: "a" },
+    (m) => p1Msgs.push(m),
+    {
+      accountData: { account: { id: "acc-same-1", level: 2, exp: 10, coins: 0 } },
+      kick: (code, reason, opts) => kickedEvents.push({ code, reason, opts }),
+    },
+  );
+  assert.ok(res1.player);
+  now += 400;
+  room.state(res1.player, move(res1.player, 1, 0, 3.2, 4));
+
+  // Reconnect with same token & same authenticated account while old socket still attached
+  const p2Msgs = [];
+  const res2 = room.join(
+    { version: PROTOCOL_VERSION, name: "Huy", region: "a", token: res1.player.token },
+    (m) => p2Msgs.push(m),
+    {
+      accountData: { account: { id: "acc-same-1", level: 2, exp: 10, coins: 0 } },
+      kick: () => {},
+    },
+  );
+  assert.equal(res2.error, undefined);
+  assert.equal(res2.player.id, res1.player.id);
+  assert.equal(res2.player.z, 3.2);
+  assert.equal(res2.player.evicted, false);
+  assert.equal(kickedEvents.length, 1);
+  assert.equal(kickedEvents[0].code, 4009);
+  assert.equal(kickedEvents[0].opts?.evict, false);
+});
+
+test("BicycleMotion step and stepFoot handle dt <= 0 without returning NaN", () => {
+  const bike = new BicycleMotion("bike");
+  const bikeStep = bike.step(0, 0, 0, true);
+  assert.deepEqual(bikeStep, { dx: 0, dz: 0 });
+  assert.equal(Number.isFinite(bike.speed), true);
+  assert.equal(Number.isFinite(bike.heading), true);
+
+  const foot = new BicycleMotion("foot");
+  const footStep = foot.step(0, 0, 0, true);
+  assert.deepEqual(footStep, { dx: 0, dz: 0 });
+  assert.equal(Number.isFinite(foot.speed), true);
+  assert.equal(Number.isFinite(foot.heading), true);
+});
+
 
 

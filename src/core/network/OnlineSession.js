@@ -21,6 +21,7 @@ export class OnlineSession {
       onMissingProfile = null,
       onSessionReplaced = null,
       gameMode = DEFAULT_GAME_MODE_ID,
+      freshSpawn = false,
     } = {},
   ) {
     this.game = game;
@@ -40,7 +41,7 @@ export class OnlineSession {
       game.bike.avatarId,
       token,
       gameMode,
-      { sessionToken },
+      { sessionToken, freshSpawn },
     );
     this.seq = 0;
     this.nextSend = 0;
@@ -127,14 +128,18 @@ export class OnlineSession {
       this.combatReady = Boolean(detail.players?.find(p=>p.id===this.client.id)?.ready);
       this.avatars.sync(detail.players, this.client.id);
       if (Array.isArray(detail.monsters)) {
-        game.monsters?.applyServerMonsters?.(detail.monsters);
+        game.monsters?.applyServerMonsters?.(detail.monsters, {
+          partial: Boolean(detail.monstersPartial),
+        });
       }
       panel.snapshot(detail, this.client.id, areas);
       game.gameMode?.onSnapshot?.(detail, this.client.id);
       game.riverActivities?.onServerSnapshot?.(detail, this.client.id);
     });
     this.client.addEventListener("monsters_sync", ({ detail }) => {
-      game.monsters?.applyServerMonsters?.(detail?.monsters || []);
+      game.monsters?.applyServerMonsters?.(detail?.monsters || [], {
+        partial: false,
+      });
     });
     this.client.addEventListener("monster_hit", ({ detail }) => {
       game.monsters?.onServerMonsterHit?.(detail);

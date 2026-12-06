@@ -154,11 +154,19 @@ export async function attachOnlineServer(
   async function flushDirtyProfiles(specificPlayer = null) {
     if (!store || !room) return 0;
     if (specificPlayer) {
-      if (!specificPlayer.accountId || !specificPlayer.profileDirty) return 0;
+      if (
+        !specificPlayer.accountId ||
+        (!specificPlayer.profileDirty && !specificPlayer.poseDirty)
+      ) {
+        return 0;
+      }
       const snapshot = room.exportPlayerProfile(specificPlayer);
       if (!snapshot) return 0;
       const saved = await store.saveProgressionBatch([snapshot]);
-      if (saved > 0) specificPlayer.profileDirty = false;
+      if (saved > 0) {
+        specificPlayer.profileDirty = false;
+        specificPlayer.poseDirty = false;
+      }
       return saved;
     }
     const dirty = room.collectDirtyProfiles();
@@ -168,7 +176,8 @@ export async function attachOnlineServer(
     );
     if (saved > 0) {
       for (const item of dirty) {
-        if (item.player.profileDirty) item.player.profileDirty = false;
+        item.player.profileDirty = false;
+        item.player.poseDirty = false;
       }
     }
     return saved;
@@ -290,14 +299,17 @@ export async function attachOnlineServer(
     ws.on("error", () => {});
     const send = (message) => {
       if (ws.readyState === WebSocket.OPEN) {
-        if (ws.bufferedAmount > 128 * 1024) return ws.terminate();
+        if (ws.bufferedAmount > 1024 * 1024) return ws.terminate();
         ws.send(JSON.stringify(message));
       }
     };
-    const kick = (wsCode = 4009, reason = "SESSION_REPLACED") => {
+    const kick = (wsCode = 4009, reason = "SESSION_REPLACED", { evict = true } = {}) => {
       closed = true;
       clearTimeout(deadline);
-      if (player) player.evicted = true;
+      if (player) {
+        if (evict) player.evicted = true;
+        player = null;
+      }
       try {
         if (
           ws.readyState === WebSocket.OPEN ||

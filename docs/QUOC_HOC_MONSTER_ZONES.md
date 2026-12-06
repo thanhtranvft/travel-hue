@@ -4,13 +4,13 @@ Cấu hình: `src/modules/areas/quoc-hoc/model/monster-zones.json`.
 
 | Khu vực | Quái nhỏ | Boss |
 |---|---|---|
-| Công viên, bờ sông | 36 con, Lv1–10 | 3 boss Lv10: café Bến Trăng, đài phun nước, gần Gỗ Lim |
+| Công viên, bờ sông | 150 con, Lv1–10 | 3 boss Lv10: café Bến Trăng, đài phun nước, gần Gỗ Lim |
 | Thanh thiếu nhi | 15 con, Lv1–5 | Không |
-| Quốc Học | 18 con, Lv10–15 | Lv20 gần cột cờ |
-| Hai Bà Trưng | 18 con, Lv16–20 | Lv25 gần cột cờ |
+| Quốc Học | 50 con, Lv10–15 | Lv20 gần cột cờ |
+| Hai Bà Trưng | 30 con, Lv16–20 | Lv25 gần cột cờ |
 | Bệnh viện | 18 con, Lv21–25 | Lv30 trong khuôn viên sâu |
 
-Tổng 105 quái nhỏ (gấp 3 mật độ cũ) và 6 boss. `nearSpawn` ưu tiên ít nhất 12 quái nhỏ Lv1–5 trong phạm vi 180 m quanh điểm xuất phát, vẫn giữ khoảng trống an toàn tại điểm vào game và tránh lòng đường. Có thể chỉnh số lượng, bán kính và level ưu tiên trong JSON.
+Tổng 263 quái nhỏ và 6 boss (tổng cộng 269 quái). `nearSpawn` ưu tiên ít nhất 30 quái nhỏ Lv1–5 trong phạm vi 180 m quanh điểm xuất phát, vẫn giữ khoảng trống an toàn tại điểm vào game và tránh lòng đường. Có thể chỉnh số lượng, bán kính và level ưu tiên trong JSON.
 
 `monsterZones.js` dùng polygon khuôn viên từ dữ liệu enclosures hiện có. Dải ven sông được suy ra từ hình học đường Lê Lợi và bờ sông (không phải polygon công viên OSM đầy đủ), cộng các công viên OSM đã có. Vùng ven sông loại trừ các khuôn viên được quản lý riêng.
 

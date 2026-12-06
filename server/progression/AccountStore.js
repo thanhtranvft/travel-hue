@@ -69,6 +69,45 @@ export function sanitizeVisitedLandmarks(raw) {
   );
 }
 
+export function sanitizeLastPose(raw) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const region =
+    typeof raw.region === "string" && /^[a-z0-9-]{1,32}$/.test(raw.region)
+      ? raw.region
+      : null;
+  const x = Number(raw.x);
+  const y = Number(raw.y ?? 0);
+  const z = Number(raw.z);
+  const heading = Number(raw.heading ?? 0);
+  if (
+    !region ||
+    !Number.isFinite(x) ||
+    !Number.isFinite(y) ||
+    !Number.isFinite(z) ||
+    !Number.isFinite(heading) ||
+    Math.abs(x) > 20000 ||
+    Math.abs(z) > 20000 ||
+    y < -5 ||
+    y > 60
+  ) {
+    return null;
+  }
+  const gameMode =
+    typeof raw.gameMode === "string" && /^[a-z0-9-]{1,32}$/.test(raw.gameMode)
+      ? raw.gameMode
+      : "free-roam";
+  const updatedAt = Number(raw.updatedAt);
+  return {
+    region,
+    gameMode,
+    x: Math.round(x * 100) / 100,
+    y: Math.round(y * 100) / 100,
+    z: Math.round(z * 100) / 100,
+    heading: Math.round(heading * 1000) / 1000,
+    updatedAt: Number.isFinite(updatedAt) && updatedAt > 0 ? updatedAt : 0,
+  };
+}
+
 export function sanitizeSkillsList(raw) {
   if (!Array.isArray(raw)) return [];
   const byId = new Map();
@@ -123,6 +162,10 @@ export function toPublicAccount(row, characters = null) {
       typeof row.visited_landmarks_json === "string"
         ? sanitizeVisitedLandmarks(safeParseJsonArray(row.visited_landmarks_json, []))
         : sanitizeVisitedLandmarks(row.visitedLandmarks),
+    lastPose:
+      typeof row.last_pose_json === "string"
+        ? sanitizeLastPose(safeParseJsonAnyObject(row.last_pose_json))
+        : sanitizeLastPose(row.lastPose),
     ...(normalizedChars ? { characters: normalizedChars } : {}),
     createdAt: Number(row.created_at ?? row.createdAt ?? 0),
     updatedAt: Number(row.updated_at ?? row.updatedAt ?? 0),
@@ -203,6 +246,16 @@ function safeParseJsonObject(text, fallback = {}) {
       : fallback;
   } catch {
     return fallback;
+  }
+}
+
+function safeParseJsonAnyObject(text) {
+  if (!text || text === "null") return null;
+  try {
+    const v = JSON.parse(text);
+    return v && typeof v === "object" && !Array.isArray(v) ? v : null;
+  } catch {
+    return null;
   }
 }
 
@@ -316,6 +369,7 @@ export class MemoryAccountStore {
       selectedAvatar: avatarId,
       equipped: {},
       visitedLandmarks: [],
+      lastPose: null,
       createdAt: now,
       updatedAt: now,
     };
@@ -825,6 +879,10 @@ export class MemoryAccountStore {
       if (Array.isArray(item.visitedLandmarks)) {
         record.visitedLandmarks = sanitizeVisitedLandmarks(item.visitedLandmarks);
       }
+      if (item.lastPose !== undefined) {
+        const cleanPose = sanitizeLastPose(item.lastPose);
+        if (cleanPose) record.lastPose = cleanPose;
+      }
       record.updatedAt = Number.isFinite(item.updatedAt)
         ? item.updatedAt
         : currentNow;
@@ -867,6 +925,7 @@ export class SqliteAccountStore {
         selected_avatar TEXT NOT NULL DEFAULT 'boy',
         equipped_json TEXT NOT NULL DEFAULT '{}',
         visited_landmarks_json TEXT NOT NULL DEFAULT '[]',
+        last_pose_json TEXT NOT NULL DEFAULT 'null',
         created_at INTEGER NOT NULL,
         updated_at INTEGER NOT NULL
       );
@@ -905,6 +964,14 @@ export class SqliteAccountStore {
         PRIMARY KEY (account_id, avatar_id)
       );
     `);
+    try {
+      const cols = this._allRows(this.sql.exec("PRAGMA table_info(accounts)"));
+      if (cols.length > 0 && !cols.some((c) => c?.name === "last_pose_json")) {
+        this.sql.exec(
+          "ALTER TABLE accounts ADD COLUMN last_pose_json TEXT NOT NULL DEFAULT 'null'",
+        );
+      }
+    } catch {}
     this.schemaReady = true;
   }
 
@@ -1021,8 +1088,8 @@ export class SqliteAccountStore {
       `INSERT INTO accounts (
         id, restore_lookup, session_token_hash, name,
         exp, level, coins, selected_avatar,
-        equipped_json, visited_landmarks_json, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        equipped_json, visited_landmarks_json, last_pose_json, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       id,
       restoreLookup,
       sessionTokenHash,
@@ -1033,6 +1100,7 @@ export class SqliteAccountStore {
       avatarId,
       "{}",
       "[]",
+      "null",
       now,
       now,
     );
@@ -1757,6 +1825,10 @@ export class SqliteAccountStore {
       const visitedJson = Array.isArray(item.visitedLandmarks)
         ? JSON.stringify(sanitizeVisitedLandmarks(item.visitedLandmarks))
         : existing.visited_landmarks_json || "[]";
+      const cleanPose = item.lastPose !== undefined ? sanitizeLastPose(item.lastPose) : null;
+      const lastPoseJson = cleanPose
+        ? JSON.stringify(cleanPose)
+        : existing.last_pose_json || "null";
       const updatedAt = Number.isFinite(item.updatedAt)
         ? item.updatedAt
         : currentNow;
@@ -1766,7 +1838,7 @@ export class SqliteAccountStore {
         `UPDATE accounts
          SET name = ?, level = ?, exp = ?, coins = ?,
              selected_avatar = ?, equipped_json = ?,
-             visited_landmarks_json = ?, updated_at = ?
+             visited_landmarks_json = ?, last_pose_json = ?, updated_at = ?
          WHERE id = ?`,
         name,
         level,
@@ -1775,6 +1847,7 @@ export class SqliteAccountStore {
         selectedAvatar,
         equippedJson,
         visitedJson,
+        lastPoseJson,
         updatedAt,
         item.id,
       );

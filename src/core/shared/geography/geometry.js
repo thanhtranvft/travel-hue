@@ -44,6 +44,96 @@ export function inside(point, polygon) {
   }
   return hit;
 }
+const polyBoxCache = new WeakMap();
+export function polyBox(points) {
+  if (!Array.isArray(points) || points.length === 0) return null;
+  let box = polyBoxCache.get(points);
+  if (!box) {
+    let minX = Infinity,
+      maxX = -Infinity,
+      minZ = Infinity,
+      maxZ = -Infinity;
+    for (let i = 0; i < points.length; i++) {
+      const p = points[i];
+      if (!p) continue;
+      if (p.x < minX) minX = p.x;
+      if (p.x > maxX) maxX = p.x;
+      if (p.z < minZ) minZ = p.z;
+      if (p.z > maxZ) maxZ = p.z;
+    }
+    box = { minX, maxX, minZ, maxZ };
+    polyBoxCache.set(points, box);
+  }
+  return box;
+}
+export function insideBoxed(point, polygon) {
+  const box = polyBox(polygon);
+  if (!box) return false;
+  if (
+    point.x < box.minX ||
+    point.x > box.maxX ||
+    point.z < box.minZ ||
+    point.z > box.maxZ
+  ) {
+    return false;
+  }
+  return inside(point, polygon);
+}
+export function anySegmentWithin(point, points, clearance) {
+  const cSq = clearance * clearance;
+  const px = point.x;
+  const pz = point.z;
+  for (let i = 1; i < points.length; i++) {
+    const a = points[i - 1];
+    const b = points[i];
+    const minX = a.x < b.x ? a.x : b.x;
+    const maxX = a.x > b.x ? a.x : b.x;
+    if (px < minX - clearance || px > maxX + clearance) continue;
+    const minZ = a.z < b.z ? a.z : b.z;
+    const maxZ = a.z > b.z ? a.z : b.z;
+    if (pz < minZ - clearance || pz > maxZ + clearance) continue;
+    const dx = b.x - a.x;
+    const dz = b.z - a.z;
+    const lenSq = dx * dx + dz * dz || 1;
+    let t = ((px - a.x) * dx + (pz - a.z) * dz) / lenSq;
+    if (t < 0) t = 0;
+    else if (t > 1) t = 1;
+    const ex = a.x + t * dx - px;
+    const ez = a.z + t * dz - pz;
+    if (ex * ex + ez * ez < cSq) return true;
+  }
+  return false;
+}
+export function polyHits(point, polygon, clearance = 0) {
+  if (!Array.isArray(polygon) || polygon.length < 3) return false;
+  const box = polyBox(polygon);
+  if (
+    box &&
+    (point.x < box.minX - clearance ||
+      point.x > box.maxX + clearance ||
+      point.z < box.minZ - clearance ||
+      point.z > box.maxZ + clearance)
+  ) {
+    return false;
+  }
+  if (inside(point, polygon)) return true;
+  if (clearance <= 0) return false;
+  return anySegmentWithin(point, polygon, clearance);
+}
+export function lineHits(point, line, clearance = 0) {
+  if (!Array.isArray(line) || line.length < 2) return false;
+  const box = polyBox(line);
+  if (
+    box &&
+    (point.x < box.minX - clearance ||
+      point.x > box.maxX + clearance ||
+      point.z < box.minZ - clearance ||
+      point.z > box.maxZ + clearance)
+  ) {
+    return false;
+  }
+  return anySegmentWithin(point, line, clearance);
+}
 export function joinLines(lines) {
   const remaining = lines.map((l) => l.slice()),
     rings = [];

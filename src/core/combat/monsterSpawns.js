@@ -1,8 +1,8 @@
-import { inside, nearestPoint } from "../shared/geography/geometry.js";
+import { polyHits, lineHits } from "../shared/geography/geometry.js";
 import { buildQuocHocMonsterSpawns } from "../../modules/areas/quoc-hoc/model/monsterZones.js";
 import { regionContains } from "../../modules/areas/AreaModel.js";
 import { isFootway, roadWidth } from "../world/roadProfile.js";
-import { carriagewayClearance } from "../world/streetPlacement.js";
+import { carriagewayClearance, carriagewayWithin } from "../world/streetPlacement.js";
 
 function polygonCenter(poly) {
   if (!Array.isArray(poly) || poly.length === 0) return null;
@@ -33,57 +33,69 @@ export function isSafeMonsterPoint(
     edgeClearance = isBoss ? 8 : 5,
     groundAt = null,
     extraCanPlace = null,
+    _skipRoadClearance = false,
+    _skipRiverClearance = false,
   } = {},
 ) {
   if (!area || !Number.isFinite(x) || !Number.isFinite(z)) return false;
-  const pt = { x, z };
+  if (spawnClearance > 0) {
+    const scSq = spawnClearance * spawnClearance;
+    const sp = area.spawn;
+    if (sp && Number.isFinite(sp.x) && Number.isFinite(sp.z)) {
+      const dx = x - sp.x;
+      const dz = z - sp.z;
+      if (dx * dx + dz * dz < scSq) return false;
+    }
+    const slots = area.spawnSlots;
+    if (Array.isArray(slots)) {
+      for (let i = 0; i < slots.length; i++) {
+        const s = slots[i];
+        if (!s || !Number.isFinite(s.x) || !Number.isFinite(s.z)) continue;
+        const dx = x - s.x;
+        const dz = z - s.z;
+        if (dx * dx + dz * dz < scSq) return false;
+      }
+    }
+  }
   if (!regionContains(area.region, x, z)) return false;
   if (edgeClearance > 0) {
-    for (const [dx, dz] of [
-      [edgeClearance, 0],
-      [-edgeClearance, 0],
-      [0, edgeClearance],
-      [0, -edgeClearance],
-    ]) {
-      if (!regionContains(area.region, x + dx, z + dz)) return false;
+    if (
+      !regionContains(area.region, x + edgeClearance, z) ||
+      !regionContains(area.region, x - edgeClearance, z) ||
+      !regionContains(area.region, x, z + edgeClearance) ||
+      !regionContains(area.region, x, z - edgeClearance)
+    ) {
+      return false;
     }
   }
 
-  const roads = Array.isArray(area.roads) ? area.roads : [];
-  if (roads.length > 0 && carriagewayClearance(pt, roads) < roadClearance) {
-    return false;
-  }
-
-  const riverRings = Array.isArray(area.riverRings) ? area.riverRings : [];
-  for (const ring of riverRings) {
-    if (!Array.isArray(ring) || ring.length < 3) continue;
-    if (inside(pt, ring)) return false;
-    if (nearestPoint(pt, ring).distance < riverClearance) return false;
+  const pt = { x, z };
+  const barriers = Array.isArray(area.combatBarriers)
+    ? area.combatBarriers
+    : [];
+  for (let i = 0; i < barriers.length; i++) {
+    if (lineHits(pt, barriers[i], barrierClearance)) return false;
   }
 
   const buildings = Array.isArray(area.combatBuildings)
     ? area.combatBuildings
     : [];
-  for (const bld of buildings) {
-    if (!Array.isArray(bld) || bld.length < 3) continue;
-    if (inside(pt, bld)) return false;
-    if (nearestPoint(pt, bld).distance < buildingClearance) return false;
+  for (let i = 0; i < buildings.length; i++) {
+    if (polyHits(pt, buildings[i], buildingClearance)) return false;
   }
 
-  const barriers = Array.isArray(area.combatBarriers)
-    ? area.combatBarriers
-    : [];
-  for (const bar of barriers) {
-    if (!Array.isArray(bar) || bar.length < 2) continue;
-    if (nearestPoint(pt, bar).distance < barrierClearance) return false;
+  if (!_skipRoadClearance) {
+    const roads = Array.isArray(area.roads) ? area.roads : [];
+    if (roads.length > 0 && carriagewayWithin(pt, roads, roadClearance)) {
+      return false;
+    }
   }
 
-  const spawnPoints = [
-    area.spawn,
-    ...(Array.isArray(area.spawnSlots) ? area.spawnSlots : []),
-  ].filter((s) => s && Number.isFinite(s.x) && Number.isFinite(s.z));
-  for (const sp of spawnPoints) {
-    if (Math.hypot(x - sp.x, z - sp.z) < spawnClearance) return false;
+  if (!_skipRiverClearance) {
+    const riverRings = Array.isArray(area.riverRings) ? area.riverRings : [];
+    for (let i = 0; i < riverRings.length; i++) {
+      if (polyHits(pt, riverRings[i], riverClearance)) return false;
+    }
   }
 
   const y = typeof groundAt === "function" ? groundAt(x, z) : 0.25;

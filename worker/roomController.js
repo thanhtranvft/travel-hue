@@ -94,11 +94,19 @@ export class HueOnlineRoomController {
   async flushDirtyProfiles(specificPlayer = null) {
     if (!this.accountStore) return 0;
     if (specificPlayer) {
-      if (!specificPlayer.accountId || !specificPlayer.profileDirty) return 0;
+      if (
+        !specificPlayer.accountId ||
+        (!specificPlayer.profileDirty && !specificPlayer.poseDirty)
+      ) {
+        return 0;
+      }
       const snapshot = this.room.exportPlayerProfile(specificPlayer);
       if (!snapshot) return 0;
       const saved = await this.accountStore.saveProgressionBatch([snapshot]);
-      if (saved > 0) specificPlayer.profileDirty = false;
+      if (saved > 0) {
+        specificPlayer.profileDirty = false;
+        specificPlayer.poseDirty = false;
+      }
       return saved;
     }
     const dirty = this.room.collectDirtyProfiles();
@@ -108,7 +116,8 @@ export class HueOnlineRoomController {
     );
     if (saved > 0) {
       for (const item of dirty) {
-        if (item.player.profileDirty) item.player.profileDirty = false;
+        item.player.profileDirty = false;
+        item.player.poseDirty = false;
       }
     }
     return saved;
@@ -223,13 +232,13 @@ export class HueOnlineRoomController {
       }
     }, 8000);
 
-    const kick = (code = 4009, reason = "SESSION_REPLACED") => {
+    const kick = (code = 4009, reason = "SESSION_REPLACED", { evict = true } = {}) => {
       if (closed) return;
       closed = true;
       clearTimeout(deadline);
       this.sessions.delete(ws);
       if (player) {
-        player.evicted = true;
+        if (evict) player.evicted = true;
         player = null;
       }
       try {

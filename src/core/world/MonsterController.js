@@ -284,10 +284,14 @@ export class MonsterController {
     return true;
   }
 
-  applyServerMonsters(list = []) {
+  applyServerMonsters(list = [], { partial = false } = {}) {
     if (!Array.isArray(list)) return;
-    this.serverMonsters = list;
-    this._syncEntries(list);
+    this._syncEntries(list, { partial });
+    if (partial) {
+      this.serverMonsters = [...this.entries.values()].map((e) => e.data);
+    } else {
+      this.serverMonsters = list;
+    }
   }
 
   onServerMonsterHit(msg) {
@@ -399,6 +403,36 @@ export class MonsterController {
 
   _createEntry(mob) {
     const spec = getMonsterSpec(mob.kind);
+    return {
+      id: mob.id,
+      kind: mob.kind,
+      isBoss: spec.isBoss,
+      spec,
+      visualsReady: false,
+      group: null,
+      rig: null,
+      groundRing: null,
+      ringMat: null,
+      ringGeo: null,
+      bossAura: null,
+      overheadBar: null,
+      telegraphVis: null,
+      walkPhase: 0,
+      idleTime: Math.random() * 6,
+      attackPhase: 0,
+      localHitUntil: 0,
+      prevAlive: Boolean(mob.alive),
+      prevAggroAt: mob.lastAggro?.at || 0,
+      prevWindupAt: mob.lastWindup?.at || 0,
+      prevSkillAt: mob.lastSkill?.at || 0,
+      data: mob,
+      fresh: true,
+    };
+  }
+
+  _ensureEntryVisuals(entry) {
+    if (!entry || entry.visualsReady) return;
+    const { spec, data: mob } = entry;
     const group = new THREE.Group();
     group.name = `monster-${mob.id}`;
     const rig = createMonsterVisualRig(spec);
@@ -409,7 +443,6 @@ export class MonsterController {
       group.add(bossAura.root);
     }
 
-    // Subtle ground indicator ring so hostile mobs & Bosses stand out cleanly
     const ringGeo = spec.isBoss
       ? new THREE.RingGeometry(1.22, 1.55, 28)
       : new THREE.RingGeometry(0.42, 0.54, 18);
@@ -450,36 +483,21 @@ export class MonsterController {
     group.rotation.y = mob.heading || 0;
     this.root.add(group);
 
-    return {
-      id: mob.id,
-      kind: mob.kind,
-      isBoss: spec.isBoss,
-      spec,
-      group,
-      rig,
-      groundRing,
-      ringMat,
-      ringGeo,
-      bossAura,
-      overheadBar,
-      telegraphVis,
-      walkPhase: 0,
-      idleTime: Math.random() * 6,
-      attackPhase: 0,
-      localHitUntil: 0,
-      prevAlive: Boolean(mob.alive),
-      prevAggroAt: mob.lastAggro?.at || 0,
-      prevWindupAt: mob.lastWindup?.at || 0,
-      prevSkillAt: mob.lastSkill?.at || 0,
-      data: mob,
-      fresh: true,
-    };
+    entry.group = group;
+    entry.rig = rig;
+    entry.groundRing = groundRing;
+    entry.ringMat = ringMat;
+    entry.ringGeo = ringGeo;
+    entry.bossAura = bossAura;
+    entry.overheadBar = overheadBar;
+    entry.telegraphVis = telegraphVis;
+    entry.visualsReady = true;
   }
 
-  _syncEntries(list = []) {
-    const liveIds = new Set();
+  _syncEntries(list = [], { partial = false } = {}) {
+    const liveIds = partial ? null : new Set();
     for (const mob of list) {
-      liveIds.add(mob.id);
+      if (liveIds) liveIds.add(mob.id);
       let entry = this.entries.get(mob.id);
       if (!entry) {
         entry = this._createEntry(mob);
@@ -487,10 +505,12 @@ export class MonsterController {
       }
       entry.data = mob;
     }
-    for (const [id, entry] of this.entries.entries()) {
-      if (!liveIds.has(id)) {
-        this._disposeEntry(entry);
-        this.entries.delete(id);
+    if (liveIds) {
+      for (const [id, entry] of this.entries.entries()) {
+        if (!liveIds.has(id)) {
+          this._disposeEntry(entry);
+          this.entries.delete(id);
+        }
       }
     }
   }
@@ -755,7 +775,7 @@ export class MonsterController {
       entry.prevAlive = aliveNow;
 
       if (!aliveNow) {
-        entry.group.visible = false;
+        if (entry.group) entry.group.visible = false;
         if (entry.telegraphVis) entry.telegraphVis.root.visible = false;
         entry.fresh = false;
         continue;
@@ -768,11 +788,16 @@ export class MonsterController {
       const inRange =
         !playerPos ||
         (m.x - playerPos.x) ** 2 + (m.z - playerPos.z) ** 2 <= VISIBLE_RADIUS_SQ;
-      entry.group.visible = inRange;
       if (!inRange) {
+        if (entry.group) entry.group.visible = false;
         if (entry.telegraphVis) entry.telegraphVis.root.visible = false;
         continue;
       }
+
+      if (!entry.visualsReady) {
+        this._ensureEntryVisuals(entry);
+      }
+      entry.group.visible = true;
 
       if (entry.fresh || Math.hypot(entry.group.position.x - m.x, entry.group.position.z - m.z) > 6) {
         entry.group.position.set(m.x, m.y || 0.25, m.z);

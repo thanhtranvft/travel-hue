@@ -57,6 +57,9 @@ export class BicycleMotion {
     return true;
   }
   step(dt, throttle, steer, brake = false, sprint = false, speedMultiplier = 1, options = null) {
+    if (!Number.isFinite(dt) || dt <= 0) {
+      return { dx: 0, dz: 0 };
+    }
     const mult = Number.isFinite(speedMultiplier) && speedMultiplier > 0 ? speedMultiplier : 1;
     if (this.mode === "foot") {
       return this.stepFoot(dt, throttle, steer, brake, sprint, mult, options);
@@ -114,6 +117,9 @@ export class BicycleMotion {
     speedMultiplier = 1,
     options = null,
   ) {
+    if (!Number.isFinite(dt) || dt <= 0) {
+      return { dx: 0, dz: 0 };
+    }
     this.jumpCooldown = Math.max(0,this.jumpCooldown-dt);
     this.jumpBoostRemaining = Math.max(0,this.jumpBoostRemaining-dt);
     if(this.jumpHeight>0){

@@ -554,6 +554,19 @@ if (game) {
         }
       : null;
 
+    const tearDownCurrentSession = () => {
+      game.riverActivities?.reset?.();
+      game.cafeLounge?.reset?.();
+      game.snackStalls?.reset?.();
+      game.youthRides?.reset?.();
+      game.online?.dispose();
+      game.online = null;
+      game.onlinePending = false;
+      game.gameMode?.dispose?.();
+      activePanel?.remove();
+      activePanel = null;
+    };
+
     if (!cleared) {
       persistGameSnapshot();
       if (!allowCancel) markSessionInactive();
@@ -566,15 +579,14 @@ if (game) {
     game.sessionActive = false;
     game.input.reset();
     game.bike.motion.speed = 0;
-    game.riverActivities?.reset?.();
-    game.cafeLounge?.reset?.();
-    game.snackStalls?.reset?.();
-    game.youthRides?.reset?.();
-    game.online?.dispose();
-    game.online = null;
-    game.gameMode?.dispose?.();
-    activePanel?.remove();
-    activePanel = null;
+    if (allowCancel) {
+      if (activePanel) activePanel.hidden = true;
+      if (game.online && !game.online.disposed) {
+        game.online.client?.send?.({ type: "pause", reason: "menu" });
+      }
+    } else {
+      tearDownCurrentSession();
+    }
     document.querySelector(".hud").inert = true;
     const currentRegion = game.world?.region?.id || defaultArea?.id;
     const currentGameMode = cleanGameModeId(
@@ -597,12 +609,30 @@ if (game) {
     document.querySelector(".hud").inert = false;
     if (selected?.cancelled && previousSnapshot) {
       if (previousSnapshot.avatar) saveAvatar(previousSnapshot.avatar);
-      await activateSession({
-        ...previousSnapshot,
-        restored: true,
-      });
-      persistGameSnapshot();
+      const canResumeInPlace =
+        Boolean(session) &&
+        Boolean(activePanel) &&
+        (previousSnapshot.mode !== "online" ||
+          (Boolean(game.online) && !game.online.disposed) ||
+          game.onlinePending);
+      if (canResumeInPlace) {
+        if (activePanel) activePanel.hidden = false;
+        game.input.reset();
+        game.sessionActive = true;
+        game.updateHud();
+        persistGameSnapshot();
+      } else if (session) {
+        await activateSession({
+          ...previousSnapshot,
+          restored: true,
+        });
+        persistGameSnapshot();
+      }
       return;
+    }
+    if (allowCancel) {
+      if (!cleared) markSessionInactive();
+      tearDownCurrentSession();
     }
     const targetRegion = resolveAreaId(selected.region);
     const nextGameMode = cleanGameModeId(
@@ -823,6 +853,7 @@ if (game) {
               token: session.onlineToken || null,
               sessionToken: resolvedToken,
               gameMode: activeGameMode,
+              freshSpawn: !session.restored,
               onToken: (tok) => {
                 session.onlineToken = tok;
                 saveActiveSession({ onlineToken: tok });

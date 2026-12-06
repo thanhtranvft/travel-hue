@@ -1,4 +1,4 @@
-import { nearestPoint } from "../shared/geography/geometry.js";
+import { anySegmentWithin, nearestPoint } from "../shared/geography/geometry.js";
 import { roadWidth, isFootway } from "./roadProfile.js";
 export function roadsidePoint(a, b, distance, offset, direction = 1) {
   const length = Math.hypot(b.x - a.x, b.z - a.z) || 1,
@@ -14,15 +14,42 @@ const bounds = new WeakMap();
 function roadBox(road) {
   let box = bounds.get(road);
   if (!box) {
-    box = {
-      minX: Math.min(...road.points.map((p) => p.x)),
-      maxX: Math.max(...road.points.map((p) => p.x)),
-      minZ: Math.min(...road.points.map((p) => p.z)),
-      maxZ: Math.max(...road.points.map((p) => p.z)),
-    };
+    let minX = Infinity,
+      maxX = -Infinity,
+      minZ = Infinity,
+      maxZ = -Infinity;
+    for (let i = 0; i < road.points.length; i++) {
+      const p = road.points[i];
+      if (p.x < minX) minX = p.x;
+      if (p.x > maxX) maxX = p.x;
+      if (p.z < minZ) minZ = p.z;
+      if (p.z > maxZ) maxZ = p.z;
+    }
+    box = { minX, maxX, minZ, maxZ };
     bounds.set(road, box);
   }
   return box;
+}
+
+function minLineDistSq(point, line) {
+  const px = point.x;
+  const pz = point.z;
+  let best = Infinity;
+  for (let i = 1; i < line.length; i++) {
+    const a = line[i - 1];
+    const b = line[i];
+    const dx = b.x - a.x;
+    const dz = b.z - a.z;
+    const lenSq = dx * dx + dz * dz || 1;
+    let t = ((px - a.x) * dx + (pz - a.z) * dz) / lenSq;
+    if (t < 0) t = 0;
+    else if (t > 1) t = 1;
+    const ex = a.x + t * dx - px;
+    const ez = a.z + t * dz - pz;
+    const dSq = ex * ex + ez * ez;
+    if (dSq < best) best = dSq;
+  }
+  return best;
 }
 
 export function onOtherCarriageway(point, road, roads, margin = 0, ignoreRoadIds = null) {
@@ -42,14 +69,36 @@ export function onOtherCarriageway(point, road, roads, margin = 0, ignoreRoadIds
       point.z > box.maxZ + radius
     )
       return false;
-    return nearestPoint(point, other.points).distance < radius;
+    return anySegmentWithin(point, other.points, radius);
   });
+}
+
+export function carriagewayWithin(point, roads, clearance, ignoreRoadIds = null) {
+  if (!roads?.length) return false;
+  for (let i = 0; i < roads.length; i++) {
+    const road = roads[i];
+    if (isFootway(road) || ignoreRoadIds?.has?.(road.id)) continue;
+    const reach = roadWidth(road) / 2 + clearance;
+    if (reach <= 0) continue;
+    const box = roadBox(road);
+    if (
+      point.x < box.minX - reach ||
+      point.x > box.maxX + reach ||
+      point.z < box.minZ - reach ||
+      point.z > box.maxZ + reach
+    ) {
+      continue;
+    }
+    if (anySegmentWithin(point, road.points, reach)) return true;
+  }
+  return false;
 }
 
 export function carriagewayClearance(point, roads, ignoreRoadIds = null) {
   if (!roads?.length) return Infinity;
   let minClr = Infinity;
-  for (const road of roads) {
+  for (let i = 0; i < roads.length; i++) {
+    const road = roads[i];
     if (isFootway(road) || ignoreRoadIds?.has?.(road.id)) continue;
     const box = roadBox(road);
     const half = roadWidth(road) / 2;
@@ -62,7 +111,7 @@ export function carriagewayClearance(point, roads, ignoreRoadIds = null) {
     ) {
       continue;
     }
-    const clr = nearestPoint(point, road.points).distance - half;
+    const clr = Math.sqrt(minLineDistSq(point, road.points)) - half;
     if (clr < minClr) minClr = clr;
   }
   return minClr;

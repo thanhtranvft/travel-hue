@@ -13,7 +13,7 @@ export class OnlineClient extends EventTarget {
     avatar = DEFAULT_AVATAR_ID,
     token = null,
     gameMode = DEFAULT_GAME_MODE_ID,
-    { sessionToken = null } = {},
+    { sessionToken = null, freshSpawn = false } = {},
   ) {
     super();
     this.name = name;
@@ -24,6 +24,8 @@ export class OnlineClient extends EventTarget {
       typeof sessionToken === "string" && sessionToken
         ? sessionToken
         : undefined;
+    this.freshSpawn = Boolean(freshSpawn);
+    this.hasJoined = false;
     this.gameMode = cleanGameModeId(gameMode, region);
     this.status = "idle";
     this.stopped = false;
@@ -86,6 +88,7 @@ export class OnlineClient extends EventTarget {
     let timeout = setTimeout(() => socket.close(), 15000);
     socket.onopen = () => {
       clearTimeout(timeout);
+      if (socket !== this.socket || this.stopped) return;
       timeout = setTimeout(() => socket.close(), 8000);
       this.send({
         type: "join",
@@ -95,10 +98,12 @@ export class OnlineClient extends EventTarget {
         region: this.region,
         gameMode: this.gameMode,
         token: this.token,
+        freshSpawn: Boolean(this.freshSpawn && !this.hasJoined),
         ...(this.sessionToken ? { sessionToken: this.sessionToken } : {}),
       });
     };
     socket.onmessage = (event) => {
+      if (socket !== this.socket) return;
       let message;
       try {
         message = JSON.parse(event.data);
@@ -109,6 +114,8 @@ export class OnlineClient extends EventTarget {
         clearTimeout(timeout);
         this.id = message.id;
         this.token = message.token;
+        this.hasJoined = true;
+        this.freshSpawn = false;
         this.attempt = 0;
         this.setStatus("connected");
       }
@@ -121,7 +128,7 @@ export class OnlineClient extends EventTarget {
     socket.onerror = () => {};
     socket.onclose = (event) => {
       clearTimeout(timeout);
-      if (this.stopped) return;
+      if (socket !== this.socket || this.stopped) return;
       if (event?.code === 4009) {
         this.stopped = true;
         clearTimeout(this.retry);

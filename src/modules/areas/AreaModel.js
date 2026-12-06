@@ -8,7 +8,7 @@ import {
   project,
   joinLines,
   nearestPoint,
-  inside,
+  insideBoxed,
 } from "../../core/shared/geography/geometry.js";
 import { ensureAreaViewModules } from "./areaViewModules.js";
 
@@ -73,17 +73,23 @@ export const leLoiTruongTienJunction = {
   x: 1338.200907058125,
   z: -1210.5944864450046,
 };
+const regionPathCache = new WeakMap();
 export function regionContains(region, x, z) {
   if (!region) return true;
   const p = { x, z };
-  if (
-    nearestPoint(
-      p,
-      region.path.map(([x, z]) => ({ x, z })),
-    ).distance <= region.radius
-  )
+  let pathPts = regionPathCache.get(region);
+  if (!pathPts) {
+    pathPts = Array.isArray(region.path)
+      ? region.path.map(([px, pz]) => ({ x: px, z: pz }))
+      : [];
+    regionPathCache.set(region, pathPts);
+  }
+  if (pathPts.length && nearestPoint(p, pathPts).distance <= region.radius) {
     return true;
-  return region.extensions.some((r) => inside(p, r));
+  }
+  return Array.isArray(region.extensions)
+    ? region.extensions.some((r) => insideBoxed(p, r))
+    : false;
 }
 
 function applyPreparedRegion(snapshot) {

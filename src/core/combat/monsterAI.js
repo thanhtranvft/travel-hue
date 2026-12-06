@@ -168,12 +168,15 @@ export class MonsterWorldSim {
     let bestScore = Infinity;
 
     for (const p of livePlayers) {
-      if (mob.canOccupy && !mob.canOccupy(p.x, p.z)) continue;
-      if (Math.hypot(p.x - mob.homeX, p.z - mob.homeZ) > spec.leashRange + 2) {
+      const dxHome = p.x - mob.homeX;
+      const dzHome = p.z - mob.homeZ;
+      const maxLeash = spec.leashRange + 2;
+      if (dxHome * dxHome + dzHome * dzHome > maxLeash * maxLeash) {
         continue;
       }
       const d = Math.hypot(p.x - mob.x, p.z - mob.z);
       if (d > spec.aggroRange && p.id !== mob.targetId) continue;
+      if (mob.canOccupy && !mob.canOccupy(p.x, p.z)) continue;
       const dealtDmg = mob.damageByPlayer.get(p.id) || 0;
       // Score lower = higher priority: proximity weighted heavily, threat reduces score slightly
       const score = d - Math.min(4.5, dealtDmg / Math.max(40, mob.maxHp * 0.15)) - (p.id === mob.targetId ? 1.8 : 0);
@@ -579,7 +582,24 @@ export class MonsterWorldSim {
         continue;
       }
 
-      // Patrol
+      // Patrol (skip ambient collision-heavy wandering when no player is within 145m)
+      let anyPlayerNear = false;
+      for (let pIdx = 0; pIdx < players.length; pIdx++) {
+        const pl = players[pIdx];
+        if (!pl || !Number.isFinite(pl.x) || !Number.isFinite(pl.z)) continue;
+        const dxp = pl.x - mob.x;
+        const dzp = pl.z - mob.z;
+        if (dxp * dxp + dzp * dzp <= 21025) {
+          anyPlayerNear = true;
+          break;
+        }
+      }
+      if (!anyPlayerNear) {
+        mob.patrolTarget = null;
+        mob.speed = 0;
+        mob.stance = "idle";
+        continue;
+      }
       if (mob.patrolTarget) {
         const blocked = this._moveToward(
           mob,
@@ -738,11 +758,31 @@ export class MonsterWorldSim {
     return hits;
   }
 
-  publicList(now = Date.now()) {
-    return this.monsters.map((m) => {
+  publicList(
+    now = Date.now(),
+    { near = null, radius = 0, includeBosses = true } = {},
+  ) {
+    const hasFilter =
+      near &&
+      Number.isFinite(near.x) &&
+      Number.isFinite(near.z) &&
+      radius > 0;
+    const radiusSq = hasFilter ? radius * radius : Infinity;
+    const out = [];
+    for (let i = 0; i < this.monsters.length; i++) {
+      const m = this.monsters[i];
+      if (hasFilter && !(includeBosses && m.isBoss)) {
+        const dx = m.x - near.x;
+        const dz = m.z - near.z;
+        const hx = m.homeX - near.x;
+        const hz = m.homeZ - near.z;
+        if (dx * dx + dz * dz > radiusSq && hx * hx + hz * hz > radiusSq) {
+          continue;
+        }
+      }
       const attacking = now < (m.attackAnimUntil || 0);
       const hit = now < (m.hitUntil || 0);
-      return {
+      const item = {
         id: m.id,
         kind: m.kind,
         name: m.name,
@@ -767,25 +807,25 @@ export class MonsterWorldSim {
         hit,
         enraged: m.isBoss && m.hp <= m.maxHp * 0.45,
         zoneTag: m.zoneTag,
-        zoneLabel: m.zoneLabel,
-        lastAggro: m.lastAggro || null,
-        lastWindup: m.lastWindup || null,
-        lastSkill: m.lastSkill || null,
-        telegraph:
-          m.state === "windup" && m.telegraph
-            ? {
-                ...m.telegraph,
-                progress: Math.max(
-                  0,
-                  Math.min(
-                    1,
-                    (now - m.telegraph.startedAt) /
-                      Math.max(1, m.telegraph.hitAt - m.telegraph.startedAt),
-                  ),
-                ),
-              }
-            : null,
       };
-    });
+      if (m.lastAggro) item.lastAggro = m.lastAggro;
+      if (m.lastWindup) item.lastWindup = m.lastWindup;
+      if (m.lastSkill) item.lastSkill = m.lastSkill;
+      if (m.state === "windup" && m.telegraph) {
+        item.telegraph = {
+          ...m.telegraph,
+          progress: Math.max(
+            0,
+            Math.min(
+              1,
+              (now - m.telegraph.startedAt) /
+                Math.max(1, m.telegraph.hitAt - m.telegraph.startedAt),
+            ),
+          ),
+        };
+      }
+      out.push(item);
+    }
+    return out;
   }
 }

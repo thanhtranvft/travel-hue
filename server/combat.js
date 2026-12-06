@@ -1,11 +1,11 @@
 import { CombatState, combatPose, footStance, inStrikeCone, sweepMove, COMBAT,meleeReach,strikeContact } from "../src/core/combat/rules.js";
 import {effectiveCombatStats,mergeCombatBuff} from '../src/core/progression/combatSkills.js';
 import { calculateCombatDamage } from "../src/core/progression/statsCatalog.js";
-import { inside, nearestPoint } from "../src/core/shared/geography/geometry.js";
+import { insideBoxed, lineHits, polyHits } from "../src/core/shared/geography/geometry.js";
 import { buildRegionMonsterSpawns } from "../src/core/combat/monsterSpawns.js";
 import { getMonsterSpec } from "../src/core/combat/monstersCatalog.js";
 import { MonsterWorldSim } from "../src/core/combat/monsterAI.js";
-import { carriagewayClearance } from "../src/core/world/streetPlacement.js";
+import { carriagewayWithin } from "../src/core/world/streetPlacement.js";
 import { DEFAULT_GAME_MODE_ID } from "../src/modules/game-modes/registry.js";
 
 function combatAllowed(p, now, { ignoreStun = false } = {}) {
@@ -17,10 +17,10 @@ function combatPath(room, p) {
     if (!sampler) return false;
     const a = sampler.area, point = { x, z };
     if (!room.contains(a.region, x, z)) return false;
-    if ((a.combatBuildings || []).some((r) => inside(point, r))) return false;
-    if ((a.combatBarriers || []).some((r) => nearestPoint(point, r).distance < 0.3)) return false;
+    if ((a.combatBuildings || []).some((r) => insideBoxed(point, r))) return false;
+    if ((a.combatBarriers || []).some((r) => lineHits(point, r, 0.3))) return false;
     if (sampler.canPlace(x, z)) return Math.abs(sampler.groundAt(x, z) - y) < 0.65;
-    if ((a.riverRings || []).some((r) => inside(point, r))) return false;
+    if ((a.riverRings || []).some((r) => insideBoxed(point, r))) return false;
     return y < 1.2;
   };
 }
@@ -30,10 +30,10 @@ function monsterStandPath(room, regionId) {
     if (!sampler) return false;
     const a = sampler.area, point = { x, z };
     if (!room.contains(a.region, x, z)) return false;
-    if ((a.combatBuildings || []).some((r) => inside(point, r) || nearestPoint(point, r).distance < 0.55)) return false;
-    if ((a.combatBarriers || []).some((r) => nearestPoint(point, r).distance < 0.45)) return false;
-    if ((a.riverRings || []).some((r) => inside(point, r) || nearestPoint(point, r).distance < 1.0)) return false;
-    if (Array.isArray(a.roads) && a.roads.length > 0 && carriagewayClearance(point, a.roads) < 0.75) return false;
+    if ((a.combatBuildings || []).some((r) => polyHits(point, r, 0.55))) return false;
+    if ((a.combatBarriers || []).some((r) => lineHits(point, r, 0.45))) return false;
+    if ((a.riverRings || []).some((r) => polyHits(point, r, 1.0))) return false;
+    if (Array.isArray(a.roads) && a.roads.length > 0 && carriagewayWithin(point, a.roads, 0.75)) return false;
     return y < 1.1;
   };
 }

@@ -50,7 +50,16 @@ import {
   generateRegionCharms,
   randomCharmRefreshMs,
 } from "../src/core/world/speedCharms.js";
-import { nearestPoint, inside } from "../src/core/shared/geography/geometry.js";
+import {
+  nearestPoint,
+  inside,
+  insideBoxed,
+  polyBox,
+  polyHits,
+} from "../src/core/shared/geography/geometry.js";
+const regionPathCache = new WeakMap();
+const RECENT_POSE_TTL_MS = 30 * 60 * 1000;
+const RECENT_POSE_MAX_ENTRIES = 1000;
 import { roadWidth } from "../src/core/world/roadProfile.js";
 import {
   BOARDWALK_Y,
@@ -107,6 +116,8 @@ export class Room {
     this.modeStates = new Map();
     this.roomSkillZones = new Map();
     this.roomMonsters = new Map();
+    this.recentPoses = new Map();
+    this._roadSamplers = new Map();
     this.now = now;
     this.reconnectMs = reconnectMs;
     this.maxPlayersPerRegion = maxPlayersPerRegion;
@@ -171,13 +182,96 @@ export class Room {
       }
     }
   }
+  _pruneRecentPoses(now = this.now()) {
+    if (!this.recentPoses || this.recentPoses.size === 0) return;
+    for (const [key, entry] of this.recentPoses.entries()) {
+      if (!entry || now - (entry.updatedAt || 0) > RECENT_POSE_TTL_MS) {
+        this.recentPoses.delete(key);
+      }
+    }
+    if (this.recentPoses.size > RECENT_POSE_MAX_ENTRIES) {
+      const overflow = this.recentPoses.size - 800;
+      let removed = 0;
+      for (const key of this.recentPoses.keys()) {
+        this.recentPoses.delete(key);
+        if (++removed >= overflow) break;
+      }
+    }
+  }
+  _isSafeResumePose(regionId, pose) {
+    if (!pose || pose.region !== regionId) return false;
+    if (!Number.isFinite(pose.x) || !Number.isFinite(pose.z)) return false;
+    const area = this.areas.get(regionId);
+    if (!area || !this.contains(area.region, pose.x, pose.z)) return false;
+    const point = { x: pose.x, z: pose.z };
+    if (
+      Array.isArray(area.combatBuildings) &&
+      area.combatBuildings.some((r) => insideBoxed(point, r))
+    ) {
+      return false;
+    }
+    if (
+      Array.isArray(area.riverRings) &&
+      area.riverRings.some((r) => polyHits(point, r, 0.5))
+    ) {
+      const sampler = this.createRoadSampler(regionId);
+      if (!sampler?.canPlace(pose.x, pose.z)) return false;
+    }
+    return true;
+  }
+  _recordPlayerPose(p, now = this.now()) {
+    if (!p || !p.region || !Number.isFinite(p.x) || !Number.isFinite(p.z)) {
+      return;
+    }
+    if (p.stance === "boat" || p.stance === "cruise") return;
+    if (!this._isSafeResumePose(p.region, p)) return;
+    const entry = {
+      region: p.region,
+      gameMode: p.gameMode || DEFAULT_GAME_MODE_ID,
+      x: p.x,
+      y: Number.isFinite(p.y) ? p.y : 0,
+      z: p.z,
+      heading: Number.isFinite(p.heading) ? p.heading : 0,
+      updatedAt: now,
+    };
+    if (p.token) this.recentPoses.set(`tok:${p.token}`, entry);
+    if (p.accountId) this.recentPoses.set(`acc:${p.accountId}`, entry);
+    if (this.recentPoses.size > RECENT_POSE_MAX_ENTRIES) {
+      this._pruneRecentPoses(now);
+    }
+  }
+  _resolveResumePose(message, accountData) {
+    if (message?.freshSpawn === true) return null;
+    const regionId = message?.region;
+    if (!regionId || !this.areas.has(regionId)) return null;
+    const targetMode = cleanGameModeId(message.gameMode, regionId);
+    const now = this.now();
+    this._pruneRecentPoses(now);
+    const candidates = [
+      message.token ? this.recentPoses.get(`tok:${message.token}`) : null,
+      accountData?.account?.id
+        ? this.recentPoses.get(`acc:${accountData.account.id}`)
+        : null,
+      accountData?.account?.lastPose || null,
+    ];
+    for (const candidate of candidates) {
+      if (!candidate || candidate.region !== regionId) continue;
+      if (candidate.gameMode && candidate.gameMode !== targetMode) continue;
+      if (!this._isSafeResumePose(regionId, candidate)) continue;
+      return candidate;
+    }
+    return null;
+  }
   expire() {
+    const now = this.now();
     for (const [id, p] of this.players) {
-      if (!p.send && p.expires <= this.now()) {
+      if (!p.send && p.expires <= now) {
+        this._recordPlayerPose(p, now);
         this.modeStates.get(this.roomKeyForPlayer(p))?.state?.onLeave?.(p, this);
         this.players.delete(id);
       }
     }
+    this._pruneRecentPoses(now);
   }
   isAccountOnline(accountId) {
     if (!accountId) return false;
@@ -202,6 +296,7 @@ export class Room {
       if (p === exclude) continue;
       if (excludeToken && p.token === excludeToken) continue;
       if (p.accountId !== accountId) continue;
+      this._recordPlayerPose(p);
       p.evicted = true;
       const roomKey = this.roomKeyForPlayer(p);
       this.modeStates.get(roomKey)?.state?.onLeave?.(p, this);
@@ -238,11 +333,25 @@ export class Room {
     let p =
       message.token &&
       [...this.players.values()].find((p) => !p.evicted && p.token === message.token);
-    if (p?.send)
-      return {
-        error: "SESSION",
-        message: "Phiên này đang kết nối ở nơi khác.",
-      };
+    if (p?.send) {
+      if (accountData?.account?.id && p.accountId === accountData.account.id) {
+        const oldSend = p.send;
+        const oldKick = p.kick;
+        p.send = null;
+        p.kick = null;
+        oldSend?.({
+          type: "error",
+          code: "SESSION_REPLACED",
+          message: "Nhân vật này vừa kết nối lại ở phiên mới hơn.",
+        });
+        oldKick?.(4009, "SESSION_REPLACED", { evict: false });
+      } else {
+        return {
+          error: "SESSION",
+          message: "Phiên này đang kết nối ở nơi khác.",
+        };
+      }
+    }
     if (accountData?.account?.id) {
       const evictedOthers = this.evictAccount(accountData.account.id, {
         exclude: p || null,
@@ -256,6 +365,8 @@ export class Room {
         }
       }
     }
+    const hadLivePlayer = Boolean(p);
+    let resumedPose = null;
     if (!p) {
       if (this.players.size >= this.maxTotalPlayers) {
         return {
@@ -319,7 +430,31 @@ export class Room {
         koKind: null,
       };
       this.players.set(p.id, p);
-      this.spawn(p, message.region, targetRoomKey);
+      resumedPose = this._resolveResumePose(message, accountData);
+      if (resumedPose) {
+        Object.assign(p, {
+          region: message.region,
+          roomKey: targetRoomKey,
+          x: resumedPose.x,
+          y: Number.isFinite(resumedPose.y) ? resumedPose.y : 0,
+          z: resumedPose.z,
+          heading: Number.isFinite(resumedPose.heading) ? resumedPose.heading : 0,
+          speed: 0,
+          lean: 0,
+          ready: false,
+          paused: false,
+          stance: "idle",
+          boatIndex: -1,
+          seq: -1,
+          stamp: this.now(),
+          activeAt: this.now(),
+          credit: 1.2,
+          stunnedUntil: 0,
+          immuneUntil: this.now() + 2000,
+        });
+      } else {
+        this.spawn(p, message.region, targetRoomKey);
+      }
     } else {
       const prevRoomKey = this.roomKeyForPlayer(p);
       if (
@@ -391,7 +526,11 @@ export class Room {
       type: "welcome",
       id: p.id,
       token: p.token,
-      reconnected: Boolean(message.token && p.token === message.token && Number.isFinite(p.x)),
+      reconnected: Boolean(
+        ((hadLivePlayer && message.token && p.token === message.token) ||
+          resumedPose) &&
+          Number.isFinite(p.x),
+      ),
       player: this.publicPlayer(p),
       limit: this.maxPlayersPerRegion,
       ...(p.accountId ? { profile: this.publicProfile(p) } : {}),
@@ -443,6 +582,7 @@ export class Room {
         gameMode,
         monsters: monsterSim.publicList(now),
       });
+      p._skipNextSnapshotMonsters = true;
     }
     const modeSummary = modeState?.publicSummary?.(this);
     if (modeSummary) {
@@ -451,13 +591,20 @@ export class Room {
     this.snapshot();
     return { player: p };
   }
+  regionPathPoints(region) {
+    if (!region || !Array.isArray(region.path)) return [];
+    let pts = regionPathCache.get(region.path);
+    if (!pts) {
+      pts = region.path.map(([x, z]) => ({ x, z }));
+      regionPathCache.set(region.path, pts);
+    }
+    return pts;
+  }
   contains(region, x, z) {
     return (
-      nearestPoint(
-        { x, z },
-        region.path.map(([x, z]) => ({ x, z })),
-      ).distance <= region.radius ||
-      (region.extensions || []).some((r) => inside({ x, z }, r))
+      nearestPoint({ x, z }, this.regionPathPoints(region)).distance <=
+        region.radius ||
+      (region.extensions || []).some((r) => insideBoxed({ x, z }, r))
     );
   }
   spawn(p, id, targetRoomKey = this.roomKeyForPlayer(p)) {
@@ -567,11 +714,14 @@ export class Room {
       gameMode: nextGameMode,
       monsters: monsterSim ? monsterSim.publicList(this.now()) : [],
     });
+    p._skipNextSnapshotMonsters = true;
     this.snapshot();
   }
   createRoadSampler(regionId) {
     const area = this.areas.get(regionId);
     if (!area) return null;
+    const cached = this._roadSamplers?.get(regionId);
+    if (cached && cached.area === area) return cached;
     const areaRoads = Array.isArray(area.roads) ? area.roads : [];
     const riverRings = Array.isArray(area.riverRings) ? area.riverRings : [];
     const truongTienRoad = areaRoads.find((r) => r.id === TRUONG_TIEN_ID);
@@ -580,6 +730,17 @@ export class Room {
       let best = { distance: Infinity, road: null, index: 1, t: 0 };
       for (const road of areaRoads) {
         if (!road?.points?.length) continue;
+        const box = polyBox(road.points);
+        if (
+          box &&
+          best.distance < Infinity &&
+          (x < box.minX - best.distance ||
+            x > box.maxX + best.distance ||
+            z < box.minZ - best.distance ||
+            z > box.maxZ + best.distance)
+        ) {
+          continue;
+        }
         const hit = nearestPoint({ x, z }, road.points);
         if (hit.distance < best.distance) {
           best = { ...hit, road };
@@ -617,7 +778,7 @@ export class Room {
       }
       const hit = nearestAreaRoad(x, z);
       if (!hit.road) return false;
-      const inRiver = riverRings.some((r) => inside({ x, z }, r));
+      const inRiver = riverRings.some((r) => insideBoxed({ x, z }, r));
       if (inRiver) {
         const isBridgeOrBoardwalk =
           hit.road.tags?.name === "Cầu Phú Xuân" ||
@@ -638,7 +799,9 @@ export class Room {
       }
       return roadHeightAtHit(nearestAreaRoad(x, z));
     };
-    return { area, areaRoads, canPlace, groundAt };
+    const sampler = { area, areaRoads, canPlace, groundAt };
+    this._roadSamplers?.set(regionId, sampler);
+    return sampler;
   }
   sampleRoadPoints(regionId, count = 8, idPrefix = "pt") {
     const sampler = this.createRoadSampler(regionId);
@@ -2036,6 +2199,16 @@ export class Room {
       paused: false,
       activeAt: now,
     });
+    if (p.accountId) {
+      const movedDist = Math.hypot(
+        (m.x || 0) - (old.x || 0),
+        (m.z || 0) - (old.z || 0),
+      );
+      if (movedDist > 0.05 || !p.poseUpdatedAt) {
+        p.poseDirty = true;
+        p.poseUpdatedAt = now;
+      }
+    }
     if (avatarSwitched) {
       this.syncPlayerActiveCharacterStats(p);
       this.syncPlayerCombatStats(p, { resetHp: false });
@@ -2117,6 +2290,7 @@ export class Room {
     this.snapshot();
   }
   disconnect(p, intentional = false) {
+    this._recordPlayerPose(p);
     if (intentional) {
       this.modeStates.get(this.roomKeyForPlayer(p))?.state?.onLeave?.(p, this);
       this.players.delete(p.id);
@@ -2643,6 +2817,10 @@ export class Room {
   exportPlayerProfile(p) {
     if (!p?.accountId) return null;
     const characters = this.syncActiveAvatarToCharacters(p);
+    const hasSafePose =
+      p.stance !== "boat" &&
+      p.stance !== "cruise" &&
+      this._isSafeResumePose(p.region, p);
     return {
       id: p.accountId,
       name: p.name,
@@ -2653,13 +2831,26 @@ export class Room {
       equipped: p.accountEquipped || {},
       visitedLandmarks: p.visitedLandmarks || [],
       characters: structuredClone(characters),
+      ...(hasSafePose
+        ? {
+            lastPose: {
+              region: p.region,
+              gameMode: p.gameMode || DEFAULT_GAME_MODE_ID,
+              x: p.x,
+              y: Number.isFinite(p.y) ? p.y : 0,
+              z: p.z,
+              heading: Number.isFinite(p.heading) ? p.heading : 0,
+              updatedAt: p.poseUpdatedAt || this.now(),
+            },
+          }
+        : {}),
       updatedAt: p.profileUpdatedAt || this.now(),
     };
   }
   collectDirtyProfiles() {
     const dirty = [];
     for (const p of this.players.values()) {
-      if (p.accountId && p.profileDirty) {
+      if (p.accountId && (p.profileDirty || p.poseDirty)) {
         const snapshot = this.exportPlayerProfile(p);
         if (snapshot) dirty.push({ player: p, snapshot });
       }
@@ -2718,6 +2909,21 @@ export class Room {
         modeId === "free-roam"
           ? ensureRoomMonsters(this, roomKey, p.region, modeId)
           : null;
+      let monsterPayload = {};
+      if (monsterSim) {
+        if (p._skipNextSnapshotMonsters) {
+          p._skipNextSnapshotMonsters = false;
+        } else {
+          monsterPayload = {
+            monsters: monsterSim.publicList(time, {
+              near: p,
+              radius: 225,
+              includeBosses: true,
+            }),
+            monstersPartial: true,
+          };
+        }
+      }
       this.send(p, {
         type: "snapshot",
         time,
@@ -2726,7 +2932,7 @@ export class Room {
         limit: this.maxPlayersPerRegion,
         occupied: list.length,
         players: list,
-        ...(monsterSim ? { monsters: monsterSim.publicList(time) } : {}),
+        ...monsterPayload,
       });
     }
   }
