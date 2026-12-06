@@ -67,12 +67,29 @@ export function buildQuocHocMonsterSpawns(area,options,isSafe){
       if(p)add(p,boss.kind,boss.level);
     }
     // Farthest-point sampling distributes packs across the whole habitat.
+    // Cache nearest distances instead of sorting and measuring every pair again
+    // for each spawn; the denser map should not block room joins for seconds.
+    const local=spawns.filter(s=>s.zoneTag===zone.id),center=rings[0]&&polygonCenter(rings[0]);
+    const ranked=candidates.map(p=>({p,
+      clearance:Math.min(...spawns.map(s=>distance(p,s))),
+      score:local.length?Math.min(...local.map(s=>distance(p,s))):-distance(p,center)
+    }));
     for(let i=0;i<zone.count;i++){
-      const local=spawns.filter(s=>s.zoneTag===zone.id),center=rings[0]&&polygonCenter(rings[0]);
-      const score=p=>local.length?Math.min(...local.map(s=>distance(p,s))):-distance(p,center);
-      const p=candidates.filter(p=>spawns.every(s=>distance(p,s)>13)).sort((a,b)=>score(b)-score(a))[0];
+      const nearSpawn=zone.nearSpawn && i<zone.nearSpawn.count;
+      let best=null;
+      for(const candidate of ranked){
+        if(candidate.clearance<=13 || (nearSpawn&&distance(candidate.p,area.spawn)>zone.nearSpawn.radius))continue;
+        if(!best||candidate.score>best.score)best=candidate;
+      }
+      const p=best?.p;
       if(!p)break;
-      add(p,kinds[i%kinds.length],zone.minLevel+Math.round(i*(zone.maxLevel-zone.minLevel)/Math.max(1,zone.count-1)));
+      const level=zone.minLevel+Math.round(i*(zone.maxLevel-zone.minLevel)/Math.max(1,zone.count-1));
+      add(p,kinds[i%kinds.length],nearSpawn?Math.min(level,zone.nearSpawn.maxLevel):level);
+      for(const candidate of ranked){
+        const d=distance(candidate.p,p);
+        candidate.clearance=Math.min(candidate.clearance,d);
+        candidate.score=!local.length&&i===0?d:Math.min(candidate.score,d);
+      }
     }
   }
   return spawns;

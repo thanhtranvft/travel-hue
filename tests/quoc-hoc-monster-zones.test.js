@@ -12,12 +12,16 @@ import {carriagewayClearance} from '../src/core/world/streetPlacement.js';
 const area=createWorkerAreasMap().get('quoc-hoc');
 const spawns=buildRegionMonsterSpawns(area);
 test('Quốc tế – Tràng Tiền: exact habitat populations, levels and six bosses',()=>{
-  assert.equal(spawns.length,41);
+  assert.equal(spawns.length,111);
   for(const zone of config.zones){
     const list=spawns.filter(s=>s.zoneTag===zone.id);
     const smalls=list.filter(s=>!getMonsterSpec(s.kind).isBoss);
     const bosses=list.filter(s=>getMonsterSpec(s.kind).isBoss);
     assert.equal(smalls.length,zone.count,zone.id);
+    if(zone.nearSpawn){
+      const nearby=smalls.filter(s=>Math.hypot(s.x-area.spawn.x,s.z-area.spawn.z)<=zone.nearSpawn.radius&&s.level<=zone.nearSpawn.maxLevel);
+      assert.ok(nearby.length>=zone.nearSpawn.count,'starter riverside park has dense low-level monsters');
+    }
     assert.deepEqual(bosses.map(s=>s.level),(zone.bosses||[]).map(b=>b.level),zone.id);
     for(const s of smalls) assert.ok(s.level>=zone.minLevel&&s.level<=zone.maxLevel,zone.id);
     if(zone.property){
