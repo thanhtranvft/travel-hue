@@ -1,5 +1,9 @@
 # Plan
 
+## Giai đoạn 11 RPG — Kế hoạch NPC Bán hàng, Kho đồ, Trang bị & Phím tắt (`1–4`) (chưa triển khai)
+
+Đã lập kế hoạch chi tiết theo cấu trúc Action RPG tại [Kế hoạch Giai đoạn 11](docs/RPG_STAGE11_SHOP_INVENTORY_PLAN.md) và cập nhật [lộ trình RPG](docs/RPG_IMPLEMENTATION_PLAN.md) / [kiến trúc dữ liệu](docs/RPG_DATA_AND_STORAGE.md). Nội dung gồm: 4 NPC bán & thu mua đặt tại các khu vực (`quoc-hoc`, `truong-tien`, `nguyen-chi-dieu`, `quang-trung`, tương tác `[G]`), Kho đồ dùng chung tài khoản (`account_inventory`, hợp nhất Bùa Tốc Độ cũ vào kho bền vững), 5 ô Trang bị riêng từng nhân vật tích hợp `statsCatalog.js`, Thanh phím tắt `1–4` hỗ trợ cả Bùa Hồi Máu & Bùa Tốc Độ (có cân bằng riêng PvP/KO/`tag-chase`), và bảng Personal Loot rơi đồ từ Quái/Boss. Chờ người dùng xác nhận trước khi triển khai code.
+
 ## Giai đoạn 7 RPG — xác nhận và hoàn thành 06/12/2026
 
 Người dùng yêu cầu “hãy hoàn thành hết giai đoạn 7”, sau khi đã chốt chuột phải/J đánh, chuột trái kéo camera. Đã triển khai combo, né, pose 8 avatar, mobile, server và bia tập phát triển theo [bản rà soát](docs/RPG_STAGE7_REVIEW.md). Quái/Boss, khóa kỹ năng theo level và PvP nằm ngoài đợt này. Kiểm chứng và cách chạy: [bàn giao](docs/RPG_STAGE7_HANDOFF.md).

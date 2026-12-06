@@ -313,68 +313,7 @@ export async function createCharacterAccount({
     };
   }
 
-  try {
-    const res = await fetchImpl(`${apiBaseUrl}/api/account/guest`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name: cleanName, selectedAvatar: avatarId }),
-    });
-    const { isHtmlFallback, data } = await readJsonSafe(res);
-    if (isHtmlFallback || res.status === 404 || res.status === 405 || res.status >= 500) {
-      saveStoredAccount(
-        {
-          sessionToken: null,
-          restoreCode: "",
-          account: localFallbackAccount,
-          characters: localFallbackCharacters,
-        },
-        storage,
-      );
-      return {
-        ok: true,
-        localOnly: true,
-        account: localFallbackAccount,
-        sessionToken: null,
-        restoreCode: "",
-        characters: localFallbackCharacters,
-      };
-    }
-    if (!res.ok || !data?.ok || !data.account) {
-      return {
-        ok: false,
-        error: data?.error || "CREATE_FAILED",
-        message: data?.message || "Không thể tạo nhân vật. Vui lòng thử lại.",
-      };
-    }
-    const sanitized = sanitizePublicAccount(data.account) || localFallbackAccount;
-    const saved = saveStoredAccount(
-      {
-        sessionToken: data.sessionToken || null,
-        restoreCode: data.restoreCode || "",
-        account: sanitized,
-        skills: Array.isArray(data.skills) ? data.skills : [],
-        characters: Array.isArray(data.characters)
-          ? data.characters
-          : sanitized.characters || localFallbackCharacters,
-        loadouts:
-          data.loadouts ||
-          data.account?.loadouts ||
-          sanitized.loadouts ||
-          undefined,
-      },
-      storage,
-    );
-    return {
-      ok: true,
-      localOnly: false,
-      account: saved.account,
-      sessionToken: saved.sessionToken,
-      restoreCode: saved.restoreCode,
-      skills: saved.skills,
-      characters: saved.characters,
-      loadouts: saved.loadouts,
-    };
-  } catch {
+  const saveLocalFallback = () => {
     saveStoredAccount(
       {
         sessionToken: null,
@@ -394,7 +333,86 @@ export async function createCharacterAccount({
       skills: [],
       characters: localFallbackCharacters,
     };
+  };
+
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const res = await fetchImpl(`${apiBaseUrl}/api/account/guest`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: cleanName, selectedAvatar: avatarId }),
+      });
+      const ct = String(res.headers?.get?.("content-type") || "").toLowerCase();
+      let isHtmlFallback = false;
+      let isWarmupHtml = false;
+      let data = null;
+      if (ct.includes("text/html")) {
+        isHtmlFallback = true;
+        const htmlText =
+          typeof res.text === "function"
+            ? await res.text().catch(() => "")
+            : "";
+        isWarmupHtml =
+          /warmup|warming|starting|initializing|please wait|khởi động|đang bật/i.test(
+            htmlText,
+          );
+      } else {
+        ({ isHtmlFallback, data } = await readJsonSafe(res));
+      }
+      if (res.status === 404 || res.status === 405 || (isHtmlFallback && !isWarmupHtml)) {
+        return saveLocalFallback();
+      }
+      if (isWarmupHtml || res.status >= 500 || res.status === 429) {
+        if (attempt < 2) {
+          await new Promise((r) => setTimeout(r, 350 * (attempt + 1)));
+          continue;
+        }
+        return saveLocalFallback();
+      }
+      if (!res.ok || !data?.ok || !data.account) {
+        return {
+          ok: false,
+          error: data?.error || "CREATE_FAILED",
+          message: data?.message || "Không thể tạo nhân vật. Vui lòng thử lại.",
+        };
+      }
+      const sanitized = sanitizePublicAccount(data.account) || localFallbackAccount;
+      const saved = saveStoredAccount(
+        {
+          sessionToken: data.sessionToken || null,
+          restoreCode: data.restoreCode || "",
+          account: sanitized,
+          skills: Array.isArray(data.skills) ? data.skills : [],
+          characters: Array.isArray(data.characters)
+            ? data.characters
+            : sanitized.characters || localFallbackCharacters,
+          loadouts:
+            data.loadouts ||
+            data.account?.loadouts ||
+            sanitized.loadouts ||
+            undefined,
+        },
+        storage,
+      );
+      return {
+        ok: true,
+        localOnly: false,
+        account: saved.account,
+        sessionToken: saved.sessionToken,
+        restoreCode: saved.restoreCode,
+        skills: saved.skills,
+        characters: saved.characters,
+        loadouts: saved.loadouts,
+      };
+    } catch {
+      if (attempt < 1) {
+        await new Promise((r) => setTimeout(r, 250));
+        continue;
+      }
+      return saveLocalFallback();
+    }
   }
+  return saveLocalFallback();
 }
 
 export async function restoreCharacterAccount({

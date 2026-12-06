@@ -86,41 +86,82 @@ export class HueOnlineRoomController {
     });
     this.sessions = new Set();
     this.joiningAccountKicks = new Map();
+    this.inFlightFlushes = new Map();
     this.tickTimer = null;
     this.expireTimer = null;
     this.flushTimer = null;
   }
 
+  async flushPlayerSerialized(player) {
+    if (
+      !this.accountStore ||
+      !player?.accountId ||
+      (!player.profileDirty && !player.poseDirty)
+    ) {
+      return 0;
+    }
+    const accountId = player.accountId;
+    const prev = this.inFlightFlushes.get(accountId) || Promise.resolve();
+    const run = prev
+      .catch(() => 0)
+      .then(async () => {
+        if (!player.profileDirty && !player.poseDirty) return 0;
+        const flushedProfileAt = player.profileUpdatedAt || 0;
+        const flushedPoseAt = player.poseUpdatedAt || 0;
+        const snapshot = this.room.exportPlayerProfile(player);
+        if (!snapshot) return 0;
+        const saved = await this.accountStore.saveProgressionBatch([snapshot]);
+        if (saved > 0) {
+          if ((player.profileUpdatedAt || 0) <= flushedProfileAt) {
+            player.profileDirty = false;
+          }
+          if ((player.poseUpdatedAt || 0) <= flushedPoseAt) {
+            player.poseDirty = false;
+          }
+        }
+        return saved;
+      });
+    this.inFlightFlushes.set(accountId, run);
+    try {
+      return await run;
+    } finally {
+      if (this.inFlightFlushes.get(accountId) === run) {
+        this.inFlightFlushes.delete(accountId);
+      }
+    }
+  }
+
   async flushDirtyProfiles(specificPlayer = null) {
     if (!this.accountStore) return 0;
     if (specificPlayer) {
-      if (
-        !specificPlayer.accountId ||
-        (!specificPlayer.profileDirty && !specificPlayer.poseDirty)
-      ) {
-        return 0;
-      }
-      const snapshot = this.room.exportPlayerProfile(specificPlayer);
-      if (!snapshot) return 0;
-      const saved = await this.accountStore.saveProgressionBatch([snapshot]);
-      if (saved > 0) {
-        specificPlayer.profileDirty = false;
-        specificPlayer.poseDirty = false;
-      }
-      return saved;
+      return this.flushPlayerSerialized(specificPlayer);
     }
     const dirty = this.room.collectDirtyProfiles();
     if (dirty.length === 0) return 0;
-    const saved = await this.accountStore.saveProgressionBatch(
-      dirty.map((d) => d.snapshot),
-    );
-    if (saved > 0) {
-      for (const item of dirty) {
-        item.player.profileDirty = false;
-        item.player.poseDirty = false;
-      }
+    let saved = 0;
+    for (const item of dirty) {
+      saved += await this.flushPlayerSerialized(item.player);
     }
     return saved;
+  }
+
+  async flushAccountProfile(accountId) {
+    if (!accountId || !this.room) return 0;
+    const inflight = this.inFlightFlushes.get(accountId);
+    if (inflight) {
+      await inflight.catch(() => 0);
+    }
+    let total = 0;
+    for (const p of this.room.players.values()) {
+      if (
+        p.accountId === accountId &&
+        !p.evicted &&
+        (p.profileDirty || p.poseDirty)
+      ) {
+        total += await this.flushPlayerSerialized(p);
+      }
+    }
+    return total;
   }
 
   async kickAccountSession(
@@ -199,6 +240,7 @@ export class HueOnlineRoomController {
       clearInterval(this.flushTimer);
       this.flushTimer = null;
     }
+    this.room.clearFlushTimers?.();
   }
 
   attachSocket(ws) {
@@ -443,10 +485,15 @@ export class HueOnlineRoomController {
               message:
                 "Nhân vật này vừa đăng nhập ở trình duyệt/thiết bị khác. Tiến trình đã được lưu và phiên này đã đăng xuất.",
             }),
+          flushAccountProfile: (accountId) =>
+            this.flushAccountProfile(accountId),
           getLiveAccountSnapshot: (accountId) =>
             this.room.getLiveAccountSnapshot?.(accountId) || null,
           isPlayerInCombatOrBusy: (accountId) =>
             this.room.isPlayerInCombatOrBusy?.(accountId) || null,
+          applyCharacterSelectionToRoom: async (accountId, payload) => {
+            this.room.applyCharacterSelection?.(accountId, payload);
+          },
           applySkillUpgradeToRoom: async (accountId, payload) => {
             this.room.applySkillUpgrade?.(accountId, payload);
           },

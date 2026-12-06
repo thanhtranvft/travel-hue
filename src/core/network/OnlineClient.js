@@ -60,15 +60,30 @@ export class OnlineClient extends EventTarget {
       });
       return;
     }
-    const probe = await probeOnlineAvailability(healthUrl);
+    const probe = await probeOnlineAvailability(healthUrl, {
+      useCache: false,
+      timeoutMs: 2500,
+    });
     if (this.stopped) return;
     if (probe && probe.available === false) {
+      const maxProbeRetries = probe.transient ? 3 : 1;
+      if (this.attempt < maxProbeRetries) {
+        this.setStatus("reconnecting");
+        clearTimeout(this.retry);
+        this.retry = setTimeout(
+          () => this.connect(),
+          Math.min(2500, 450 * 2 ** this.attempt++),
+        );
+        return;
+      }
       this.stopped = true;
       this.setStatus("error");
       this.emit("error", {
         type: "error",
         code: "UNAVAILABLE",
-        message: "Máy chủ hiện chạy bản tĩnh (chơi một mình).",
+        message: probe.transient
+          ? "Máy chủ Online đang khởi động (chơi một mình)."
+          : "Máy chủ hiện chạy bản tĩnh (chơi một mình).",
       });
       return;
     }

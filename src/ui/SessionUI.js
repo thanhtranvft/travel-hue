@@ -213,9 +213,12 @@ async function defaultFetchLobbySummary() {
     configEndpoint: config.endpoint,
     configPath: config.path,
   });
-  const probe = await probeOnlineAvailability(healthUrl || "/health");
+  const probe = await probeOnlineAvailability(healthUrl || "/health", {
+    useCache: false,
+    timeoutMs: 2500,
+  });
   if (probe.summary) return probe.summary;
-  if (probe.available === false) return { offlineStatic: true };
+  if (probe.available === false && !probe.transient) return { offlineStatic: true };
   return null;
 }
 
@@ -1354,8 +1357,15 @@ export function chooseSession(
         .then((res) => {
           if (disposed || !overlay.isConnected) return;
           if (res?.ok && res.account) {
-            activeAccount = res.account;
             activeCharacters = res.characters || res.account.characters || activeCharacters;
+            activeAccount = {
+              ...res.account,
+              ...(Array.isArray(res.skills) ? { skills: res.skills } : {}),
+              ...(res.loadouts ? { loadouts: res.loadouts } : {}),
+              ...(Array.isArray(activeCharacters) && activeCharacters.length > 0
+                ? { characters: activeCharacters }
+                : {}),
+            };
             if (!avatarExplicitlyChanged && res.account.selectedAvatar) {
               selectedAvatar = cleanAvatarId(res.account.selectedAvatar);
               saveAvatar(selectedAvatar);

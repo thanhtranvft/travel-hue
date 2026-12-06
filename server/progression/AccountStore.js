@@ -449,6 +449,9 @@ export class MemoryAccountStore {
     }
     const nextToken = generateSessionToken();
     const nextSessionHash = await computeSessionTokenHash(nextToken);
+    if (record.sessionTokenHash) {
+      this.accountIdBySessionHash.delete(record.sessionTokenHash);
+    }
     record.sessionTokenHash = nextSessionHash;
     record.updatedAt = now;
     this.accountIdBySessionHash.set(nextSessionHash, record.id);
@@ -518,23 +521,32 @@ export class MemoryAccountStore {
     if (!isValidSessionToken(sessionToken)) return null;
     const tokenHash = await computeSessionTokenHash(sessionToken);
     const id = this.accountIdBySessionHash.get(tokenHash);
-    const record = id ? this.accountsById.get(id) : null;
-    if (!record) return null;
-    if (typeof selectedAvatar === "string") {
-      record.selectedAvatar = cleanAvatarId(selectedAvatar);
-    }
-    if (typeof name === "string") {
-      const cleanName = cleanPlayerName(name);
-      if (cleanName) record.name = cleanName;
-    }
-    record.updatedAt = now;
-    const characters = this._ensureCharacters(record);
-    const loadouts = this._ensureLoadouts(record.id, characters);
-    return {
-      account: toPublicAccount(record, characters),
-      characters,
-      loadouts,
-    };
+    const initialRecord = id ? this.accountsById.get(id) : null;
+    if (!initialRecord) return null;
+    return this._withAccountLock(initialRecord.id, async () => {
+      const record = this.accountsById.get(initialRecord.id);
+      if (!record) return null;
+      if (typeof selectedAvatar === "string") {
+        record.selectedAvatar = cleanAvatarId(selectedAvatar);
+      }
+      if (typeof name === "string") {
+        const cleanName = cleanPlayerName(name);
+        if (cleanName) record.name = cleanName;
+      }
+      record.updatedAt = now;
+      const characters = this._ensureCharacters(record);
+      const activeChar = characters.find((c) => c.avatarId === record.selectedAvatar);
+      if (activeChar) {
+        record.level = activeChar.level;
+        record.exp = activeChar.exp;
+      }
+      const loadouts = this._ensureLoadouts(record.id, characters);
+      return {
+        account: toPublicAccount(record, characters),
+        characters,
+        loadouts,
+      };
+    });
   }
 
   async unlockAvatar({
@@ -842,51 +854,54 @@ export class MemoryAccountStore {
     const currentNow = this.now();
     for (const item of entries) {
       if (!item?.id) continue;
-      const record = this.accountsById.get(item.id);
-      if (!record) continue;
-      const existingChars = this._ensureCharacters(record);
+      const didSave = await this._withAccountLock(item.id, async () => {
+        const record = this.accountsById.get(item.id);
+        if (!record) return false;
+        const existingChars = this._ensureCharacters(record);
 
-      if (typeof item.name === "string") {
-        const clean = cleanPlayerName(item.name);
-        if (clean) record.name = clean;
-      }
-      if (Number.isFinite(item.coins)) {
-        record.coins = Math.max(0, Math.floor(item.coins));
-      }
-      const nextSelectedAvatar =
-        typeof item.selectedAvatar === "string"
-          ? cleanAvatarId(item.selectedAvatar)
-          : cleanAvatarId(record.selectedAvatar);
-      record.selectedAvatar = nextSelectedAvatar;
+        if (typeof item.name === "string") {
+          const clean = cleanPlayerName(item.name);
+          if (clean) record.name = clean;
+        }
+        if (Number.isFinite(item.coins)) {
+          record.coins = Math.max(0, Math.floor(item.coins));
+        }
+        const nextSelectedAvatar =
+          typeof item.selectedAvatar === "string"
+            ? cleanAvatarId(item.selectedAvatar)
+            : cleanAvatarId(record.selectedAvatar);
+        record.selectedAvatar = nextSelectedAvatar;
 
-      const mergedChars = mergeCharactersForSave({
-        existingChars,
-        incomingChars: item.characters,
-        selectedAvatar: nextSelectedAvatar,
-        incomingLevel: item.level,
-        incomingExp: item.exp,
+        const mergedChars = mergeCharactersForSave({
+          existingChars,
+          incomingChars: item.characters,
+          selectedAvatar: nextSelectedAvatar,
+          incomingLevel: item.level,
+          incomingExp: item.exp,
+        });
+        this.charactersByAccountId.set(record.id, mergedChars);
+        const activeChar = mergedChars.find((c) => c.avatarId === nextSelectedAvatar);
+        if (activeChar) {
+          record.level = activeChar.level;
+          record.exp = activeChar.exp;
+        }
+
+        if (item.equipped && typeof item.equipped === "object") {
+          record.equipped = sanitizeEquipped(item.equipped);
+        }
+        if (Array.isArray(item.visitedLandmarks)) {
+          record.visitedLandmarks = sanitizeVisitedLandmarks(item.visitedLandmarks);
+        }
+        if (item.lastPose !== undefined) {
+          const cleanPose = sanitizeLastPose(item.lastPose);
+          if (cleanPose) record.lastPose = cleanPose;
+        }
+        record.updatedAt = Number.isFinite(item.updatedAt)
+          ? item.updatedAt
+          : currentNow;
+        return true;
       });
-      this.charactersByAccountId.set(record.id, mergedChars);
-      const activeChar = mergedChars.find((c) => c.avatarId === nextSelectedAvatar);
-      if (activeChar) {
-        record.level = activeChar.level;
-        record.exp = activeChar.exp;
-      }
-
-      if (item.equipped && typeof item.equipped === "object") {
-        record.equipped = sanitizeEquipped(item.equipped);
-      }
-      if (Array.isArray(item.visitedLandmarks)) {
-        record.visitedLandmarks = sanitizeVisitedLandmarks(item.visitedLandmarks);
-      }
-      if (item.lastPose !== undefined) {
-        const cleanPose = sanitizeLastPose(item.lastPose);
-        if (cleanPose) record.lastPose = cleanPose;
-      }
-      record.updatedAt = Number.isFinite(item.updatedAt)
-        ? item.updatedAt
-        : currentNow;
-      saved++;
+      if (didSave) saved++;
     }
     return saved;
   }
@@ -1349,49 +1364,55 @@ export class SqliteAccountStore {
     await this.ensureSchema();
     if (!isValidSessionToken(sessionToken)) return null;
     const tokenHash = await computeSessionTokenHash(sessionToken);
-    const row = this._firstRow(
+    const initialRow = this._firstRow(
       this.sql.exec(
         "SELECT * FROM accounts WHERE session_token_hash = ? LIMIT 1",
         tokenHash,
       ),
     );
-    if (!row) return null;
-    const nextAvatar =
-      typeof selectedAvatar === "string"
-        ? cleanAvatarId(selectedAvatar)
-        : cleanAvatarId(row.selected_avatar);
-    const nextName =
-      typeof name === "string" && cleanPlayerName(name)
-        ? cleanPlayerName(name)
-        : row.name;
-    const characters = this._ensureAccountCharacters(row, now);
-    const activeChar = characters.find((c) => c.avatarId === nextAvatar);
-    const nextLevel = activeChar ? activeChar.level : Number(row.level) || 1;
-    const nextExp = activeChar ? activeChar.exp : Number(row.exp) || 0;
+    if (!initialRow) return null;
+    return this._withAccountLock(initialRow.id, async () => {
+      const row =
+        this._firstRow(
+          this.sql.exec("SELECT * FROM accounts WHERE id = ? LIMIT 1", initialRow.id),
+        ) || initialRow;
+      const nextAvatar =
+        typeof selectedAvatar === "string"
+          ? cleanAvatarId(selectedAvatar)
+          : cleanAvatarId(row.selected_avatar);
+      const nextName =
+        typeof name === "string" && cleanPlayerName(name)
+          ? cleanPlayerName(name)
+          : row.name;
+      const characters = this._ensureAccountCharacters(row, now);
+      const activeChar = characters.find((c) => c.avatarId === nextAvatar);
+      const nextLevel = activeChar ? activeChar.level : Number(row.level) || 1;
+      const nextExp = activeChar ? activeChar.exp : Number(row.exp) || 0;
 
-    this.sql.exec(
-      "UPDATE accounts SET selected_avatar = ?, name = ?, level = ?, exp = ?, updated_at = ? WHERE id = ?",
-      nextAvatar,
-      nextName,
-      nextLevel,
-      nextExp,
-      now,
-      row.id,
-    );
-    const updatedRow = {
-      ...row,
-      selected_avatar: nextAvatar,
-      name: nextName,
-      level: nextLevel,
-      exp: nextExp,
-      updated_at: now,
-    };
-    const loadouts = this._ensureAccountLoadouts(row.id, characters, now);
-    return {
-      account: toPublicAccount(updatedRow, characters),
-      characters,
-      loadouts,
-    };
+      this.sql.exec(
+        "UPDATE accounts SET selected_avatar = ?, name = ?, level = ?, exp = ?, updated_at = ? WHERE id = ?",
+        nextAvatar,
+        nextName,
+        nextLevel,
+        nextExp,
+        now,
+        row.id,
+      );
+      const updatedRow = {
+        ...row,
+        selected_avatar: nextAvatar,
+        name: nextName,
+        level: nextLevel,
+        exp: nextExp,
+        updated_at: now,
+      };
+      const loadouts = this._ensureAccountLoadouts(row.id, characters, now);
+      return {
+        account: toPublicAccount(updatedRow, characters),
+        characters,
+        loadouts,
+      };
+    });
   }
 
   async unlockAvatar({
@@ -1782,76 +1803,79 @@ export class SqliteAccountStore {
     const currentNow = this.now();
     for (const item of entries) {
       if (!item?.id) continue;
-      const existing = this._firstRow(
-        this.sql.exec("SELECT * FROM accounts WHERE id = ? LIMIT 1", item.id),
-      );
-      if (!existing) continue;
-      const existingChars = this._ensureAccountCharacters(existing, currentNow);
-      const name =
-        typeof item.name === "string" && cleanPlayerName(item.name)
-          ? cleanPlayerName(item.name)
-          : existing.name;
-      const coins = Number.isFinite(item.coins)
-        ? Math.max(0, Math.floor(item.coins))
-        : Number(existing.coins) || 0;
-      const selectedAvatar =
-        typeof item.selectedAvatar === "string"
-          ? cleanAvatarId(item.selectedAvatar)
-          : cleanAvatarId(existing.selected_avatar);
+      const didSave = await this._withAccountLock(item.id, async () => {
+        const existing = this._firstRow(
+          this.sql.exec("SELECT * FROM accounts WHERE id = ? LIMIT 1", item.id),
+        );
+        if (!existing) return false;
+        const existingChars = this._ensureAccountCharacters(existing, currentNow);
+        const name =
+          typeof item.name === "string" && cleanPlayerName(item.name)
+            ? cleanPlayerName(item.name)
+            : existing.name;
+        const coins = Number.isFinite(item.coins)
+          ? Math.max(0, Math.floor(item.coins))
+          : Number(existing.coins) || 0;
+        const selectedAvatar =
+          typeof item.selectedAvatar === "string"
+            ? cleanAvatarId(item.selectedAvatar)
+            : cleanAvatarId(existing.selected_avatar);
 
-      const mergedChars = mergeCharactersForSave({
-        existingChars,
-        incomingChars: item.characters,
-        selectedAvatar,
-        incomingLevel: item.level,
-        incomingExp: item.exp,
+        const mergedChars = mergeCharactersForSave({
+          existingChars,
+          incomingChars: item.characters,
+          selectedAvatar,
+          incomingLevel: item.level,
+          incomingExp: item.exp,
+        });
+        const activeChar = mergedChars.find((c) => c.avatarId === selectedAvatar);
+        const level = activeChar
+          ? activeChar.level
+          : Number.isFinite(item.level)
+            ? Math.max(1, Math.floor(item.level))
+            : Number(existing.level) || 1;
+        const exp = activeChar
+          ? activeChar.exp
+          : Number.isFinite(item.exp)
+            ? Math.max(0, Math.floor(item.exp))
+            : Number(existing.exp) || 0;
+
+        const equippedJson =
+          item.equipped && typeof item.equipped === "object"
+            ? JSON.stringify(sanitizeEquipped(item.equipped))
+            : existing.equipped_json || "{}";
+        const visitedJson = Array.isArray(item.visitedLandmarks)
+          ? JSON.stringify(sanitizeVisitedLandmarks(item.visitedLandmarks))
+          : existing.visited_landmarks_json || "[]";
+        const cleanPose = item.lastPose !== undefined ? sanitizeLastPose(item.lastPose) : null;
+        const lastPoseJson = cleanPose
+          ? JSON.stringify(cleanPose)
+          : existing.last_pose_json || "null";
+        const updatedAt = Number.isFinite(item.updatedAt)
+          ? item.updatedAt
+          : currentNow;
+
+        this._upsertCharacters(item.id, mergedChars, updatedAt);
+        this.sql.exec(
+          `UPDATE accounts
+           SET name = ?, level = ?, exp = ?, coins = ?,
+               selected_avatar = ?, equipped_json = ?,
+               visited_landmarks_json = ?, last_pose_json = ?, updated_at = ?
+           WHERE id = ?`,
+          name,
+          level,
+          exp,
+          coins,
+          selectedAvatar,
+          equippedJson,
+          visitedJson,
+          lastPoseJson,
+          updatedAt,
+          item.id,
+        );
+        return true;
       });
-      const activeChar = mergedChars.find((c) => c.avatarId === selectedAvatar);
-      const level = activeChar
-        ? activeChar.level
-        : Number.isFinite(item.level)
-          ? Math.max(1, Math.floor(item.level))
-          : Number(existing.level) || 1;
-      const exp = activeChar
-        ? activeChar.exp
-        : Number.isFinite(item.exp)
-          ? Math.max(0, Math.floor(item.exp))
-          : Number(existing.exp) || 0;
-
-      const equippedJson =
-        item.equipped && typeof item.equipped === "object"
-          ? JSON.stringify(sanitizeEquipped(item.equipped))
-          : existing.equipped_json || "{}";
-      const visitedJson = Array.isArray(item.visitedLandmarks)
-        ? JSON.stringify(sanitizeVisitedLandmarks(item.visitedLandmarks))
-        : existing.visited_landmarks_json || "[]";
-      const cleanPose = item.lastPose !== undefined ? sanitizeLastPose(item.lastPose) : null;
-      const lastPoseJson = cleanPose
-        ? JSON.stringify(cleanPose)
-        : existing.last_pose_json || "null";
-      const updatedAt = Number.isFinite(item.updatedAt)
-        ? item.updatedAt
-        : currentNow;
-
-      this._upsertCharacters(item.id, mergedChars, updatedAt);
-      this.sql.exec(
-        `UPDATE accounts
-         SET name = ?, level = ?, exp = ?, coins = ?,
-             selected_avatar = ?, equipped_json = ?,
-             visited_landmarks_json = ?, last_pose_json = ?, updated_at = ?
-         WHERE id = ?`,
-        name,
-        level,
-        exp,
-        coins,
-        selectedAvatar,
-        equippedJson,
-        visitedJson,
-        lastPoseJson,
-        updatedAt,
-        item.id,
-      );
-      saved++;
+      if (didSave) saved++;
     }
     return saved;
   }

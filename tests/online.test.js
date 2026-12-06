@@ -836,6 +836,145 @@ test("BicycleMotion step and stepFoot handle dt <= 0 without returning NaN", () 
   assert.equal(Number.isFinite(foot.speed), true);
   assert.equal(Number.isFinite(foot.heading), true);
 });
+test("probeOnlineAvailability never poisons cache on warmup HTML/503 and /api/account/me flushes live EXP without waiting 90s", async () => {
+  resetOnlineProbeCache();
+  let calls = 0;
+  const flakyFetch = async () => {
+    calls++;
+    if (calls === 1) {
+      return new Response("<html><body>Warmup starting...</body></html>", {
+        status: 200,
+        headers: { "content-type": "text/html" },
+      });
+    }
+    if (calls === 2) {
+      return new Response("Starting", { status: 503 });
+    }
+    return new Response(JSON.stringify({ ok: true, players: 2 }), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    });
+  };
 
+  const p1 = await probeOnlineAvailability("https://cache-recovery.example/health", {
+    useCache: true,
+    fetchImpl: flakyFetch,
+  });
+  assert.equal(p1.available, false);
+  assert.equal(p1.transient, true);
 
+  const p2 = await probeOnlineAvailability("https://cache-recovery.example/health", {
+    useCache: true,
+    fetchImpl: flakyFetch,
+  });
+  assert.equal(p2.available, false);
+  assert.equal(p2.transient, true);
 
+  const p3 = await probeOnlineAvailability("https://cache-recovery.example/health", {
+    useCache: true,
+    fetchImpl: flakyFetch,
+  });
+  assert.equal(p3.available, true);
+  assert.equal(p3.summary.players, 2);
+
+  // Verify live non-level-up EXP flushes cleanly when /api/account/me is called and on WS close
+  const db = new DatabaseSync(":memory:");
+  const sqlAdapter = {
+    exec(query, ...params) {
+      const trimmed = query.trim();
+      if (params.length === 0 && trimmed.includes(";") && !/^(SELECT|WITH|PRAGMA)\b/i.test(trimmed)) {
+        db.exec(trimmed);
+        return [];
+      }
+      const stmt = db.prepare(trimmed);
+      if (/^(SELECT|WITH|PRAGMA)\b/i.test(trimmed)) return stmt.all(...params);
+      stmt.run(...params);
+      return [];
+    },
+  };
+  let now = 1000;
+  const accountStore = new SqliteAccountStore(sqlAdapter, {
+    pepper: "probe-flush-test",
+    now: () => now,
+  });
+  const app = await createGameServer({ now: () => now, accountStore });
+  await new Promise((r) => app.server.listen(0, "127.0.0.1", r));
+  const { port } = app.server.address();
+  const baseHttp = `http://127.0.0.1:${port}`;
+  const baseWs = `ws://127.0.0.1:${port}/online`;
+
+  try {
+    const createRes = await fetch(`${baseHttp}/api/account/guest`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ name: "TestPersist", selectedAvatar: "boy" }),
+    });
+    assert.equal(createRes.status, 201);
+    const created = await createRes.json();
+
+    const ws = new WebSocket(baseWs);
+    await once(ws, "open");
+    const welcomePromise = nextMessage(ws, "welcome");
+    ws.send(
+      JSON.stringify({
+        type: "join",
+        version: PROTOCOL_VERSION,
+        name: "TestPersist",
+        region: "quoc-hoc",
+        avatar: "boy",
+        sessionToken: created.sessionToken,
+      }),
+    );
+    const welcome = await welcomePromise;
+    const player = app.room.players.get(welcome.id);
+    assert.ok(player);
+
+    // Grant EXP without triggering a level-up (+35 EXP, +12 coins)
+    app.room.grantProgression(player, {
+      exp: 35,
+      coins: 12,
+      source: "orb",
+      label: "Ngọc Di Sản",
+    });
+
+    // Immediately call GET /api/account/me BEFORE 90s batch timer -> must return 35 EXP & 12 coins!
+    const meRes = await fetch(`${baseHttp}/api/account/me`, {
+      headers: { Authorization: `Bearer ${created.sessionToken}` },
+    });
+    assert.equal(meRes.status, 200);
+    const meData = await meRes.json();
+    assert.equal(meData.account.level, 1);
+    assert.equal(meData.account.exp, 35);
+    assert.equal(meData.account.coins, 12);
+
+    // Grant another +75 EXP (triggers Lv.2 with 10 EXP) and immediately close WS
+    app.room.grantProgression(player, {
+      exp: 75,
+      coins: 8,
+      source: "monster",
+      label: "Chó thả rông",
+    });
+    ws.close(1000);
+    await once(ws, "close");
+
+    // Verify restore from a second browser gives Lv.2, 10 EXP, 20 coins and kicks/invalidates old token cleanly
+    const restoreRes = await fetch(`${baseHttp}/api/account/restore`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ restoreCode: created.restoreCode, force: true }),
+    });
+    assert.equal(restoreRes.status, 200);
+    const restored = await restoreRes.json();
+    assert.equal(restored.account.level, 2);
+    assert.equal(restored.account.exp, 10);
+    assert.equal(restored.account.coins, 20);
+
+    const staleMeRes = await fetch(`${baseHttp}/api/account/me`, {
+      headers: { Authorization: `Bearer ${created.sessionToken}` },
+    });
+    assert.equal(staleMeRes.status, 401);
+  } finally {
+    await app.close();
+    db.close();
+  }
+});

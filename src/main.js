@@ -796,6 +796,15 @@ if (game) {
             if (check?.ok && check.account) {
               resolvedAccount = check.account;
               session.account = check.account;
+              if (Array.isArray(check.skills)) {
+                game.skills?.syncAccountSkills?.(check.skills);
+              }
+              if (check.loadouts || check.characters) {
+                game.skills?.syncAccountLoadouts?.(
+                  check.loadouts || check.account?.loadouts,
+                  check.characters || check.account?.characters,
+                );
+              }
               syncAccountHud(check.account, { name: session.name, avatarId });
               accountSettings?.sync?.({
                 name: session.name,
@@ -844,6 +853,7 @@ if (game) {
           const { OnlineSession } = await import("./core/network/OnlineSession.js");
           game.onlinePending = false;
           if (game.session !== session) return;
+          let autoLinkAttempted = false;
           const onlineSession = new OnlineSession(
             game,
             session.name,
@@ -871,6 +881,10 @@ if (game) {
                 session.account = profile;
                 saveStoredAccount({
                   account: profile,
+                  ...(Array.isArray(profile?.skills)
+                    ? { skills: profile.skills }
+                    : {}),
+                  ...(profile?.loadouts ? { loadouts: profile.loadouts } : {}),
                   ...(Array.isArray(profile?.characters)
                     ? { characters: profile.characters }
                     : {}),
@@ -885,7 +899,36 @@ if (game) {
                   account: profile,
                 });
               },
-              onMissingProfile: () => {
+              onMissingProfile: async () => {
+                if (
+                  !autoLinkAttempted &&
+                  !resolvedToken &&
+                  !session.sessionToken &&
+                  session.name
+                ) {
+                  autoLinkAttempted = true;
+                  const linked = await createCharacterAccount({
+                    name: session.name,
+                    selectedAvatar: game.bike?.avatarId || avatarId,
+                  });
+                  if (game.session !== session || game.online !== onlineSession) return;
+                  if (linked?.ok && linked.sessionToken) {
+                    session.sessionToken = linked.sessionToken;
+                    session.restoreCode = linked.restoreCode || "";
+                    session.account = linked.account;
+                    onlineSession.dispose({ keepPanel: false });
+                    if (game.online === onlineSession) game.online = null;
+                    await activateSession({
+                      ...session,
+                      sessionToken: linked.sessionToken,
+                      restoreCode: linked.restoreCode || "",
+                      account: linked.account,
+                      onlineToken: null,
+                      restored: true,
+                    });
+                    return;
+                  }
+                }
                 if (game.expNotice) {
                   game.expNotice.textContent =
                     "⚠ Chưa liên kết hồ sơ đám mây để cộng EXP · Mở Cài đặt (⚙) hoặc Về Trang chủ tạo/khôi phục nhân vật.";
@@ -904,6 +947,11 @@ if (game) {
           game.online = onlineSession;
         } catch {
           game.onlinePending = false;
+          if (game.session === session) {
+            panel?.fallback?.(
+              "Không thể khởi tạo kết nối Online · Đang chơi chế độ Một mình.",
+            );
+          }
         }
       })();
     } else {

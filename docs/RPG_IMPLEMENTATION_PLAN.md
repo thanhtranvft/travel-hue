@@ -153,11 +153,27 @@ Tài liệu thiết kế bổ sung: [Quy tắc mở khóa và nâng cấp kỹ n
 
 ---
 
-## Giai đoạn 11 — Kho hàng, Cửa hàng Di sản & Thanh Dùng nhanh (`1–4`)
+## Giai đoạn 11 *(Đã lên kế hoạch — Chờ duyệt triển khai)* — NPC Bán hàng, Kho đồ, Trang bị, Thanh Phím tắt (`1–4`) & Rớt đồ Quái/Boss
 
-**Mục tiêu**: Hoàn thiện Kho hàng tiêu hao, Ngoại trang (vệt sáng bước chạy/xe, khung tên) và Cửa hàng Di sản đồng bộ toàn phòng Online.
+Tài liệu thiết kế chi tiết: [Kế hoạch Giai đoạn 11 — NPC, Kho đồ, Trang bị & Bùa dùng nhanh](RPG_STAGE11_SHOP_INVENTORY_PLAN.md).
+
+**Mục tiêu**: Hoàn thiện vòng lặp kinh tế & trang bị chuẩn Action RPG: đánh quái/Boss rớt vật phẩm → bán chiến lợi phẩm tại **NPC bán hàng** theo từng khu vực Huế → mua **Bùa Hồi Máu**, **Bùa Tốc Độ**, **Trang bị 5 ô** → gắn **thanh phím tắt `1–4`** dùng nhanh khi chiến đấu và di chuyển.
 
 - **Công việc**:
-  - Xây dựng danh mục vật phẩm tiêu hao (thuốc hồi HP nhanh, bùa tăng công/giáp tạm thời, bùa tốc độ, pháo hoa) và ngoại trang.
-  - Giao diện Kho hàng / Cửa hàng mở từ Trang 2 hoặc nút `Balo`, gắn tối đa 4 vật phẩm tiêu hao ra phím `1–4`.
-  - Đồng bộ ngoại trang cho người chơi xung quanh (`RemotePlayers`).
+  1. **Kho đồ Bền vững & Hợp nhất Bùa Tốc Độ (`account_inventory`)**:
+     - Lưu bền vững toàn bộ vật phẩm trong SQLite: **Bùa Hồi Máu** (4 cấp + giải làm chậm/hồi Nộ ở cấp cao), **Bùa Tốc Độ** (`10% / 20% / 30% / 100%` chuyển từ kho tạm trên map sang kho đồ chung), **Trang bị** và **Chiến lợi phẩm**.
+     - Giữ cân bằng riêng khi vào Đuổi Bắt (`tag-chase`) và giới hạn dùng Bùa Hồi Máu trong PvP 1v1 (tối đa 2 lần/trận, hiệu lực 65%, cấm dùng khi đang KO).
+  2. **Trang bị Nhân vật 5 Ô (`head`, `armor`, `weapon`, `boots`, `accessory`)**:
+     - Lưu bộ đồ đang mặc riêng cho từng nhân vật (`account_character_gear`), kiểm tra cấp độ/lớp nhân vật và khóa đổi đồ khi đang giao tranh.
+     - Tích hợp chỉ số trang bị vào hàm chuẩn `computeCharacterStats` (`statsCatalog.js`) tuân thủ công thức cộng phẳng / cộng tổng phần trăm tại `RPG_BALANCE_RULES.md`.
+  3. **Hệ thống NPC Bán hàng & Thu mua theo Quận Huế**:
+     - Đặt 4 NPC sạp hàng tại vùng an toàn ngoài lòng đường ở `quoc-hoc`, `truong-tien`, `nguyen-chi-dieu`, `quang-trung`; hiển thị trên minimap, tương tác phím `[G]` hoặc nút chạm Mobile.
+     - Hỗ trợ mua vật phẩm theo từng NPC và bán nhanh toàn bộ chiến lợi phẩm / đồ dư để kiếm `Xu Di Sản` (xử lý nguyên tử trên server).
+  4. **Thanh Phím tắt Dùng nhanh (`1–4`) & Rớt đồ Quái/Boss (`Personal Loot`)**:
+     - Nâng cấp `#charm-bar` thành thanh `1–4` tùy biến tự do cho **Bùa Hồi Máu** và **Bùa Tốc Độ** (kèm vòng cooldown/duration và cụm chạm Mobile).
+     - Bổ sung bảng xác suất rơi đồ cho quái thường và Boss trong `server/combat.js` + `monstersCatalog.js`, chia Personal Loot công bằng cho người đóng góp và thông báo `Loot Toast`.
+- **Kiểm chứng Giai đoạn 11**:
+  - Test giao dịch NPC nguyên tử (chống âm Xu, chống bán đồ đang mặc, chống nhân đôi).
+  - Test `computeCharacterStats` khi mặc full trang bị không tạo `NaN` hay phá vỡ vai trò 4 lớp.
+  - Test giới hạn hồi máu khi KO/PvP, hợp nhất bùa tốc độ cũ không mất dữ liệu, và playtest luồng nhặt/mua/bán/mặc/dùng phím `1–4` trên PC & Mobile.
+

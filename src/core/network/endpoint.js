@@ -121,6 +121,9 @@ export function resolveAccountApiBaseUrl(options = {}) {
 }
 
 const probeCache = new Map();
+const PROBE_CACHE_TTL_MS = 5000;
+const WARMUP_HTML_RE =
+  /warmup|warming|starting|initializing|please wait|khởi động|đang bật/i;
 
 export function resetOnlineProbeCache() {
   probeCache.clear();
@@ -130,7 +133,7 @@ export async function probeOnlineAvailability(
   healthUrl,
   {
     fetchImpl = globalThis.fetch,
-    timeoutMs = 1800,
+    timeoutMs = 2200,
     useCache = true,
   } = {},
 ) {
@@ -138,7 +141,11 @@ export async function probeOnlineAvailability(
     return { available: true, summary: null };
   }
   if (useCache && probeCache.has(healthUrl)) {
-    return probeCache.get(healthUrl);
+    const cached = probeCache.get(healthUrl);
+    if (cached && cached.expiresAt > Date.now()) {
+      return cached.promise;
+    }
+    probeCache.delete(healthUrl);
   }
 
   const run = (async () => {
@@ -163,11 +170,28 @@ export async function probeOnlineAvailability(
           summary: data && typeof data === "object" ? data : null,
         };
       }
-      if (
-        (res.ok && contentType.includes("text/html")) ||
-        res.status === 404 ||
-        res.status === 405
-      ) {
+      if (res.status >= 500 || res.status === 429) {
+        return {
+          available: false,
+          reason: "server-starting",
+          transient: true,
+          summary: null,
+        };
+      }
+      if (res.ok && contentType.includes("text/html")) {
+        const bodyText =
+          typeof res.text === "function"
+            ? await res.text().catch(() => "")
+            : "";
+        const isWarmup = WARMUP_HTML_RE.test(bodyText);
+        return {
+          available: false,
+          reason: "static-host",
+          ...(isWarmup ? { transient: true } : {}),
+          summary: null,
+        };
+      }
+      if (res.status === 404 || res.status === 405) {
         return { available: false, reason: "static-host", summary: null };
       }
       if (res.ok && !contentType) {
@@ -179,14 +203,26 @@ export async function probeOnlineAvailability(
       }
       return { available: true, summary: null };
     } catch {
-      return { available: true, summary: null };
+      return { available: true, transient: true, summary: null };
     } finally {
       if (timer) clearTimeout(timer);
     }
   })();
 
   if (useCache) {
-    probeCache.set(healthUrl, run);
+    const entry = {
+      promise: run,
+      expiresAt: Date.now() + PROBE_CACHE_TTL_MS,
+    };
+    probeCache.set(healthUrl, entry);
+    void run.then((result) => {
+      const current = probeCache.get(healthUrl);
+      if (current !== entry) return;
+      if (!result?.available || !result?.summary) {
+        probeCache.delete(healthUrl);
+      }
+    });
   }
   return run;
 }
+

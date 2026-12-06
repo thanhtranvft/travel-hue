@@ -118,11 +118,51 @@ export class Room {
     this.roomMonsters = new Map();
     this.recentPoses = new Map();
     this._roadSamplers = new Map();
+    this._flushTimers = new Map();
     this.now = now;
     this.reconnectMs = reconnectMs;
     this.maxPlayersPerRegion = maxPlayersPerRegion;
     this.maxTotalPlayers = maxTotalPlayers;
     this.onFlushProfile = typeof onFlushProfile === "function" ? onFlushProfile : null;
+  }
+  scheduleFlushProfile(p, immediate = false) {
+    if (!p?.accountId || !this.onFlushProfile) return;
+    const key = p.accountId || p.id;
+    const existing = this._flushTimers.get(key);
+    if (immediate) {
+      if (existing) {
+        clearTimeout(existing);
+        this._flushTimers.delete(key);
+      }
+      this.onFlushProfile(p, { immediate: true });
+      return;
+    }
+    if (existing) return;
+    const timer = setTimeout(() => {
+      this._flushTimers.delete(key);
+      if (!p.evicted && (p.profileDirty || p.poseDirty)) {
+        this.onFlushProfile(p, { immediate: false });
+      }
+    }, 800);
+    timer.unref?.();
+    this._flushTimers.set(key, timer);
+  }
+  clearFlushTimers(p = null) {
+    if (p) {
+      for (const key of [p.accountId, p.id]) {
+        if (!key) continue;
+        const timer = this._flushTimers.get(key);
+        if (timer) {
+          clearTimeout(timer);
+          this._flushTimers.delete(key);
+        }
+      }
+      return;
+    }
+    for (const timer of this._flushTimers.values()) {
+      clearTimeout(timer);
+    }
+    this._flushTimers.clear();
   }
   roomKeyForPlayer(p) {
     return roomKeyFor(p?.region, p?.gameMode || DEFAULT_GAME_MODE_ID);
@@ -296,6 +336,7 @@ export class Room {
       if (p === exclude) continue;
       if (excludeToken && p.token === excludeToken) continue;
       if (p.accountId !== accountId) continue;
+      this.clearFlushTimers(p);
       this._recordPlayerPose(p);
       p.evicted = true;
       const roomKey = this.roomKeyForPlayer(p);
@@ -513,6 +554,8 @@ export class Room {
       }
       if (cleanAvatarId(message.avatar) !== cleanAvatarId(accountData.account.selectedAvatar)) {
         p.profileDirty = true;
+        p.profileUpdatedAt = this.now();
+        this.scheduleFlushProfile(p, true);
       }
     }
     this.syncPlayerCombatStats(p, { resetHp: !Number.isFinite(p.hp) });
@@ -1087,9 +1130,10 @@ export class Room {
       this.sendStatsSync(p, "level_up");
     }
 
-    if (result.levelUp || addedLandmark || flushImmediate) {
-      this.onFlushProfile?.(p);
-    }
+    this.scheduleFlushProfile(
+      p,
+      Boolean(result.levelUp || addedLandmark || flushImmediate),
+    );
     return result;
   }
   pickupOrb(p, orbId) {
@@ -1942,6 +1986,47 @@ export class Room {
     }
     return updated;
   }
+  applyCharacterSelection(accountId, { selectedAvatar, name, characters } = {}) {
+    if (!accountId) return false;
+    let updated = false;
+    const now = this.now();
+    for (const p of this.players.values()) {
+      if (p.accountId !== accountId || p.evicted) continue;
+      if (typeof name === "string" && cleanPlayerName(name)) {
+        p.name = cleanPlayerName(name);
+      }
+      if (Array.isArray(characters) && characters.length > 0) {
+        p.accountCharacters = buildAccountCharacters({
+          selectedAvatar: cleanAvatarId(selectedAvatar || p.avatar),
+          legacyLevel: p.accountLevel || 1,
+          legacyExp: p.accountExp || 0,
+          existing: characters,
+        });
+      }
+      if (typeof selectedAvatar === "string") {
+        const nextAv = cleanAvatarId(selectedAvatar);
+        if (this.isPlayerAvatarUnlocked(p, nextAv)) {
+          p.avatar = nextAv;
+          this.syncPlayerActiveCharacterStats(p);
+          this.syncPlayerCombatStats(p, { resetHp: false });
+        }
+      }
+      p.profileUpdatedAt = now;
+      p.profileDirty = false;
+      this.send(p, {
+        type: "progression",
+        source: "character_switch",
+        label: p.avatar,
+        gainedExp: 0,
+        gainedCoins: 0,
+        levelUp: false,
+        profile: this.publicProfile(p),
+      });
+      this.sendStatsSync(p, "avatar_switch");
+      updated = true;
+    }
+    return updated;
+  }
   applySkillUpgrade(accountId, { skill, coins, skills, loadouts } = {}) {
     if (!accountId) return false;
     let updated = false;
@@ -2214,6 +2299,7 @@ export class Room {
       this.syncPlayerCombatStats(p, { resetHp: false });
       p.profileDirty = true;
       p.profileUpdatedAt = now;
+      this.scheduleFlushProfile(p, true);
       this.send(p, {
         type: "progression",
         source: "character_switch",
@@ -2290,6 +2376,7 @@ export class Room {
     this.snapshot();
   }
   disconnect(p, intentional = false) {
+    this.clearFlushTimers(p);
     this._recordPlayerPose(p);
     if (intentional) {
       this.modeStates.get(this.roomKeyForPlayer(p))?.state?.onLeave?.(p, this);

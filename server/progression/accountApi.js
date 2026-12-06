@@ -190,6 +190,9 @@ export async function handleAccountApiRequest({
       if (preview.account?.id && sessionHooks?.kickAccountSession) {
         await sessionHooks.kickAccountSession(preview.account.id);
       }
+      if (preview.account?.id && sessionHooks?.flushAccountProfile) {
+        await sessionHooks.flushAccountProfile(preview.account.id);
+      }
     }
 
     const restored = await store.restoreByCode({
@@ -230,13 +233,25 @@ export async function handleAccountApiRequest({
         corsHeaders,
       );
     }
-    const found = await store.getBySessionToken({ sessionToken: token });
+    let found = await store.getBySessionToken({ sessionToken: token });
     if (!found) {
       return jsonResponse(
         401,
         { ok: false, error: "UNAUTHORIZED", message: "Phiên đăng nhập không hợp lệ." },
         corsHeaders,
       );
+    }
+    if (found.account?.id && sessionHooks?.flushAccountProfile) {
+      await sessionHooks.flushAccountProfile(found.account.id);
+      const refreshed = await store.getBySessionToken({ sessionToken: token });
+      if (!refreshed) {
+        return jsonResponse(
+          401,
+          { ok: false, error: "UNAUTHORIZED", message: "Phiên đăng nhập không hợp lệ." },
+          corsHeaders,
+        );
+      }
+      found = refreshed;
     }
     return jsonResponse(
       200,
@@ -297,28 +312,46 @@ export async function handleAccountApiRequest({
         corsHeaders,
       );
     }
-    const updated = await store.updateCharacter({
-      sessionToken: token,
-      selectedAvatar: body.selectedAvatar,
-      name: body.name,
-    });
-    if (!updated) {
+    const found = await store.getBySessionToken({ sessionToken: token });
+    if (!found?.account?.id) {
       return jsonResponse(
         401,
         { ok: false, error: "UNAUTHORIZED", message: "Phiên đăng nhập không hợp lệ." },
         corsHeaders,
       );
     }
-    return jsonResponse(
-      200,
-      {
-        ok: true,
-        account: updated.account,
-        characters: updated.characters || updated.account?.characters || [],
-        loadouts: updated.loadouts || {},
-      },
-      corsHeaders,
-    );
+    return withApiMutationLock(found.account.id, async () => {
+      await sessionHooks?.flushAccountProfile?.(found.account.id);
+      const updated = await store.updateCharacter({
+        sessionToken: token,
+        selectedAvatar: body.selectedAvatar,
+        name: body.name,
+      });
+      if (!updated) {
+        return jsonResponse(
+          401,
+          { ok: false, error: "UNAUTHORIZED", message: "Phiên đăng nhập không hợp lệ." },
+          corsHeaders,
+        );
+      }
+      if (sessionHooks?.applyCharacterSelectionToRoom) {
+        await sessionHooks.applyCharacterSelectionToRoom(updated.account.id, {
+          selectedAvatar: updated.account.selectedAvatar,
+          name: updated.account.name,
+          characters: updated.characters,
+        });
+      }
+      return jsonResponse(
+        200,
+        {
+          ok: true,
+          account: updated.account,
+          characters: updated.characters || updated.account?.characters || [],
+          loadouts: updated.loadouts || {},
+        },
+        corsHeaders,
+      );
+    });
   }
 
   if (pathname === "/api/account/unlock-avatar" && method === "POST") {
@@ -347,6 +380,7 @@ export async function handleAccountApiRequest({
       );
     }
     const result = await withApiMutationLock(found.account.id, async () => {
+      await sessionHooks?.flushAccountProfile?.(found.account.id);
       const liveSnapshot = sessionHooks?.getLiveAccountSnapshot?.(found.account.id) || null;
       const unlocked = await store.unlockAvatar({
         sessionToken: token,
@@ -411,6 +445,7 @@ export async function handleAccountApiRequest({
       );
     }
     const result = await withApiMutationLock(found.account.id, async () => {
+      await sessionHooks?.flushAccountProfile?.(found.account.id);
       const liveSnapshot = sessionHooks?.getLiveAccountSnapshot?.(found.account.id) || null;
       const upgraded = await store.upgradeSkill({
         sessionToken: token,
@@ -504,6 +539,7 @@ export async function handleAccountApiRequest({
           corsHeaders,
         );
       }
+      await sessionHooks?.flushAccountProfile?.(found.account.id);
       const liveSnapshot = sessionHooks?.getLiveAccountSnapshot?.(found.account.id) || null;
       const updated = await store.updateSkillLoadout({
         sessionToken: token,

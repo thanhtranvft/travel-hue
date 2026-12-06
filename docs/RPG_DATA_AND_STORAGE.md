@@ -57,7 +57,7 @@ CREATE TABLE IF NOT EXISTS account_skills (
   PRIMARY KEY (account_id, avatar_id, skill_id)
 );
 
--- Kho vật phẩm & ngoại trang dùng chung tài khoản
+-- Kho vật phẩm dùng chung tài khoản (Bùa hồi máu, Bùa tốc độ, Trang bị, Chiến lợi phẩm, Ngoại trang)
 CREATE TABLE IF NOT EXISTS account_inventory (
   account_id TEXT NOT NULL,
   item_id TEXT NOT NULL,
@@ -66,6 +66,17 @@ CREATE TABLE IF NOT EXISTS account_inventory (
   updated_at INTEGER NOT NULL,
   PRIMARY KEY (account_id, item_id)
 );
+
+-- Giai đoạn 11 (Dự kiến): Trang bị 5 ô riêng cho từng nhân vật
+CREATE TABLE IF NOT EXISTS account_character_gear (
+  account_id TEXT NOT NULL,
+  avatar_id TEXT NOT NULL,
+  slot TEXT NOT NULL,           -- 'head' | 'armor' | 'weapon' | 'boots' | 'accessory'
+  item_id TEXT NOT NULL,
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY (account_id, avatar_id, slot)
+);
+-- + Bổ sung cột `quick_slots_json` trên `account_characters` cho 4 ô phím tắt (1–4) mỗi nhân vật
 ```
 
 ### Chiến lược Migration Dữ liệu Cũ (Zero Data Loss)
@@ -95,9 +106,11 @@ Các trạng thái thay đổi liên tục từng khung hình **không ghi liên
 ## 4. API & Giao thức WebSocket Mở rộng
 
 ### HTTP API (`AccountStore` / Worker & Node)
-- `GET /api/account/me` *(Bearer)* → trả thêm `characters` (`{ avatarId, level, exp, nextLevelExp, unlocked, stats }`) và `skills` theo từng nhân vật.
+- `GET /api/account/me` *(Bearer)* → trả thêm `characters` (`{ avatarId, level, exp, nextLevelExp, unlocked, stats }`), `skills` theo từng nhân vật; *(Giai đoạn 11 dự kiến: `inventory`, `equippedGearByAvatar`, `quickSlotsByAvatar`)*.
 - `POST /api/account/unlock-avatar` *(Bearer)* → `{ avatarId }` → kiểm tra đủ `coins`, trừ Xu và mở khóa vĩnh viễn trong `account_characters` (Flush ngay).
 - `POST /api/account/loadout` *(Bearer)* → `{ avatarId, slots: [skillId1, skillId2, skillId3, skillId4] }` → xác thực skill đã mở & tối đa 1 skill Nộ, lưu vào `account_skills`.
+- *(Giai đoạn 11 dự kiến)* `POST /api/account/shop/buy` & `POST /api/account/shop/sell` *(Bearer)* → giao dịch nguyên tử tại NPC (kiểm tra Xu, danh mục NPC, khóa bán đồ đang mặc).
+- *(Giai đoạn 11 dự kiến)* `POST /api/account/equipment/equip` & `POST /api/account/quick-slots` *(Bearer)* → mặc/tháo 5 ô trang bị và gắn 4 ô dùng nhanh `1–4` theo từng nhân vật.
 
 ### WebSocket Messages (Bổ sung theo từng giai đoạn)
 - **Client → Server**:
@@ -107,8 +120,10 @@ Các trạng thái thay đổi liên tục từng khung hình **không ghi liên
   - `pvp_challenge`: `{ targetId, wagerCoins }`
   - `pvp_respond`: `{ duelId, accept: boolean }`
   - `pvp_forfeit`: `{ duelId }`
+  - *(Giai đoạn 11 dự kiến)* `use_quick_item`: `{ slotIndex | itemId }` *(phím `1–4` cho Bùa Hồi Máu & Bùa Tốc Độ; giữ tương thích `use_charm`)*
 - **Server → Client**:
   - `stats_sync`: `{ avatarId, level, exp, hp, maxHp, atk, def, agi, critRate, critDmg, rage }`
   - `combat_hit`: `{ attackerId, targetId, targetKind ('player'|'mob'), damage, isCrit, dodged, hpAfter, maxHp }`
   - `mob_snapshot` / `mob_event`: vị trí, trạng thái AI, vòng cảnh báo `telegraph` của Boss và thông báo hạ gục/rớt thưởng.
   - `pvp_invite` / `pvp_state` / `pvp_result`: lời mời cược, vòng đấu, đếm ngược, kết quả thắng/thua và biến động `Xu`.
+  - *(Giai đoạn 11 dự kiến)* `inventory_sync`, `quick_item_ack`, `loot_drop`: đồng bộ kho đồ, hồi HP/tốc độ theo ô `1–4` và thông báo vật phẩm rơi từ Quái/Boss.

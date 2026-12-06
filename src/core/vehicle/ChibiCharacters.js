@@ -1344,6 +1344,7 @@ export function animateChibiActor(
     fishState = null,
     snackState = null,
     rideState = null,
+    combatAnim = null,
   } = {},
 ) {
   if (!rig || !rig.character) return;
@@ -1877,6 +1878,62 @@ export function animateChibiActor(
         char.hairPigtailR.rotation.x = breathe * 0.04;
       }
     }
+
+    if (combatAnim && combatAnim.type) {
+      const p = Math.max(0, Math.min(1, Number(combatAnim.progress) || 0));
+      const swing = Math.sin(p * Math.PI);
+      const snap = Math.sin(Math.min(1, p * 1.35) * Math.PI);
+      if (combatAnim.type === "ko") {
+        char.bodyPivot.position.set(0, 0.22, 0);
+        char.bodyPivot.rotation.set(-Math.PI * 0.44, 0, 0.16);
+        char.torsoPivot.rotation.set(0.18, 0, 0);
+        char.headPivot.rotation.set(0.25, 0.2, 0);
+        char.leftArm.rotation.set(-0.35, 0, 0.55);
+        char.rightArm.rotation.set(-0.25, 0, -0.58);
+        char.leftLeg.rotation.set(0.18, 0, 0.12);
+        char.rightLeg.rotation.set(0.08, 0, -0.14);
+      } else if (combatAnim.type === "dodge") {
+        char.bodyPivot.position.set(0, char.baseBodyY - 0.12 * swing, 0.08 * swing);
+        char.bodyPivot.rotation.set(0.32 * swing, 0, 0);
+        char.torsoPivot.rotation.set(0.45 * swing, 0, 0);
+        char.headPivot.rotation.set(-0.35 * swing, 0, 0);
+        char.leftArm.rotation.set(0.65 * swing, 0, 0.25);
+        char.rightArm.rotation.set(0.65 * swing, 0, -0.25);
+        char.leftLeg.rotation.set(-0.45 * swing, 0, 0);
+        char.rightLeg.rotation.set(0.55 * swing, 0, 0);
+      } else if (combatAnim.type === "hit") {
+        char.bodyPivot.position.set(0, char.baseBodyY + 0.03 * swing, -0.08 * swing);
+        char.torsoPivot.rotation.set(-0.38 * swing, 0.22 * swing, 0);
+        char.headPivot.rotation.set(-0.28 * swing, -0.2 * swing, 0);
+        char.leftArm.rotation.set(-0.4 * swing, 0, 0.35);
+        char.rightArm.rotation.set(-0.4 * swing, 0, -0.35);
+      } else if (combatAnim.type === "attack1") {
+        char.bodyPivot.position.set(0, char.baseBodyY + 0.04 * swing, 0.08 * swing);
+        char.torsoPivot.rotation.set(0.18 * swing, -0.55 * snap, 0);
+        char.headPivot.rotation.set(0, 0.35 * snap, 0);
+        char.rightArm.rotation.set(-1.75 * snap, -0.35 * snap, -0.28 * snap);
+        char.rightArm.forearm.rotation.set(-0.35 * snap, 0, 0);
+        char.leftArm.rotation.set(0.38 * snap, 0, 0.22);
+      } else if (combatAnim.type === "attack2") {
+        char.bodyPivot.position.set(0, char.baseBodyY + 0.05 * swing, 0.1 * swing);
+        char.torsoPivot.rotation.set(0.22 * swing, 0.62 * snap, 0);
+        char.headPivot.rotation.set(0, -0.38 * snap, 0);
+        char.leftArm.rotation.set(-1.82 * snap, 0.42 * snap, 0.28 * snap);
+        char.leftArm.forearm.rotation.set(-0.32 * snap, 0, 0);
+        char.rightArm.rotation.set(0.45 * snap, 0, -0.22);
+      } else if (combatAnim.type === "attack3") {
+        const leap = Math.sin(p * Math.PI);
+        char.bodyPivot.position.set(0, char.baseBodyY + 0.28 * leap, 0.14 * leap);
+        char.torsoPivot.rotation.set(-0.24 + 0.72 * p, 0, 0);
+        char.headPivot.rotation.set(-0.18 * (1 - p), 0, 0);
+        char.leftArm.rotation.set(-2.35 * (1 - p * 0.45), 0.18, 0.28);
+        char.rightArm.rotation.set(-2.35 * (1 - p * 0.45), -0.18, -0.28);
+        char.leftArm.forearm.rotation.set(-0.25, 0, 0);
+        char.rightArm.forearm.rotation.set(-0.25, 0, 0);
+      }
+      char.scarfTailL.rotation.x = 0.26 + swing * 0.35;
+      char.scarfTailR.rotation.x = 0.26 + swing * 0.28;
+    }
     return;
   }
 
@@ -2116,5 +2173,45 @@ export function animateChibiActor(
     char.earL.rotation.z = twitch;
     char.earR.rotation.z = -twitch;
     char.bell.rotation.x = 0;
+  }
+
+  if (combatAnim && combatAnim.type) {
+    const p = Math.max(0, Math.min(1, Number(combatAnim.progress) || 0));
+    const swing = Math.sin(p * Math.PI);
+    if (combatAnim.type === "ko") {
+      char.bodyPivot.position.set(0, 0.18, 0);
+      char.bodyPivot.rotation.set(0, 0, Math.PI * 0.46);
+      char.spinePivot.rotation.set(0, 0, 0.12);
+      char.headPivot.rotation.set(0.2, 0.2, 0.15);
+      char.tailPivot.rotation.set(-0.2, 0, 0);
+    } else if (combatAnim.type === "dodge") {
+      char.bodyPivot.position.set(0, char.baseBodyY - 0.1 * swing, 0.1 * swing);
+      char.bodyPivot.rotation.set(0.24 * swing, 0, 0);
+      char.spinePivot.rotation.set(0.2 * swing, 0, 0);
+      char.frontLeftLeg.rotation.set(-0.85 * swing, 0, 0);
+      char.frontRightLeg.rotation.set(-0.85 * swing, 0, 0);
+      char.backLeftLeg.rotation.set(0.78 * swing, 0, 0);
+      char.backRightLeg.rotation.set(0.78 * swing, 0, 0);
+    } else if (combatAnim.type === "hit") {
+      char.bodyPivot.position.set(0, char.baseBodyY + 0.04 * swing, -0.09 * swing);
+      char.spinePivot.rotation.set(-0.28 * swing, 0, 0.16 * swing);
+      char.headPivot.rotation.set(-0.24 * swing, 0, 0);
+    } else if (combatAnim.type === "attack1" || combatAnim.type === "attack2") {
+      const side = combatAnim.type === "attack1" ? 1 : -1;
+      char.bodyPivot.position.set(0, char.baseBodyY + 0.07 * swing, 0.12 * swing);
+      char.spinePivot.rotation.set(-0.26 * swing, side * 0.35 * swing, 0);
+      char.headPivot.rotation.set(0.32 * swing, -side * 0.22 * swing, 0);
+      char.frontRightLeg.rotation.set(side > 0 ? -1.35 * swing : 0.25 * swing, 0, 0);
+      char.frontLeftLeg.rotation.set(side < 0 ? -1.35 * swing : 0.25 * swing, 0, 0);
+      char.tailPivot.rotation.set(0.3, Math.sin(p * Math.PI * 3) * 0.45, 0);
+    } else if (combatAnim.type === "attack3") {
+      char.bodyPivot.position.set(0, char.baseBodyY + 0.26 * swing, 0.16 * swing);
+      char.spinePivot.rotation.set(-0.48 + 0.92 * p, 0, 0);
+      char.headPivot.rotation.set(0.45 * Math.sin(p * Math.PI), 0, 0);
+      char.frontLeftLeg.rotation.set(-1.15 * swing, 0, -0.15);
+      char.frontRightLeg.rotation.set(-1.15 * swing, 0, 0.15);
+      char.backLeftLeg.rotation.set(0.65 * swing, 0, 0);
+      char.backRightLeg.rotation.set(0.65 * swing, 0, 0);
+    }
   }
 }

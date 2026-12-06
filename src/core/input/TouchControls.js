@@ -48,6 +48,10 @@ export class TouchControls {
     this.moveId = null;
     this.cameraId = null;
     this.brakeId = null;
+    this.onCanvasTap = null;
+    this._camDownX = 0;
+    this._camDownY = 0;
+    this._camDownAt = 0;
     this.stick = document.querySelector("#move-stick");
     this.thumb = document.querySelector("#stick-thumb");
     const brake = document.querySelector("#touch-brake");
@@ -148,6 +152,10 @@ export class TouchControls {
         return;
       e.preventDefault();
       this.cameraId = e.pointerId;
+      this._camDownX = e.clientX;
+      this._camDownY = e.clientY;
+      this._camDownAt = Date.now();
+      this._camPointerType = e.pointerType || "mouse";
       try {
         surface.setPointerCapture(e.pointerId);
       } catch {}
@@ -176,9 +184,18 @@ export class TouchControls {
     for (const event of ["pointerup", "pointercancel", "lostpointercapture"])
       surface.addEventListener(event, (e) => {
         if (e.pointerId === this.cameraId) {
+          const isTap =
+            event === "pointerup" &&
+            this._camPointerType === "mouse" &&
+            e.button === 0 &&
+            Math.hypot(e.clientX - this._camDownX, e.clientY - this._camDownY) < 7 &&
+            Date.now() - this._camDownAt < 280;
           this.cameraId = null;
           this.drag.active = false;
           surface.classList.remove("engaged");
+          if (isTap && typeof this.onCanvasTap === "function") {
+            this.onCanvasTap(e);
+          }
         }
       });
   }

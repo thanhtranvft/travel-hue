@@ -21,6 +21,7 @@ import { Room } from "./Room.js";
 import {
   getProgressionSaveIntervalMs,
   MemoryAccountStore,
+  SqliteAccountStore,
 } from "./progression/AccountStore.js";
 import { RestoreRateLimiter } from "./progression/restoreCode.js";
 import {
@@ -151,36 +152,76 @@ export async function attachOnlineServer(
     accountStore || new MemoryAccountStore({ pepper, now: clock });
   const restoreLimiter = new RestoreRateLimiter({ now: clock });
   let room;
+  const inFlightFlushes = new Map();
+  async function flushPlayerSerialized(player) {
+    if (
+      !store ||
+      !room ||
+      !player?.accountId ||
+      (!player.profileDirty && !player.poseDirty)
+    ) {
+      return 0;
+    }
+    const accountId = player.accountId;
+    const prev = inFlightFlushes.get(accountId) || Promise.resolve();
+    const run = prev
+      .catch(() => 0)
+      .then(async () => {
+        if (!player.profileDirty && !player.poseDirty) return 0;
+        const flushedProfileAt = player.profileUpdatedAt || 0;
+        const flushedPoseAt = player.poseUpdatedAt || 0;
+        const snapshot = room.exportPlayerProfile(player);
+        if (!snapshot) return 0;
+        const saved = await store.saveProgressionBatch([snapshot]);
+        if (saved > 0) {
+          if ((player.profileUpdatedAt || 0) <= flushedProfileAt) {
+            player.profileDirty = false;
+          }
+          if ((player.poseUpdatedAt || 0) <= flushedPoseAt) {
+            player.poseDirty = false;
+          }
+        }
+        return saved;
+      });
+    inFlightFlushes.set(accountId, run);
+    try {
+      return await run;
+    } finally {
+      if (inFlightFlushes.get(accountId) === run) {
+        inFlightFlushes.delete(accountId);
+      }
+    }
+  }
   async function flushDirtyProfiles(specificPlayer = null) {
     if (!store || !room) return 0;
     if (specificPlayer) {
-      if (
-        !specificPlayer.accountId ||
-        (!specificPlayer.profileDirty && !specificPlayer.poseDirty)
-      ) {
-        return 0;
-      }
-      const snapshot = room.exportPlayerProfile(specificPlayer);
-      if (!snapshot) return 0;
-      const saved = await store.saveProgressionBatch([snapshot]);
-      if (saved > 0) {
-        specificPlayer.profileDirty = false;
-        specificPlayer.poseDirty = false;
-      }
-      return saved;
+      return flushPlayerSerialized(specificPlayer);
     }
     const dirty = room.collectDirtyProfiles();
     if (dirty.length === 0) return 0;
-    const saved = await store.saveProgressionBatch(
-      dirty.map((d) => d.snapshot),
-    );
-    if (saved > 0) {
-      for (const item of dirty) {
-        item.player.profileDirty = false;
-        item.player.poseDirty = false;
+    let totalSaved = 0;
+    for (const item of dirty) {
+      totalSaved += await flushPlayerSerialized(item.player);
+    }
+    return totalSaved;
+  }
+  async function flushAccountProfile(accountId) {
+    if (!accountId || !room) return 0;
+    const inflight = inFlightFlushes.get(accountId);
+    if (inflight) {
+      await inflight.catch(() => 0);
+    }
+    let total = 0;
+    for (const p of room.players.values()) {
+      if (
+        p.accountId === accountId &&
+        !p.evicted &&
+        (p.profileDirty || p.poseDirty)
+      ) {
+        total += await flushPlayerSerialized(p);
       }
     }
-    return saved;
+    return total;
   }
   const joiningAccountKicks = new Map();
   async function kickAccountSession(
@@ -238,10 +279,14 @@ export async function attachOnlineServer(
       room.isAccountOnline(accountId) ||
       (joiningAccountKicks.get(accountId)?.size || 0) > 0,
     kickAccountSession: (accountId) => kickAccountSession(accountId),
+    flushAccountProfile: (accountId) => flushAccountProfile(accountId),
     getLiveAccountSnapshot: (accountId) =>
       room.getLiveAccountSnapshot?.(accountId) || null,
     isPlayerInCombatOrBusy: (accountId) =>
       room.isPlayerInCombatOrBusy?.(accountId) || null,
+    applyCharacterSelectionToRoom: async (accountId, payload) => {
+      room.applyCharacterSelection?.(accountId, payload);
+    },
     applySkillUpgradeToRoom: async (accountId, payload) => {
       room.applySkillUpgrade?.(accountId, payload);
     },
@@ -476,6 +521,8 @@ export async function attachOnlineServer(
       clearInterval(tick);
       clearInterval(flushTimer);
       clearInterval(heartbeat);
+      room.clearFlushTimers?.();
+      await Promise.allSettled([...inFlightFlushes.values()]);
       await flushDirtyProfiles().catch(() => {});
       for (const ws of wss.clients) ws.terminate();
       await new Promise((r) => wss.close(r));
@@ -618,16 +665,60 @@ export async function createGameServer({
     },
   };
 }
+async function createStandaloneSqliteStore(dbPath) {
+  try {
+    const { DatabaseSync } = await import("node:sqlite");
+    const db = new DatabaseSync(dbPath);
+    const sql = {
+      exec(query, ...params) {
+        if (params.length === 0 && !/^\s*(SELECT|WITH|PRAGMA)\b/i.test(query)) {
+          db.exec(query);
+          return [];
+        }
+        const stmt = db.prepare(query);
+        if (/^\s*(SELECT|WITH|PRAGMA)\b/i.test(query)) {
+          return stmt.all(...params);
+        }
+        stmt.run(...params);
+        return [];
+      },
+    };
+    const store = new SqliteAccountStore(sql, {
+      pepper: process.env.RESTORE_PEPPER || "",
+    });
+    await store.ensureSchema();
+    return {
+      accountStore: store,
+      close: () => {
+        try {
+          db.close();
+        } catch {}
+      },
+    };
+  } catch {
+    return null;
+  }
+}
+
 if (
   process.argv[1] &&
   resolve(process.argv[1]) === fileURLToPath(import.meta.url)
 ) {
-  const app = await createGameServer();
+  const dbPath = process.env.ACCOUNTS_DB_PATH || "/tmp/hue-accounts.sqlite";
+  const sqliteBacking = await createStandaloneSqliteStore(dbPath);
+  const app = await createGameServer({
+    accountStore: sqliteBacking?.accountStore || null,
+  });
   app.server.listen(Number(process.env.PORT) || 3000, "0.0.0.0", () =>
     console.log(
       `Hue game + online: http://localhost:${app.server.address().port}`,
     ),
   );
   for (const signal of ["SIGINT", "SIGTERM"])
-    process.on(signal, () => app.close().then(() => process.exit(0)));
+    process.on(signal, () =>
+      app
+        .close()
+        .finally(() => sqliteBacking?.close?.())
+        .then(() => process.exit(0)),
+    );
 }
