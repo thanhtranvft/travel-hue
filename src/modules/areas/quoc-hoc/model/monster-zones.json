@@ -125,9 +125,9 @@
     {
       "id": "park-riverside",
       "label": "Công viên · bờ sông Hương",
-      "count": 36,
+      "count": 150,
       "nearSpawn": {
-        "count": 12,
+        "count": 30,
         "radius": 180,
         "maxLevel": 5
       },
@@ -163,7 +163,7 @@
       "id": "school-quoc-hoc",
       "label": "Khuôn viên Quốc Học",
       "property": "quoc-hoc-school",
-      "count": 18,
+      "count": 50,
       "minLevel": 10,
       "maxLevel": 15,
       "bosses": [
@@ -178,7 +178,7 @@
       "id": "school-hai-ba-trung",
       "label": "Khuôn viên Hai Bà Trưng",
       "property": "hai-ba-trung",
-      "count": 18,
+      "count": 30,
       "minLevel": 16,
       "maxLevel": 20,
       "bosses": [

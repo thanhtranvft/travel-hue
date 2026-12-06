@@ -1874,7 +1874,12 @@ export class Room {
         : 1;
     const activeMult = Math.max(boostMult, prevMult) * modeMult * skillMult * agileMoveMult;
     const elapsed = Math.max(0, now - p.stamp) / 1000;
-    p.credit = Math.min(2 * activeMult, p.credit + elapsed * 9.5 * activeMult);
+    // Allow up to one second of buffered movement. A 2 m burst cap rejected
+    // ordinary running whenever rendering/network stalled for a few frames,
+    // repeatedly correcting a healthy player back toward their old spawn pose.
+    // The refill rate still limits total movement; long teleports remain invalid.
+    const movementRate = 9.5 * activeMult;
+    p.credit = Math.min(movementRate, p.credit + elapsed * movementRate);
     p.stamp = now;
     p.seq = m.seq;
     const distance = Math.hypot(m.x - p.x, m.z - p.z);

@@ -104,6 +104,27 @@ test("server rejects disabled areas, invalid poses and impossible movement", () 
   assert.equal(p.region, "b");
   assert.equal(p.ready, false);
 });
+test("delayed and batched running updates keep position while teleport and speed limits remain enforced", () => {
+  let now = 0;
+  const room = new Room(areas, { now: () => now });
+  const { player: p, messages } = join(room);
+  now = 800;
+  room.state(p, move(p, 1, 0, 4.4, 5.5));
+  assert.equal(p.z, 4.4, "800ms delayed running must not reset to spawn");
+  assert.equal(messages.filter(m => m.type === 'correct').length, 0);
+  // Six state packets can arrive in the same server turn after a short stall.
+  for (let i = 1; i <= 6; i++) room.state(p, move(p, i + 1, 0, 4.4 + i * 0.275, 5.5));
+  assert.equal(p.z, 6.050000000000001);
+  const accepted = p.z;
+  room.state(p, move(p, 8, 0, 50, 5.5));
+  assert.equal(p.z, accepted);assert.equal(messages.at(-1).type, 'correct');
+  room.state(p, move(p, 9, 0, accepted + 0.1, 30));
+  assert.equal(p.z, accepted, "excessive claimed speed stays rejected");
+  now += 60_000;
+  room.state(p, move(p, 10, 0, 80, 5.5));
+  assert.equal(p.z, accepted, "idle time cannot accumulate unlimited movement credit");
+});
+
 test("one server collision stops both players, has cooldown, and never crosses regions", () => {
   let now = 0;
   const room = new Room(areas, { now: () => now });

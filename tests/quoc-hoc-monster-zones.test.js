@@ -12,7 +12,7 @@ import {carriagewayClearance} from '../src/core/world/streetPlacement.js';
 const area=createWorkerAreasMap().get('quoc-hoc');
 const spawns=buildRegionMonsterSpawns(area);
 test('Quốc tế – Tràng Tiền: exact habitat populations, levels and six bosses',()=>{
-  assert.equal(spawns.length,111);
+  assert.equal(spawns.length,269);
   for(const zone of config.zones){
     const list=spawns.filter(s=>s.zoneTag===zone.id);
     const smalls=list.filter(s=>!getMonsterSpec(s.kind).isBoss);

@@ -90,8 +90,8 @@ test("Stage 8 monster & boss spawns across all 4 enabled maps avoid buildings, r
 
     assert.ok(bosses.length >= 2, `${id} should spawn at least 2 bosses, got ${bosses.length}`);
     assert.ok(
-      id === 'quoc-hoc' ? smalls.length === 105 : smalls.length >= 18 && smalls.length <= 36,
-      `${id} should spawn ${id === 'quoc-hoc' ? '105' : '18-36'} small monsters, got ${smalls.length}`,
+      id === 'quoc-hoc' ? smalls.length === 263 : smalls.length >= 18 && smalls.length <= 36,
+      `${id} should spawn ${id === 'quoc-hoc' ? '263' : '18-36'} small monsters, got ${smalls.length}`,
     );
     assert.ok(
       smalls.some((s) => s.level >= 1 && s.level <= 10),
