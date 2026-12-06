@@ -564,7 +564,7 @@ export class SkillController {
     // Offline / Solo simulation
     this._performLocalDash(stats);
     if (stats.combatSkill && game?.combat) {
-      if (!game.combat.beginSkill(stats, def.id)) return false;
+      if (!game.combat.beginSkill({ ...stats, fxType: def.fxType }, def.id)) return false;
     } else if (stats.healPct > 0 && game?.combatStats) {
       game.combatStats.hp = Math.min(
         game.combatStats.maxHp,

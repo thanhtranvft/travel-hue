@@ -23,7 +23,17 @@ function sweepMove(from, to, canStand) {
 }
 function combatPose(state, now) {
   if (!state || now >= state.endsAt) return null;
-  return { kind: state.kind, combo: state.combo || 0, duration: state.endsAt - state.startedAt, progress: Math.max(0, Math.min(1, (now - state.startedAt) / (state.endsAt - state.startedAt))), id: state.id };
+  return {
+    kind: state.kind,
+    combo: state.combo || 0,
+    duration: state.endsAt - state.startedAt,
+    progress: Math.max(0, Math.min(1, (now - state.startedAt) / (state.endsAt - state.startedAt))),
+    id: state.id,
+    isSkill: Boolean(state.isSkill || state.skillId),
+    skillId: state.skillId || null,
+    fxType: state.fxType || state.skillStats?.fxType || "",
+    arc: Number(state.arc || state.skillStats?.arc) || 90,
+  };
 }
 class CombatState {
   constructor() {
@@ -88,8 +98,8 @@ class CombatState {
   }
   beginSkill(id,now,pose,stats,skillId){
     if(this.action && now<this.action.endsAt)return null;
-    const duration=Math.max(350,Math.min(1200,stats.castMs||600));
-    const action={kind:'attack',combo:1,id,origin:{x:pose.x,y:pose.y,z:pose.z},skillId,skillStats:stats,startedAt:now,endsAt:now+duration,hitAt:now+duration*.42,hitDone:false,heading:pose.heading,readyAt:now+duration};
+    const duration=Math.max(420,Math.min(1200,stats.castMs||600));
+    const action={kind:'attack',combo:3,isSkill:true,id,origin:{x:pose.x,y:pose.y,z:pose.z},skillId,fxType:stats?.fxType||'',arc:Number(stats?.arc)||90,range:Number(stats?.range)||3,skillStats:stats,startedAt:now,endsAt:now+duration,hitAt:now+duration*.38,hitDone:false,heading:pose.heading,readyAt:now+duration};
     this.action=action;this.attackReadyAt=action.endsAt;this.comboUntil=0;this.combo=0;return action;
   }
 }

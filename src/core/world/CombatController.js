@@ -210,12 +210,14 @@ class CombatController {
         this.fx.punch(
           message.action.origin,
           message.action.heading,
-          message.action.skillStats?.range || meleeReach(avatarId, combo),
+          message.action.range || message.action.skillStats?.range || meleeReach(avatarId, combo),
           {
             combo,
             avatarId,
-            isSkill: Boolean(message.action.skillId),
+            isSkill: Boolean(message.action.skillId || message.action.isSkill),
             skillId: message.action.skillId,
+            arc: message.action.arc ?? message.action.skillStats?.arc,
+            fxType: message.action.fxType,
           },
         );
         if (!message.action.skillId) {
@@ -346,6 +348,8 @@ class CombatController {
       avatarId: g.bike.avatarId,
       isSkill: true,
       skillId,
+      arc: stats.arc,
+      fxType: stats.fxType,
     });
     return true;
   }

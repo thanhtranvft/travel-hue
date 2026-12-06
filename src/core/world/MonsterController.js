@@ -1,5 +1,11 @@
 import * as THREE from "three";
-import { buildChibiActor, animateChibiActor } from "../vehicle/ChibiCharacters.js";
+import { animateChibiActor } from "../vehicle/ChibiCharacters.js";
+import {
+  createBossAuraVisual,
+  createMonsterVisualRig,
+  disposeBossAuraVisual,
+  updateBossAuraVisual,
+} from "./MonsterVisuals.js";
 import { applyCombatPose, clearCombatPose } from "../vehicle/CombatPose.js";
 import {
   createMonsterOverheadBar,
@@ -21,8 +27,8 @@ import { COMBAT, sweepMove } from "../combat/rules.js";
 import { proximityGain, sourcePan } from "../audio/spatial.js";
 import { carriagewayClearance } from "../world/streetPlacement.js";
 
-const VISIBLE_RADIUS_SQ = 155 * 155;
-const BOSS_HUD_RANGE = 48;
+const VISIBLE_RADIUS_SQ = 185 * 185;
+const BOSS_HUD_RANGE = 56;
 
 function createTelegraphVisuals() {
   const root = new THREE.Group();
@@ -395,12 +401,13 @@ export class MonsterController {
     const spec = getMonsterSpec(mob.kind);
     const group = new THREE.Group();
     group.name = `monster-${mob.id}`;
-    const rig = buildChibiActor(spec.avatarId, {
-      includeBike: false,
-      includeFishingRod: false,
-    });
-    rig.actor.scale.setScalar(spec.scale);
+    const rig = createMonsterVisualRig(spec);
     group.add(rig.actor);
+
+    const bossAura = createBossAuraVisual(spec);
+    if (bossAura?.root) {
+      group.add(bossAura.root);
+    }
 
     // Subtle ground indicator ring so hostile mobs & Bosses stand out cleanly
     const ringGeo = spec.isBoss
@@ -453,6 +460,7 @@ export class MonsterController {
       groundRing,
       ringMat,
       ringGeo,
+      bossAura,
       overheadBar,
       telegraphVis,
       walkPhase: 0,
@@ -490,6 +498,7 @@ export class MonsterController {
   _disposeEntry(entry) {
     if (!entry) return;
     disposeMonsterOverheadBar(entry.overheadBar);
+    disposeBossAuraVisual(entry.bossAura);
     entry.ringGeo?.dispose?.();
     entry.ringMat?.dispose?.();
     if (entry.telegraphVis) {
@@ -728,8 +737,14 @@ export class MonsterController {
                   avatarId: m.avatarId,
                   isSkill:
                     Boolean(m.isBoss) ||
-                    m.lastSkill.id === "cat-pounce" ||
-                    m.lastSkill.id === "dog-lunge",
+                    [
+                      "cat-pounce",
+                      "dog-lunge",
+                      "night-pounce",
+                      "black-dash",
+                      "wolf-hunt",
+                      "buffalo-rush",
+                    ].includes(m.lastSkill.id),
                 },
               );
             }
@@ -817,6 +832,12 @@ export class MonsterController {
           : 1 + Math.sin(elapsed * 3) * 0.04;
         entry.groundRing.scale.setScalar(pulse);
         entry.ringMat.opacity = m.telegraph ? 0.92 : entry.isBoss ? 0.72 : 0.52;
+      }
+
+      if (entry.bossAura) {
+        updateBossAuraVisual(entry.bossAura, elapsed, {
+          telegraphing: Boolean(m.telegraph),
+        });
       }
 
       updateMonsterOverheadBar(entry.overheadBar, {

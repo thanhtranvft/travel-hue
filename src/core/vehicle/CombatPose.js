@@ -94,6 +94,83 @@ function applyCombatPose(rig, pose) {
   }
 
   if (pose.kind === "attack") {
+    if (pose.isSkill) {
+      const isWhirlwind = (Number(pose.arc) || 0) >= 360;
+      const skillLunge = isWhirlwind ? 0.14 * snap : 0.4 * snap;
+      if (c.kind === "human") {
+        if (isWhirlwind) {
+          c.bodyPivot.position.y += 0.22 * s;
+          c.bodyPivot.rotation.y = p * Math.PI * 2;
+          c.torsoPivot.rotation.set(0.24 * snap, 0, 0);
+          c.rightArm.rotation.set(-1.35 * snap, 0, -1.15 * snap);
+          c.leftArm.rotation.set(-1.35 * snap, 0, 1.15 * snap);
+          if (c.traditionalCane) {
+            c.traditionalCane.visible = true;
+            c.traditionalCane.rotation.set(-1.15 * snap, 0, -0.35 * snap);
+          }
+        } else {
+          c.bodyPivot.position.y += 0.16 * s;
+          c.bodyPivot.rotation.y = (0.38 - 0.76 * p) * s;
+          c.torsoPivot.rotation.set(0.4 * snap, -0.18 * snap, 0);
+          if (c.traditionalCane) {
+            c.traditionalCane.visible = true;
+            const armX = p < 0.28
+              ? -2.65 * (p / 0.28)
+              : -2.65 + 1.95 * Math.min(1, (p - 0.28) / 0.42);
+            c.rightArm.rotation.set(armX, -0.1 * snap, 0.12 * snap);
+            c.rightArm.forearm.rotation.x = -0.25 * snap;
+            c.traditionalCane.rotation.x = -0.45 * snap;
+            c.leftArm.rotation.set(-1.35 * snap, 0.22 * snap, 0.16 * snap);
+          } else {
+            c.rightArm.rotation.set(-1.92 * snap, -0.18 * snap, 0.08 * snap);
+            c.rightArm.forearm.rotation.x = -0.18 * snap;
+            c.rightArm.forearm.position.z += 0.12 * snap;
+            c.leftArm.rotation.set(-1.82 * snap, 0.18 * snap, -0.08 * snap);
+            c.leftArm.forearm.rotation.x = -0.18 * snap;
+            c.leftArm.forearm.position.z += 0.12 * snap;
+          }
+        }
+        c.leftLeg.rotation.x = -0.38 * snap;
+        c.rightLeg.rotation.x = 0.38 * snap;
+        if (c.leftLeg.shin) c.leftLeg.shin.rotation.x = 0.38 * snap;
+        c.headPivot.rotation.x = -0.16 * snap;
+      } else {
+        const horned = ["cow", "buffalo"].includes(c.id);
+        if (isWhirlwind) {
+          c.bodyPivot.position.y += 0.22 * s;
+          c.bodyPivot.rotation.y = p * Math.PI * 2;
+          c.spinePivot.rotation.set(-0.22 * snap, 0, 0);
+          c.frontLeftLeg.rotation.set(-1.35 * snap, 0.25 * snap, 0.32 * snap);
+          c.frontRightLeg.rotation.set(-1.35 * snap, -0.25 * snap, -0.32 * snap);
+          c.backLeftLeg.rotation.x = 0.45 * snap;
+          c.backRightLeg.rotation.x = 0.45 * snap;
+          c.tailPivot.rotation.set(0.55 * snap, 0, 0);
+        } else if (horned) {
+          c.bodyPivot.position.y += 0.12 * s;
+          c.headPivot.rotation.set(0.95 * snap, 0, 0);
+          c.spinePivot.rotation.set(0.36 * snap, 0, 0);
+          c.frontLeftLeg.rotation.x = -1.4 * snap;
+          c.frontRightLeg.rotation.x = -1.4 * snap;
+          c.tailPivot.rotation.set(0.5 * snap, 0, 0);
+        } else {
+          c.bodyPivot.position.y += 0.2 * s;
+          c.spinePivot.rotation.set(-0.38 * snap, 0, 0);
+          c.headPivot.rotation.x = -0.26 * snap;
+          c.frontLeftLeg.rotation.set(-1.62 * snap, 0.22 * snap, 0.28 * snap);
+          c.frontRightLeg.rotation.set(-1.62 * snap, -0.22 * snap, -0.28 * snap);
+          c.backLeftLeg.rotation.x = 0.58 * snap;
+          c.backRightLeg.rotation.x = 0.58 * snap;
+          c.tailPivot.rotation.set(0.45 * snap, Math.sin(p * 14) * 0.42, 0);
+        }
+        if (c.earL && c.earR) {
+          c.earL.rotation.z = 0.26 * snap;
+          c.earR.rotation.z = -0.26 * snap;
+        }
+      }
+      c.bodyPivot.position.z += skillLunge;
+      return;
+    }
+
     const combo = pose.combo === 2 ? 2 : pose.combo === 3 ? 3 : 1;
     const lungeZ = (combo === 3 ? 0.28 : 0.2) * snap;
 

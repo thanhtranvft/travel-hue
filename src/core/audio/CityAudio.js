@@ -1908,14 +1908,15 @@ export class CityAudio {
     }
 
     if (phase === "windup") {
-      if (kind === "wild-cat") {
+      if (kind === "wild-cat" || kind === "black-cat") {
         const osc = ctx.createOscillator();
         const g = ctx.createGain();
         osc.type = "triangle";
-        osc.frequency.setValueAtTime(440, t);
-        osc.frequency.exponentialRampToValueAtTime(720, t + 0.16);
+        const pitch = kind === "black-cat" ? 520 : 440;
+        osc.frequency.setValueAtTime(pitch, t);
+        osc.frequency.exponentialRampToValueAtTime(pitch * 1.68, t + 0.16);
         g.gain.setValueAtTime(0.0001, t);
-        g.gain.linearRampToValueAtTime(0.09, t + 0.02);
+        g.gain.linearRampToValueAtTime(0.095, t + 0.02);
         g.gain.exponentialRampToValueAtTime(0.0001, t + 0.18);
         osc.connect(g).connect(dest);
         osc.start(t);
@@ -1925,18 +1926,37 @@ export class CityAudio {
           g.disconnect();
         };
         this._noiseInto(dest, t + 0.02, 0.15, 0.06, 2500, 1.8);
-      } else if (kind === "wild-dog") {
+      } else if (kind === "wolf") {
+        // Wolf hunting howl
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = "triangle";
+        osc.frequency.setValueAtTime(260, t);
+        osc.frequency.exponentialRampToValueAtTime(590, t + 0.15);
+        osc.frequency.exponentialRampToValueAtTime(340, t + 0.34);
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.linearRampToValueAtTime(0.11, t + 0.04);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + 0.36);
+        osc.connect(g).connect(dest);
+        osc.start(t);
+        osc.stop(t + 0.38);
+        osc.onended = () => {
+          osc.disconnect();
+          g.disconnect();
+        };
+      } else if (kind === "wild-dog" || kind === "black-dog") {
         const osc = ctx.createOscillator();
         const g = ctx.createGain();
         osc.type = "sawtooth";
-        osc.frequency.setValueAtTime(195, t);
-        osc.frequency.exponentialRampToValueAtTime(325, t + 0.09);
-        osc.frequency.exponentialRampToValueAtTime(155, t + 0.18);
+        const base = kind === "black-dog" ? 168 : 195;
+        osc.frequency.setValueAtTime(base, t);
+        osc.frequency.exponentialRampToValueAtTime(base * 1.65, t + 0.09);
+        osc.frequency.exponentialRampToValueAtTime(base * 0.78, t + 0.18);
         const lp = ctx.createBiquadFilter();
         lp.type = "lowpass";
-        lp.frequency.value = 1100;
+        lp.frequency.value = kind === "black-dog" ? 950 : 1100;
         g.gain.setValueAtTime(0.0001, t);
-        g.gain.linearRampToValueAtTime(0.11, t + 0.018);
+        g.gain.linearRampToValueAtTime(0.115, t + 0.018);
         g.gain.exponentialRampToValueAtTime(0.0001, t + 0.19);
         osc.connect(lp).connect(g).connect(dest);
         osc.start(t);
@@ -1946,30 +1966,64 @@ export class CityAudio {
           lp.disconnect();
           g.disconnect();
         };
+      } else if (kind === "boss-elephant") {
+        // War elephant trumpet call
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = "sawtooth";
+        osc.frequency.setValueAtTime(310, t);
+        osc.frequency.exponentialRampToValueAtTime(640, t + 0.16);
+        osc.frequency.exponentialRampToValueAtTime(490, t + 0.42);
+        const bp = ctx.createBiquadFilter();
+        bp.type = "bandpass";
+        bp.frequency.value = 920;
+        bp.Q.value = 1.6;
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.linearRampToValueAtTime(0.18, t + 0.04);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + 0.44);
+        osc.connect(bp).connect(g).connect(dest);
+        osc.start(t);
+        osc.stop(t + 0.46);
+        osc.onended = () => {
+          osc.disconnect();
+          bp.disconnect();
+          g.disconnect();
+        };
+        pluck(ctx, dest, 50, t + 0.06, 0.16, 0.35);
       } else {
-        // Boss cow / buffalo warning roar
-        const base = kind === "boss-buffalo" ? 76 : 98;
+        // Boss tiger / lion / cow / buffalo & young buffalo roar / grunt
+        const base =
+          kind === "boss-buffalo"
+            ? 76
+            : kind === "boss-lion"
+              ? 112
+              : kind === "boss-tiger"
+                ? 142
+                : kind === "young-buffalo"
+                  ? 115
+                  : 98;
+        const dur = isBoss ? 0.44 : 0.24;
         const osc = ctx.createOscillator();
         const g = ctx.createGain();
         osc.type = "sawtooth";
         osc.frequency.setValueAtTime(base, t);
-        osc.frequency.exponentialRampToValueAtTime(base * 1.48, t + 0.18);
-        osc.frequency.exponentialRampToValueAtTime(base * 0.82, t + 0.42);
+        osc.frequency.exponentialRampToValueAtTime(base * 1.56, t + dur * 0.4);
+        osc.frequency.exponentialRampToValueAtTime(base * 0.78, t + dur);
         const lp = ctx.createBiquadFilter();
         lp.type = "lowpass";
-        lp.frequency.value = 540;
+        lp.frequency.value = kind === "boss-tiger" || kind === "boss-lion" ? 760 : 540;
         g.gain.setValueAtTime(0.0001, t);
-        g.gain.linearRampToValueAtTime(0.16, t + 0.05);
-        g.gain.exponentialRampToValueAtTime(0.0001, t + 0.44);
+        g.gain.linearRampToValueAtTime(isBoss ? 0.165 : 0.11, t + 0.04);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
         osc.connect(lp).connect(g).connect(dest);
         osc.start(t);
-        osc.stop(t + 0.46);
+        osc.stop(t + dur + 0.02);
         osc.onended = () => {
           osc.disconnect();
           lp.disconnect();
           g.disconnect();
         };
-        if (skillId === "slam") {
+        if (skillId === "slam" || skillId === "tiger-roar" || skillId === "lion-roar") {
           pluck(ctx, dest, 55, t + 0.04, 0.14, 0.35);
         }
       }
@@ -1977,13 +2031,21 @@ export class CityAudio {
     }
 
     // phase === "impact"
-    if (skillId === "cat-pounce" || skillId === "scratch" || kind === "wild-cat") {
+    const felineSkills = new Set(["cat-pounce", "scratch", "night-pounce", "shadow-claw"]);
+    const canineSkills = new Set(["dog-lunge", "bite", "black-dash", "dark-bite", "wolf-hunt", "wolf-fang"]);
+    const circleSkills = new Set(["slam", "tiger-roar", "lion-roar", "earth-quake"]);
+
+    if (
+      felineSkills.has(skillId) ||
+      kind === "wild-cat" ||
+      kind === "black-cat"
+    ) {
       this._noiseInto(dest, t, 0.14, 0.12, 2400, 1.5);
       this._noiseInto(dest, t + 0.055, 0.11, 0.1, 2850, 1.7);
       const osc = ctx.createOscillator();
       const g = ctx.createGain();
       osc.type = "triangle";
-      osc.frequency.setValueAtTime(640, t);
+      osc.frequency.setValueAtTime(kind === "black-cat" ? 710 : 640, t);
       osc.frequency.exponentialRampToValueAtTime(220, t + 0.14);
       g.gain.setValueAtTime(0.0001, t);
       g.gain.linearRampToValueAtTime(0.1, t + 0.01);
@@ -1995,16 +2057,21 @@ export class CityAudio {
         osc.disconnect();
         g.disconnect();
       };
-    } else if (skillId === "dog-lunge" || skillId === "bite" || kind === "wild-dog") {
-      this._noiseInto(dest, t, 0.15, 0.12, 1300, 1.1);
+    } else if (
+      canineSkills.has(skillId) ||
+      kind === "wild-dog" ||
+      kind === "black-dog" ||
+      kind === "wolf"
+    ) {
+      this._noiseInto(dest, t, 0.15, 0.125, kind === "wolf" ? 1650 : 1300, 1.1);
       const osc = ctx.createOscillator();
       const g = ctx.createGain();
       osc.type = "sawtooth";
-      osc.frequency.setValueAtTime(290, t);
-      osc.frequency.exponentialRampToValueAtTime(115, t + 0.14);
+      osc.frequency.setValueAtTime(kind === "wolf" ? 340 : 290, t);
+      osc.frequency.exponentialRampToValueAtTime(110, t + 0.14);
       const lp = ctx.createBiquadFilter();
       lp.type = "lowpass";
-      lp.frequency.value = 1050;
+      lp.frequency.value = 1150;
       g.gain.setValueAtTime(0.0001, t);
       g.gain.linearRampToValueAtTime(0.14, t + 0.01);
       g.gain.exponentialRampToValueAtTime(0.0001, t + 0.15);
@@ -2016,35 +2083,35 @@ export class CityAudio {
         lp.disconnect();
         g.disconnect();
       };
-    } else if (skillId === "slam") {
+    } else if (circleSkills.has(skillId)) {
       const osc = ctx.createOscillator();
       const g = ctx.createGain();
       osc.type = "sine";
-      osc.frequency.setValueAtTime(118, t);
-      osc.frequency.exponentialRampToValueAtTime(34, t + 0.34);
+      osc.frequency.setValueAtTime(kind === "boss-elephant" ? 96 : 118, t);
+      osc.frequency.exponentialRampToValueAtTime(28, t + 0.36);
       g.gain.setValueAtTime(0.0001, t);
-      g.gain.linearRampToValueAtTime(0.24, t + 0.015);
-      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.36);
+      g.gain.linearRampToValueAtTime(0.25, t + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.38);
       osc.connect(g).connect(dest);
       osc.start(t);
-      osc.stop(t + 0.38);
+      osc.stop(t + 0.4);
       osc.onended = () => {
         osc.disconnect();
         g.disconnect();
       };
-      this._noiseInto(dest, t, 0.28, 0.17, 460, 0.8);
+      this._noiseInto(dest, t, 0.3, 0.18, 460, 0.8);
     } else {
-      // Boss charge / cleave impact
+      // Boss charge / cleave / tusk-sweep / tiger-claw / lion-fang impact
       const osc = ctx.createOscillator();
       const g = ctx.createGain();
       osc.type = "sawtooth";
-      osc.frequency.setValueAtTime(170, t);
-      osc.frequency.exponentialRampToValueAtTime(52, t + 0.24);
+      osc.frequency.setValueAtTime(isBoss ? 175 : 155, t);
+      osc.frequency.exponentialRampToValueAtTime(48, t + 0.24);
       const lp = ctx.createBiquadFilter();
       lp.type = "lowpass";
-      lp.frequency.value = 780;
+      lp.frequency.value = 820;
       g.gain.setValueAtTime(0.0001, t);
-      g.gain.linearRampToValueAtTime(0.18, t + 0.015);
+      g.gain.linearRampToValueAtTime(isBoss ? 0.185 : 0.135, t + 0.015);
       g.gain.exponentialRampToValueAtTime(0.0001, t + 0.26);
       osc.connect(lp).connect(g).connect(dest);
       osc.start(t);
@@ -2054,7 +2121,14 @@ export class CityAudio {
         lp.disconnect();
         g.disconnect();
       };
-      this._noiseInto(dest, t, 0.22, 0.15, skillId === "charge" ? 720 : 1250, 1.0);
+      this._noiseInto(
+        dest,
+        t,
+        0.22,
+        0.15,
+        skillId === "charge" || skillId === "stampede" ? 720 : 1280,
+        1.0,
+      );
     }
   }
   playRageReady() {

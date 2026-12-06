@@ -17,6 +17,8 @@ import { createDragonCruiseBoat } from "../world/DragonBoatBuilder.js";
 import { syncOverheadHpBarPosition } from "./OverheadHpBar.js";
 import { syncRiderIdentityPosition } from "./RiderIdentity.js";
 
+export const PLAYER_ACTOR_SCALE = 0.84;
+
 export class TouringBike extends THREE.Group {
   constructor({ avatar = DEFAULT_AVATAR_ID, mode = "foot" } = {}) {
     super();
@@ -170,11 +172,12 @@ export class TouringBike extends THREE.Group {
     }
     this.avatarId = nextId;
     this.rig = buildChibiActor(nextId);
+    this.rig.actor.scale.setScalar(PLAYER_ACTOR_SCALE);
     if (this.playerColor) this.rig.bike.setColor(this.playerColor);
     this.add(this.rig.actor);
     this.wheels = this.rig.wheels;
     this.crank = this.rig.crank;
-    this.headTopY = this.rig.headTopY;
+    this.headTopY = this.rig.headTopY * PLAYER_ACTOR_SCALE;
     this.syncCruiseSeatTransform(this.motion.stance === "cruise");
     animateChibiActor(this.rig, {
       stance: this.motion.stance,

@@ -269,12 +269,12 @@ export class MonsterWorldSim {
       ).length;
       let attack = spec.attacks[mob.attackIndex % spec.attacks.length];
       if (dist > 4.3) {
-        attack = spec.attacks.find((a) => a.id === "charge") || attack;
+        attack = spec.attacks.find((a) => a.shape === "line") || attack;
       } else if (nearbyCount >= 2 || angleDiff > Math.PI * 0.48) {
         // Players swarming or circling behind Boss -> trigger 360° Ground Slam!
-        attack = spec.attacks.find((a) => a.id === "slam") || attack;
-      } else if (attack.id === "charge" && dist < 2.6) {
-        attack = spec.attacks.find((a) => a.id === "cleave") || attack;
+        attack = spec.attacks.find((a) => a.shape === "circle") || attack;
+      } else if (attack.shape === "line" && dist < 2.6) {
+        attack = spec.attacks.find((a) => a.shape === "cone") || attack;
       }
       mob.attackIndex++;
       const windupMs = Math.max(1100, attack.windupMs || 1200);
@@ -358,11 +358,7 @@ export class MonsterWorldSim {
       heading: mob.heading,
     };
 
-    if (
-      atkSpec.id === "charge" ||
-      atkSpec.id === "cat-pounce" ||
-      atkSpec.id === "dog-lunge"
-    ) {
+    if (atkSpec.shape === "line") {
       const from = { x: mob.x, y: mob.y, z: mob.z };
       const lungeDist = atkSpec.range || (mob.isBoss ? 8.5 : 3.4);
       const to = {
@@ -386,7 +382,7 @@ export class MonsterWorldSim {
           onHitPlayer?.(p, mob, atkSpec);
         }
       }
-    } else if (atkSpec.id === "slam") {
+    } else if (atkSpec.shape === "circle") {
       const radius = atkSpec.radius || 4.8;
       for (const p of players) {
         if (!this._canPlayerBeTargeted(p, now)) continue;

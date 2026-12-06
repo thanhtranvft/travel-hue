@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { getSkillFxPalette } from "./SkillSceneFX.js";
 
 const AVATAR_COMBAT_PALETTES = Object.freeze({
   boy: Object.freeze({ main: "#72c9ff", core: "#eef9ff" }),
@@ -175,6 +176,9 @@ class CombatFx {
         swingDir: 1,
         baseSlashScale: 1,
         isFinisher: false,
+        isSkill: false,
+        isWhirlwind: false,
+        waveSpeed: 0,
         impactScale: 1,
         life: 0,
         duration: 0.85,
@@ -193,7 +197,11 @@ class CombatFx {
     item.shockRing.visible = false;
     item.group.rotation.set(0, 0, 0);
     item.slashGroup.rotation.set(0, 0, 0);
+    item.slashGroup.position.set(0, 0, 0);
     item.isFinisher = false;
+    item.isSkill = false;
+    item.isWhirlwind = false;
+    item.waveSpeed = 0;
   }
 
   show(text, position, color = "#ffe39c") {
@@ -267,23 +275,38 @@ class CombatFx {
   punch(point, heading, range = 2.6, options = {}) {
     const combo = options?.combo === 2 ? 2 : options?.combo === 3 ? 3 : 1;
     const isSkill = Boolean(options?.isSkill);
-    const pal = getCombatPalette(options?.avatarId);
+    const isWhirlwind = isSkill && (Number(options?.arc) || 0) >= 360;
+    const fxPal = isSkill && options?.fxType ? getSkillFxPalette(options.fxType) : null;
+    const hexStr = (num) => `#${(Number(num) >>> 0).toString(16).padStart(6, "0")}`;
+    const pal = fxPal
+      ? { main: hexStr(fxPal.main), core: hexStr(fxPal.sub) }
+      : getCombatPalette(options?.avatarId);
     const safeRange = Math.max(1.8, Math.min(8, Number(range) || 2.6));
     const item = this.show(" ", { x: point.x, y: (point.y || 0) + 0.78, z: point.z }, pal.main);
 
-    item.ring.visible = false;
+    item.ring.visible = isWhirlwind;
+    if (isWhirlwind) {
+      item.ring.material.color.set(pal.core);
+      item.ring.material.opacity = 0.9;
+    }
     item.group.rotation.y = heading;
 
     const isFinisher = combo === 3 || isSkill;
     item.isFinisher = isFinisher;
+    item.isSkill = isSkill;
+    item.isWhirlwind = isWhirlwind;
+    item.waveSpeed = isSkill && !isWhirlwind ? Math.max(0.6, safeRange - 0.75) : 0;
     item.swingDir = combo === 2 ? -1 : 1;
-    item.baseSlashScale = (safeRange / 2.2) * (isFinisher ? 1.15 : 0.95);
+    item.baseSlashScale = isWhirlwind
+      ? Math.max(1.35, safeRange * 0.56)
+      : (safeRange / 2.2) * (isSkill ? 1.32 : isFinisher ? 1.15 : 0.95);
 
     item.slashGroup.visible = true;
+    item.slashGroup.position.set(0, 0, 0);
     item.slashGroup.rotation.set(
-      combo === 3 ? -0.14 : 0.08,
+      isWhirlwind ? 0 : combo === 3 ? -0.14 : 0.08,
       -item.swingDir * 0.48,
-      combo === 2 ? -0.34 : combo === 3 ? 0.06 : 0.28,
+      isWhirlwind ? 0 : combo === 2 ? -0.34 : combo === 3 ? 0.06 : 0.28,
     );
     item.slashGroup.scale.setScalar(item.baseSlashScale * 0.75);
     item.slashMat.color.set(pal.main);
@@ -291,20 +314,20 @@ class CombatFx {
     item.slashCoreMat.color.set(pal.core);
     item.slashCoreMat.opacity = 0.95;
 
-    item.streak.visible = true;
+    item.streak.visible = !isWhirlwind;
     item.streakMat.color.set(pal.core);
-    item.streakMat.opacity = isFinisher ? 0.9 : 0.75;
-    item.streak.scale.set(isFinisher ? 1.35 : 0.95, safeRange * 0.85, isFinisher ? 1.35 : 0.95);
+    item.streakMat.opacity = isFinisher ? 0.92 : 0.75;
+    item.streak.scale.set(isSkill ? 1.55 : isFinisher ? 1.35 : 0.95, safeRange * 0.9, isSkill ? 1.55 : isFinisher ? 1.35 : 0.95);
     item.streak.position.set(0, 0.05, safeRange * 0.44);
 
     item.shockRing.visible = isFinisher;
     if (isFinisher) {
       item.shockMat.color.set(pal.main);
-      item.shockMat.opacity = 0.82;
-      item.shockRing.scale.setScalar(0.55);
+      item.shockMat.opacity = isSkill ? 0.92 : 0.82;
+      item.shockRing.scale.setScalar(isWhirlwind ? 0.75 : 0.55);
     }
 
-    item.life = item.duration = isFinisher ? 0.32 : 0.24;
+    item.life = item.duration = isSkill ? 0.42 : isFinisher ? 0.32 : 0.24;
   }
 
   update(dt, position) {
@@ -339,8 +362,15 @@ class CombatFx {
       }
 
       if (i.slashGroup.visible) {
-        i.slashGroup.rotation.y = i.swingDir * (-0.48 + ease * 0.98);
-        i.slashGroup.scale.setScalar(i.baseSlashScale * (0.76 + ease * 0.36));
+        if (i.isWhirlwind) {
+          i.slashGroup.rotation.y = i.swingDir * (-0.5 + ease * Math.PI * 2);
+        } else {
+          i.slashGroup.rotation.y = i.swingDir * (-0.48 + ease * 0.98);
+          if (i.waveSpeed > 0) {
+            i.slashGroup.position.z = ease * i.waveSpeed;
+          }
+        }
+        i.slashGroup.scale.setScalar(i.baseSlashScale * (0.76 + ease * (i.isSkill ? 0.55 : 0.36)));
         const fade = Math.pow(1 - p, 1.25);
         i.slashMat.opacity = (i.isFinisher ? 0.94 : 0.84) * fade;
         i.slashCoreMat.opacity = 0.95 * fade;
@@ -348,13 +378,15 @@ class CombatFx {
 
       if (i.streak.visible) {
         i.streakMat.opacity = (i.isFinisher ? 0.9 : 0.75) * (1 - p);
-        i.streak.scale.x = Math.max(0.2, (i.isFinisher ? 1.35 : 0.95) * (1 - p * 0.65));
+        i.streak.scale.x = Math.max(0.2, (i.isSkill ? 1.55 : i.isFinisher ? 1.35 : 0.95) * (1 - p * 0.65));
         i.streak.scale.z = i.streak.scale.x;
       }
 
       if (i.shockRing.visible) {
-        i.shockRing.scale.setScalar(0.55 + ease * (i.baseSlashScale * 1.45));
-        i.shockMat.opacity = 0.82 * (1 - p);
+        i.shockRing.scale.setScalar(
+          (i.isWhirlwind ? 0.75 : 0.55) + ease * (i.baseSlashScale * (i.isWhirlwind ? 1.85 : 1.45)),
+        );
+        i.shockMat.opacity = (i.isSkill ? 0.9 : 0.82) * (1 - p);
       }
 
       if (i.text) {

@@ -17,10 +17,17 @@ import {
 } from "../src/core/combat/monstersCatalog.js";
 import { CityAudio } from "../src/core/audio/CityAudio.js";
 import { MonsterWorldSim } from "../src/core/combat/monsterAI.js";
-import { CombatState } from "../src/core/combat/rules.js";
+import { CombatState, combatPose } from "../src/core/combat/rules.js";
 import { computeCharacterStats } from "../src/core/progression/statsCatalog.js";
 import { PROTOCOL_VERSION } from "../src/core/network/protocol.js";
-import { TouringBike } from "../src/core/vehicle/TouringBike.js";
+import { PLAYER_ACTOR_SCALE, TouringBike } from "../src/core/vehicle/TouringBike.js";
+import { applyCombatPose } from "../src/core/vehicle/CombatPose.js";
+import {
+  createBossAuraVisual,
+  createMonsterVisualRig,
+  disposeBossAuraVisual,
+  updateBossAuraVisual,
+} from "../src/core/world/MonsterVisuals.js";
 import { setRiderIdentity } from "../src/core/vehicle/RiderIdentity.js";
 import {
   createMonsterOverheadBar,
@@ -74,15 +81,17 @@ test("Stage 8 monster & boss spawns across all 4 enabled maps avoid buildings, r
     ["nguyen-chi-dieu", "quang-trung", "quoc-hoc", "truong-tien"],
   );
 
+  const seenKinds = new Set();
   for (const [id, area] of areas.entries()) {
     const spawns = buildRegionMonsterSpawns(area);
     const bosses = spawns.filter((s) => s.kind.startsWith("boss-"));
     const smalls = spawns.filter((s) => !s.kind.startsWith("boss-"));
+    for (const s of spawns) seenKinds.add(s.kind);
 
-    assert.ok(bosses.length >= 1, `${id} should spawn at least 1 boss`);
+    assert.ok(bosses.length >= 2, `${id} should spawn at least 2 bosses, got ${bosses.length}`);
     assert.ok(
-      smalls.length >= 10 && smalls.length <= 15,
-      `${id} should spawn 10-15 small monsters, got ${smalls.length}`,
+      smalls.length >= 18 && smalls.length <= 36,
+      `${id} should spawn expanded scattered & zone small monsters (18-36), got ${smalls.length}`,
     );
     assert.ok(
       smalls.some((s) => s.level >= 1 && s.level <= 10),
@@ -93,7 +102,7 @@ test("Stage 8 monster & boss spawns across all 4 enabled maps avoid buildings, r
       `${id} should have Lv.10-20 small monster groups`,
     );
     const zones = new Set(spawns.map((s) => s.zoneTag).filter(Boolean));
-    assert.ok(zones.size >= 3, `${id} should spread packs across multiple landmark zones`);
+    assert.ok(zones.size >= 4, `${id} should spread packs across multiple landmark & scattered zones`);
 
     for (const sp of spawns) {
       const isBoss = sp.kind.startsWith("boss-");
@@ -107,6 +116,22 @@ test("Stage 8 monster & boss spawns across all 4 enabled maps avoid buildings, r
         `${id} spawn ${sp.id} (${sp.x}, ${sp.z}) must be safe`,
       );
     }
+  }
+
+  for (const expectedKind of [
+    "wild-cat",
+    "black-cat",
+    "wild-dog",
+    "black-dog",
+    "wolf",
+    "young-buffalo",
+    "boss-cow",
+    "boss-tiger",
+    "boss-buffalo",
+    "boss-lion",
+    "boss-elephant",
+  ]) {
+    assert.ok(seenKinds.has(expectedKind), `Expected monster/boss species '${expectedKind}' across maps`);
   }
 
   // Verify enriched Hai Ba Trung & Church zone densities
@@ -673,9 +698,21 @@ test("Stage 8 small monsters execute pounce/lunge skills, respawn in 60s, and Ci
   ]) {
     audio.playSkillCast("rage", fx, "boy", { pan: 0.3, gainScale: 0.8 });
   }
-  for (const kind of ["wild-cat", "wild-dog", "boss-cow", "boss-buffalo"]) {
+  for (const kind of [
+    "wild-cat",
+    "black-cat",
+    "wild-dog",
+    "black-dog",
+    "wolf",
+    "young-buffalo",
+    "boss-cow",
+    "boss-tiger",
+    "boss-buffalo",
+    "boss-lion",
+    "boss-elephant",
+  ]) {
     audio.playMonsterSkill({ kind, skillId: "cat-pounce", phase: "windup", pan: 0.2, gainScale: 0.9 });
-    audio.playMonsterSkill({ kind, skillId: "slam", phase: "impact", pan: -0.2, gainScale: 0.9 });
+    audio.playMonsterSkill({ kind, skillId: "earth-quake", phase: "impact", pan: -0.2, gainScale: 0.9 });
     audio.playMonsterSkill({ kind, skillId: "defeat", phase: "defeat", pan: 0, gainScale: 1 });
   }
 });
@@ -903,5 +940,56 @@ test("Stage 8 post-respawn combat: KO player respawns on combatPath-safe ground 
     }
     await app.close();
     db.close();
+  }
+});
+
+test("Stage 8 compact player scale, active skill attack poses, new small & Boss species with aura & high stats", () => {
+  assert.equal(PLAYER_ACTOR_SCALE, 0.84);
+  const bike = new TouringBike("boy");
+  assert.ok(Math.abs(bike.rig.actor.scale.x - 0.84) < 1e-6, "Player rig must use sleek 0.84 scale");
+  assert.ok(bike.rig.actor.scale.x < getMonsterSpec("wild-cat").scale, "Player scale should match small monster cleanly");
+
+  // Active skill combatPose triggers 360° whirlwind & directional lunge poses
+  const cs = new CombatState();
+  const t = 50_000;
+  const skillAct = cs.beginSkill(
+    "sk-whirl",
+    t,
+    { x: 0, z: 0, heading: 0, stance: "idle" },
+    { range: 4.5, arc: 360, castMs: 600, fxType: "earth-stomp" },
+    "imperial-seal",
+  );
+  const whirlPose = combatPose(skillAct, t + 150);
+  assert.equal(whirlPose?.kind, "attack");
+  assert.equal(whirlPose?.isSkill, true);
+  assert.equal(whirlPose?.arc, 360);
+  assert.equal(whirlPose?.fxType, "earth-stomp");
+  applyCombatPose(bike.rig, whirlPose);
+  assert.ok(bike.rig.character.bodyPivot.rotation.y > 0.5, "360° skill should rotate bodyPivot in whirlwind sweep");
+  assert.ok(bike.rig.character.bodyPivot.position.z > 0, "Skill attack should lunge forward");
+
+  const smallKinds = ["wild-cat", "black-cat", "wild-dog", "black-dog", "wolf", "young-buffalo"];
+  const bossKinds = ["boss-cow", "boss-tiger", "boss-buffalo", "boss-lion", "boss-elephant"];
+  const maxSmallHp = Math.max(...smallKinds.map((k) => getMonsterSpec(k).maxHp));
+  const maxSmallAtk = Math.max(...smallKinds.map((k) => getMonsterSpec(k).atk));
+
+  for (const kind of smallKinds) {
+    const spec = getMonsterSpec(kind);
+    const rig = createMonsterVisualRig(spec);
+    assert.ok(rig?.actor, `${kind} should build visual rig`);
+  }
+
+  for (const kind of bossKinds) {
+    const spec = getMonsterSpec(kind);
+    assert.equal(spec.isBoss, true);
+    assert.ok(spec.maxHp >= 6800 && spec.maxHp >= maxSmallHp * 10, `${kind} HP (${spec.maxHp}) must far exceed small mobs`);
+    assert.ok(spec.atk >= 195 && spec.atk > maxSmallAtk * 1.7, `${kind} ATK (${spec.atk}) must far exceed small mobs`);
+    const rig = createMonsterVisualRig(spec);
+    assert.ok(rig?.actor && Math.abs(rig.actor.scale.x - spec.scale) < 1e-6);
+    const aura = createBossAuraVisual(spec);
+    assert.ok(aura?.root && aura?.haloRing && aura?.outerRing, `${kind} must have glowing Boss aura & halo`);
+    updateBossAuraVisual(aura, 1.5, { telegraphing: true });
+    assert.ok(aura.spokeGroup.rotation.y > 0);
+    disposeBossAuraVisual(aura);
   }
 });

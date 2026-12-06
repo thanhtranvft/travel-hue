@@ -131,7 +131,7 @@ function collectCandidateSpots(area) {
   for (const lm of area.landmarks || []) {
     if (!Number.isFinite(lm?.x) || !Number.isFinite(lm?.z)) continue;
     push(lm.x, lm.z, 78, lm.id || "landmark");
-    for (const r of [12, 22, 34, 46, 58]) {
+    for (const r of [12, 22, 34, 46, 58, 72]) {
       for (let k = 0; k < 8; k++) {
         const ang = (k * Math.PI) / 4;
         push(
@@ -150,7 +150,7 @@ function collectCandidateSpots(area) {
       continue;
     }
     const offset = roadWidth(road) / 2 + 2.8;
-    for (let i = 0; i < road.points.length - 1; i += 2) {
+    for (let i = 0; i < road.points.length - 1; i++) {
       const a = road.points[i];
       const b = road.points[i + 1];
       const len = Math.hypot(b.x - a.x, b.z - a.z);
@@ -173,31 +173,38 @@ const AREA_ZONE_PLANS = {
       tag: "park-museum",
       label: "Công viên & Bảo tàng HCM",
       landmarkIds: ["ho-chi-minh-museum", "hue-cit", "ben-trang-cafe", "museum-parking"],
-      radius: 135,
+      radius: 145,
       smalls: [
         { kind: "wild-cat", level: 1 },
+        { kind: "black-cat", level: 2 },
         { kind: "wild-dog", level: 3 },
+        { kind: "black-dog", level: 4 },
       ],
     },
     {
       tag: "school-quoc-hoc",
       label: "Trường Quốc Học & Thanh thiếu nhi",
       landmarkIds: ["quoc-hoc-school", "youth-center", "quoc-hoc"],
-      radius: 145,
+      radius: 155,
       smalls: [
-        { kind: "wild-cat", level: 5 },
+        { kind: "wild-cat", level: 4 },
+        { kind: "black-cat", level: 5 },
         { kind: "wild-dog", level: 6 },
-        { kind: "wild-cat", level: 7 },
+        { kind: "black-dog", level: 7 },
+        { kind: "wolf", level: 8 },
       ],
+      boss: { kind: "boss-tiger", level: 12 },
     },
     {
       tag: "park-ubnd",
       label: "Công viên Đom Đóm & Sân UBND",
       landmarkIds: ["firefly-park", "fountain-park", "ubnd"],
-      radius: 165,
+      radius: 175,
       smalls: [
-        { kind: "wild-cat", level: 8 },
-        { kind: "wild-dog", level: 9 },
+        { kind: "black-cat", level: 7 },
+        { kind: "wild-dog", level: 8 },
+        { kind: "wolf", level: 9 },
+        { kind: "young-buffalo", level: 10 },
       ],
       boss: { kind: "boss-cow", level: 10 },
     },
@@ -205,26 +212,43 @@ const AREA_ZONE_PLANS = {
       tag: "school-hai-ba-trung",
       label: "Khuôn viên Trường Hai Bà Trưng",
       landmarkIds: ["hai-ba-trung"],
-      radius: 105,
+      radius: 120,
       smalls: [
         { kind: "wild-cat", level: 10 },
+        { kind: "black-cat", level: 11 },
         { kind: "wild-dog", level: 11 },
-        { kind: "wild-cat", level: 12 },
-        { kind: "wild-dog", level: 12 },
-        { kind: "wild-cat", level: 13 },
-        { kind: "wild-dog", level: 14 },
+        { kind: "black-dog", level: 12 },
+        { kind: "wolf", level: 13 },
+        { kind: "black-dog", level: 14 },
+        { kind: "young-buffalo", level: 15 },
       ],
     },
     {
       tag: "park-ky-dai",
       label: "Vườn hoa Phú Xuân, Bệnh viện & Kỳ Đài",
       landmarkIds: ["phu-xuan-park-walk", "hospital", "nghenh-luong-dinh", "phu-van-lau", "ky-dai"],
-      radius: 260,
+      radius: 270,
       smalls: [
-        { kind: "wild-dog", level: 16 },
-        { kind: "wild-cat", level: 18 },
+        { kind: "black-dog", level: 14 },
+        { kind: "wolf", level: 16 },
+        { kind: "young-buffalo", level: 17 },
+        { kind: "black-cat", level: 18 },
       ],
-      boss: { kind: "boss-buffalo", level: 18 },
+      boss: { kind: "boss-buffalo", level: 16 },
+    },
+    {
+      tag: "scattered-quoc-hoc",
+      label: "Quái Rải Rác Khắp Phố Lê Lợi",
+      landmarkIds: ["quoc-hoc", "hai-ba-trung", "ubnd", "phu-van-lau"],
+      useParks: true,
+      spread: true,
+      radius: 420,
+      smalls: [
+        { kind: "wild-cat", level: 3 },
+        { kind: "black-cat", level: 5 },
+        { kind: "wolf", level: 9 },
+        { kind: "young-buffalo", level: 12 },
+      ],
     },
   ],
   "truong-tien": [
@@ -233,12 +257,13 @@ const AREA_ZONE_PLANS = {
       label: "Công viên Bờ Nam & Cầu Gỗ Lim",
       landmarkIds: ["wooden-walk"],
       useParks: true,
-      radius: 165,
+      radius: 185,
       smalls: [
         { kind: "wild-cat", level: 5 },
-        { kind: "wild-dog", level: 6 },
-        { kind: "wild-cat", level: 8 },
-        { kind: "wild-dog", level: 9 },
+        { kind: "black-cat", level: 6 },
+        { kind: "wild-dog", level: 7 },
+        { kind: "black-dog", level: 8 },
+        { kind: "wolf", level: 9 },
       ],
     },
     {
@@ -246,26 +271,44 @@ const AREA_ZONE_PLANS = {
       label: "Công viên Cầu Trường Tiền",
       landmarkIds: ["truong-tien"],
       useParks: true,
-      radius: 195,
+      radius: 215,
       smalls: [
-        { kind: "wild-cat", level: 10 },
+        { kind: "black-cat", level: 10 },
         { kind: "wild-dog", level: 11 },
-        { kind: "wild-cat", level: 12 },
-        { kind: "wild-dog", level: 13 },
+        { kind: "black-dog", level: 12 },
+        { kind: "wolf", level: 13 },
+        { kind: "young-buffalo", level: 14 },
+        { kind: "wild-cat", level: 11 },
       ],
-      boss: { kind: "boss-cow", level: 13 },
+      boss: { kind: "boss-tiger", level: 13 },
     },
     {
       tag: "park-phu-xuan",
       label: "Công viên Bờ Bắc & Cầu Phú Xuân",
       landmarkIds: ["phu-xuan"],
       useParks: true,
-      radius: 230,
+      radius: 245,
       smalls: [
-        { kind: "wild-dog", level: 15 },
-        { kind: "wild-cat", level: 16 },
-        { kind: "wild-dog", level: 17 },
-        { kind: "wild-dog", level: 19 },
+        { kind: "black-dog", level: 14 },
+        { kind: "wolf", level: 15 },
+        { kind: "young-buffalo", level: 17 },
+        { kind: "black-cat", level: 16 },
+        { kind: "wolf", level: 18 },
+      ],
+      boss: { kind: "boss-lion", level: 16 },
+    },
+    {
+      tag: "scattered-truong-tien",
+      label: "Quái Rải Rác Đôi Bờ Sông Hương",
+      landmarkIds: ["truong-tien", "wooden-walk", "phu-xuan"],
+      useParks: true,
+      spread: true,
+      radius: 380,
+      smalls: [
+        { kind: "wild-cat", level: 6 },
+        { kind: "black-cat", level: 9 },
+        { kind: "black-dog", level: 12 },
+        { kind: "young-buffalo", level: 15 },
       ],
     },
   ],
@@ -274,38 +317,59 @@ const AREA_ZONE_PLANS = {
       tag: "school-nguyen-chi-dieu",
       label: "Trường THCS Nguyễn Chí Diểu",
       landmarkIds: ["nguyen-chi-dieu"],
-      radius: 155,
+      radius: 175,
       smalls: [
         { kind: "wild-cat", level: 5 },
+        { kind: "black-cat", level: 6 },
         { kind: "wild-dog", level: 7 },
-        { kind: "wild-cat", level: 8 },
-        { kind: "wild-dog", level: 9 },
+        { kind: "black-dog", level: 8 },
+        { kind: "wolf", level: 9 },
       ],
     },
     {
       tag: "school-cao-thang",
       label: "Trường THPT Cao Thắng",
       landmarkIds: ["cao-thang"],
-      radius: 165,
+      radius: 185,
       smalls: [
-        { kind: "wild-cat", level: 10 },
-        { kind: "wild-dog", level: 12 },
-        { kind: "wild-cat", level: 13 },
-        { kind: "wild-dog", level: 14 },
+        { kind: "black-cat", level: 10 },
+        { kind: "wild-dog", level: 11 },
+        { kind: "black-dog", level: 12 },
+        { kind: "wolf", level: 13 },
+        { kind: "young-buffalo", level: 14 },
+        { kind: "wolf", level: 14 },
       ],
+      boss: { kind: "boss-lion", level: 15 },
     },
     {
       tag: "courtyard-vincom",
       label: "Sân tòa nhà Vincom Plaza Huế",
       landmarkIds: ["vincom-hue"],
-      radius: 210,
+      radius: 230,
       smalls: [
-        { kind: "wild-dog", level: 15 },
-        { kind: "wild-cat", level: 16 },
-        { kind: "wild-dog", level: 18 },
-        { kind: "wild-dog", level: 20 },
+        { kind: "black-dog", level: 15 },
+        { kind: "wolf", level: 16 },
+        { kind: "young-buffalo", level: 17 },
+        { kind: "black-cat", level: 17 },
+        { kind: "wolf", level: 19 },
+        { kind: "young-buffalo", level: 20 },
       ],
-      boss: { kind: "boss-buffalo", level: 18 },
+      boss: { kind: "boss-elephant", level: 18 },
+    },
+    {
+      tag: "scattered-nguyen-chi-dieu",
+      label: "Quái Rải Rác Khu Trung Tâm",
+      landmarkIds: ["nguyen-chi-dieu", "cao-thang", "vincom-hue"],
+      useParks: true,
+      spread: true,
+      radius: 380,
+      smalls: [
+        { kind: "wild-cat", level: 6 },
+        { kind: "black-cat", level: 9 },
+        { kind: "wild-dog", level: 11 },
+        { kind: "wolf", level: 14 },
+        { kind: "young-buffalo", level: 16 },
+      ],
     },
   ],
   "quang-trung": [
@@ -313,40 +377,60 @@ const AREA_ZONE_PLANS = {
       tag: "school-quang-trung",
       label: "Trường Tiểu học Quang Trung",
       landmarkIds: ["quang-trung"],
-      radius: 165,
+      radius: 175,
       smalls: [
         { kind: "wild-cat", level: 6 },
+        { kind: "black-cat", level: 7 },
         { kind: "wild-dog", level: 8 },
-        { kind: "wild-cat", level: 9 },
-        { kind: "wild-dog", level: 10 },
+        { kind: "black-dog", level: 9 },
+        { kind: "wolf", level: 10 },
       ],
     },
     {
       tag: "courtyard-hospital-rhm",
       label: "Sân Bệnh viện Răng Hàm Mặt",
       landmarkIds: ["benh-vien-rhm-hue"],
-      radius: 175,
+      radius: 185,
       smalls: [
-        { kind: "wild-cat", level: 11 },
-        { kind: "wild-dog", level: 13 },
-        { kind: "wild-cat", level: 14 },
+        { kind: "black-cat", level: 11 },
+        { kind: "wild-dog", level: 12 },
+        { kind: "black-dog", level: 13 },
+        { kind: "wolf", level: 14 },
+        { kind: "young-buffalo", level: 15 },
       ],
+      boss: { kind: "boss-cow", level: 14 },
     },
     {
       tag: "church-cuu-the",
       label: "Khuôn viên Nhà thờ Dòng Chúa Cứu Thế",
       landmarkIds: ["nha-tho-dong-chua-cuu-the"],
-      radius: 120,
+      radius: 145,
       smalls: [
         { kind: "wild-dog", level: 15 },
-        { kind: "wild-cat", level: 16 },
-        { kind: "wild-dog", level: 17 },
-        { kind: "wild-cat", level: 17 },
-        { kind: "wild-dog", level: 18 },
-        { kind: "wild-cat", level: 19 },
-        { kind: "wild-dog", level: 20 },
+        { kind: "black-cat", level: 16 },
+        { kind: "black-dog", level: 16 },
+        { kind: "wolf", level: 17 },
+        { kind: "young-buffalo", level: 18 },
+        { kind: "wolf", level: 18 },
+        { kind: "black-dog", level: 19 },
+        { kind: "young-buffalo", level: 20 },
       ],
-      boss: { kind: "boss-buffalo", level: 20 },
+      boss: { kind: "boss-elephant", level: 20 },
+    },
+    {
+      tag: "scattered-quang-trung",
+      label: "Quái Rải Rác Khu Quang Trung",
+      landmarkIds: ["quang-trung", "benh-vien-rhm-hue", "nha-tho-dong-chua-cuu-the"],
+      useParks: true,
+      spread: true,
+      radius: 380,
+      smalls: [
+        { kind: "wild-cat", level: 7 },
+        { kind: "black-cat", level: 10 },
+        { kind: "black-dog", level: 13 },
+        { kind: "wolf", level: 15 },
+        { kind: "young-buffalo", level: 17 },
+      ],
     },
   ],
 };
@@ -496,10 +580,11 @@ export function buildRegionMonsterSpawns(
     // 2. Place tiered Lv.1-10 and Lv.10-20 small monster packs in each landmark/school/church/park zone
     for (const zone of zonePlan) {
       const anchors = resolveZoneAnchors(area, zone);
+      const minSpacing = zone.spread ? 18 : 9.5;
       for (const specItem of zone.smalls || []) {
         if (smallUsed.length >= smallQuota) break;
         const cand =
-          pickNearestToZone(smallPool, anchors, zone.radius, smallUsed, 9.5, 13) ||
+          pickNearestToZone(smallPool, anchors, zone.radius, smallUsed, minSpacing, 13) ||
           pickNearestToZone(smallPool, anchors, zone.radius * 1.45, smallUsed, 6.5, 10) ||
           pickNearestToZone(smallPool, anchors, Infinity, smallUsed, 5.2, 8);
         if (!cand) continue;
@@ -523,10 +608,7 @@ export function buildRegionMonsterSpawns(
   }
 
   // Fallback for Boss if clearance was very tight or unknown areaId
-  const bossKinds =
-    areaId === "truong-tien" || areaId === "quang-trung"
-      ? ["boss-buffalo", "boss-cow"]
-      : ["boss-cow", "boss-buffalo"];
+  const bossKinds = ["boss-tiger", "boss-cow", "boss-lion", "boss-buffalo", "boss-elephant"];
 
   if (usedBosses.length < bossQuota) {
     for (const c of bossPool) {
@@ -593,7 +675,8 @@ export function buildRegionMonsterSpawns(
         continue;
       }
       const idx = smallUsed.length;
-      const kind = idx % 2 === 0 ? "wild-cat" : "wild-dog";
+      const smallKinds = ["wild-cat", "black-cat", "wild-dog", "black-dog", "wolf", "young-buffalo"];
+      const kind = smallKinds[idx % smallKinds.length];
       const tierLevel = Math.min(20, 2 + Math.floor((idx / Math.max(1, smallQuota)) * 16));
       const y = typeof groundAt === "function" ? groundAt(c.x, c.z) : 0.25;
       const mob = {

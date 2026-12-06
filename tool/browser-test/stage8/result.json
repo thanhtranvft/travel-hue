@@ -11,14 +11,14 @@
     "after": 128
   },
   "bossMob": {
-    "name": "Bò Vàng Khổng Lồ",
-    "before": 2232,
-    "after": 2217
+    "name": "Boss Hổ Vằn Chúa Sơn Lâm",
+    "before": 8200,
+    "after": 8186
   },
   "bossHudInfo": {
-    "name": "👑 Bò Vàng Khổng Lồ · Lv.10",
-    "hp": "2232 / 2232",
-    "dist": "1 m"
+    "name": "👑 Boss Hổ Vằn Chúa Sơn Lâm · Lv.12",
+    "hp": "8200 / 8200",
+    "dist": "5 m"
   },
   "errors": []
 }

@@ -243,7 +243,13 @@ export function castCombatSkill(room, p, ctx, now, effectiveCdMs, slotKey = ctx.
   p.jumpHeight = 0;
   p.speed = 0;
 
-  const action = p.combatState.beginSkill(`skill-${ctx.def.id}-${now}`, now, p, stats, ctx.def.id);
+  const action = p.combatState.beginSkill(
+    `skill-${ctx.def.id}-${now}`,
+    now,
+    p,
+    { ...stats, fxType: ctx.def.fxType },
+    ctx.def.id,
+  );
   if (!action) return false;
 
   const durationMs = Math.max(1200, stats.durationMs || 4000);
