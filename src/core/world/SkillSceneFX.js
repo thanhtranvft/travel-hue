@@ -104,7 +104,9 @@ export class SkillSceneFX {
     if (!Number.isFinite(x) || !Number.isFinite(z)) return;
     const y = Number.isFinite(detail.y) ? detail.y : 0.25;
     const pal = getSkillFxPalette(detail.fxType);
-    const isRage = detail.slot === "rage";
+    const isRage = Boolean(
+      detail.isRage || detail.category === "rage" || detail.slot === "rage",
+    );
     const zoneRadius = Math.max(1.8, Math.min(16, Number(detail.zoneRadius) || (isRage ? 5.6 : 3.2)));
 
     let slot = this.burstPool.find((b) => !b.active);

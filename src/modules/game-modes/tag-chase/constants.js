@@ -25,7 +25,7 @@ export const PARTY_ITEMS = {
     id: "salt-coffee",
     name: "Cà Phê Muối",
     shortName: "Cà Phê",
-    key: "F",
+    key: "C",
     color: "#ff9b54",
     glow: "rgba(255, 155, 84, 0.48)",
     description: "Giải choáng ngay lập tức và vọt +25% tốc độ trong 2s",

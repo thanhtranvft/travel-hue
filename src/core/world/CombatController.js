@@ -61,7 +61,7 @@ class CombatController {
     addEventListener("blur", () => this.reset());
   }
 
-  available() {
+  available(allowWhileStunned = false) {
     const g = this.game;
     return (
       g.sessionActive !== false &&
@@ -69,7 +69,7 @@ class CombatController {
       !g.onlinePending &&
       !g.contextLost &&
       (!g.online || (g.online.canMove && g.online.combatReady)) &&
-      !g.stun &&
+      (allowWhileStunned || !g.stun) &&
       !g.combatStats?.isKoActive() &&
       footStance(g.bike.stance) &&
       ![g.riverActivities, g.cafeLounge, g.snackStalls, g.youthRides].some((a) =>
@@ -270,8 +270,9 @@ class CombatController {
           combo,
         );
         g.audio?.playMeleeHit?.(Boolean(message.hit.isCrit), combo);
+        const suffix = message.hit.slowedMs > 0 ? " · Chậm" : "";
         this.fx.show(
-          `${message.hit.isCrit ? "CHÍ MẠNG! " : ""}-${message.hit.damage}`,
+          `${message.hit.isCrit ? "CHÍ MẠNG! " : ""}-${message.hit.damage}${suffix}`,
           message.hit,
         );
       }
@@ -294,8 +295,9 @@ class CombatController {
           Boolean(message.isCrit),
           1,
         );
+        const slowLabel = message.slowedMs > 0 ? " · Làm chậm" : "";
         this.fx.show(
-          `${message.isCrit ? "CHÍ MẠNG! " : ""}-${message.damage}`,
+          `${message.isCrit ? "CHÍ MẠNG! " : ""}-${message.damage}${slowLabel}`,
           bike.position,
           "#ffb5a0",
         );
@@ -488,6 +490,51 @@ class CombatController {
         now,
         (x, z, y) => this.canStand(x, z, y),
       );
+<<<<<<< HEAD
+=======
+      if (Math.hypot(end.x - d.x, end.z - d.z) > 0.15) return;
+      const hit = calculateCombatDamage({
+        attackerStats: effectiveCombatStats(
+          g.combatStats.stats,
+          this.buff,
+          now,
+        ),
+        defenderStats: {
+          def: (d.def || 0) * (1 - (skill?.armorPiercePct || 0) / 100),
+        },
+        rawMultiplier:
+          skill?.damageMultiplier || (action.combo === 3 ? 1.2 : 1),
+        isSkill: Boolean(skill),
+      });
+      d.hp = Math.max(0, d.hp - hit.damage);
+      if (skill?.knockback > 0) {
+        const dx = d.x - g.bike.position.x;
+        const dz = d.z - g.bike.position.z;
+        const dist = Math.hypot(dx, dz) || 1;
+        const moved = sweepMove(
+          d,
+          {
+            x: d.x + (dx / dist) * skill.knockback,
+            z: d.z + (dz / dist) * skill.knockback,
+          },
+          (x, z, y) => this.canStand(x, z, y),
+        );
+        d.x = moved.x;
+        d.z = moved.z;
+        this.dummyMesh?.position.set(d.x, d.y, d.z);
+      }
+      d.replyAt ||= now + COMBAT.trainingReplyMs;
+      g.combatStats.lastCombatAt = now;
+      this.fx.impact(strikeContact(g.bike.position, d), hit.isCrit, action.combo);
+      g.audio?.playMeleeHit?.(hit.isCrit, action.combo);
+      g.skills?._addLocalRage?.(8, now);
+      const slowTag = skill?.enemySlowMs > 0 ? " · Chậm" : "";
+      this.fx.show(
+        `${hit.isCrit ? "CHÍ MẠNG! " : ""}-${hit.damage}${slowTag}`,
+        d,
+      );
+      this.fx.show("Bia tập phản đòn…", d, "#ffc56b");
+>>>>>>> ec6c8092b877b3d066b2566e06487cb462031d41
     });
 
     if (this.state.action) {

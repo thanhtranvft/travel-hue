@@ -257,13 +257,16 @@ export class GamePresenter {
         this.reset();
       }
       if (e.code === "KeyQ" || key === "q") {
-        if (this.useSkill("active1")) e.preventDefault();
+        if (this.useSkill("slot1")) e.preventDefault();
       }
       if (e.code === "KeyE" || key === "e") {
-        if (this.useSkill("active2")) e.preventDefault();
+        if (this.useSkill("slot2")) e.preventDefault();
       }
       if (e.code === "KeyR" || key === "r") {
-        if (this.useSkill("rage")) e.preventDefault();
+        if (this.useSkill("slot3")) e.preventDefault();
+      }
+      if (e.code === "KeyF" || key === "f") {
+        if (this.useSkill("slot4")) e.preventDefault();
       }
       if (key === "g" || e.code === "KeyG") {
         if (
@@ -1176,6 +1179,16 @@ export class GamePresenter {
               })
               .filter(Boolean)
           : [];
+        const skillUnlocks = Array.isArray(detail.newlyUnlockedSkills)
+          ? detail.newlyUnlockedSkills
+              .map((s) => `${s.name} (Lv.${s.unlockLevel})`)
+              .filter(Boolean)
+          : [];
+        const eligibleRanks = Array.isArray(detail.newlyEligibleSkillRanks)
+          ? detail.newlyEligibleSkillRanks
+              .map((r) => `${r.name} · Bậc ${r.rank}`)
+              .filter(Boolean)
+          : [];
         this.levelUpNotice.replaceChildren();
         const heading = document.createElement("strong");
         heading.textContent = `🎉 CHÚC MỪNG LÊN CẤP Lv.${lvl} · ${rankTitle}`;
@@ -1184,6 +1197,16 @@ export class GamePresenter {
           const unlockLine = document.createElement("span");
           unlockLine.textContent = `Mở khóa nhân vật mới: ${unlocks.join(", ")}`;
           this.levelUpNotice.append(unlockLine);
+        }
+        if (skillUnlocks.length > 0) {
+          const skillLine = document.createElement("span");
+          skillLine.textContent = `Mở khóa kỹ năng mới: ${skillUnlocks.join(", ")} · Vào Kỹ năng để trang bị`;
+          this.levelUpNotice.append(skillLine);
+        }
+        if (eligibleRanks.length > 0) {
+          const rankLine = document.createElement("span");
+          rankLine.textContent = `Đủ cấp nâng bậc (tùy chọn dùng Xu): ${eligibleRanks.slice(0, 3).join(", ")}${eligibleRanks.length > 3 ? "…" : ""}`;
+          this.levelUpNotice.append(rankLine);
         }
         this.levelUpNotice.hidden = false;
         this.levelUpNoticeUntil = (this.elapsed || 0) + 5.5;

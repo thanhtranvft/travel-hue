@@ -243,26 +243,45 @@ export class GameView {
     }
 
     const circumference = 125.66;
-    for (const slotKey of ["active1", "active2", "rage"]) {
+    const slotMap = summary.slots || {
+      slot1: summary.active1,
+      slot2: summary.active2,
+      slot3: summary.rage,
+      slot4: null,
+    };
+    for (const slotKey of ["slot1", "slot2", "slot3", "slot4"]) {
       const btn = bar.querySelector(`[data-skill-slot="${slotKey}"]`);
-      const slot = summary[slotKey];
+      const slot = slotMap[slotKey];
       if (!btn || !slot) continue;
 
-      const isRage = slotKey === "rage";
+      const equipped = Boolean(slot.equipped);
+      const unlocked = Boolean(slot.unlocked);
+      const isRage = Boolean(slot.isRage);
       const cdMs = Math.max(0, Number(slot.remainingCdMs) || 0);
       const totalCd = Math.max(1, Number(slot.totalCdMs) || 1);
       const activeMs = Math.max(0, Number(slot.activeRemainingMs) || 0);
 
-      btn.style?.setProperty?.("--skill-accent", isRage ? "#ffbf47" : summary.accentColor || "#f6d59b");
+      btn.style?.setProperty?.(
+        "--skill-accent",
+        isRage ? "#ffbf47" : equipped ? summary.accentColor || "#f6d59b" : "rgba(255,255,255,0.28)",
+      );
+      btn.classList?.toggle?.("is-empty", !equipped);
+      btn.classList?.toggle?.("is-locked", equipped && !unlocked);
       btn.classList?.toggle?.("is-ready", Boolean(slot.ready));
-      btn.classList?.toggle?.("is-cooling", !isRage && cdMs > 0);
+      btn.classList?.toggle?.("is-cooling", equipped && !isRage && cdMs > 0);
+      btn.classList?.toggle?.("is-rage-slot", isRage);
       btn.classList?.toggle?.("is-rage-ready", isRage && Boolean(summary.rageReady));
       btn.classList?.toggle?.("is-rage-active", isRage && Boolean(slot.rageActive));
       btn.classList?.toggle?.("is-invalid", Boolean(slot.invalidPulse));
-      btn.title = `${slot.name} (Bậc ${slot.rank}) [${slot.keyLabel}]`;
+
+      btn.title = equipped
+        ? `${slot.name} (Bậc ${slot.rank}) [${slot.keyLabel}]`
+        : `Ô kỹ năng [${slot.keyLabel}] trống · Mở Kỹ năng để trang bị`;
       btn.setAttribute?.(
         "aria-label",
-        `${slot.name} bậc ${slot.rank} phím ${slot.keyLabel}`,
+        equipped
+          ? `${slot.name} bậc ${slot.rank} phím ${slot.keyLabel}`
+          : `Ô trống phím ${slot.keyLabel}`,
       );
 
       const iconEl = btn.querySelector(".skill-icon");
@@ -271,16 +290,19 @@ export class GameView {
       const arcEl = btn.querySelector(".skill-ring-arc");
       const ragePctEl = btn.querySelector(".skill-rage-pct");
 
-      this._setText(iconEl, skillGlyphForFx(slot.fxType));
-      this._setText(shortEl, slot.shortLabel || slot.name);
+      this._setText(iconEl, equipped ? skillGlyphForFx(slot.fxType) : "＋");
+      this._setText(shortEl, equipped ? slot.shortLabel || slot.name : "Trống");
 
       if (cdEl) {
         if (isRage && slot.rageActive) {
           cdEl.hidden = false;
           this._setText(cdEl, `${(activeMs / 1000).toFixed(1)}s`);
-        } else if (!isRage && cdMs > 0) {
+        } else if (equipped && !isRage && cdMs > 0) {
           cdEl.hidden = false;
-          this._setText(cdEl, cdMs >= 1000 ? `${Math.ceil(cdMs / 1000)}` : `${(cdMs / 1000).toFixed(1)}`);
+          this._setText(
+            cdEl,
+            cdMs >= 1000 ? `${Math.ceil(cdMs / 1000)}` : `${(cdMs / 1000).toFixed(1)}`,
+          );
         } else {
           cdEl.hidden = true;
           this._setText(cdEl, "");
@@ -288,10 +310,10 @@ export class GameView {
       }
 
       if (arcEl?.style) {
-        let progress = 1;
+        let progress = equipped ? 1 : 0;
         if (isRage) {
           progress = slot.rageActive ? 1 : summary.rageProgress || 0;
-        } else if (cdMs > 0) {
+        } else if (equipped && cdMs > 0) {
           progress = Math.max(0, Math.min(1, 1 - cdMs / totalCd));
         }
         const offset = String(Number((circumference * (1 - progress)).toFixed(2)));
@@ -301,10 +323,13 @@ export class GameView {
       }
 
       if (ragePctEl) {
-        this._setText(
-          ragePctEl,
-          slot.rageActive ? "NỘ" : `${summary.rageValue || 0}%`,
-        );
+        ragePctEl.hidden = !isRage;
+        if (isRage) {
+          this._setText(
+            ragePctEl,
+            slot.rageActive ? "NỘ" : `${summary.rageValue || 0}%`,
+          );
+        }
       }
     }
 

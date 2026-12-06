@@ -8,12 +8,15 @@ import {
 import {
   clampSkillRank,
   getSkillDefinition,
+  sanitizeAccountLoadouts,
   SKILL_MIN_RANK,
+  validateSkillLoadoutUpdate,
 } from "../progression/skillsCatalog.js";
 import {
   buildAccountCharacters,
   expRequiredForLevel,
   getLevelTitle,
+  isAvatarUnlockedForAccount,
 } from "../progression/progressionCatalog.js";
 
 export const ACCOUNT_STORAGE_KEY = "hue-character-account-v1";
@@ -72,6 +75,10 @@ export function sanitizePublicAccount(raw) {
   const visitedLandmarks = Array.isArray(raw.visitedLandmarks)
     ? [...new Set(raw.visitedLandmarks.filter((x) => typeof x === "string" && x.length <= 64))].slice(0, 200)
     : [];
+  const loadouts =
+    raw.loadouts && typeof raw.loadouts === "object"
+      ? sanitizeAccountLoadouts(raw.loadouts, { characters })
+      : null;
   return {
     id: typeof raw.id === "string" && raw.id.length <= 128 ? raw.id : null,
     name,
@@ -85,6 +92,7 @@ export function sanitizePublicAccount(raw) {
     visitedLandmarks,
     selectedAvatar,
     ...(characters.length > 0 ? { characters } : {}),
+    ...(loadouts ? { loadouts } : {}),
   };
 }
 
@@ -129,13 +137,23 @@ export function loadStoredAccount(storage = globalThis.localStorage) {
         fallbackExp: account?.exp || 0,
       },
     );
+    const loadouts = sanitizeAccountLoadouts(
+      raw.loadouts || account?.loadouts || {},
+      { characters },
+    );
     if (!account && !sessionToken) return null;
     return {
       sessionToken,
       restoreCode,
-      account: account && characters.length > 0 ? { ...account, characters } : account,
+      account:
+        account && characters.length > 0
+          ? { ...account, characters, loadouts }
+          : account
+            ? { ...account, loadouts }
+            : account,
       skills,
       characters,
+      loadouts,
       savedAt: Number(raw.savedAt) || Date.now(),
     };
   } catch {
@@ -150,6 +168,7 @@ export function saveStoredAccount(patch, storage = globalThis.localStorage) {
     account: null,
     skills: [],
     characters: [],
+    loadouts: {},
   };
   let nextAccount =
     patch.account !== undefined
@@ -181,8 +200,21 @@ export function saveStoredAccount(patch, storage = globalThis.localStorage) {
     fallbackLevel: nextAccount?.level || 1,
     fallbackExp: nextAccount?.exp || 0,
   });
-  if (nextAccount && nextCharacters.length > 0) {
-    nextAccount = { ...nextAccount, characters: nextCharacters };
+  const rawLoadouts =
+    patch.loadouts !== undefined
+      ? patch.loadouts
+      : patch.account?.loadouts !== undefined
+        ? patch.account.loadouts
+        : existing.loadouts || {};
+  const nextLoadouts = sanitizeAccountLoadouts(rawLoadouts, {
+    characters: nextCharacters,
+  });
+  if (nextAccount) {
+    nextAccount = {
+      ...nextAccount,
+      ...(nextCharacters.length > 0 ? { characters: nextCharacters } : {}),
+      loadouts: nextLoadouts,
+    };
   }
 
   const next = {
@@ -191,6 +223,7 @@ export function saveStoredAccount(patch, storage = globalThis.localStorage) {
     account: nextAccount,
     skills: nextSkills,
     characters: nextCharacters,
+    loadouts: nextLoadouts,
     savedAt: Date.now(),
   };
   try {
@@ -323,6 +356,11 @@ export async function createCharacterAccount({
         characters: Array.isArray(data.characters)
           ? data.characters
           : sanitized.characters || localFallbackCharacters,
+        loadouts:
+          data.loadouts ||
+          data.account?.loadouts ||
+          sanitized.loadouts ||
+          undefined,
       },
       storage,
     );
@@ -334,6 +372,7 @@ export async function createCharacterAccount({
       restoreCode: saved.restoreCode,
       skills: saved.skills,
       characters: saved.characters,
+      loadouts: saved.loadouts,
     };
   } catch {
     saveStoredAccount(
@@ -430,6 +469,7 @@ export async function restoreCharacterAccount({
         characters: Array.isArray(data.characters)
           ? data.characters
           : data.account?.characters || [],
+        loadouts: data.loadouts || data.account?.loadouts || undefined,
       },
       storage,
     );
@@ -441,6 +481,7 @@ export async function restoreCharacterAccount({
       inventory: data.inventory || [],
       skills: saved.skills,
       characters: saved.characters,
+      loadouts: saved.loadouts,
     };
   } catch {
     return {
@@ -491,6 +532,9 @@ export async function fetchCurrentAccount({
           : Array.isArray(data.account?.characters)
             ? { characters: data.account.characters }
             : {}),
+        ...(data.loadouts || data.account?.loadouts
+          ? { loadouts: data.loadouts || data.account?.loadouts }
+          : {}),
       },
       storage,
     );
@@ -500,6 +544,7 @@ export async function fetchCurrentAccount({
       inventory: data.inventory || [],
       skills: saved.skills,
       characters: saved.characters,
+      loadouts: saved.loadouts,
     };
   } catch {
     return { ok: false, offline: true };
@@ -624,6 +669,9 @@ export async function unlockAvatarWithCoins({
         characters: Array.isArray(data.characters)
           ? data.characters
           : data.account?.characters || [],
+        ...(data.loadouts || data.account?.loadouts
+          ? { loadouts: data.loadouts || data.account?.loadouts }
+          : {}),
       },
       storage,
     );
@@ -632,6 +680,7 @@ export async function unlockAvatarWithCoins({
       account: saved.account,
       character: data.character || null,
       characters: saved.characters,
+      loadouts: saved.loadouts,
       cost: data.cost,
     };
   } catch {
@@ -722,6 +771,11 @@ export async function upgradeCharacterSkill({
         ok: false,
         error: data?.error || "UPGRADE_FAILED",
         message: data?.message || "Không thể nâng cấp kỹ năng lúc này.",
+        requiredLevel: data?.requiredLevel ?? null,
+        unlockLevel: data?.unlockLevel ?? null,
+        nextRank: data?.nextRank ?? null,
+        cost: data?.cost ?? null,
+        shortfall: data?.shortfall ?? null,
       };
     }
     const saved = saveStoredAccount(
@@ -731,6 +785,9 @@ export async function upgradeCharacterSkill({
         characters: Array.isArray(data.characters)
           ? data.characters
           : data.account?.characters || undefined,
+        ...(data.loadouts || data.account?.loadouts
+          ? { loadouts: data.loadouts || data.account?.loadouts }
+          : {}),
       },
       storage,
     );
@@ -740,6 +797,7 @@ export async function upgradeCharacterSkill({
       skill: data.skill,
       skills: saved.skills,
       characters: saved.characters,
+      loadouts: saved.loadouts,
       cost: data.cost,
     };
   } catch {
@@ -749,5 +807,114 @@ export async function upgradeCharacterSkill({
       error: "OFFLINE",
       message: "Lỗi kết nối khi nâng cấp kỹ năng.",
     };
+  }
+}
+
+export async function updateCharacterSkillLoadout({
+  avatarId,
+  loadout,
+  characterLevel = null,
+  avatarUnlocked = null,
+  sessionToken,
+  fetchImpl = globalThis.fetch,
+  apiBaseUrl = getAccountApiBaseUrl(),
+  storage = globalThis.localStorage,
+} = {}) {
+  const cleanId = cleanAvatarId(avatarId || DEFAULT_AVATAR_ID);
+  const existing = loadStoredAccount(storage);
+  const chars = existing?.characters || existing?.account?.characters || [];
+  const matchedChar = chars.find((c) => c.avatarId === cleanId) || null;
+  const resolvedLevel = Number.isFinite(Number(characterLevel))
+    ? Math.max(1, Math.floor(Number(characterLevel)))
+    : matchedChar
+      ? matchedChar.level
+      : cleanId === cleanAvatarId(existing?.account?.selectedAvatar || cleanId)
+        ? Math.max(1, Math.floor(Number(existing?.account?.level) || 1))
+        : 1;
+  const resolvedUnlocked =
+    typeof avatarUnlocked === "boolean"
+      ? avatarUnlocked
+      : chars.length > 0
+        ? isAvatarUnlockedForAccount(cleanId, {
+            characters: chars,
+            level: resolvedLevel,
+          })
+        : true;
+
+  const localCheck = validateSkillLoadoutUpdate({
+    loadout,
+    avatarId: cleanId,
+    characterLevel: resolvedLevel,
+    avatarUnlocked: resolvedUnlocked,
+  });
+
+  const commitLocal = () => {
+    if (!localCheck.ok) {
+      return {
+        ok: false,
+        error: localCheck.error,
+        message: localCheck.message,
+        requiredLevel: localCheck.requiredLevel ?? null,
+      };
+    }
+    const nextLoadouts = {
+      ...(existing?.loadouts || {}),
+      [cleanId]: localCheck.loadout,
+    };
+    const saved = saveStoredAccount({ loadouts: nextLoadouts }, storage);
+    return {
+      ok: true,
+      localOnly: true,
+      account: saved.account,
+      loadouts: saved.loadouts,
+      loadout: saved.loadouts?.[cleanId] || localCheck.loadout,
+    };
+  };
+
+  if (!sessionToken || typeof fetchImpl !== "function") {
+    return commitLocal();
+  }
+
+  try {
+    const res = await fetchImpl(`${apiBaseUrl}/api/account/skills/loadout`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${sessionToken}`,
+      },
+      body: JSON.stringify({ avatarId: cleanId, loadout }),
+    });
+    const { isHtmlFallback, data } = await readJsonSafe(res);
+    if (isHtmlFallback || res.status === 404 || res.status === 405 || res.status >= 500) {
+      return commitLocal();
+    }
+    if (!res.ok || !data?.ok || !data.account) {
+      return {
+        ok: false,
+        error: data?.error || "LOADOUT_UPDATE_FAILED",
+        message: data?.message || "Không thể cập nhật bộ kỹ năng lúc này.",
+        requiredLevel: data?.requiredLevel ?? null,
+      };
+    }
+    const saved = saveStoredAccount(
+      {
+        account: data.account,
+        characters: Array.isArray(data.characters)
+          ? data.characters
+          : data.account?.characters || undefined,
+        loadouts: data.loadouts || data.account?.loadouts || undefined,
+      },
+      storage,
+    );
+    return {
+      ok: true,
+      localOnly: false,
+      account: saved.account,
+      characters: saved.characters,
+      loadouts: saved.loadouts,
+      loadout: data.loadout || saved.loadouts?.[cleanId] || null,
+    };
+  } catch {
+    return commitLocal();
   }
 }

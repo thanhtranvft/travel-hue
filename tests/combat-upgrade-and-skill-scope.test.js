@@ -22,7 +22,7 @@ test("getScopedSkillPanelData locks skill display exclusively to the logged-in c
       skills: account.skills,
     });
     assert.equal(scoped.activeAvatar, avatarId);
-    assert.equal(scoped.defs.length, 4);
+    assert.equal(scoped.defs.length, 10);
     assert.deepEqual(
       scoped.defs.map((d) => d.id),
       getSkillsForAvatar(avatarId).map((d) => d.id),

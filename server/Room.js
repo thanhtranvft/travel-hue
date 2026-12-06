@@ -23,12 +23,16 @@ import {
   PROGRESSION_CONFIG,
 } from "../src/core/progression/progressionCatalog.js";
 import {
-  ACTIVE_SKILL_SLOTS,
+  BATTLE_SLOT_KEYS,
   computeEffectiveCooldownMs,
   getSkillByAvatarAndSlot,
+  getSkillLevelMilestonesForLevel,
   getSkillRankFromList,
   getSkillRankStats,
   RAGE_CONFIG,
+  resolveEquippedSkillId,
+  resolveSkillSlotAlias,
+  sanitizeAccountLoadouts,
 } from "../src/core/progression/skillsCatalog.js";
 import {
   calculateCombatDamage,
@@ -286,6 +290,8 @@ export class Room {
         boostGraceUntil: 0,
         rage: 0,
         skillCooldowns: { active1: 0, active2: 0 },
+        skillCooldownsBySkill: {},
+        accountLoadouts: {},
         skillSpeedMult: 1,
         skillSpeedUntil: 0,
         skillSpeedGraceUntil: 0,
@@ -335,6 +341,8 @@ export class Room {
       p.roomKey = targetRoomKey;
       p.inventory ||= emptyCharmInventory();
       p.skillCooldowns ||= { active1: 0, active2: 0 };
+      p.skillCooldownsBySkill ||= {};
+      p.accountLoadouts ||= {};
       if (!Number.isFinite(p.rage)) p.rage = 0;
       if (
         targetRoomKey === prevRoomKey &&
@@ -424,10 +432,7 @@ export class Room {
       type: "rage_sync",
       rage: Math.round((p.rage || 0) * 10) / 10,
       rageActiveRemainingMs: Math.max(0, (p.skillRageUntil || 0) - now),
-      cooldowns: {
-        active1Ms: Math.max(0, (p.skillCooldowns?.active1 || 0) - now),
-        active2Ms: Math.max(0, (p.skillCooldowns?.active2 || 0) - now),
-      },
+      cooldowns: this.buildClientCooldownSnapshot(p, now),
     });
     this.sendStatsSync(p, "join");
     const monsterSim = ensureRoomMonsters(this, targetRoomKey, message.region, gameMode);
@@ -895,6 +900,9 @@ export class Room {
     p.profileDirty = true;
     p.profileUpdatedAt = this.now();
     this.syncPlayerCombatStats(p, { healDiff: result.levelUp });
+    const skillMilestones = result.levelUp
+      ? getSkillLevelMilestonesForLevel(activeAvatar, result.previousLevel, result.level)
+      : { newlyUnlockedSkills: [], newlyEligibleRanks: [] };
 
     this.send(p, {
       type: "progression",
@@ -907,6 +915,8 @@ export class Room {
       newLevel: result.level,
       title: result.title,
       newlyUnlockedAvatars: result.newlyUnlockedAvatars,
+      newlyUnlockedSkills: skillMilestones.newlyUnlockedSkills,
+      newlyEligibleSkillRanks: skillMilestones.newlyEligibleRanks,
       ...(addedLandmark ? { landmarkId } : {}),
       profile: this.publicProfile(p),
     });
@@ -1066,13 +1076,93 @@ export class Room {
       .get(roomKey)
       ?.state?.onAction?.(p, message, this, this.now());
   }
-  playerSkillContext(p, slotKey, _now = this.now()) {
+  getPlayerCharacterLevel(p, avatarId = cleanAvatarId(p?.avatar)) {
+    const cleaned = cleanAvatarId(avatarId);
+    const char = Array.isArray(p?.accountCharacters)
+      ? p.accountCharacters.find((c) => c.avatarId === cleaned)
+      : null;
+    if (char && Number.isFinite(char.level)) {
+      return Math.max(1, Math.floor(char.level));
+    }
+    if (cleaned === cleanAvatarId(p?.avatar) && Number.isFinite(p?.accountLevel)) {
+      return Math.max(1, Math.floor(p.accountLevel));
+    }
+    return 1;
+  }
+  buildClientCooldownSnapshot(p, now = this.now()) {
+    const avatarId = cleanAvatarId(p?.avatar);
+    const charLevel = this.getPlayerCharacterLevel(p, avatarId);
+    const avatarUnlocked = this.isPlayerAvatarUnlocked(p, avatarId);
+    const loadout = p?.accountLoadouts?.[avatarId] || null;
+    const bySkill = {};
+    if (p?.skillCooldownsBySkill && typeof p.skillCooldownsBySkill === "object") {
+      for (const [skillId, readyAt] of Object.entries(p.skillCooldownsBySkill)) {
+        const rem = Math.max(0, (Number(readyAt) || 0) - now);
+        if (rem > 0) bySkill[skillId] = rem;
+      }
+    }
+    const slotMs = {};
+    for (const sKey of BATTLE_SLOT_KEYS) {
+      const resolved = resolveEquippedSkillId(loadout, avatarId, sKey, {
+        characterLevel: charLevel,
+        avatarUnlocked,
+      });
+      const skillRem = resolved.skillId ? (bySkill[resolved.skillId] || 0) : 0;
+      slotMs[`${sKey}Ms`] = skillRem;
+    }
+    const active1Ms = Math.max(
+      slotMs.slot1Ms || 0,
+      Math.max(0, (p?.skillCooldowns?.active1 || 0) - now),
+    );
+    const active2Ms = Math.max(
+      slotMs.slot2Ms || 0,
+      Math.max(0, (p?.skillCooldowns?.active2 || 0) - now),
+    );
+    return {
+      active1Ms,
+      active2Ms,
+      ...slotMs,
+      bySkill,
+    };
+  }
+  playerSkillContext(p, slotInput, _now = this.now()) {
     const avatarId = cleanAvatarId(p?.avatar);
     const modeId = p?.gameMode || DEFAULT_GAME_MODE_ID;
-    const def = getSkillByAvatarAndSlot(avatarId, slotKey);
+    const charLevel = this.getPlayerCharacterLevel(p, avatarId);
+    const avatarUnlocked = this.isPlayerAvatarUnlocked(p, avatarId);
+    if (slotInput === "passive") {
+      const def = getSkillByAvatarAndSlot(avatarId, "passive");
+      const rank = def ? getSkillRankFromList(p?.accountSkills || [], def.id) : 1;
+      const stats = def ? getSkillRankStats(def, rank, modeId) : null;
+      return {
+        avatarId,
+        modeId,
+        slotKey: "passive",
+        def,
+        rank,
+        stats,
+        unlocked: Boolean(def && avatarUnlocked && charLevel >= def.unlockLevel),
+        charLevel,
+      };
+    }
+    const loadout = p?.accountLoadouts?.[avatarId] || null;
+    const resolved = resolveEquippedSkillId(loadout, avatarId, slotInput, {
+      characterLevel: charLevel,
+      avatarUnlocked,
+    });
+    const def = resolved.def;
     const rank = def ? getSkillRankFromList(p?.accountSkills || [], def.id) : 1;
     const stats = def ? getSkillRankStats(def, rank, modeId) : null;
-    return { avatarId, modeId, def, rank, stats };
+    return {
+      avatarId,
+      modeId,
+      slotKey: resolved.slotKey,
+      def,
+      rank,
+      stats,
+      unlocked: Boolean(def && avatarUnlocked && charLevel >= def.unlockLevel),
+      charLevel,
+    };
   }
   playerPassiveStats(p) {
     return this.playerSkillContext(p, "passive").stats || {};
@@ -1248,7 +1338,8 @@ export class Room {
     }
   }
   useSkill(p, slotInput, options = {}) {
-    if (!p || p.evicted || !ACTIVE_SKILL_SLOTS.includes(slotInput)) return false;
+    const resolvedAlias = resolveSkillSlotAlias(slotInput);
+    if (!p || p.evicted || !resolvedAlias) return false;
     const now = this.now();
     if (now < (p.koUntil || 0)) {
       this.send(p, {
@@ -1272,35 +1363,68 @@ export class Room {
       return false;
     }
     const ctx = this.playerSkillContext(p, slotInput, now);
-    if (!ctx.def || !ctx.stats) return false;
-    if(ctx.stats.combatSkill && (!combatAllowed(p,now)||p.combatState?.action && now<p.combatState.action.endsAt)){
-      this.send(p,{type:'skill_ack',rejected:true,reason:'BUSY_STANCE',slot:slotInput});return false;
+    if (!ctx.def || !ctx.stats) {
+      this.send(p, {
+        type: "skill_ack",
+        rejected: true,
+        reason: "NOT_EQUIPPED",
+        slot: ctx.slotKey || slotInput,
+        rage: Math.round((p.rage || 0) * 10) / 10,
+      });
+      return false;
     }
-    const passive = this.playerPassiveStats(p);
+    if (!ctx.unlocked) {
+      this.send(p, {
+        type: "skill_ack",
+        rejected: true,
+        reason: "SKILL_LOCKED",
+        slot: ctx.slotKey || slotInput,
+        requiredLevel: ctx.def.unlockLevel,
+        rage: Math.round((p.rage || 0) * 10) / 10,
+      });
+      return false;
+    }
     const canBypassStun = Boolean(
       ctx.stats.cleanseAll || ctx.stats.cleanseHalf || ctx.stats.cleanseSelfAndAllies,
     );
+    if (
+      ctx.stats.combatSkill &&
+      (!combatAllowed(p, now, { ignoreStun: canBypassStun }) ||
+        (p.combatState?.action && now < p.combatState.action.endsAt))
+    ) {
+      this.send(p, {
+        type: "skill_ack",
+        rejected: true,
+        reason: "BUSY_STANCE",
+        slot: ctx.slotKey || slotInput,
+      });
+      return false;
+    }
+    const passive = this.playerPassiveStats(p);
     if (now < (p.stunnedUntil || 0) && !canBypassStun) {
       this.send(p, {
         type: "skill_ack",
         rejected: true,
         reason: "STUNNED",
-        slot: slotInput,
+        slot: ctx.slotKey || slotInput,
         rage: Math.round((p.rage || 0) * 10) / 10,
       });
       return false;
     }
 
     p.skillCooldowns ||= { active1: 0, active2: 0 };
+    p.skillCooldownsBySkill ||= {};
     let effectiveCdMs = 0;
+    const isRageSkill = ctx.def.category === "rage";
 
-    if (slotInput === "rage") {
+    if (isRageSkill) {
       if (this.isRageActive(p, now) || (p.rage || 0) < RAGE_CONFIG.max) {
         this.send(p, {
           type: "skill_ack",
           rejected: true,
           reason: this.isRageActive(p, now) ? "RAGE_ACTIVE" : "NO_RAGE",
-          slot: slotInput,
+          slot: ctx.slotKey || slotInput,
+          skillId: ctx.def.id,
           rage: Math.round((p.rage || 0) * 10) / 10,
           rageActiveRemainingMs: Math.max(0, (p.skillRageUntil || 0) - now),
         });
@@ -1311,27 +1435,39 @@ export class Room {
       p.skillRageFxType = ctx.def.fxType;
       p.lastRageSyncAt = now;
     } else {
-      const readyAt = p.skillCooldowns[slotInput] || 0;
+      const legacyKey =
+        slotInput === "active1" || ctx.slotKey === "slot1"
+          ? "active1"
+          : slotInput === "active2" || ctx.slotKey === "slot2"
+            ? "active2"
+            : null;
+      const readyAt = p.skillCooldownsBySkill[ctx.def.id] || 0;
       if (now < readyAt) {
         this.send(p, {
           type: "skill_ack",
           rejected: true,
           reason: "COOLDOWN",
-          slot: slotInput,
+          slot: ctx.slotKey || slotInput,
+          skillId: ctx.def.id,
           remainingCdMs: Math.max(0, readyAt - now),
           rage: Math.round((p.rage || 0) * 10) / 10,
         });
         return false;
       }
       effectiveCdMs = computeEffectiveCooldownMs(ctx.stats.cooldownMs, passive);
-      p.skillCooldowns[slotInput] = now + effectiveCdMs;
+      p.skillCooldownsBySkill[ctx.def.id] = now + effectiveCdMs;
+      if (legacyKey) {
+        p.skillCooldowns[legacyKey] = now + effectiveCdMs;
+      }
       this.addRage(p, RAGE_CONFIG.activeCastGain, "skill", {
         now,
         forceSync: true,
       });
     }
 
-    if(ctx.stats.combatSkill)return castCombatSkill(this,p,ctx,now,effectiveCdMs);
+    if (ctx.stats.combatSkill) {
+      return castCombatSkill(this, p, ctx, now, effectiveCdMs, ctx.slotKey || slotInput, options);
+    }
     const durationMs = ctx.stats.durationMs || 2500;
     if (ctx.stats.speedPct) {
       this.grantSkillSpeed(p, ctx.stats.speedPct, durationMs, now);
@@ -1571,17 +1707,45 @@ export class Room {
     for (const p of this.players.values()) {
       if (p.accountId === accountId && !p.evicted) {
         const syncedChars = this.syncActiveAvatarToCharacters(p);
+        const characterLevels = {};
+        for (const c of syncedChars) {
+          characterLevels[c.avatarId] = Math.max(1, Math.floor(Number(c.level) || 1));
+        }
         return {
           coins: Math.max(0, Math.floor(Number(p.accountCoins) || 0)),
           level: Math.max(1, Math.floor(Number(p.accountLevel) || 1)),
           maxLevel: getMaxCharacterLevel(syncedChars, p.accountLevel || 1),
           characters: structuredClone(syncedChars),
+          characterLevels,
         };
       }
     }
     return null;
   }
-  applyAvatarUnlock(accountId, { avatarId, coins, characters } = {}) {
+  isPlayerInCombatOrBusy(accountId, now = this.now()) {
+    if (!accountId) return null;
+    for (const p of this.players.values()) {
+      if (p.accountId !== accountId || p.evicted) continue;
+      if (now < (p.koUntil || 0)) {
+        return { error: "IN_COMBAT", message: "Không thể đổi bộ kỹ năng khi đang bị hạ gục." };
+      }
+      if (now < (p.stunnedUntil || 0)) {
+        return { error: "IN_COMBAT", message: "Không thể đổi bộ kỹ năng khi đang bị choáng." };
+      }
+      if (p.combatState?.action && now < p.combatState.action.endsAt) {
+        return { error: "IN_COMBAT", message: "Đang tung chiêu, hãy đợi kết thúc đòn đánh rồi đổi bộ kỹ năng." };
+      }
+      if ((p.lastCombatAt || 0) > 0 && now - p.lastCombatAt < HP_RULES.regenDelayMs) {
+        return { error: "IN_COMBAT", message: "Vừa giao tranh xong, hãy đợi vài giây ngoài giao tranh để đổi bộ kỹ năng." };
+      }
+      const stance = cleanStance(p.stance, p.speed);
+      if (["cafe", "snack", "fish", "ride"].includes(stance)) {
+        return { error: "BUSY_STANCE", message: "Hãy kết thúc hoạt động hiện tại trước khi đổi bộ kỹ năng." };
+      }
+    }
+    return null;
+  }
+  applyAvatarUnlock(accountId, { avatarId, coins, characters, loadouts } = {}) {
     if (!accountId) return false;
     let updated = false;
     for (const p of this.players.values()) {
@@ -1596,6 +1760,9 @@ export class Room {
           legacyExp: p.accountExp || 0,
           existing: characters,
         });
+      }
+      if (loadouts && typeof loadouts === "object") {
+        p.accountLoadouts = structuredClone(loadouts);
       }
       p.profileUpdatedAt = this.now();
       p.profileDirty = false;
@@ -1612,7 +1779,7 @@ export class Room {
     }
     return updated;
   }
-  applySkillUpgrade(accountId, { skill, coins, skills } = {}) {
+  applySkillUpgrade(accountId, { skill, coins, skills, loadouts } = {}) {
     if (!accountId) return false;
     let updated = false;
     for (const p of this.players.values()) {
@@ -1622,6 +1789,9 @@ export class Room {
       }
       if (Array.isArray(skills)) {
         p.accountSkills = structuredClone(skills);
+      }
+      if (loadouts && typeof loadouts === "object") {
+        p.accountLoadouts = structuredClone(loadouts);
       }
       this.syncPlayerCombatStats(p, { resetHp: false });
       p.profileUpdatedAt = this.now();
@@ -1636,6 +1806,40 @@ export class Room {
         profile: this.publicProfile(p),
       });
       this.sendStatsSync(p, "skill_upgrade");
+      updated = true;
+    }
+    return updated;
+  }
+  applySkillLoadout(accountId, { avatarId, loadout, loadouts } = {}) {
+    if (!accountId) return false;
+    let updated = false;
+    const now = this.now();
+    for (const p of this.players.values()) {
+      if (p.accountId !== accountId || p.evicted) continue;
+      if (loadouts && typeof loadouts === "object") {
+        p.accountLoadouts = structuredClone(loadouts);
+      } else if (avatarId && loadout && typeof loadout === "object") {
+        p.accountLoadouts ||= {};
+        p.accountLoadouts[cleanAvatarId(avatarId)] = structuredClone(loadout);
+      }
+      p.profileUpdatedAt = now;
+      p.profileDirty = false;
+      this.send(p, {
+        type: "progression",
+        source: "skill_loadout",
+        label: avatarId || "Cập nhật bộ kỹ năng",
+        gainedExp: 0,
+        gainedCoins: 0,
+        levelUp: false,
+        profile: this.publicProfile(p),
+      });
+      this.send(p, {
+        type: "rage_sync",
+        rage: Math.round((p.rage || 0) * 10) / 10,
+        rageActiveRemainingMs: Math.max(0, (p.skillRageUntil || 0) - now),
+        cooldowns: this.buildClientCooldownSnapshot(p, now),
+        reason: "loadout_update",
+      });
       updated = true;
     }
     return updated;
@@ -2329,6 +2533,11 @@ export class Room {
     p.accountSkills = Array.isArray(accountData.skills)
       ? structuredClone(accountData.skills)
       : [];
+    const unlockedAvatars = p.accountCharacters.filter((c) => c.unlocked).map((c) => c.avatarId);
+    p.accountLoadouts = sanitizeAccountLoadouts(
+      accountData.loadouts || acc.loadouts || {},
+      { characters: p.accountCharacters, unlockedAvatars },
+    );
     p.profileDirty = false;
     p.profileUpdatedAt = Number(acc.updatedAt) || this.now();
   }
@@ -2345,6 +2554,11 @@ export class Room {
       });
     const maxHp = Math.max(50, Math.round(Number(p.maxHp ?? stats.maxHp) || 150));
     const hp = Math.max(0, Math.min(maxHp, Math.round(Number(p.hp ?? maxHp) || 0)));
+    const unlockedAvatars = characters.filter((c) => c.unlocked).map((c) => c.avatarId);
+    const loadouts = sanitizeAccountLoadouts(p.accountLoadouts || {}, {
+      characters,
+      unlockedAvatars,
+    });
     return {
       id: p.accountId,
       name: p.name,
@@ -2358,6 +2572,7 @@ export class Room {
       visitedLandmarks: p.visitedLandmarks || [],
       inventory: p.accountInventory || [],
       skills: p.accountSkills || [],
+      loadouts,
       characters: structuredClone(characters),
       hp,
       maxHp,

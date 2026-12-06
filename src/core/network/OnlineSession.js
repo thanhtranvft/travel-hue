@@ -70,6 +70,11 @@ export class OnlineSession {
       if (detail?.profile) {
         this.hasServerProfile = true;
         this.game.combatStats?.syncProfile?.(detail.profile);
+        this.game.skills?.syncAccountSkills?.(detail.profile.skills);
+        this.game.skills?.syncAccountLoadouts?.(
+          detail.profile.loadouts,
+          detail.profile.characters,
+        );
         this.onProfile?.(detail.profile);
       } else {
         this.hasServerProfile = false;
@@ -146,6 +151,11 @@ export class OnlineSession {
     });
     this.client.addEventListener("progression", ({ detail }) => {
       if (detail?.profile) {
+        this.game.skills?.syncAccountSkills?.(detail.profile.skills);
+        this.game.skills?.syncAccountLoadouts?.(
+          detail.profile.loadouts,
+          detail.profile.characters,
+        );
         this.onProfile?.(detail.profile);
       }
       game.handleProgressionEvent?.(detail);

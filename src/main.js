@@ -35,6 +35,7 @@ import {
   getLevelTitle,
   isAvatarUnlockedForAccount,
 } from "./core/progression/progressionCatalog.js";
+import { getSkillLevelMilestonesForLevel } from "./core/progression/skillsCatalog.js";
 import {
   cleanMode,
   clearActiveSession,
@@ -94,11 +95,12 @@ document.querySelector("#app").innerHTML = `
           <span class="skill-passive-rank" data-skill-passive-rank>Bậc 1</span>
         </button>
         <div class="skill-arc-group">
-          <button type="button" class="skill-slot" data-skill-slot="active1" title="Kỹ năng chủ động 1 [Q]"><svg class="skill-ring" viewBox="0 0 44 44" aria-hidden="true"><circle class="skill-ring-track" cx="22" cy="22" r="20"/><circle class="skill-ring-arc" cx="22" cy="22" r="20"/></svg><span class="skill-icon" aria-hidden="true">✨</span><span class="skill-short">Kỹ năng 1</span><span class="skill-cd-overlay" hidden></span><kbd class="skill-key">Q</kbd></button>
-          <button type="button" class="skill-slot" data-skill-slot="active2" title="Kỹ năng chủ động 2 [E]"><svg class="skill-ring" viewBox="0 0 44 44" aria-hidden="true"><circle class="skill-ring-track" cx="22" cy="22" r="20"/><circle class="skill-ring-arc" cx="22" cy="22" r="20"/></svg><span class="skill-icon" aria-hidden="true">⚡</span><span class="skill-short">Kỹ năng 2</span><span class="skill-cd-overlay" hidden></span><kbd class="skill-key">E</kbd></button>
-          <button type="button" class="skill-slot" data-skill-slot="rage" title="Kỹ năng Nộ [R]"><svg class="skill-ring" viewBox="0 0 44 44" aria-hidden="true"><circle class="skill-ring-track" cx="22" cy="22" r="20"/><circle class="skill-ring-arc" cx="22" cy="22" r="20"/></svg><span class="skill-icon" aria-hidden="true">🔥</span><span class="skill-short">Nộ</span><span class="skill-cd-overlay" hidden></span><span class="skill-rage-pct">0%</span><kbd class="skill-key">R</kbd></button>
+          <button type="button" class="skill-slot" data-skill-slot="slot1" title="Ô kỹ năng 1 [Q]"><svg class="skill-ring" viewBox="0 0 44 44" aria-hidden="true"><circle class="skill-ring-track" cx="22" cy="22" r="20"/><circle class="skill-ring-arc" cx="22" cy="22" r="20"/></svg><span class="skill-icon" aria-hidden="true">✨</span><span class="skill-short">Kỹ năng 1</span><span class="skill-cd-overlay" hidden></span><span class="skill-rage-pct" hidden>0%</span><kbd class="skill-key">Q</kbd></button>
+          <button type="button" class="skill-slot" data-skill-slot="slot2" title="Ô kỹ năng 2 [E]"><svg class="skill-ring" viewBox="0 0 44 44" aria-hidden="true"><circle class="skill-ring-track" cx="22" cy="22" r="20"/><circle class="skill-ring-arc" cx="22" cy="22" r="20"/></svg><span class="skill-icon" aria-hidden="true">⚡</span><span class="skill-short">Kỹ năng 2</span><span class="skill-cd-overlay" hidden></span><span class="skill-rage-pct" hidden>0%</span><kbd class="skill-key">E</kbd></button>
+          <button type="button" class="skill-slot" data-skill-slot="slot3" title="Ô kỹ năng 3 [R]"><svg class="skill-ring" viewBox="0 0 44 44" aria-hidden="true"><circle class="skill-ring-track" cx="22" cy="22" r="20"/><circle class="skill-ring-arc" cx="22" cy="22" r="20"/></svg><span class="skill-icon" aria-hidden="true">🔥</span><span class="skill-short">Nộ</span><span class="skill-cd-overlay" hidden></span><span class="skill-rage-pct">0%</span><kbd class="skill-key">R</kbd></button>
+          <button type="button" class="skill-slot is-empty" data-skill-slot="slot4" title="Ô kỹ năng 4 [F] · Trống"><svg class="skill-ring" viewBox="0 0 44 44" aria-hidden="true"><circle class="skill-ring-track" cx="22" cy="22" r="20"/><circle class="skill-ring-arc" cx="22" cy="22" r="20"/></svg><span class="skill-icon" aria-hidden="true">＋</span><span class="skill-short">Trống</span><span class="skill-cd-overlay" hidden></span><span class="skill-rage-pct" hidden>0%</span><kbd class="skill-key">F</kbd></button>
         </div>
-        <button type="button" id="skill-panel-open-btn" class="skill-panel-open-btn" title="Xem & nâng cấp kỹ năng nhân vật">✨ Nâng cấp</button>
+        <button type="button" id="skill-panel-open-btn" class="skill-panel-open-btn" title="Xem, nâng cấp & xếp bộ kỹ năng">✨ Kỹ năng</button>
       </div>
     </div>
     <div class="bottom">
@@ -110,7 +112,7 @@ document.querySelector("#app").innerHTML = `
         <button type="button" class="charm-slot" data-tier="30" disabled aria-disabled="true" title="Dùng Bùa +30% tốc độ [3]"><svg class="charm-ring" viewBox="0 0 44 44" aria-hidden="true"><circle class="charm-track" cx="22" cy="22" r="20"/><circle class="charm-arc" cx="22" cy="22" r="20"/></svg><span class="charm-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M13 3L5 14h6l-1 7 9-11h-6z" fill="currentColor"/></svg></span><span class="charm-pct">+30%</span><span class="charm-count">0</span><kbd class="charm-key">3</kbd></button>
         <button type="button" class="charm-slot" data-tier="100" disabled aria-disabled="true" title="Dùng Bùa +100% siêu tốc [4]"><svg class="charm-ring" viewBox="0 0 44 44" aria-hidden="true"><circle class="charm-track" cx="22" cy="22" r="20"/><circle class="charm-arc" cx="22" cy="22" r="20"/></svg><span class="charm-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M13 2L4 14h6l-2 8 12-13h-6z" fill="currentColor"/></svg></span><span class="charm-pct">+100%</span><span class="charm-count">0</span><kbd class="charm-key">4</kbd></button>
       </div>
-      <div class="ride-panel"><div class="status"><strong id="destination">Quốc Học · Lê Lợi</strong><div id="distance">Đang đứng · Vẫy tay</div><div class="progress"><i id="progress"></i></div></div><div class="speed"><strong id="speed">0</strong><span>KM/H</span></div><div class="guide"><b>WASD</b> đi/lái · <b>Space</b> nhảy / phanh xe · <b>Chuột phải/J</b> đánh · <b>Shift</b> né / giữ chạy · <b>Q·E·R</b> skill · <b>1-4</b> bùa · <b>M</b> bản đồ</div></div>
+      <div class="ride-panel"><div class="status"><strong id="destination">Quốc Học · Lê Lợi</strong><div id="distance">Đang đứng · Vẫy tay</div><div class="progress"><i id="progress"></i></div></div><div class="speed"><strong id="speed">0</strong><span>KM/H</span></div><div class="guide"><b>WASD</b> đi/lái · <b>Space</b> nhảy / phanh xe · <b>Chuột phải/J</b> đánh · <b>Shift</b> né / giữ chạy · <b>Q·E·R·F</b> skill · <b>1-4</b> bùa · <b>M</b> bản đồ</div></div>
     </div>
   </div>
   <aside id="orientation-hint" role="status" hidden><p id="orientation-message"></p><button id="dismiss-orientation">Đã hiểu</button></aside><a class="map-attribution" target="_blank" rel="noopener noreferrer">© Thanh Tran</a>`;
@@ -342,8 +344,20 @@ if (game) {
       : Array.isArray(loadStoredAccount()?.skills)
         ? loadStoredAccount().skills
         : null;
+    const resolvedCharacters = Array.isArray(profile?.characters)
+      ? profile.characters
+      : Array.isArray(loadStoredAccount()?.characters)
+        ? loadStoredAccount().characters
+        : [];
+    const resolvedLoadouts =
+      profile?.loadouts && typeof profile.loadouts === "object"
+        ? profile.loadouts
+        : loadStoredAccount()?.loadouts || null;
     if (Array.isArray(resolvedSkills)) {
       game.skills?.syncAccountSkills?.(resolvedSkills);
+    }
+    if (resolvedLoadouts || resolvedCharacters.length > 0) {
+      game.skills?.syncAccountLoadouts?.(resolvedLoadouts, resolvedCharacters);
     }
     if (!statsOnly) {
       game.combatStats?.syncProfile?.(profile || session?.account || null);
@@ -353,6 +367,8 @@ if (game) {
       avatarId: resolvedAvatar,
       account: profile || session?.account || null,
       skills: resolvedSkills || undefined,
+      characters: resolvedCharacters,
+      loadouts: resolvedLoadouts || undefined,
       sessionToken: session?.sessionToken || loadStoredAccount()?.sessionToken || null,
     });
     statsPanel?.sync?.({
@@ -425,6 +441,8 @@ if (game) {
       : Array.isArray(stored?.skills)
         ? stored.skills
         : [];
+    const resolvedLoadouts =
+      base.loadouts || stored?.loadouts || {};
     const nextProfile = {
       ...base,
       name: base.name || session?.name || "Khách Huế",
@@ -436,13 +454,22 @@ if (game) {
       visitedLandmarks: [...visited],
       skills: resolvedSkills,
       characters: result.characters,
+      loadouts: resolvedLoadouts,
       selectedAvatar: activeAvatarId,
     };
+    const milestones = result.levelUp
+      ? getSkillLevelMilestonesForLevel(
+          activeAvatarId,
+          result.previousLevel,
+          result.level,
+        )
+      : { newlyUnlockedSkills: [], newlyEligibleRanks: [] };
     if (session) session.account = nextProfile;
     saveStoredAccount({
       account: nextProfile,
       skills: resolvedSkills,
       characters: result.characters,
+      loadouts: resolvedLoadouts,
     });
     syncAccountHud(nextProfile, { name: session?.name, avatarId: activeAvatarId });
     accountSettings?.sync?.({
@@ -461,6 +488,8 @@ if (game) {
       newLevel: result.level,
       title: result.title,
       newlyUnlockedAvatars: result.newlyUnlockedAvatars,
+      newlyUnlockedSkills: milestones.newlyUnlockedSkills,
+      newlyEligibleSkillRanks: milestones.newlyEligibleRanks,
       profile: nextProfile,
     });
   };
@@ -702,6 +731,10 @@ if (game) {
         ? activeAccount.skills
         : storedAccount?.skills || [],
     );
+    game.skills?.syncAccountLoadouts?.(
+      activeAccount?.loadouts || storedAccount?.loadouts || {},
+      activeChars,
+    );
     if (!session.restored) {
       game.combatStats?.recomputeStats?.({ resetHp: true });
     }
@@ -913,26 +946,59 @@ if (game) {
   skillPanel = initializeSkillPanelUI({
     getState: () => {
       const stored = loadStoredAccount();
+      const activeAcct = session?.account || stored?.account || null;
+      const inCombat = Boolean(
+        game.combat?.state?.action ||
+          game.combatStats?.isKoActive?.() ||
+          (game.stun || 0) > 0 ||
+          ((game.combatStats?.lastCombatAt || 0) > 0 &&
+            Date.now() - game.combatStats.lastCombatAt < 6000),
+      );
       return {
         avatarId: game.bike?.avatarId || session?.avatar || getSavedAvatar(),
-        account: session?.account || stored?.account || null,
-        skills: session?.account?.skills || stored?.skills || [],
+        account: activeAcct,
+        skills: activeAcct?.skills || stored?.skills || [],
+        characters: activeAcct?.characters || stored?.characters || [],
+        loadouts: activeAcct?.loadouts || stored?.loadouts || {},
         sessionToken: session?.sessionToken || stored?.sessionToken || null,
+        inCombat,
         onOpen: () => game?.input?.reset?.(),
       };
     },
-    onAccountUpdate: ({ account, skills }) => {
-      if (account) {
+    onAccountUpdate: ({ account, skills, loadouts, characters }) => {
+      if (account || loadouts) {
+        const stored = loadStoredAccount();
+        const base = account || session?.account || stored?.account || {
+          name: session?.name || "Khách Huế",
+          level: 1,
+          exp: 0,
+          coins: 0,
+          selectedAvatar: game.bike?.avatarId || session?.avatar || getSavedAvatar(),
+        };
         const nextSkills = Array.isArray(skills)
           ? skills
-          : Array.isArray(account.skills)
-            ? account.skills
-            : session?.account?.skills || loadStoredAccount()?.skills || [];
-        const merged = { ...account, skills: nextSkills };
+          : Array.isArray(base.skills)
+            ? base.skills
+            : session?.account?.skills || stored?.skills || [];
+        const nextChars = Array.isArray(characters)
+          ? characters
+          : Array.isArray(base.characters)
+            ? base.characters
+            : session?.account?.characters || stored?.characters || [];
+        const nextLoadouts =
+          loadouts || base.loadouts || session?.account?.loadouts || stored?.loadouts || {};
+        const merged = {
+          ...base,
+          skills: nextSkills,
+          ...(nextChars.length > 0 ? { characters: nextChars } : {}),
+          loadouts: nextLoadouts,
+        };
         if (session) session.account = merged;
         game.skills?.syncAccountSkills?.(nextSkills);
+        game.skills?.syncAccountLoadouts?.(nextLoadouts, nextChars);
         game.combatStats?.syncProfile?.(merged);
         syncAccountHud(merged, { name: session?.name });
+        game.updateHud?.();
         accountSettings?.sync?.({
           name: session?.name || merged.name,
           avatarId: merged.selectedAvatar || game.bike?.avatarId,

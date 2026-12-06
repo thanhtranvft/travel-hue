@@ -231,8 +231,13 @@ export async function attachOnlineServer(
     kickAccountSession: (accountId) => kickAccountSession(accountId),
     getLiveAccountSnapshot: (accountId) =>
       room.getLiveAccountSnapshot?.(accountId) || null,
+    isPlayerInCombatOrBusy: (accountId) =>
+      room.isPlayerInCombatOrBusy?.(accountId) || null,
     applySkillUpgradeToRoom: async (accountId, payload) => {
       room.applySkillUpgrade?.(accountId, payload);
+    },
+    applySkillLoadoutToRoom: async (accountId, payload) => {
+      room.applySkillLoadout?.(accountId, payload);
     },
     applyAvatarUnlockToRoom: async (accountId, payload) => {
       room.applyAvatarUnlock?.(accountId, payload);
