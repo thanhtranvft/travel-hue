@@ -1,0 +1,143 @@
+{
+  "sceneExclusions": {
+    "circles": [
+      {
+        "label": "Đài phun nước và bồn cảnh",
+        "x": 690,
+        "z": -690,
+        "radius": 22
+      },
+      {
+        "label": "Bệ tượng và cột cờ Quốc Học",
+        "x": 585.9926923575766,
+        "z": -374.803926445244,
+        "radius": 13
+      }
+    ],
+    "polygons": [
+      [
+        {
+          "x": 909.3902896032647,
+          "z": -701.290124221289
+        },
+        {
+          "x": 942.9962327067975,
+          "z": -731.2173791592568
+        },
+        {
+          "x": 958.2923852306477,
+          "z": -714.0410082396733
+        },
+        {
+          "x": 924.6864421271149,
+          "z": -684.1137533017055
+        },
+        {
+          "x": 909.3902896032647,
+          "z": -701.290124221289
+        }
+      ],
+      [
+        {
+          "x": 878.6926272899204,
+          "z": -705.6882520611638
+        },
+        {
+          "x": 888.176971232473,
+          "z": -714.1343884547681
+        },
+        {
+          "x": 892.9653320225478,
+          "z": -708.7574375582028
+        },
+        {
+          "x": 883.4809880799953,
+          "z": -700.3113011645985
+        },
+        {
+          "x": 878.6926272899204,
+          "z": -705.6882520611638
+        }
+      ]
+    ]
+  },
+  "zones": [
+    {
+      "id": "park-riverside",
+      "label": "Công viên · bờ sông Hương",
+      "count": 12,
+      "minLevel": 1,
+      "maxLevel": 10,
+      "bosses": [
+        {
+          "kind": "boss-cow",
+          "level": 10,
+          "landmark": "ben-trang-cafe"
+        },
+        {
+          "kind": "boss-tiger",
+          "level": 10,
+          "landmark": "fountain-park"
+        },
+        {
+          "kind": "boss-buffalo",
+          "level": 10,
+          "landmark": "wooden-walk"
+        }
+      ]
+    },
+    {
+      "id": "youth-center",
+      "label": "Công viên Thanh thiếu nhi",
+      "property": "youth-center",
+      "count": 5,
+      "minLevel": 1,
+      "maxLevel": 5
+    },
+    {
+      "id": "school-quoc-hoc",
+      "label": "Khuôn viên Quốc Học",
+      "property": "quoc-hoc-school",
+      "count": 6,
+      "minLevel": 10,
+      "maxLevel": 15,
+      "bosses": [
+        {
+          "kind": "boss-tiger",
+          "level": 20,
+          "anchor": "flagpole"
+        }
+      ]
+    },
+    {
+      "id": "school-hai-ba-trung",
+      "label": "Khuôn viên Hai Bà Trưng",
+      "property": "hai-ba-trung",
+      "count": 6,
+      "minLevel": 16,
+      "maxLevel": 20,
+      "bosses": [
+        {
+          "kind": "boss-lion",
+          "level": 25,
+          "anchor": "flagpole"
+        }
+      ]
+    },
+    {
+      "id": "hospital",
+      "label": "Bệnh viện Trung ương Huế",
+      "property": "hospital",
+      "count": 6,
+      "minLevel": 21,
+      "maxLevel": 25,
+      "bosses": [
+        {
+          "kind": "boss-elephant",
+          "level": 30,
+          "anchor": "interior"
+        }
+      ]
+    }
+  ]
+}

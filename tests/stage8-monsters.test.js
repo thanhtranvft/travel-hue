@@ -140,8 +140,8 @@ test("Stage 8 monster & boss spawns across all 4 enabled maps avoid buildings, r
   const hbtMobs = qhSpawns.filter((s) => s.zoneTag === "school-hai-ba-trung");
   assert.ok(hbtMobs.length >= 6, `expected >= 6 monsters at Hai Ba Trung, got ${hbtMobs.length}`);
   assert.ok(
-    hbtMobs.every((s) => Math.hypot(s.x - hbtLm.x, s.z - hbtLm.z) <= 115),
-    "all Hai Ba Trung monsters must stay around Hai Ba Trung campus",
+    hbtMobs.every((s) => s.habitatContains(s.x,s.z)),
+    "all Hai Ba Trung monsters must stay inside the actual campus boundary",
   );
 
   const qtSpawns = buildRegionMonsterSpawns(areas.get("quang-trung"));

@@ -1,4 +1,5 @@
 import { inside, nearestPoint } from "../shared/geography/geometry.js";
+import { buildQuocHocMonsterSpawns } from "../../modules/areas/quoc-hoc/model/monsterZones.js";
 import { regionContains } from "../../modules/areas/AreaModel.js";
 import { isFootway, roadWidth } from "../world/roadProfile.js";
 import { carriagewayClearance } from "../world/streetPlacement.js";
@@ -168,89 +169,6 @@ function collectCandidateSpots(area) {
 }
 
 const AREA_ZONE_PLANS = {
-  "quoc-hoc": [
-    {
-      tag: "park-museum",
-      label: "Công viên & Bảo tàng HCM",
-      landmarkIds: ["ho-chi-minh-museum", "hue-cit", "ben-trang-cafe", "museum-parking"],
-      radius: 145,
-      smalls: [
-        { kind: "wild-cat", level: 1 },
-        { kind: "black-cat", level: 2 },
-        { kind: "wild-dog", level: 3 },
-        { kind: "black-dog", level: 4 },
-      ],
-    },
-    {
-      tag: "school-quoc-hoc",
-      label: "Trường Quốc Học & Thanh thiếu nhi",
-      landmarkIds: ["quoc-hoc-school", "youth-center", "quoc-hoc"],
-      radius: 155,
-      smalls: [
-        { kind: "wild-cat", level: 4 },
-        { kind: "black-cat", level: 5 },
-        { kind: "wild-dog", level: 6 },
-        { kind: "black-dog", level: 7 },
-        { kind: "wolf", level: 8 },
-      ],
-      boss: { kind: "boss-tiger", level: 12 },
-    },
-    {
-      tag: "park-ubnd",
-      label: "Công viên Đom Đóm & Sân UBND",
-      landmarkIds: ["firefly-park", "fountain-park", "ubnd"],
-      radius: 175,
-      smalls: [
-        { kind: "black-cat", level: 7 },
-        { kind: "wild-dog", level: 8 },
-        { kind: "wolf", level: 9 },
-        { kind: "young-buffalo", level: 10 },
-      ],
-      boss: { kind: "boss-cow", level: 10 },
-    },
-    {
-      tag: "school-hai-ba-trung",
-      label: "Khuôn viên Trường Hai Bà Trưng",
-      landmarkIds: ["hai-ba-trung"],
-      radius: 120,
-      smalls: [
-        { kind: "wild-cat", level: 10 },
-        { kind: "black-cat", level: 11 },
-        { kind: "wild-dog", level: 11 },
-        { kind: "black-dog", level: 12 },
-        { kind: "wolf", level: 13 },
-        { kind: "black-dog", level: 14 },
-        { kind: "young-buffalo", level: 15 },
-      ],
-    },
-    {
-      tag: "park-ky-dai",
-      label: "Vườn hoa Phú Xuân, Bệnh viện & Kỳ Đài",
-      landmarkIds: ["phu-xuan-park-walk", "hospital", "nghenh-luong-dinh", "phu-van-lau", "ky-dai"],
-      radius: 270,
-      smalls: [
-        { kind: "black-dog", level: 14 },
-        { kind: "wolf", level: 16 },
-        { kind: "young-buffalo", level: 17 },
-        { kind: "black-cat", level: 18 },
-      ],
-      boss: { kind: "boss-buffalo", level: 16 },
-    },
-    {
-      tag: "scattered-quoc-hoc",
-      label: "Quái Rải Rác Khắp Phố Lê Lợi",
-      landmarkIds: ["quoc-hoc", "hai-ba-trung", "ubnd", "phu-van-lau"],
-      useParks: true,
-      spread: true,
-      radius: 420,
-      smalls: [
-        { kind: "wild-cat", level: 3 },
-        { kind: "black-cat", level: 5 },
-        { kind: "wolf", level: 9 },
-        { kind: "young-buffalo", level: 12 },
-      ],
-    },
-  ],
   "truong-tien": [
     {
       tag: "park-wooden-walk",
@@ -470,6 +388,7 @@ export function buildRegionMonsterSpawns(
   { groundAt = null, extraCanPlace = null } = {},
 ) {
   if (!area?.region) return [];
+  if (area.id === "quoc-hoc") return buildQuocHocMonsterSpawns(area, {groundAt, extraCanPlace}, isSafeMonsterPoint);
   const areaId = area.id || "quoc-hoc";
   const zonePlan = AREA_ZONE_PLANS[areaId] || null;
   const bossQuota = zonePlan

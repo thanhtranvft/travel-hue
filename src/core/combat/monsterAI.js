@@ -84,6 +84,8 @@ export class MonsterWorldSim {
         respawnMs: scaled.respawnMs,
         zoneTag: sp.zoneTag || null,
         zoneLabel: sp.zoneLabel || null,
+        canOccupy: sp.canOccupy || null,
+        habitatContains: sp.habitatContains || null,
         flankSign: index % 2 === 0 ? 1 : -1,
         detourSide: index % 2 === 0 ? 1 : -1,
         state: "patrol",
@@ -152,7 +154,8 @@ export class MonsterWorldSim {
     let target = mob.targetId ? byId.get(mob.targetId) : null;
     if (
       target &&
-      Math.hypot(target.x - mob.homeX, target.z - mob.homeZ) > spec.leashRange + 4
+      ((mob.habitatContains && !mob.canOccupy(target.x, target.z)) ||
+      Math.hypot(target.x - mob.homeX, target.z - mob.homeZ) > spec.leashRange + 4)
     ) {
       target = null;
       mob.targetId = null;
@@ -163,6 +166,7 @@ export class MonsterWorldSim {
     let bestScore = Infinity;
 
     for (const p of livePlayers) {
+      if (mob.canOccupy && !mob.canOccupy(p.x, p.z)) continue;
       if (Math.hypot(p.x - mob.homeX, p.z - mob.homeZ) > spec.leashRange + 2) {
         continue;
       }
@@ -200,7 +204,7 @@ export class MonsterWorldSim {
     const diff = normalizeAngle(baseAngle - mob.heading);
     mob.heading = normalizeAngle(mob.heading + diff * Math.min(1, dtSec * 10));
     const stepLen = Math.min(dist, speed * dtSec);
-    const standFn = canStand || (() => true);
+    const standFn = (x,z,y) => (!mob.canOccupy || mob.canOccupy(x,z,y)) && (!canStand || canStand(x,z,y));
 
     const tryStep = (angle, len = stepLen) => {
       const nx = mob.x + Math.sin(angle) * len;
@@ -366,7 +370,7 @@ export class MonsterWorldSim {
         y: mob.y,
         z: mob.z + Math.cos(mob.heading) * lungeDist,
       };
-      const end = sweepMove(from, to, canStand || (() => true));
+      const end = sweepMove(from, to, (x,z,y) => (!mob.canOccupy || mob.canOccupy(x,z,y)) && (!canStand || canStand(x,z,y)));
       mob.x = end.x;
       mob.z = end.z;
       if (typeof groundAt === "function") {
@@ -466,7 +470,7 @@ export class MonsterWorldSim {
 
       if (mob.state === "windup") {
         if (mob.hitAt && now >= mob.hitAt) {
-          this._resolveAttack(mob, livePlayers, now, {
+          this._resolveAttack(mob, livePlayers.filter(p => !mob.canOccupy || mob.canOccupy(p.x,p.z)), now, {
             canStand,
             groundAt,
             onHitPlayer,
@@ -597,7 +601,7 @@ export class MonsterWorldSim {
               y: mob.y,
               z: mob.homeZ + Math.cos(angle) * dist,
             },
-            canStand || (() => true),
+            (x,z,y) => (!mob.canOccupy || mob.canOccupy(x,z,y)) && (!canStand || canStand(x,z,y)),
           );
           if (Math.hypot(candidate.x - mob.x, candidate.z - mob.z) > 0.6) {
             mob.patrolTarget = { x: candidate.x, z: candidate.z };
