@@ -558,8 +558,9 @@ test("Stage 8 small monster deals balanced 5-12% HP per hit and leashes back hom
     `expected small monster hit to be 5-12% of Lv.1 HP (${boyLv1.maxHp}), got ${lastDmg} (${(hpPct * 100).toFixed(1)}%)`,
   );
 
-  // Move player far beyond leashRange -> mob leashes back home & resets HP
+  // Returning home preserves HP until 30 seconds after the last damaging hit.
   mob.hp = 50;
+  mob.lastDamagedAt = now;
   mob.x = 12;
   player.x = 40;
   now += 300;
@@ -574,6 +575,9 @@ test("Stage 8 small monster deals balanced 5-12% HP per hit and leashes back hom
     if (mob.state === "patrol") break;
   }
   assert.equal(mob.state, "patrol");
+  assert.equal(mob.hp, 50);
+  now = mob.lastDamagedAt + 30_000;
+  sim.tick(now, 0.2, [player], { canStand: () => true });
   assert.equal(mob.hp, mob.maxHp);
 });
 

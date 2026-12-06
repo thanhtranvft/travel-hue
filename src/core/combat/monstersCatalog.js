@@ -1,4 +1,5 @@
 export const MONSTER_RESPAWN_MS = 60_000;
+export const MONSTER_RECOVERY_DELAY_MS = 30_000;
 
 export const MONSTER_SPECIES = Object.freeze({
   "wild-cat": Object.freeze({

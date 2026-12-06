@@ -12,6 +12,7 @@ import {
   computeMonsterRewards,
   getMonsterSpec,
   MONSTER_RESPAWN_MS,
+  MONSTER_RECOVERY_DELAY_MS,
   scaleMonsterStats,
 } from "./monstersCatalog.js";
 
@@ -106,6 +107,7 @@ export class MonsterWorldSim {
         attackIndex: index % 3,
         damageByPlayer: new Map(),
         lastDamagedBy: null,
+        lastDamagedAt: null,
       };
     });
   }
@@ -463,9 +465,20 @@ export class MonsterWorldSim {
           mob.cooldownUntil = 0;
           mob.damageByPlayer.clear();
           mob.lastDamagedBy = null;
+          mob.lastDamagedAt = null;
           mob.nextPatrolAt = now + 800;
         }
         continue;
+      }
+
+      // Returning home or briefly losing a dodging target must not erase damage.
+      // All players share this timer; only an actual damaging hit restarts it.
+      if (mob.hp < mob.maxHp && mob.lastDamagedAt !== null
+        && now - mob.lastDamagedAt >= MONSTER_RECOVERY_DELAY_MS) {
+        mob.hp = mob.maxHp;
+        mob.damageByPlayer.clear();
+        mob.lastDamagedBy = null;
+        mob.lastDamagedAt = null;
       }
 
       if (mob.state === "windup") {
@@ -500,8 +513,6 @@ export class MonsterWorldSim {
         );
         if (Math.hypot(mob.x - mob.homeX, mob.z - mob.homeZ) <= 1.2) {
           mob.state = "patrol";
-          mob.hp = mob.maxHp;
-          mob.damageByPlayer.clear();
           mob.speed = 0;
           mob.stance = "idle";
           mob.nextPatrolAt = now + 1000;
@@ -671,6 +682,7 @@ export class MonsterWorldSim {
       mob.hitUntil = now + COMBAT.hitMs;
       mob.lastDamagedBy = attacker.id;
       if (appliedDmg > 0) {
+        mob.lastDamagedAt = now;
         mob.damageByPlayer.set(
           attacker.id,
           (mob.damageByPlayer.get(attacker.id) || 0) + appliedDmg,
