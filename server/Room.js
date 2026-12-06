@@ -78,7 +78,7 @@ const BOARDWALK_WAY_IDS = new Set([683633953, 1167513733, 1167513732]);
 const LATERAL_BOARDWALK_IDS = new Set([1473289702, 1493443035, 1493443034, 1493443036]);
 
 // One server room manager per process. Each (region, gameMode) room allows up to 10 players independently.
-import { handleCombat, tickCombat, publicCombat, combatPath,castCombatSkill,combatAllowed } from './combat.js';
+import { handleCombat, tickCombat, publicCombat, combatPath, castCombatSkill, combatAllowed, ensureRoomMonsters, tickRoomMonsters } from './combat.js';
 import {effectiveCombatStats} from '../src/core/progression/combatSkills.js';
 import { sweepMove, footStance as footStanceForCombat } from '../src/core/combat/rules.js';
 
@@ -102,6 +102,7 @@ export class Room {
     this.regionOrbs = new Map();
     this.modeStates = new Map();
     this.roomSkillZones = new Map();
+    this.roomMonsters = new Map();
     this.now = now;
     this.reconnectMs = reconnectMs;
     this.maxPlayersPerRegion = maxPlayersPerRegion;
@@ -429,6 +430,15 @@ export class Room {
       },
     });
     this.sendStatsSync(p, "join");
+    const monsterSim = ensureRoomMonsters(this, targetRoomKey, message.region, gameMode);
+    if (monsterSim) {
+      this.send(p, {
+        type: "monsters_sync",
+        region: message.region,
+        gameMode,
+        monsters: monsterSim.publicList(now),
+      });
+    }
     const modeSummary = modeState?.publicSummary?.(this);
     if (modeSummary) {
       this.send(p, { type: "mode_event", ...modeSummary });
@@ -544,6 +554,13 @@ export class Room {
       orbs: orbEntry.orbs,
       nextRefreshAt: orbEntry.nextRefreshAt,
       refreshed: false,
+    });
+    const monsterSim = ensureRoomMonsters(this, nextRoomKey, id, nextGameMode);
+    this.send(p, {
+      type: "monsters_sync",
+      region: id,
+      gameMode: nextGameMode,
+      monsters: monsterSim ? monsterSim.publicList(this.now()) : [],
     });
     this.snapshot();
   }
@@ -2402,6 +2419,7 @@ export class Room {
     const time = this.now();
     this.tickCombatHealth(time);
     tickCombat(this, time);
+    tickRoomMonsters(this, time);
     this.tickSkillZones(time);
     const byRoom = new Map();
     for (const p of this.players.values()) {
@@ -2420,14 +2438,20 @@ export class Room {
       if (!p.send) continue;
       const roomKey = this.roomKeyForPlayer(p);
       const list = byRoom.get(roomKey) || [];
+      const modeId = p.gameMode || DEFAULT_GAME_MODE_ID;
+      const monsterSim =
+        modeId === "free-roam"
+          ? ensureRoomMonsters(this, roomKey, p.region, modeId)
+          : null;
       this.send(p, {
         type: "snapshot",
         time,
         region: p.region,
-        gameMode: p.gameMode || DEFAULT_GAME_MODE_ID,
+        gameMode: modeId,
         limit: this.maxPlayersPerRegion,
         occupied: list.length,
         players: list,
+        ...(monsterSim ? { monsters: monsterSim.publicList(time) } : {}),
       });
     }
   }

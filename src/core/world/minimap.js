@@ -298,6 +298,26 @@ export function renderAreaMap(ctx, state) {
     ctx.fill();
   }
 
+  // PvE Monsters & Bosses
+  for (const mob of state.monsters || []) {
+    const mx = proj.clampX(proj.toX(mob.x));
+    const my = proj.clampY(proj.toY(mob.z));
+    if (mob.isBoss) {
+      ctx.fillStyle = "#ff453a";
+      ctx.strokeStyle = "#ffd24a";
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.arc(mx, my, 4.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    } else {
+      ctx.fillStyle = "#ff9b42";
+      ctx.beginPath();
+      ctx.arc(mx, my, 2.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
   // Remote online players in the same area
   for (const remote of state.remotePlayers || []) {
     const rx = proj.clampX(proj.toX(remote.x));

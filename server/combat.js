@@ -2,6 +2,12 @@ import { CombatState, combatPose, footStance, inStrikeCone, sweepMove, COMBAT,me
 import {effectiveCombatStats,mergeCombatBuff} from '../src/core/progression/combatSkills.js';
 import { calculateCombatDamage } from "../src/core/progression/statsCatalog.js";
 import { inside, nearestPoint } from "../src/core/shared/geography/geometry.js";
+import { buildRegionMonsterSpawns } from "../src/core/combat/monsterSpawns.js";
+import { getMonsterSpec } from "../src/core/combat/monstersCatalog.js";
+import { MonsterWorldSim } from "../src/core/combat/monsterAI.js";
+import { carriagewayClearance } from "../src/core/world/streetPlacement.js";
+import { DEFAULT_GAME_MODE_ID } from "../src/modules/game-modes/registry.js";
+
 function combatAllowed(p, now) {
   return p?.ready && !p.paused && p.send && !p.evicted && footStance(p.stance) && now >= (p.koUntil || 0) && now >= (p.stunnedUntil || 0) && !(p.jumpHeight > 0.03);
 }
@@ -15,8 +21,70 @@ function combatPath(room, p) {
     if ((a.combatBarriers || []).some((r) => nearestPoint(point, r).distance < 0.3)) return false;
     if (sampler.canPlace(x, z)) return Math.abs(sampler.groundAt(x, z) - y) < 0.65;
     if ((a.riverRings || []).some((r) => inside(point, r))) return false;
-    return y < 1.2 && (a.combatParks || []).some((r) => inside(point, r));
+    return y < 1.2;
   };
+}
+function monsterStandPath(room, regionId) {
+  const sampler = room.createRoadSampler(regionId);
+  return (x, z, y) => {
+    if (!sampler) return false;
+    const a = sampler.area, point = { x, z };
+    if (!room.contains(a.region, x, z)) return false;
+    if ((a.combatBuildings || []).some((r) => inside(point, r) || nearestPoint(point, r).distance < 0.55)) return false;
+    if ((a.combatBarriers || []).some((r) => nearestPoint(point, r).distance < 0.45)) return false;
+    if ((a.riverRings || []).some((r) => inside(point, r) || nearestPoint(point, r).distance < 1.0)) return false;
+    if (Array.isArray(a.roads) && a.roads.length > 0 && carriagewayClearance(point, a.roads) < 0.75) return false;
+    return y < 1.1;
+  };
+}
+function ensureRoomMonsters(room, roomKey, regionId, gameMode = DEFAULT_GAME_MODE_ID) {
+  if ((gameMode || DEFAULT_GAME_MODE_ID) !== "free-roam") return null;
+  let sim = room.roomMonsters?.get(roomKey);
+  if (sim) return sim;
+  const area = room.areas.get(regionId);
+  if (!area) return null;
+  const sampler = room.createRoadSampler(regionId);
+  const spawns = buildRegionMonsterSpawns(area, {
+    groundAt: (x, z) => (sampler ? sampler.groundAt(x, z) : 0.25),
+  });
+  sim = new MonsterWorldSim(spawns, { now: room.now() });
+  sim.regionId = regionId;
+  sim.lastTickAt = room.now();
+  room.roomMonsters?.set(roomKey, sim);
+  return sim;
+}
+function tickRoomMonsters(room, now) {
+  if (!room.roomMonsters) return;
+  for (const [roomKey, sim] of room.roomMonsters.entries()) {
+    const playersInRoom = room
+      .roomPlayers(roomKey)
+      .filter((p) => p.send && !p.evicted);
+    if (!playersInRoom.length) {
+      sim.lastTickAt = now;
+      continue;
+    }
+    const dtSec = Math.max(0.01, Math.min(0.25, (now - (sim.lastTickAt || now)) / 1000));
+    sim.lastTickAt = now;
+    const sampler = room.createRoadSampler(sim.regionId);
+    const canStand = monsterStandPath(room, sim.regionId);
+    const groundAt = sampler ? (x, z) => Math.min(0.95, sampler.groundAt(x, z)) : null;
+    sim.tick(now, dtSec, playersInRoom, {
+      canStand,
+      groundAt,
+      onHitPlayer: (targetPlayer, mob, atkSpec) => {
+        room.applyDamageToPlayer(targetPlayer, {
+          attackerStats: { atk: mob.atk, critRate: 0, critDmg: 150 },
+          rawMultiplier: atkSpec?.multiplier || 1,
+          allowCrit: false,
+          attackerName: mob.name,
+          attackerId: mob.id,
+          kind: "pve",
+          respectShield: true,
+          knockback: true,
+        });
+      },
+    });
+  }
 }
 function handleCombat(room, p, m) {
   const now = room.now();
@@ -55,19 +123,76 @@ function tickCombat(room, now) {
     }
     const wasDodge = state.action?.kind === "dodge";
     state.tick(now, p, (action) => {
+      const pathFn = combatPath(room, p);
+      const skill = action.skillStats;
+      const roomKey = room.roomKeyForPlayer(p);
       const dummy = p.combatDummy;
-      const skill=action.skillStats;
-      if (!dummy || dummy.region !== p.region || !inStrikeCone({ ...p, heading: action.heading }, dummy,skill?.range||meleeReach(p.avatar,action.combo),skill?(skill.arc||90)*Math.PI/180:COMBAT.arc)) return;
-      const path = sweepMove(p, dummy, combatPath(room, p));
-      if (Math.hypot(path.x - dummy.x, path.z - dummy.z) > 0.15) return;
-      const hit = calculateCombatDamage({ attackerStats: effectiveCombatStats(p.rpgStats,p.combatBuff,now), defenderStats: { def: (dummy.def||0)*(1-(skill?.armorPiercePct||0)/100) }, rawMultiplier: skill?.damageMultiplier||(action.combo === 3 ? 1.2 : 1),isSkill:Boolean(skill) });
-      dummy.hp = Math.max(0, dummy.hp - hit.damage);
-      dummy.replyAt ||= now + COMBAT.trainingReplyMs;
-      const contact=strikeContact(p,dummy);
-      room.send(p, { type: "combat_training", dummy: { ...dummy }, hit: { ...hit, x: dummy.x, y: dummy.y, z: dummy.z,contact,combo:action.combo } });
-      room.publishToRoom(room.roomKeyForPlayer(p),{type:'combat_contact',playerId:p.id,actionId:action.id,contact,isCrit:hit.isCrit,combo:action.combo});
-      room.addRage(p,8,'combat',{now,forceSync:true});
-      p.lastCombatAt = now;
+      if (dummy && dummy.region === p.region && inStrikeCone({ ...p, heading: action.heading }, dummy, skill?.range || meleeReach(p.avatar, action.combo), skill ? (skill.arc || 90) * Math.PI / 180 : COMBAT.arc)) {
+        const path = sweepMove(p, dummy, pathFn);
+        if (Math.hypot(path.x - dummy.x, path.z - dummy.z) <= 0.15) {
+          const hit = calculateCombatDamage({ attackerStats: effectiveCombatStats(p.rpgStats, p.combatBuff, now), defenderStats: { def: (dummy.def || 0) * (1 - (skill?.armorPiercePct || 0) / 100) }, rawMultiplier: skill?.damageMultiplier || (action.combo === 3 ? 1.2 : 1), isSkill: Boolean(skill) });
+          dummy.hp = Math.max(0, dummy.hp - hit.damage);
+          dummy.replyAt ||= now + COMBAT.trainingReplyMs;
+          const contact = strikeContact(p, dummy);
+          room.send(p, { type: "combat_training", dummy: { ...dummy }, hit: { ...hit, x: dummy.x, y: dummy.y, z: dummy.z, contact, combo: action.combo } });
+          room.publishToRoom(roomKey, { type: "combat_contact", playerId: p.id, actionId: action.id, contact, isCrit: hit.isCrit, combo: action.combo });
+          room.addRage(p, 8, "combat", { now, forceSync: true });
+          p.lastCombatAt = now;
+        }
+      }
+
+      const sim = (p.gameMode || DEFAULT_GAME_MODE_ID) === "free-roam" ? room.roomMonsters?.get(roomKey) : null;
+      if (sim) {
+        const attackerStats = p.rpgStats || room.syncPlayerCombatStats(p);
+        sim.applyPlayerAttack(p, action, attackerStats, p.combatBuff, now, pathFn, {
+          onHit: (_mob, hitInfo) => {
+            room.publishToRoom(roomKey, { type: "monster_hit", ...hitInfo });
+            room.publishToRoom(roomKey, {
+              type: "combat_contact",
+              playerId: p.id,
+              actionId: action.id,
+              contact: hitInfo.contact,
+              isCrit: hitInfo.isCrit,
+              combo: action.combo || 1,
+            });
+            room.addRage(p, action.skillId ? 5 : 8, "combat", { now, forceSync: true });
+            p.lastCombatAt = now;
+          },
+          onDefeated: (mob, rewards) => {
+            const spec = getMonsterSpec(mob.kind);
+            for (const reward of rewards) {
+              const contributor = room.players.get(reward.playerId);
+              if (!contributor || contributor.evicted) continue;
+              if (room.roomKeyForPlayer(contributor) !== roomKey) continue;
+              room.grantProgression(contributor, {
+                exp: reward.exp,
+                coins: reward.coins,
+                source: mob.isBoss ? "boss" : "monster",
+                label: mob.name,
+                flushImmediate: mob.isBoss,
+              });
+              const mobRageGain = mob.rageGain ?? spec.rageGain ?? 10;
+              room.addRage(
+                contributor,
+                mob.isBoss ? mobRageGain : Math.round(mobRageGain * 0.5),
+                "monster",
+                { now, forceSync: true },
+              );
+            }
+            room.publishToRoom(roomKey, {
+              type: "monster_defeated",
+              monsterId: mob.id,
+              kind: mob.kind,
+              name: mob.name,
+              isBoss: mob.isBoss,
+              x: mob.x,
+              y: mob.y,
+              z: mob.z,
+              rewards,
+            });
+          },
+        });
+      }
     });
     if (wasDodge) {
       const sampler = room.createRoadSampler(p.region);
@@ -102,7 +227,10 @@ export function castCombatSkill(room,p,ctx,now,effectiveCdMs){
 export {
   combatAllowed,
   combatPath,
+  ensureRoomMonsters,
   handleCombat,
+  monsterStandPath,
   publicCombat,
-  tickCombat
+  tickCombat,
+  tickRoomMonsters,
 };

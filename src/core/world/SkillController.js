@@ -201,7 +201,7 @@ export class SkillController {
       }
     }
     this._setFeedback("🛡️ Lá chắn đã đỡ đòn va chạm!", "success", 1800, now);
-    this.game?.audio?.playSkillCast?.("active2", "shield");
+    this.game?.audio?.playSkillCast?.("active2", "shield", this.avatarId);
     return true;
   }
 
@@ -337,7 +337,7 @@ export class SkillController {
           3.4,
       });
     }
-    this.game?.audio?.playSkillCast?.(slot, def.fxType);
+    this.game?.audio?.playSkillCast?.(slot, def.fxType, this.avatarId);
     this._setFeedback(`✨ ${def.name}`, slot === "rage" ? "rage" : "info", 1800, now);
   }
 

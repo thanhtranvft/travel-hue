@@ -1,11 +1,20 @@
 import * as THREE from "three";
 import { cleanPlayerName } from "../network/protocol.js";
 
+export function syncRiderIdentityPosition(bike) {
+  if (!bike?.identityTag) return;
+  const actorPos = bike.rig?.actor?.position;
+  const ox = actorPos ? actorPos.x : 0;
+  const oy = actorPos ? actorPos.y : 0;
+  const oz = actorPos ? actorPos.z : 0;
+  bike.identityTag.position.set(ox, oy + (bike.headTopY || 1.46) + 0.42, oz);
+}
+
 export function setRiderIdentity(
   bike,
   name,
-  color = "#247bba",
-  overhead = false,
+  color = null,
+  overhead = true,
 ) {
   if (bike.identity) {
     bike.identity.removeFromParent();
@@ -22,7 +31,8 @@ export function setRiderIdentity(
 
   const label = cleanPlayerName(name);
   bike.playerName = label;
-  if (overhead && typeof bike.setBikeColor === "function") {
+  const ringColor = color || "#247bba";
+  if (overhead && color && typeof bike.setBikeColor === "function") {
     bike.setBikeColor(color);
   }
   if (!overhead || typeof document === "undefined" || !label) return;
@@ -41,10 +51,10 @@ export function setRiderIdentity(
     ctx.roundRect(16, 16, 480, 96, 44);
     ctx.fill?.();
     ctx.lineWidth = 6;
-    ctx.strokeStyle = color;
+    ctx.strokeStyle = ringColor;
     ctx.stroke?.();
   } else {
-    ctx.fillStyle = color;
+    ctx.fillStyle = ringColor;
     ctx.fillRect?.(16, 16, 480, 96);
   }
 
@@ -70,12 +80,12 @@ export function setRiderIdentity(
       depthWrite: false,
     }),
   );
-  tag.position.set(0, (bike.headTopY || 1.46) + 0.34, 0);
   tag.scale.set(1.18, 0.3, 1);
   group.add(tag);
 
-  bike.rider.add(group);
+  (bike.rider || bike).add(group);
   bike.identity = group;
   bike.identityTag = tag;
+  syncRiderIdentityPosition(bike);
 }
 

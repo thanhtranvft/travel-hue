@@ -1,0 +1,836 @@
+import * as THREE from "three";
+import { buildChibiActor, animateChibiActor } from "../vehicle/ChibiCharacters.js";
+import { applyCombatPose, clearCombatPose } from "../vehicle/CombatPose.js";
+import {
+  createMonsterOverheadBar,
+  disposeMonsterOverheadBar,
+  updateMonsterOverheadBar,
+} from "../vehicle/OverheadHpBar.js";
+import { disposeOldScene } from "../shared/resources/sceneResources.js";
+import { wrapAngle } from "../vehicle/BicycleMotion.js";
+import {
+  getFeatures,
+  getRoads,
+  getRiver,
+  getPointsOf,
+} from "../shared/geography/activeGeography.js";
+import { buildRegionMonsterSpawns } from "../combat/monsterSpawns.js";
+import { getMonsterSpec } from "../combat/monstersCatalog.js";
+import { MonsterWorldSim } from "../combat/monsterAI.js";
+import { COMBAT, sweepMove } from "../combat/rules.js";
+import { proximityGain, sourcePan } from "../audio/spatial.js";
+import { carriagewayClearance } from "../world/streetPlacement.js";
+
+const VISIBLE_RADIUS_SQ = 155 * 155;
+const BOSS_HUD_RANGE = 48;
+
+function createTelegraphVisuals() {
+  const root = new THREE.Group();
+  root.visible = false;
+
+  const fillMat = new THREE.MeshBasicMaterial({
+    color: "#ff3329",
+    transparent: true,
+    opacity: 0.24,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  const borderMat = new THREE.MeshBasicMaterial({
+    color: "#ff6b52",
+    transparent: true,
+    opacity: 0.85,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  const chargeFillMat = new THREE.MeshBasicMaterial({
+    color: "#ff2a1f",
+    transparent: true,
+    opacity: 0.42,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+
+  // Circle AoE
+  const circleGroup = new THREE.Group();
+  const circleOuter = new THREE.Mesh(new THREE.CircleGeometry(1, 32), fillMat);
+  circleOuter.rotation.x = -Math.PI / 2;
+  const circleRing = new THREE.Mesh(new THREE.RingGeometry(0.93, 1.0, 32), borderMat);
+  circleRing.rotation.x = -Math.PI / 2;
+  circleRing.position.y = 0.01;
+  const circleInner = new THREE.Mesh(new THREE.CircleGeometry(1, 32), chargeFillMat);
+  circleInner.rotation.x = -Math.PI / 2;
+  circleInner.position.y = 0.015;
+  circleGroup.add(circleOuter, circleRing, circleInner);
+
+  // Line charge lane
+  const lineGroup = new THREE.Group();
+  const lineGeo = new THREE.PlaneGeometry(1, 1);
+  lineGeo.rotateX(-Math.PI / 2);
+  lineGeo.translate(0, 0, 0.5);
+  const lineOuter = new THREE.Mesh(lineGeo, fillMat);
+  const lineFill = new THREE.Mesh(lineGeo, chargeFillMat);
+  lineFill.position.y = 0.015;
+  const lineBorderGeo = new THREE.PlaneGeometry(1, 1);
+  lineBorderGeo.rotateX(-Math.PI / 2);
+  lineBorderGeo.translate(0, 0, 0.5);
+  const lineBorderL = new THREE.Mesh(lineBorderGeo, borderMat);
+  const lineBorderR = new THREE.Mesh(lineBorderGeo, borderMat);
+  lineBorderL.position.y = 0.02;
+  lineBorderR.position.y = 0.02;
+  lineGroup.add(lineOuter, lineFill, lineBorderL, lineBorderR);
+
+  // Cone cleave
+  const coneGroup = new THREE.Group();
+  const coneArc = (130 * Math.PI) / 180;
+  const coneGeo = new THREE.RingGeometry(0.15, 1, 24, 1, -coneArc / 2, coneArc);
+  coneGeo.rotateX(-Math.PI / 2);
+  coneGeo.rotateY(-Math.PI / 2);
+  const coneOuter = new THREE.Mesh(coneGeo, fillMat);
+  const coneInner = new THREE.Mesh(coneGeo, chargeFillMat);
+  coneInner.position.y = 0.015;
+  const coneEdgeGeo = new THREE.RingGeometry(0.92, 1, 24, 1, -coneArc / 2, coneArc);
+  coneEdgeGeo.rotateX(-Math.PI / 2);
+  coneEdgeGeo.rotateY(-Math.PI / 2);
+  const coneEdge = new THREE.Mesh(coneEdgeGeo, borderMat);
+  coneEdge.position.y = 0.02;
+  coneGroup.add(coneOuter, coneInner, coneEdge);
+
+  root.add(circleGroup, lineGroup, coneGroup);
+  return {
+    root,
+    circleGroup,
+    circleInner,
+    lineGroup,
+    lineOuter,
+    lineFill,
+    lineBorderL,
+    lineBorderR,
+    coneGroup,
+    coneInner,
+    materials: [fillMat, borderMat, chargeFillMat],
+    geometries: [
+      circleOuter.geometry,
+      circleRing.geometry,
+      circleInner.geometry,
+      lineGeo,
+      coneGeo,
+      coneEdgeGeo,
+    ],
+  };
+}
+
+function updateTelegraphVisuals(vis, telegraph) {
+  if (!vis || !telegraph) {
+    if (vis) vis.root.visible = false;
+    return;
+  }
+  const p = Math.max(0.05, Math.min(1, Number(telegraph.progress) || 0));
+  vis.root.visible = true;
+  vis.root.position.set(telegraph.x, (telegraph.y || 0.25) + 0.07, telegraph.z);
+  vis.circleGroup.visible = telegraph.shape === "circle";
+  vis.lineGroup.visible = telegraph.shape === "line";
+  vis.coneGroup.visible = telegraph.shape === "cone";
+
+  if (telegraph.shape === "circle") {
+    const r = Math.max(1, telegraph.radius || 4.8);
+    vis.circleGroup.scale.set(r, 1, r);
+    vis.circleInner.scale.set(p, p, 1);
+  } else if (telegraph.shape === "line") {
+    const w = Math.max(1, telegraph.width || 2.4);
+    const len = Math.max(2, telegraph.range || 8.5);
+    vis.lineGroup.rotation.y = telegraph.heading || 0;
+    vis.lineOuter.scale.set(w, 1, len);
+    vis.lineFill.scale.set(w, 1, Math.max(0.15, len * p));
+    vis.lineBorderL.position.x = -w * 0.48;
+    vis.lineBorderL.scale.set(0.12, 1, len);
+    vis.lineBorderR.position.x = w * 0.48;
+    vis.lineBorderR.scale.set(0.12, 1, len);
+  } else if (telegraph.shape === "cone") {
+    const r = Math.max(1.5, telegraph.range || 3.9);
+    vis.coneGroup.rotation.y = telegraph.heading || 0;
+    vis.coneGroup.scale.set(r, 1, r);
+    vis.coneInner.scale.set(p, 1, p);
+  }
+}
+
+export class MonsterController {
+  constructor(game) {
+    this.game = game;
+    this.root = new THREE.Group();
+    this.root.name = "pve-monsters";
+    game?.scene?.add(this.root);
+
+    this.entries = new Map();
+    this.serverMonsters = [];
+    this.sim = null;
+    this.lastRegionId = null;
+    this.lastBossDamagedAt = 0;
+    this.lastBossId = null;
+    this.bossHudEl = null;
+    this._targetVec = new THREE.Vector3();
+    this._prevServerTelegraphs = new Set();
+  }
+
+  attachScene(scene) {
+    this.root.removeFromParent();
+    scene?.add(this.root);
+  }
+
+  _ensureBossHudEl() {
+    if (this.bossHudEl || typeof document === "undefined") return this.bossHudEl;
+    const host =
+      document.querySelector("#hud-top-center") ||
+      document.querySelector("#app");
+    if (!host) return null;
+    let el = document.querySelector("#boss-hud-bar");
+    if (!el) {
+      el = document.createElement("aside");
+      el.id = "boss-hud-bar";
+      el.className = "boss-hud-bar";
+      el.hidden = true;
+      el.innerHTML = `
+        <div class="boss-hud-head">
+          <strong class="boss-hud-name" data-boss-name></strong>
+          <span class="boss-hud-dist" data-boss-dist></span>
+        </div>
+        <div class="boss-hud-track">
+          <div class="boss-hud-fill" data-boss-fill></div>
+          <span class="boss-hud-hp" data-boss-hp></span>
+        </div>
+        <div class="boss-hud-warn" data-boss-warn hidden></div>
+      `;
+      host.prepend(el);
+    }
+    this.bossHudEl = el;
+    return el;
+  }
+
+  _buildLocalAreaDescriptor() {
+    const world = this.game?.world;
+    if (!world?.region) return null;
+    const features = getFeatures();
+    const roads = getRoads();
+    const riverRings = world.riverRings || getRiver() || [];
+    const combatBuildings = (world.buildingPolygons || []).map((b) => b.points);
+    const combatParks = features
+      .filter((f) => f.tags?.leisure === "park" && f.geometry?.length > 2)
+      .map(getPointsOf);
+    const landmarks = [...(world.landmarks?.values?.() || [])].map((lm) => ({
+      id: lm.id,
+      title: lm.title,
+      x: lm.position?.x,
+      z: lm.position?.z,
+      radius: lm.radius || 120,
+    }));
+    const district = this.game.district || world.region;
+    return {
+      id: world.region.id,
+      region: world.region,
+      spawn: district.spawn || world.region.spawn || { x: 0, z: 0 },
+      spawnSlots: district.spawnSlots || world.region.spawnSlots || [],
+      roads,
+      riverRings,
+      combatBuildings,
+      combatBarriers: [],
+      combatParks,
+      landmarks,
+    };
+  }
+
+  onRegionChanged() {
+    this.clearVisuals();
+    this.serverMonsters = [];
+    this.sim = null;
+    this.lastRegionId = this.game?.world?.region?.id || null;
+    if (!this.game?.online) {
+      this._initSoloSim();
+    }
+    this._updateBossHud([]);
+  }
+
+  _initSoloSim() {
+    const modeId = this.game?.gameMode?.modeId || "free-roam";
+    if (modeId !== "free-roam") return;
+    const areaDesc = this._buildLocalAreaDescriptor();
+    if (!areaDesc) return;
+    const world = this.game.world;
+    const spawns = buildRegionMonsterSpawns(areaDesc, {
+      groundAt: (x, z) => {
+        const y = world.groundAt(x, z, 0.25);
+        return Number.isFinite(y) ? y : 0.25;
+      },
+      extraCanPlace: (x, z, y) => world.canRide(x, z, y),
+    });
+    this.sim = new MonsterWorldSim(spawns, { now: Date.now() });
+    this._syncEntries(this.sim.publicList(Date.now()));
+  }
+
+  _canMonsterStandSolo(x, z, y) {
+    const world = this.game?.world;
+    if (!world) return false;
+    const gy = world.groundAt(x, z, y);
+    if (!Number.isFinite(gy) || gy > 1.05 || Math.abs(gy - y) > 0.65) return false;
+    if (!world.canRide(x, z, gy)) return false;
+    const roads = getRoads();
+    if (Array.isArray(roads) && roads.length > 0 && carriagewayClearance({ x, z }, roads) < 0.75) {
+      return false;
+    }
+    return true;
+  }
+
+  applyServerMonsters(list = []) {
+    if (!Array.isArray(list)) return;
+    this.serverMonsters = list;
+    this._syncEntries(list);
+  }
+
+  onServerMonsterHit(msg) {
+    if (!msg) return;
+    const entry = this.entries.get(msg.monsterId);
+    if (entry) {
+      entry.localHitUntil = Date.now() + COMBAT.hitMs;
+      entry.targetHp = msg.hp;
+      if (msg.isBoss) {
+        this.lastBossId = msg.monsterId;
+        this.lastBossDamagedAt = Date.now();
+      }
+    }
+    const g = this.game;
+    if (msg.contact) {
+      g?.combat?.fx?.impact?.(msg.contact, Boolean(msg.isCrit), msg.combo || 1);
+    }
+    if (msg.attackerId === g?.online?.client?.id) {
+      g?.audio?.playMeleeHit?.(Boolean(msg.isCrit), msg.combo || 1);
+    }
+    g?.combat?.fx?.show?.(
+      `${msg.isCrit ? "CHÍ MẠNG! " : ""}-${msg.damage}`,
+      { x: msg.x, y: (msg.y || 0.25) + (msg.isBoss ? 1.0 : 0.2), z: msg.z },
+      msg.isCrit ? "#ffbe55" : "#ffe39c",
+    );
+  }
+
+  onServerMonsterDefeated(msg) {
+    if (!msg) return;
+    const g = this.game;
+    g?.combat?.fx?.impact?.(
+      { x: msg.x, y: (msg.y || 0.25) + 0.8, z: msg.z },
+      true,
+      3,
+    );
+    const selfId = g?.online?.client?.id;
+    const myReward = Array.isArray(msg.rewards)
+      ? msg.rewards.find((r) => r.playerId === selfId)
+      : null;
+    if (myReward) {
+      g?.combat?.fx?.show?.(
+        `+${myReward.exp} EXP · +${myReward.coins} Xu`,
+        { x: msg.x, y: (msg.y || 0.25) + 1.2, z: msg.z },
+        "#7cffb2",
+      );
+    }
+  }
+
+  applyPlayerAttack(attackerPose, action, attackerStats, buff, now, canStand) {
+    if (!this.sim || this.game?.online) return [];
+    const g = this.game;
+    const attacker = {
+      id: "local",
+      avatar: g.bike.avatarId,
+      x: attackerPose.x,
+      y: attackerPose.y,
+      z: attackerPose.z,
+      heading: attackerPose.heading,
+    };
+    return this.sim.applyPlayerAttack(
+      attacker,
+      action,
+      attackerStats,
+      buff,
+      now,
+      canStand,
+      {
+        onHit: (mob, hitInfo) => {
+          if (mob.isBoss) {
+            this.lastBossId = mob.id;
+            this.lastBossDamagedAt = now;
+          }
+          g.combatStats.lastCombatAt = now;
+          g.combat?.fx?.impact?.(hitInfo.contact, hitInfo.isCrit, action.combo || 1);
+          g.audio?.playMeleeHit?.(hitInfo.isCrit, action.combo || 1);
+          g.skills?._addLocalRage?.(action.skillId ? 5 : 8, now);
+          g.combat?.fx?.show?.(
+            `${hitInfo.isCrit ? "CHÍ MẠNG! " : ""}-${hitInfo.damage}`,
+            { x: mob.x, y: mob.y + (mob.isBoss ? 0.9 : 0.2), z: mob.z },
+            hitInfo.isCrit ? "#ffbe55" : "#ffe39c",
+          );
+        },
+        onDefeated: (mob, rewards) => {
+          const spec = getMonsterSpec(mob.kind);
+          const reward = rewards[0] || {
+            exp: mob.expReward ?? spec.expReward,
+            coins: mob.coinReward ?? spec.coinReward,
+          };
+          g.handleLocalProgressionGain?.({
+            exp: reward.exp,
+            coins: reward.coins,
+            source: mob.isBoss ? "boss" : "monster",
+            label: mob.name,
+          });
+          const rageGain = mob.rageGain ?? spec.rageGain ?? 10;
+          g.skills?._addLocalRage?.(
+            mob.isBoss ? rageGain : Math.round(rageGain * 0.5),
+            now,
+          );
+          g.combat?.fx?.show?.(
+            `+${reward.exp} EXP · +${reward.coins} Xu`,
+            { x: mob.x, y: mob.y + 1.1, z: mob.z },
+            "#7cffb2",
+          );
+        },
+      },
+    );
+  }
+
+  _createEntry(mob) {
+    const spec = getMonsterSpec(mob.kind);
+    const group = new THREE.Group();
+    group.name = `monster-${mob.id}`;
+    const rig = buildChibiActor(spec.avatarId, {
+      includeBike: false,
+      includeFishingRod: false,
+    });
+    rig.actor.scale.setScalar(spec.scale);
+    group.add(rig.actor);
+
+    // Subtle ground indicator ring so hostile mobs & Bosses stand out cleanly
+    const ringGeo = spec.isBoss
+      ? new THREE.RingGeometry(1.22, 1.55, 28)
+      : new THREE.RingGeometry(0.42, 0.54, 18);
+    ringGeo.rotateX(-Math.PI / 2);
+    const ringMat = new THREE.MeshBasicMaterial({
+      color: spec.ringColor || "#ff8b42",
+      transparent: true,
+      opacity: spec.isBoss ? 0.78 : 0.55,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    const groundRing = new THREE.Mesh(ringGeo, ringMat);
+    groundRing.position.y = 0.04;
+    group.add(groundRing);
+
+    const overheadBar = createMonsterOverheadBar({
+      name: spec.name,
+      level: mob.level || spec.level,
+      hp: mob.hp,
+      maxHp: mob.maxHp,
+      isBoss: spec.isBoss,
+    });
+    if (overheadBar?.sprite) {
+      overheadBar.sprite.position.set(
+        0,
+        spec.headTopY + (spec.isBoss ? 0.52 : 0.28),
+        0,
+      );
+      group.add(overheadBar.sprite);
+    }
+
+    const telegraphVis = createTelegraphVisuals();
+    if (telegraphVis?.root) {
+      this.root.add(telegraphVis.root);
+    }
+
+    group.position.set(mob.x, mob.y || 0.25, mob.z);
+    group.rotation.y = mob.heading || 0;
+    this.root.add(group);
+
+    return {
+      id: mob.id,
+      kind: mob.kind,
+      isBoss: spec.isBoss,
+      spec,
+      group,
+      rig,
+      groundRing,
+      ringMat,
+      ringGeo,
+      overheadBar,
+      telegraphVis,
+      walkPhase: 0,
+      idleTime: Math.random() * 6,
+      attackPhase: 0,
+      localHitUntil: 0,
+      prevAlive: Boolean(mob.alive),
+      prevAggroAt: mob.lastAggro?.at || 0,
+      prevWindupAt: mob.lastWindup?.at || 0,
+      prevSkillAt: mob.lastSkill?.at || 0,
+      data: mob,
+      fresh: true,
+    };
+  }
+
+  _syncEntries(list = []) {
+    const liveIds = new Set();
+    for (const mob of list) {
+      liveIds.add(mob.id);
+      let entry = this.entries.get(mob.id);
+      if (!entry) {
+        entry = this._createEntry(mob);
+        this.entries.set(mob.id, entry);
+      }
+      entry.data = mob;
+    }
+    for (const [id, entry] of this.entries.entries()) {
+      if (!liveIds.has(id)) {
+        this._disposeEntry(entry);
+        this.entries.delete(id);
+      }
+    }
+  }
+
+  _disposeEntry(entry) {
+    if (!entry) return;
+    disposeMonsterOverheadBar(entry.overheadBar);
+    entry.ringGeo?.dispose?.();
+    entry.ringMat?.dispose?.();
+    if (entry.telegraphVis) {
+      entry.telegraphVis.root?.removeFromParent?.();
+      for (const g of entry.telegraphVis.geometries || []) g?.dispose?.();
+      for (const m of entry.telegraphVis.materials || []) m?.dispose?.();
+    }
+    entry.group?.removeFromParent?.();
+    disposeOldScene(entry.group, new THREE.Group());
+  }
+
+  clearVisuals() {
+    for (const entry of this.entries.values()) {
+      this._disposeEntry(entry);
+    }
+    this.entries.clear();
+    this._prevServerTelegraphs.clear();
+  }
+
+  _playMonsterAudio(mob, skillId, phase) {
+    const g = this.game;
+    const p = g?.bike?.position;
+    if (!p || !mob || !g?.audio?.playMonsterSkill) return;
+    const dist = Math.hypot(mob.x - p.x, mob.z - p.z);
+    if (dist > 38) return;
+    const heading = g.cameraYaw ?? g.bike?.motion?.heading ?? 0;
+    const gainScale = proximityGain(dist, 38) * (mob.isBoss ? 1.05 : 0.82);
+    const pan = sourcePan(mob.x - p.x, mob.z - p.z, heading);
+    if (gainScale > 0.025) {
+      g.audio.playMonsterSkill({
+        kind: mob.kind,
+        skillId: skillId || "melee",
+        phase,
+        pan,
+        gainScale,
+      });
+    }
+  }
+
+  _updateBossHud(monsters = []) {
+    const el = this._ensureBossHudEl();
+    if (!el) return;
+    const playerPos = this.game?.bike?.position;
+    if (
+      !playerPos ||
+      this.game?.sessionActive === false ||
+      this.game?.isLoadingRegion ||
+      (this.game?.gameMode?.modeId || "free-roam") !== "free-roam"
+    ) {
+      el.hidden = true;
+      return;
+    }
+    const now = Date.now();
+    let bestBoss = null;
+    let bestDist = Infinity;
+    for (const m of monsters) {
+      if (!m.isBoss || !m.alive || m.hp <= 0) continue;
+      const d = Math.hypot(m.x - playerPos.x, m.z - playerPos.z);
+      const recentlyFought =
+        m.id === this.lastBossId && now - this.lastBossDamagedAt < 6500 && d < 72;
+      if (d <= BOSS_HUD_RANGE || recentlyFought) {
+        if (d < bestDist) {
+          bestDist = d;
+          bestBoss = m;
+        }
+      }
+    }
+
+    if (!bestBoss) {
+      el.hidden = true;
+      return;
+    }
+
+    el.hidden = false;
+    const ratio = Math.max(0, Math.min(1, bestBoss.hp / Math.max(1, bestBoss.maxHp)));
+    const nameEl = el.querySelector("[data-boss-name]");
+    const distEl = el.querySelector("[data-boss-dist]");
+    const fillEl = el.querySelector("[data-boss-fill]");
+    const hpEl = el.querySelector("[data-boss-hp]");
+    const warnEl = el.querySelector("[data-boss-warn]");
+
+    if (nameEl) {
+      nameEl.textContent = `👑 ${bestBoss.name} · Lv.${bestBoss.level}${bestBoss.enraged ? " · Cuồng nộ" : ""}`;
+    }
+    if (distEl) distEl.textContent = `${Math.round(bestDist)} m`;
+    if (fillEl) fillEl.style.width = `${(ratio * 100).toFixed(1)}%`;
+    if (hpEl) hpEl.textContent = `${bestBoss.hp} / ${bestBoss.maxHp}`;
+    if (warnEl) {
+      if (bestBoss.telegraph) {
+        warnEl.hidden = false;
+        warnEl.textContent = `⚠ ${bestBoss.telegraph.label || "Đòn mạnh"} — Shift để né!`;
+      } else {
+        warnEl.hidden = true;
+      }
+    }
+  }
+
+  getMinimapEntities() {
+    const out = [];
+    for (const entry of this.entries.values()) {
+      const m = entry.data;
+      if (!m?.alive) continue;
+      out.push({
+        x: m.x,
+        z: m.z,
+        isBoss: Boolean(m.isBoss),
+        name: m.name,
+      });
+    }
+    return out;
+  }
+
+  update(dt, elapsed) {
+    const g = this.game;
+    if (!g || g.sessionActive === false || g.isLoadingRegion) {
+      this._updateBossHud([]);
+      return;
+    }
+    const regionId = g.world?.region?.id || null;
+    if (regionId && regionId !== this.lastRegionId) {
+      this.onRegionChanged();
+    }
+
+    const now = Date.now();
+    let list;
+    if (!g.online) {
+      const modeId = g.gameMode?.modeId || "free-roam";
+      if (modeId !== "free-roam") {
+        if (this.entries.size > 0) this.clearVisuals();
+        this._updateBossHud([]);
+        return;
+      }
+      if (!this.sim) this._initSoloSim();
+      if (this.sim) {
+        const bike = g.bike;
+        const playerProxy = {
+          id: "local",
+          x: bike.position.x,
+          y: bike.position.y,
+          z: bike.position.z,
+          heading: bike.motion.heading,
+          stance: bike.stance,
+          hp: g.combatStats?.hp ?? 100,
+          koUntil: g.combatStats?.koUntil ?? 0,
+          ready: true,
+          paused: false,
+        };
+        const busy = [g.riverActivities, g.cafeLounge, g.snackStalls, g.youthRides].some(
+          (a) => a?.isActive?.(),
+        );
+        this.sim.tick(now, dt, busy ? [] : [playerProxy], {
+          canStand: (x, z, y) => this._canMonsterStandSolo(x, z, y),
+          groundAt: (x, z, y) => g.world.groundAt(x, z, y),
+          onHitPlayer: (_player, mob, atkSpec) => {
+            const hit = g.combatStats?.applyDamage?.({
+              attackerStats: { atk: mob.atk, critRate: 0, critDmg: 150 },
+              rawMultiplier: atkSpec?.multiplier || 1,
+              allowCrit: false,
+              kind: "pve",
+            });
+            if (hit && !hit.ignored) {
+              bike.combatHitUntil = now + COMBAT.hitMs;
+              const push = sweepMove(
+                bike.position,
+                {
+                  x: bike.position.x - Math.sin(bike.motion.heading) * 0.22,
+                  z: bike.position.z - Math.cos(bike.motion.heading) * 0.22,
+                },
+                (x, z, y) => g.combat?.canStand?.(x, z, y) ?? true,
+              );
+              bike.position.x = push.x;
+              bike.position.z = push.z;
+              g.combat?.fx?.impact?.(
+                { x: bike.position.x, y: bike.position.y + 0.85, z: bike.position.z },
+                false,
+                1,
+              );
+              g.combat?.fx?.show?.(`-${hit.damage}`, bike.position, "#ffb5a0");
+              g.audio?.playMeleeHit?.(false, 1);
+            }
+          },
+        });
+        list = this.sim.publicList(now);
+        this._syncEntries(list);
+      } else {
+        list = [];
+      }
+    } else {
+      list = this.serverMonsters;
+    }
+
+    const playerPos = g.bike?.position;
+    const alpha = 1 - Math.exp(-16 * Math.max(0.001, dt));
+
+    for (const entry of this.entries.values()) {
+      const m = entry.data;
+      const aliveNow = Boolean(m && m.alive && m.hp > 0);
+      if (!entry.fresh) {
+        if (entry.prevAlive && !aliveNow && m) {
+          this._playMonsterAudio(m, "defeat", "defeat");
+        } else if (aliveNow && m) {
+          const aggroAt = m.lastAggro?.at || 0;
+          if (aggroAt && aggroAt !== entry.prevAggroAt) {
+            entry.prevAggroAt = aggroAt;
+            this._playMonsterAudio(m, "aggro", "windup");
+            if (
+              playerPos &&
+              Math.hypot(m.x - playerPos.x, m.z - playerPos.z) <= 24
+            ) {
+              g?.combat?.fx?.show?.(
+                m.isBoss ? "⚠ Boss phát hiện!" : "!",
+                { x: m.x, y: (m.y || 0.25) + (m.isBoss ? 2.1 : 1.0), z: m.z },
+                m.isBoss ? "#ff7052" : "#ffd06b",
+              );
+            }
+          }
+          const windupAt = m.lastWindup?.at || 0;
+          if (windupAt && windupAt !== entry.prevWindupAt) {
+            entry.prevWindupAt = windupAt;
+            this._playMonsterAudio(m, m.lastWindup.id, "windup");
+          }
+          const skillAt = m.lastSkill?.at || 0;
+          if (skillAt && skillAt !== entry.prevSkillAt) {
+            entry.prevSkillAt = skillAt;
+            this._playMonsterAudio(m, m.lastSkill.id, "impact");
+            if (
+              playerPos &&
+              Math.hypot(m.x - playerPos.x, m.z - playerPos.z) <= 36
+            ) {
+              g?.combat?.fx?.punch?.(
+                { x: m.x, y: m.y || 0.25, z: m.z },
+                m.lastSkill.heading ?? m.heading ?? 0,
+                m.isBoss ? 3.8 : 2.1,
+                {
+                  combo: m.isBoss ? 3 : 1,
+                  avatarId: m.avatarId,
+                  isSkill:
+                    Boolean(m.isBoss) ||
+                    m.lastSkill.id === "cat-pounce" ||
+                    m.lastSkill.id === "dog-lunge",
+                },
+              );
+            }
+          }
+        }
+      }
+      entry.prevAlive = aliveNow;
+
+      if (!aliveNow) {
+        entry.group.visible = false;
+        if (entry.telegraphVis) entry.telegraphVis.root.visible = false;
+        entry.fresh = false;
+        continue;
+      }
+      const inRange =
+        !playerPos ||
+        (m.x - playerPos.x) ** 2 + (m.z - playerPos.z) ** 2 <= VISIBLE_RADIUS_SQ;
+      entry.group.visible = inRange;
+      if (!inRange) {
+        if (entry.telegraphVis) entry.telegraphVis.root.visible = false;
+        continue;
+      }
+
+      if (entry.fresh || Math.hypot(entry.group.position.x - m.x, entry.group.position.z - m.z) > 6) {
+        entry.group.position.set(m.x, m.y || 0.25, m.z);
+        entry.group.rotation.y = m.heading || 0;
+        entry.fresh = false;
+      } else if (g.online) {
+        this._targetVec.set(m.x, m.y || 0.25, m.z);
+        entry.group.position.lerp(this._targetVec, alpha);
+        entry.group.rotation.y += wrapAngle((m.heading || 0) - entry.group.rotation.y) * alpha;
+      } else {
+        entry.group.position.set(m.x, m.y || 0.25, m.z);
+        entry.group.rotation.y = m.heading || 0;
+      }
+
+      entry.idleTime += dt;
+      if (m.stance === "walk" || m.stance === "run") {
+        entry.walkPhase += Math.max(1.2, m.speed || 1.5) * dt * 2.4;
+      }
+      if (m.attacking) {
+        entry.attackPhase = Math.min(1, entry.attackPhase + dt * 3.2);
+      } else {
+        entry.attackPhase = 0;
+      }
+
+      clearCombatPose(entry.rig);
+      animateChibiActor(entry.rig, {
+        stance: m.stance || "idle",
+        speed: m.speed || 0,
+        phase: entry.walkPhase,
+        idleTime: entry.idleTime,
+      });
+
+      const isHit = Boolean(m.hit) || now < (entry.localHitUntil || 0);
+      if (isHit) {
+        applyCombatPose(entry.rig, {
+          kind: "hit",
+          progress: 0.45,
+        });
+      } else if (m.attacking) {
+        applyCombatPose(entry.rig, {
+          kind: "attack",
+          combo: entry.isBoss ? 3 : 1,
+          progress: entry.attackPhase,
+        });
+      } else if (m.telegraph) {
+        // Boss lowers horns / gathers power during telegraph windup
+        applyCombatPose(entry.rig, {
+          kind: "attack",
+          combo: 1,
+          progress: Math.min(0.32, (m.telegraph.progress || 0) * 0.35),
+        });
+      }
+
+      if (entry.groundRing && entry.ringMat) {
+        const pulse = entry.isBoss
+          ? 1 + Math.sin(elapsed * 4.5) * 0.08
+          : 1 + Math.sin(elapsed * 3) * 0.04;
+        entry.groundRing.scale.setScalar(pulse);
+        entry.ringMat.opacity = m.telegraph ? 0.92 : entry.isBoss ? 0.72 : 0.52;
+      }
+
+      updateMonsterOverheadBar(entry.overheadBar, {
+        hp: m.hp,
+        maxHp: m.maxHp,
+        telegraphing: Boolean(m.telegraph),
+      });
+
+      if (entry.telegraphVis) {
+        updateTelegraphVisuals(entry.telegraphVis, m.telegraph);
+      }
+    }
+
+    this._updateBossHud(list);
+  }
+
+  dispose() {
+    this.clearVisuals();
+    this.root.removeFromParent();
+    this.bossHudEl?.remove?.();
+    this.bossHudEl = null;
+  }
+}

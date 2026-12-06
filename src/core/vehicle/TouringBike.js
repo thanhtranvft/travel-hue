@@ -15,6 +15,7 @@ import {
 } from "../world/PedalBoatBuilder.js";
 import { createDragonCruiseBoat } from "../world/DragonBoatBuilder.js";
 import { syncOverheadHpBarPosition } from "./OverheadHpBar.js";
+import { syncRiderIdentityPosition } from "./RiderIdentity.js";
 
 export class TouringBike extends THREE.Group {
   constructor({ avatar = DEFAULT_AVATAR_ID, mode = "foot" } = {}) {
@@ -78,16 +79,11 @@ export class TouringBike extends THREE.Group {
       const seat = this.cruiseBoat.playerSeatOffset;
       this.rig.actor.position.set(seat.x, seat.y, seat.z);
       this.rig.actor.rotation.y = seat.yaw || 0;
-      if (this.identityTag) {
-        this.identityTag.position.set(seat.x, seat.y + this.headTopY + 0.34, seat.z);
-      }
     } else {
       this.rig.actor.position.set(0, 0, 0);
       this.rig.actor.rotation.y = 0;
-      if (this.identityTag) {
-        this.identityTag.position.set(0, this.headTopY + 0.34, 0);
-      }
     }
+    syncRiderIdentityPosition(this);
     syncOverheadHpBarPosition(this);
   }
   setBoat(boatIndex) {
@@ -355,5 +351,7 @@ export class TouringBike extends THREE.Group {
         character.leftLeg.rotation.x=-.35;character.rightLeg.rotation.x=.25;
       }
     }
+    syncRiderIdentityPosition(this);
+    syncOverheadHpBarPosition(this);
   }
 }

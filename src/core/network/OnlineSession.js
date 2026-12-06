@@ -1,6 +1,7 @@
 import { OnlineClient } from "./OnlineClient.js";
 import { RemotePlayers } from "./RemotePlayers.js";
 import { setRiderIdentity } from "../vehicle/RiderIdentity.js";
+import { proximityGain, sourcePan } from "../audio/spatial.js";
 import {
   cleanGameModeId,
   DEFAULT_GAME_MODE_ID,
@@ -32,6 +33,7 @@ export class OnlineSession {
     this.hasServerProfile = false;
     this.avatars = new RemotePlayers({ mobile: !!game.quality?.mobile });
     this.attachScene(game.scene);
+    game.monsters?.onRegionChanged?.();
     this.client = new OnlineClient(
       name,
       game.world.region.id,
@@ -73,7 +75,8 @@ export class OnlineSession {
         this.hasServerProfile = false;
         this.onMissingProfile?.(detail);
       }
-      setRiderIdentity(game.bike, name, detail.player.color);
+      setRiderIdentity(game.bike, name, detail.player.color, true);
+      game.combatStats?._syncOverhead?.();
       if (detail.reconnected && detail.player.stance === "bike") {
         game.riverActivities?.reset?.();
         game.cafeLounge?.reset?.();
@@ -116,9 +119,21 @@ export class OnlineSession {
     this.client.addEventListener("snapshot", ({ detail }) => {
       this.combatReady = Boolean(detail.players?.find(p=>p.id===this.client.id)?.ready);
       this.avatars.sync(detail.players, this.client.id);
+      if (Array.isArray(detail.monsters)) {
+        game.monsters?.applyServerMonsters?.(detail.monsters);
+      }
       panel.snapshot(detail, this.client.id, areas);
       game.gameMode?.onSnapshot?.(detail, this.client.id);
       game.riverActivities?.onServerSnapshot?.(detail, this.client.id);
+    });
+    this.client.addEventListener("monsters_sync", ({ detail }) => {
+      game.monsters?.applyServerMonsters?.(detail?.monsters || []);
+    });
+    this.client.addEventListener("monster_hit", ({ detail }) => {
+      game.monsters?.onServerMonsterHit?.(detail);
+    });
+    this.client.addEventListener("monster_defeated", ({ detail }) => {
+      game.monsters?.onServerMonsterDefeated?.(detail);
     });
     this.client.addEventListener("charms", ({ detail }) => {
       game.charms?.applyServerCharms?.(detail);
@@ -179,6 +194,23 @@ export class OnlineSession {
     this.client.addEventListener("skill_fx", ({ detail }) => {
       if (detail?.casterId && detail.casterId !== this.client.id) {
         game.skillFx?.spawnSkillBurst?.(detail);
+        const p = game.bike?.position;
+        if (p && Number.isFinite(detail.x) && Number.isFinite(detail.z)) {
+          const dist = Math.hypot(detail.x - p.x, detail.z - p.z);
+          if (dist <= 45) {
+            const heading = game.cameraYaw ?? game.bike.motion?.heading ?? 0;
+            const gainScale = proximityGain(dist, 45) * 0.8;
+            const pan = sourcePan(detail.x - p.x, detail.z - p.z, heading);
+            if (gainScale > 0.03) {
+              game.audio?.playSkillCast?.(
+                detail.slot || "active1",
+                detail.fxType || "",
+                detail.avatarId || "boy",
+                { pan, gainScale },
+              );
+            }
+          }
+        }
       }
     });
     this.client.addEventListener("mode_event", ({ detail }) => {
@@ -352,6 +384,7 @@ export class OnlineSession {
     }
     game.charms?.onRegionChanged?.();
     game.expOrbs?.onRegionChanged?.();
+    game.monsters?.onRegionChanged?.();
     game.input?.reset?.();
     panel?.fallback?.(message);
   }

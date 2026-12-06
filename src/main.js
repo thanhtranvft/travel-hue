@@ -715,7 +715,8 @@ if (game) {
       restoreCode: next.restoreCode ?? storedAccount?.restoreCode ?? "",
     });
     userAccountEl.hidden = false;
-    setRiderIdentity(game.bike, session.name);
+    setRiderIdentity(game.bike, session.name, null, true);
+    game.combatStats?._syncOverhead?.();
     const panel = createSessionPanel(session, () =>
       openSessionPicker(session.name),
     );

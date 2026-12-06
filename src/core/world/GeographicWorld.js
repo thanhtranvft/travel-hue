@@ -2272,6 +2272,8 @@ export class GeographicWorld {
       trail: this.trail,
       remotePlayers: options.remotePlayers || [],
       charms: options.charms || [],
+      expOrbs: options.expOrbs || [],
+      monsters: options.monsters || [],
       staticCache: this.staticMapCache,
     });
   }

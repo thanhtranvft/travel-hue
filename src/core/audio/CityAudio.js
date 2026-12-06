@@ -1658,24 +1658,403 @@ export class CityAudio {
       }
     }
   }
-  playSkillCast(slot = "active1", _fxType = "") {
-    if (!this.enabled || !this.ctx || this.ctx.state !== "running") return;
-    const t = this.ctx.currentTime;
-    if (slot === "rage") {
-      if (this.noiseBuffer) this.noiseBurst(t, 0.26, 0.14, 1800);
-      [67, 72, 76, 79, 84, 91].forEach((m, i) =>
-        pluck(this.ctx, this.master, m, t + i * 0.04, 0.16, 0.52),
-      );
-      flute(this.ctx, this.master, 84, t + 0.06, 0.12, 0.65);
-    } else if (slot === "active2") {
-      [72, 76, 79, 84].forEach((m, i) =>
-        pluck(this.ctx, this.master, m, t + i * 0.036, 0.13, 0.36),
-      );
+  _spatialOutput({ pan = 0, gainScale = 1, ttlMs = 1500 } = {}) {
+    const ctx = this.ctx;
+    if (!ctx || !this.master) return { dest: null, cleanup: () => {} };
+    const safeScale = Math.max(0.02, Math.min(1.5, Number.isFinite(gainScale) ? gainScale : 1));
+    const safePan = Math.max(-1, Math.min(1, Number.isFinite(pan) ? pan : 0));
+    if (Math.abs(safeScale - 1) < 0.02 && Math.abs(safePan) < 0.04) {
+      return { dest: this.master, cleanup: () => {} };
+    }
+    const g = ctx.createGain();
+    g.gain.value = safeScale;
+    let panner = null;
+    if (typeof ctx.createStereoPanner === "function") {
+      panner = ctx.createStereoPanner();
+      panner.pan.value = safePan;
+      g.connect(panner).connect(this.master);
     } else {
-      if (this.noiseBuffer) this.noiseBurst(t, 0.14, 0.08, 1500);
-      [74, 79, 86].forEach((m, i) =>
-        pluck(this.ctx, this.master, m, t + i * 0.035, 0.13, 0.32),
-      );
+      g.connect(this.master);
+    }
+    const timer = setTimeout(() => {
+      try {
+        g.disconnect();
+        panner?.disconnect();
+      } catch {}
+    }, ttlMs);
+    return {
+      dest: g,
+      cleanup: () => {
+        clearTimeout(timer);
+        try {
+          g.disconnect();
+          panner?.disconnect();
+        } catch {}
+      },
+    };
+  }
+  _noiseInto(dest, time, duration = 0.08, level = 0.08, centerFreq = 1600, q = 1.0) {
+    if (!this.noiseBuffer || !dest || !this.ctx) return;
+    const ctx = this.ctx;
+    const src = ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    const bp = ctx.createBiquadFilter();
+    bp.type = "bandpass";
+    bp.frequency.setValueAtTime(Math.max(120, centerFreq), time);
+    bp.Q.value = q;
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, time);
+    gain.gain.linearRampToValueAtTime(level, time + Math.min(0.02, duration * 0.25));
+    gain.gain.exponentialRampToValueAtTime(0.0001, time + duration);
+    src.connect(bp).connect(gain).connect(dest);
+    src.start(time);
+    src.stop(time + duration + 0.03);
+    src.onended = () => {
+      src.disconnect();
+      bp.disconnect();
+      gain.disconnect();
+    };
+  }
+  playCharacterEffort(avatarId = "boy", intensity = 1, spatial = {}) {
+    if (!this.enabled || !this.ctx || this.ctx.state !== "running") return;
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+    const scale = Math.max(0.75, Math.min(1.45, Number(intensity) || 1));
+    const { dest } = this._spatialOutput({ ...spatial, ttlMs: 450 });
+    if (!dest) return;
+
+    const profiles = {
+      boy: { f0: 235, peak: 320, end: 168, form: 1180, wave: "triangle", dur: 0.13, vol: 0.13, breath: 1550 },
+      girl: { f0: 345, peak: 465, end: 285, form: 1680, wave: "sine", dur: 0.125, vol: 0.12, breath: 1900 },
+      "ao-dai-woman": { f0: 295, peak: 392, end: 245, form: 1420, wave: "sine", dur: 0.145, vol: 0.115, breath: 1650 },
+      scholar: { f0: 198, peak: 268, end: 156, form: 980, wave: "triangle", dur: 0.13, vol: 0.125, breath: 1250 },
+      dog: { f0: 270, peak: 430, end: 190, form: 960, wave: "sawtooth", dur: 0.14, vol: 0.11, breath: 1400 },
+      cat: { f0: 490, peak: 740, end: 395, form: 2150, wave: "triangle", dur: 0.12, vol: 0.11, breath: 2600 },
+      cow: { f0: 116, peak: 154, end: 82, form: 480, wave: "sawtooth", dur: 0.18, vol: 0.135, breath: 620 },
+      buffalo: { f0: 88, peak: 120, end: 62, form: 380, wave: "sawtooth", dur: 0.2, vol: 0.145, breath: 480 },
+    };
+    const p = profiles[avatarId] || profiles.boy;
+    const dur = p.dur * (0.92 + scale * 0.14);
+
+    const osc = ctx.createOscillator();
+    const sub = ctx.createOscillator();
+    const formant = ctx.createBiquadFilter();
+    const g = ctx.createGain();
+
+    osc.type = p.wave;
+    osc.frequency.setValueAtTime(p.f0, t);
+    osc.frequency.exponentialRampToValueAtTime(p.peak * (0.96 + scale * 0.06), t + dur * 0.26);
+    osc.frequency.exponentialRampToValueAtTime(p.end, t + dur);
+
+    sub.type = "sine";
+    sub.frequency.setValueAtTime(p.f0 * 0.5, t);
+    sub.frequency.exponentialRampToValueAtTime(Math.max(45, p.end * 0.5), t + dur);
+
+    formant.type = "bandpass";
+    formant.frequency.setValueAtTime(p.form, t);
+    formant.Q.value = 1.6;
+
+    const peakVol = p.vol * Math.min(1.25, scale);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(peakVol, t + 0.018);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+
+    osc.connect(formant).connect(g).connect(dest);
+    sub.connect(g);
+    osc.start(t);
+    sub.start(t);
+    osc.stop(t + dur + 0.025);
+    sub.stop(t + dur + 0.025);
+    osc.onended = () => {
+      osc.disconnect();
+      sub.disconnect();
+      formant.disconnect();
+      g.disconnect();
+    };
+    this._noiseInto(dest, t + 0.008, dur * 0.72, 0.055 * scale, p.breath, 1.3);
+  }
+  playSkillCast(slot = "active1", fxType = "", avatarId = "boy", spatial = {}) {
+    if (!this.enabled || !this.ctx || this.ctx.state !== "running") return;
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+    const { dest } = this._spatialOutput({ ...spatial, ttlMs: 1200 });
+    if (!dest) return;
+
+    if (fxType === "shield") {
+      pluck(ctx, dest, 79, t, 0.14, 0.35);
+      marimba(ctx, dest, 86, t + 0.04, 0.14, 0.38);
+      return;
+    }
+
+    this.playCharacterEffort(avatarId, slot === "rage" ? 1.3 : 1.1, spatial);
+
+    const playSweep = (startHz, endHz, dur, vol = 0.11, wave = "triangle") => {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = wave;
+      osc.frequency.setValueAtTime(startHz, t);
+      osc.frequency.exponentialRampToValueAtTime(Math.max(40, endHz), t + dur);
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime(vol, t + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+      osc.connect(g).connect(dest);
+      osc.start(t);
+      osc.stop(t + dur + 0.025);
+      osc.onended = () => {
+        osc.disconnect();
+        g.disconnect();
+      };
+    };
+
+    const fx = String(fxType || "").toLowerCase();
+    if (["sprint-dash", "ribbon-evade", "cat-leap", "silk-glide", "paw-dash"].includes(fx)) {
+      this._noiseInto(dest, t, 0.24, 0.12, 1650, 1.4);
+      playSweep(320, 690, 0.2, 0.09, "sine");
+      [74, 79, 86].forEach((m, i) => marimba(ctx, dest, m, t + i * 0.036, 0.12, 0.3));
+    } else if (fx === "sonic-bark" || fx === "golden-hound") {
+      const barks = fx === "golden-hound" ? [0, 0.09, 0.19] : [0, 0.1];
+      barks.forEach((delay, idx) => {
+        const bt = t + delay;
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = "sawtooth";
+        osc.frequency.setValueAtTime(270 + idx * 35, bt);
+        osc.frequency.exponentialRampToValueAtTime(460, bt + 0.035);
+        osc.frequency.exponentialRampToValueAtTime(160, bt + 0.11);
+        const lp = ctx.createBiquadFilter();
+        lp.type = "lowpass";
+        lp.frequency.value = 1400;
+        g.gain.setValueAtTime(0.0001, bt);
+        g.gain.linearRampToValueAtTime(0.14, bt + 0.012);
+        g.gain.exponentialRampToValueAtTime(0.0001, bt + 0.12);
+        osc.connect(lp).connect(g).connect(dest);
+        osc.start(bt);
+        osc.stop(bt + 0.14);
+        osc.onended = () => {
+          osc.disconnect();
+          lp.disconnect();
+          g.disconnect();
+        };
+      });
+      if (fx === "golden-hound") {
+        [72, 79, 84, 91].forEach((m, i) => pluck(ctx, dest, m, t + 0.05 + i * 0.045, 0.14, 0.45));
+      }
+    } else if (fx === "amber-reflex" || fx === "solar-cat") {
+      this._noiseInto(dest, t, 0.16, 0.12, 2600, 1.7);
+      this._noiseInto(dest, t + 0.075, 0.16, 0.12, 2900, 1.7);
+      [81, 86, 93, 98].forEach((m, i) => pluck(ctx, dest, m, t + i * 0.032, 0.13, 0.34));
+    } else if (["petal-ring", "mai-blossom-storm", "poem-shield", "lotus-bloom"].includes(fx)) {
+      this._noiseInto(dest, t, 0.28, 0.075, 1950, 1.2);
+      const notes = slot === "rage" ? [72, 76, 79, 84, 88, 91] : [74, 79, 83, 86];
+      notes.forEach((m, i) => pluck(ctx, dest, m, t + i * 0.045, 0.14, 0.46));
+      flute(ctx, dest, slot === "rage" ? 86 : 81, t + 0.04, 0.09, 0.65);
+    } else if (fx === "scarf-guard" || fx === "royal-crest") {
+      this._noiseInto(dest, t, 0.24, 0.11, 1400, 1.2);
+      playSweep(185, 390, 0.24, 0.11, "triangle");
+      const chord = fx === "royal-crest" ? [67, 72, 76, 79, 84, 91] : [69, 74, 79, 86];
+      chord.forEach((m, i) => marimba(ctx, dest, m, t + i * 0.038, 0.14, 0.48));
+    } else if (["horn-charge", "bronze-bell", "golden-bull", "stampede-rush", "earth-stomp", "obsidian-titan"].includes(fx)) {
+      const isTitan = slot === "rage" || fx === "earth-stomp" || fx === "obsidian-titan" || fx === "golden-bull";
+      playSweep(isTitan ? 128 : 155, 42, isTitan ? 0.34 : 0.24, 0.18, "sawtooth");
+      this._noiseInto(dest, t + 0.02, 0.26, 0.14, isTitan ? 540 : 880, 0.9);
+      [60, 67, 72, 79].forEach((m, i) => marimba(ctx, dest, m, t + i * 0.04, 0.15, 0.55));
+      if (fx === "bronze-bell" || fx === "golden-bull") {
+        pluck(ctx, dest, 84, t + 0.03, 0.16, 0.72);
+      }
+    } else if (["calligraphy-ink", "imperial-seal", "imperial-decree"].includes(fx)) {
+      this._noiseInto(dest, t, 0.18, 0.1, 2100, 1.5);
+      const notes = fx === "imperial-decree" ? [69, 74, 76, 81, 86, 93] : [69, 76, 81, 88];
+      notes.forEach((m, i) => marimba(ctx, dest, m, t + i * 0.038, 0.13, 0.42));
+      if (slot === "rage") flute(ctx, dest, 81, t + 0.05, 0.08, 0.58);
+    } else if (slot === "rage") {
+      this._noiseInto(dest, t, 0.26, 0.13, 1800, 1.1);
+      [67, 72, 76, 79, 84, 91].forEach((m, i) => pluck(ctx, dest, m, t + i * 0.04, 0.15, 0.5));
+      flute(ctx, dest, 84, t + 0.06, 0.11, 0.6);
+    } else if (slot === "active2") {
+      [72, 76, 79, 84].forEach((m, i) => pluck(ctx, dest, m, t + i * 0.036, 0.13, 0.36));
+    } else {
+      this._noiseInto(dest, t, 0.14, 0.08, 1500, 1.1);
+      [74, 79, 86].forEach((m, i) => pluck(ctx, dest, m, t + i * 0.035, 0.13, 0.32));
+    }
+  }
+  playMonsterSkill({ kind = "wild-cat", skillId = "melee", phase = "windup", pan = 0, gainScale = 1 } = {}) {
+    if (!this.enabled || !this.ctx || this.ctx.state !== "running") return;
+    if (gainScale <= 0.02) return;
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+    const { dest } = this._spatialOutput({ pan, gainScale, ttlMs: 900 });
+    if (!dest) return;
+    const isBoss = String(kind).startsWith("boss-");
+
+    if (phase === "defeat") {
+      const fStart = kind === "wild-cat" ? 540 : kind === "wild-dog" ? 310 : 145;
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = isBoss ? "sawtooth" : "triangle";
+      osc.frequency.setValueAtTime(fStart, t);
+      osc.frequency.exponentialRampToValueAtTime(Math.max(48, fStart * 0.38), t + (isBoss ? 0.36 : 0.2));
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime(isBoss ? 0.16 : 0.11, t + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + (isBoss ? 0.38 : 0.22));
+      osc.connect(g).connect(dest);
+      osc.start(t);
+      osc.stop(t + 0.42);
+      osc.onended = () => {
+        osc.disconnect();
+        g.disconnect();
+      };
+      pluck(ctx, dest, isBoss ? 84 : 79, t + 0.08, 0.12, 0.4);
+      return;
+    }
+
+    if (phase === "windup") {
+      if (kind === "wild-cat") {
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = "triangle";
+        osc.frequency.setValueAtTime(440, t);
+        osc.frequency.exponentialRampToValueAtTime(720, t + 0.16);
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.linearRampToValueAtTime(0.09, t + 0.02);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + 0.18);
+        osc.connect(g).connect(dest);
+        osc.start(t);
+        osc.stop(t + 0.2);
+        osc.onended = () => {
+          osc.disconnect();
+          g.disconnect();
+        };
+        this._noiseInto(dest, t + 0.02, 0.15, 0.06, 2500, 1.8);
+      } else if (kind === "wild-dog") {
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = "sawtooth";
+        osc.frequency.setValueAtTime(195, t);
+        osc.frequency.exponentialRampToValueAtTime(325, t + 0.09);
+        osc.frequency.exponentialRampToValueAtTime(155, t + 0.18);
+        const lp = ctx.createBiquadFilter();
+        lp.type = "lowpass";
+        lp.frequency.value = 1100;
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.linearRampToValueAtTime(0.11, t + 0.018);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + 0.19);
+        osc.connect(lp).connect(g).connect(dest);
+        osc.start(t);
+        osc.stop(t + 0.21);
+        osc.onended = () => {
+          osc.disconnect();
+          lp.disconnect();
+          g.disconnect();
+        };
+      } else {
+        // Boss cow / buffalo warning roar
+        const base = kind === "boss-buffalo" ? 76 : 98;
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = "sawtooth";
+        osc.frequency.setValueAtTime(base, t);
+        osc.frequency.exponentialRampToValueAtTime(base * 1.48, t + 0.18);
+        osc.frequency.exponentialRampToValueAtTime(base * 0.82, t + 0.42);
+        const lp = ctx.createBiquadFilter();
+        lp.type = "lowpass";
+        lp.frequency.value = 540;
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.linearRampToValueAtTime(0.16, t + 0.05);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + 0.44);
+        osc.connect(lp).connect(g).connect(dest);
+        osc.start(t);
+        osc.stop(t + 0.46);
+        osc.onended = () => {
+          osc.disconnect();
+          lp.disconnect();
+          g.disconnect();
+        };
+        if (skillId === "slam") {
+          pluck(ctx, dest, 55, t + 0.04, 0.14, 0.35);
+        }
+      }
+      return;
+    }
+
+    // phase === "impact"
+    if (skillId === "cat-pounce" || skillId === "scratch" || kind === "wild-cat") {
+      this._noiseInto(dest, t, 0.14, 0.12, 2400, 1.5);
+      this._noiseInto(dest, t + 0.055, 0.11, 0.1, 2850, 1.7);
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = "triangle";
+      osc.frequency.setValueAtTime(640, t);
+      osc.frequency.exponentialRampToValueAtTime(220, t + 0.14);
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime(0.1, t + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.15);
+      osc.connect(g).connect(dest);
+      osc.start(t);
+      osc.stop(t + 0.17);
+      osc.onended = () => {
+        osc.disconnect();
+        g.disconnect();
+      };
+    } else if (skillId === "dog-lunge" || skillId === "bite" || kind === "wild-dog") {
+      this._noiseInto(dest, t, 0.15, 0.12, 1300, 1.1);
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = "sawtooth";
+      osc.frequency.setValueAtTime(290, t);
+      osc.frequency.exponentialRampToValueAtTime(115, t + 0.14);
+      const lp = ctx.createBiquadFilter();
+      lp.type = "lowpass";
+      lp.frequency.value = 1050;
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime(0.14, t + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.15);
+      osc.connect(lp).connect(g).connect(dest);
+      osc.start(t);
+      osc.stop(t + 0.17);
+      osc.onended = () => {
+        osc.disconnect();
+        lp.disconnect();
+        g.disconnect();
+      };
+    } else if (skillId === "slam") {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(118, t);
+      osc.frequency.exponentialRampToValueAtTime(34, t + 0.34);
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime(0.24, t + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.36);
+      osc.connect(g).connect(dest);
+      osc.start(t);
+      osc.stop(t + 0.38);
+      osc.onended = () => {
+        osc.disconnect();
+        g.disconnect();
+      };
+      this._noiseInto(dest, t, 0.28, 0.17, 460, 0.8);
+    } else {
+      // Boss charge / cleave impact
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = "sawtooth";
+      osc.frequency.setValueAtTime(170, t);
+      osc.frequency.exponentialRampToValueAtTime(52, t + 0.24);
+      const lp = ctx.createBiquadFilter();
+      lp.type = "lowpass";
+      lp.frequency.value = 780;
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime(0.18, t + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.26);
+      osc.connect(lp).connect(g).connect(dest);
+      osc.start(t);
+      osc.stop(t + 0.28);
+      osc.onended = () => {
+        osc.disconnect();
+        lp.disconnect();
+        g.disconnect();
+      };
+      this._noiseInto(dest, t, 0.22, 0.15, skillId === "charge" ? 720 : 1250, 1.0);
     }
   }
   playRageReady() {
@@ -1690,13 +2069,17 @@ export class CityAudio {
     const t = this.ctx.currentTime;
     pluck(this.ctx, this.master, 60, t, 0.1, 0.18);
   }
-  playMeleeSwing(combo = 1, avatarId = "boy") {
+  playMeleeSwing(combo = 1, avatarId = "boy", spatial = {}) {
     if (!this.enabled || !this.ctx || this.ctx.state !== "running") return;
     const ctx = this.ctx;
     const t = ctx.currentTime;
     const heavy = avatarId === "cow" || avatarId === "buffalo";
     const agile = avatarId === "cat" || avatarId === "dog";
     const isFinisher = combo === 3;
+    const { dest } = this._spatialOutput({ ...spatial, ttlMs: 360 });
+    if (!dest) return;
+
+    this.playCharacterEffort(avatarId, isFinisher ? 1.2 : 0.92, spatial);
 
     if (this.noiseBuffer) {
       const src = ctx.createBufferSource();
@@ -1712,7 +2095,7 @@ export class CityAudio {
       gain.gain.setValueAtTime(0.001, t);
       gain.gain.linearRampToValueAtTime(isFinisher ? 0.16 : 0.11, t + 0.02);
       gain.gain.exponentialRampToValueAtTime(0.0001, t + (isFinisher ? 0.18 : 0.13));
-      src.connect(bp).connect(gain).connect(this.master);
+      src.connect(bp).connect(gain).connect(dest);
       src.start(t);
       src.stop(t + 0.2);
       src.onended = () => {
@@ -1731,7 +2114,7 @@ export class CityAudio {
     oscGain.gain.setValueAtTime(0.001, t);
     oscGain.gain.linearRampToValueAtTime(isFinisher ? 0.12 : 0.08, t + 0.014);
     oscGain.gain.exponentialRampToValueAtTime(0.0001, t + (isFinisher ? 0.15 : 0.1));
-    osc.connect(oscGain).connect(this.master);
+    osc.connect(oscGain).connect(dest);
     osc.start(t);
     osc.stop(t + 0.17);
     osc.onended = () => {

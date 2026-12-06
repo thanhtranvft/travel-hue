@@ -417,6 +417,7 @@ export class GameView {
           remotePlayers,
           charms: game.charms?.charms || [],
           expOrbs: game.expOrbs?.orbs || [],
+          monsters: game.monsters?.getMinimapEntities?.() || [],
         },
       );
       return;

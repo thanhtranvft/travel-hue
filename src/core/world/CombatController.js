@@ -13,6 +13,7 @@ import { effectiveCombatStats, mergeCombatBuff } from "../progression/combatSkil
 import { calculateCombatDamage } from "../progression/statsCatalog.js";
 import { CombatFx } from "./CombatFx.js";
 import { bindMultiTouchAction } from "../input/TouchControls.js";
+import { proximityGain, sourcePan } from "../audio/spatial.js";
 
 class CombatController {
   attachScene(scene) {
@@ -217,8 +218,24 @@ class CombatController {
             skillId: message.action.skillId,
           },
         );
-        if (message.playerId === g.online?.client.id && !message.action.skillId) {
-          g.audio?.playMeleeSwing?.(combo, avatarId);
+        if (!message.action.skillId) {
+          if (message.playerId === g.online?.client.id) {
+            g.audio?.playMeleeSwing?.(combo, avatarId);
+          } else {
+            const p = g.bike?.position;
+            const o = message.action.origin;
+            if (p && o) {
+              const dist = Math.hypot(o.x - p.x, o.z - p.z);
+              if (dist <= 36) {
+                const heading = g.cameraYaw ?? g.bike.motion?.heading ?? 0;
+                const gainScale = proximityGain(dist, 36) * 0.85;
+                const pan = sourcePan(o.x - p.x, o.z - p.z, heading);
+                if (gainScale > 0.03) {
+                  g.audio?.playMeleeSwing?.(combo, avatarId, { pan, gainScale });
+                }
+              }
+            }
+          }
         }
       }
       if (message.playerId === g.online?.client.id) {
@@ -421,48 +438,56 @@ class CombatController {
     this.lastKind = a?.kind;
 
     this.state.tick(now, g.bike.position, (action) => {
-      const d = this.dummy;
+      if (g.online) return;
       const skill = action.skillStats;
+      const d = this.dummy;
       if (
-        !d ||
-        g.online ||
-        !inStrikeCone(
+        d &&
+        inStrikeCone(
           { ...g.bike.position, heading: action.heading },
           d,
           skill?.range || meleeReach(g.bike.avatarId, action.combo),
           skill ? ((skill.arc || 90) * Math.PI) / 180 : COMBAT.arc,
         )
       ) {
-        return;
+        const end = sweepMove(g.bike.position, d, (x, z, y) =>
+          this.canStand(x, z, y),
+        );
+        if (Math.hypot(end.x - d.x, end.z - d.z) <= 0.15) {
+          const hit = calculateCombatDamage({
+            attackerStats: effectiveCombatStats(
+              g.combatStats.stats,
+              this.buff,
+              now,
+            ),
+            defenderStats: {
+              def: (d.def || 0) * (1 - (skill?.armorPiercePct || 0) / 100),
+            },
+            rawMultiplier:
+              skill?.damageMultiplier || (action.combo === 3 ? 1.2 : 1),
+            isSkill: Boolean(skill),
+          });
+          d.hp = Math.max(0, d.hp - hit.damage);
+          d.replyAt ||= now + COMBAT.trainingReplyMs;
+          g.combatStats.lastCombatAt = now;
+          this.fx.impact(strikeContact(g.bike.position, d), hit.isCrit, action.combo);
+          g.audio?.playMeleeHit?.(hit.isCrit, action.combo);
+          g.skills?._addLocalRage?.(8, now);
+          this.fx.show(
+            `${hit.isCrit ? "CHÍ MẠNG! " : ""}-${hit.damage}`,
+            d,
+          );
+          this.fx.show("Bia tập phản đòn…", d, "#ffc56b");
+        }
       }
-      const end = sweepMove(g.bike.position, d, (x, z, y) =>
-        this.canStand(x, z, y),
+      g.monsters?.applyPlayerAttack?.(
+        { ...g.bike.position, heading: action.heading },
+        action,
+        g.combatStats.stats,
+        this.buff,
+        now,
+        (x, z, y) => this.canStand(x, z, y),
       );
-      if (Math.hypot(end.x - d.x, end.z - d.z) > 0.15) return;
-      const hit = calculateCombatDamage({
-        attackerStats: effectiveCombatStats(
-          g.combatStats.stats,
-          this.buff,
-          now,
-        ),
-        defenderStats: {
-          def: (d.def || 0) * (1 - (skill?.armorPiercePct || 0) / 100),
-        },
-        rawMultiplier:
-          skill?.damageMultiplier || (action.combo === 3 ? 1.2 : 1),
-        isSkill: Boolean(skill),
-      });
-      d.hp = Math.max(0, d.hp - hit.damage);
-      d.replyAt ||= now + COMBAT.trainingReplyMs;
-      g.combatStats.lastCombatAt = now;
-      this.fx.impact(strikeContact(g.bike.position, d), hit.isCrit, action.combo);
-      g.audio?.playMeleeHit?.(hit.isCrit, action.combo);
-      g.skills?._addLocalRage?.(8, now);
-      this.fx.show(
-        `${hit.isCrit ? "CHÍ MẠNG! " : ""}-${hit.damage}`,
-        d,
-      );
-      this.fx.show("Bia tập phản đòn…", d, "#ffc56b");
     });
 
     if (this.state.action) {

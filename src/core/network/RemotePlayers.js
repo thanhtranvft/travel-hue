@@ -73,8 +73,13 @@ export class RemotePlayers {
         };
         this.entries.set(player.id, entry);
         this.root.add(bike);
-      } else if (entry.bike.avatarId !== avatarId) {
-        entry.bike.setAvatar(avatarId);
+      } else {
+        if (entry.bike.avatarId !== avatarId) {
+          entry.bike.setAvatar(avatarId);
+        }
+        if (entry.target.name !== player.name || entry.target.color !== player.color) {
+          setRiderIdentity(entry.bike, player.name, player.color, true);
+        }
       }
       if (entry.target.region !== player.region) entry.fresh = true;
       entry.target = player;

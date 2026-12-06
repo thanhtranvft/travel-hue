@@ -2,12 +2,12 @@ const COMBAT = Object.freeze({ range: 2.6, arc: Math.PI / 2, comboWindowMs: 950,
 const footStance = (s) => ["idle", "walk", "run", "bike"].includes(s || "idle");
 function inStrikeCone(a, b, range = COMBAT.range, arc=COMBAT.arc) {
   const dx = b.x - a.x, dz = b.z - a.z, d = Math.hypot(dx, dz);
-  const radius=Math.max(0,Math.min(1,Number(b.radius)||.35));
-  return Number.isFinite(d) && d <= range+radius && Math.abs((b.y || 0) - (a.y || 0)) < 0.7 && (d < 0.01 || (dx * Math.sin(a.heading) + dz * Math.cos(a.heading)) / d >= Math.cos(arc / 2));
+  const radius=Math.max(0,Math.min(1.6,Number(b.radius)||.35));
+  return Number.isFinite(d) && d <= range+radius && Math.abs((b.y || 0) - (a.y || 0)) < 1.1 && (d < 0.01 || (dx * Math.sin(a.heading) + dz * Math.cos(a.heading)) / d >= Math.cos(arc / 2));
 }
 export function meleeReach(avatar,combo=1){return (avatar==='scholar'?3.2:['cow','buffalo'].includes(avatar)?2.8:['cat','dog'].includes(avatar)?2.4:COMBAT.range)+(combo===3?.2:0);}
 export function strikeContact(a,b){
-  const dx=b.x-a.x,dz=b.z-a.z,d=Math.hypot(dx,dz)||1,r=Math.min(d,Math.max(.1,Math.min(1,b.radius||.35)));
+  const dx=b.x-a.x,dz=b.z-a.z,d=Math.hypot(dx,dz)||1,r=Math.min(d,Math.max(.1,Math.min(1.6,b.radius||.35)));
   return {x:b.x-dx/d*r,y:(b.y||0)+(b.hitHeight||.85),z:b.z-dz/d*r};
 }
 function sweepMove(from, to, canStand) {

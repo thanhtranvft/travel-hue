@@ -19,6 +19,7 @@ import { ExpOrbController } from "../core/world/ExpOrbController.js";
 import { SkillController } from "../core/world/SkillController.js";
 import { CombatStatsController } from "../core/world/CombatStatsController.js";
 import { CombatController } from '../core/world/CombatController.js';
+import { MonsterController } from "../core/world/MonsterController.js";
 import { SpeedAuraEffect } from "../core/world/CharmSceneFX.js";
 import { ChurchBellController } from "../core/audio/ChurchBellController.js";
 import { sourcePan } from "../core/audio/spatial.js";
@@ -182,6 +183,7 @@ export class GamePresenter {
     this.skillFx = this.skills.fx;
     this.combatStats = new CombatStatsController(this);
     this.combat = new CombatController(this);
+    this.monsters = new MonsterController(this);
     this.visitedLandmarks = new Set();
     this.pendingLandmarks = new Set();
     this._lastYouthRewardAt = 0;
@@ -482,6 +484,7 @@ export class GamePresenter {
     if (Array.isArray(this.world.trail)) this.world.trail = [];
     this.charms?.onRegionChanged?.();
     this.expOrbs?.onRegionChanged?.();
+    this.monsters?.onRegionChanged?.();
     this.audio?.setYouthParkMode?.(
       Boolean(this.world?.youthPlayground?.isPlayerInside?.(x, z)),
     );
@@ -865,6 +868,7 @@ export class GamePresenter {
     this.skills?.update?.(dt, this.elapsed);
     this.combatStats?.update?.(dt, this.elapsed);
     this.combat?.update(dt);
+    this.monsters?.update?.(dt, this.elapsed);
     this.gameMode?.update(dt, this.elapsed);
     this.riverActivities?.update?.(dt, this.elapsed);
     this.cafeLounge?.update?.(dt, this.elapsed);

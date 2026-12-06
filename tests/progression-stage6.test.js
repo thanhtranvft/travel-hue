@@ -427,7 +427,7 @@ test("Stage 6 CombatStatsController handles solo damage, regen, 5s KO respawn, a
   assert.deepEqual(posed, { x: 10, z: 12, heading: 1.2 });
 });
 
-test("Stage 6 OverheadHpBar hides at 100% HP and displays when injured or KO", () => {
+test("Stage 6 OverheadHpBar displays always by default and supports hideWhenFull option", () => {
   const prevDocument = globalThis.document;
   const mockCtx = {
     clearRect() {},
@@ -456,17 +456,23 @@ test("Stage 6 OverheadHpBar hides at 100% HP and displays when injured or KO", (
     bike.add(bike.rider);
     bike.headTopY = 1.5;
 
-    // Full HP -> hidden (and doesn't even attach unnecessarily)
-    assert.equal(updateOverheadHpBar(bike, { hp: 200, maxHp: 200 }), false);
-    assert.equal(bike.hpBar, undefined);
-
-    // Injured -> attaches & shows
-    assert.equal(updateOverheadHpBar(bike, { hp: 120, maxHp: 200 }), true);
+    // Default: always displays above character head even at 100% HP
+    assert.equal(updateOverheadHpBar(bike, { hp: 200, maxHp: 200 }), true);
     assert.equal(bike.hpBar.sprite.visible, true);
 
-    // Healed back to 100% -> hides
-    assert.equal(updateOverheadHpBar(bike, { hp: 200, maxHp: 200 }), false);
+    // hideWhenFull: hides at 100% HP
+    assert.equal(updateOverheadHpBar(bike, { hp: 200, maxHp: 200, hideWhenFull: true }), false);
     assert.equal(bike.hpBar.sprite.visible, false);
+
+    // Injured -> attaches & shows
+    assert.equal(updateOverheadHpBar(bike, { hp: 120, maxHp: 200, hideWhenFull: true }), true);
+    assert.equal(bike.hpBar.sprite.visible, true);
+
+    // Healed back to 100% with hideWhenFull -> hides; default -> stays visible
+    assert.equal(updateOverheadHpBar(bike, { hp: 200, maxHp: 200, hideWhenFull: true }), false);
+    assert.equal(bike.hpBar.sprite.visible, false);
+    assert.equal(updateOverheadHpBar(bike, { hp: 200, maxHp: 200 }), true);
+    assert.equal(bike.hpBar.sprite.visible, true);
 
     // KO at 0 HP -> shows
     assert.equal(updateOverheadHpBar(bike, { hp: 0, maxHp: 200, ko: true }), true);
