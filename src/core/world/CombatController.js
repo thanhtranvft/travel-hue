@@ -85,6 +85,7 @@ class CombatController {
   }
 
   reset() {
+    this.game.autoCombat?.setEnabled(false);
     this.state.cancel();
     this.bufferedAttackUntil = 0;
     this.game.bike.combatPose = null;

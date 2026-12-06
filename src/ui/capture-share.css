@@ -61,6 +61,25 @@
   }
 }
 
+#auto-combat-toggle {
+  width: auto;
+  min-width: 100px;
+  padding: 0 10px;
+  border-radius: 18px;
+  font-size: 12px;
+  white-space: nowrap;
+  touch-action: manipulation;
+  user-select: none;
+}
+#auto-combat-toggle[aria-pressed="true"] {
+  background: #895d21;
+  color: #fff1be;
+  border-color: #f4ca78;
+}
+@media (max-width: 640px) {
+  #auto-combat-toggle { min-width: 94px; font-size: 11px; padding: 0 8px; }
+}
+
 /* Clean capture mode for external recording (OBS / TikTok LIVE Studio / Screen Recorder) */
 body.clean-capture-mode .hud,
 body.clean-capture-mode #speed-vignette,

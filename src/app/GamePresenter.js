@@ -19,6 +19,7 @@ import { ExpOrbController } from "../core/world/ExpOrbController.js";
 import { SkillController } from "../core/world/SkillController.js";
 import { CombatStatsController } from "../core/world/CombatStatsController.js";
 import { CombatController } from '../core/world/CombatController.js';
+import { AutoCombatController } from '../core/world/AutoCombatController.js';
 import { MonsterController } from "../core/world/MonsterController.js";
 import { SpeedAuraEffect } from "../core/world/CharmSceneFX.js";
 import { ChurchBellController } from "../core/audio/ChurchBellController.js";
@@ -183,6 +184,7 @@ export class GamePresenter {
     this.skillFx = this.skills.fx;
     this.combatStats = new CombatStatsController(this);
     this.combat = new CombatController(this);
+    this.autoCombat = new AutoCombatController(this);
     this.monsters = new MonsterController(this);
     this.visitedLandmarks = new Set();
     this.pendingLandmarks = new Set();
@@ -612,6 +614,7 @@ export class GamePresenter {
       this.bike.motion.speed = 0;
       return;
     }
+    const autoCombatInput = this.autoCombat?.step(dt);
     if(this.combat?.step(dt))return;
     let throttle = this.input.throttle,
       steer = this.input.steer,
@@ -644,6 +647,9 @@ export class GamePresenter {
             : 1;
       throttle = touchVec.power * turnThrottleFactor;
       sprint = sprint && absDelta < 1.1;
+    }
+    if (autoCombatInput) {
+      ({ throttle, steer, brake, sprint } = autoCombatInput);
     }
     if (
       !Number.isFinite(this.bike.position.x) ||

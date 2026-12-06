@@ -20,6 +20,13 @@ export function initializeCaptureShareUI(game, audio) {
   menuButton.setAttribute("aria-label", "Chụp ảnh, quay clip và chia sẻ");
   menuButton.setAttribute("aria-haspopup", "dialog");
   utilityButtons.prepend(menuButton);
+  const autoCombatButton = document.createElement("button");
+  autoCombatButton.type = "button";
+  autoCombatButton.id = "auto-combat-toggle";
+  autoCombatButton.setAttribute("aria-label", "Bật hoặc tắt tự động đánh quái gần đây");
+  menuButton.after(autoCombatButton);
+  game.autoCombat?.bindButton(autoCombatButton);
+  autoCombatButton.addEventListener("click", () => game.autoCombat?.toggle());
 
   const recPill = document.createElement("aside");
   recPill.id = "recording-pill";
@@ -506,6 +513,8 @@ export function initializeCaptureShareUI(game, audio) {
     setCleanMode,
     stopRecording: () => activeRecorder?.stop?.(),
     dispose: () => {
+      game.autoCombat?.setEnabled(false);
+      autoCombatButton.remove();
       activeRecorder?.stop?.();
       revokeCurrentResult();
     },

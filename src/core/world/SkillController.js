@@ -788,6 +788,14 @@ export class SkillController {
     });
   }
 
+  getAutoCombatSkills() {
+    if (this.pendingSlot && Date.now() < this.pendingUntil) return [];
+    return Object.values(this.getHudSummary().slots)
+      .filter(slot => slot.ready)
+      .map(slot => ({ slotKey: slot.slotKey, stats: this._ctx(slot.slotKey).stats }))
+      .filter(slot => slot.stats?.combatSkill);
+  }
+
   getHudSummary() {
     const now = Date.now();
     const passiveCtx = this._ctx("passive");
