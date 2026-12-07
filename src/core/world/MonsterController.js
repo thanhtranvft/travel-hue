@@ -593,8 +593,12 @@ export class MonsterController {
       for (const g of entry.telegraphVis.geometries || []) g?.dispose?.();
       for (const m of entry.telegraphVis.materials || []) m?.dispose?.();
     }
-    entry.group?.removeFromParent?.();
-    disposeOldScene(entry.group, new THREE.Group());
+    if (entry.group) {
+      entry.group.removeFromParent?.();
+      disposeOldScene(entry.group, new THREE.Group());
+      entry.group = null;
+    }
+    entry.visualsReady = false;
   }
 
   clearVisuals() {

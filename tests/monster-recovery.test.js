@@ -1,8 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import * as THREE from 'three';
 import {MonsterWorldSim} from '../src/core/combat/monsterAI.js';
 import {MONSTER_RECOVERY_DELAY_MS,MONSTER_RESPAWN_MS} from '../src/core/combat/monstersCatalog.js';
 import {CombatState} from '../src/core/combat/rules.js';
+import {disposeOldScene} from '../src/core/shared/resources/sceneResources.js';
+import {MonsterController} from '../src/core/world/MonsterController.js';
 
 const stats={atk:80,def:0,critRate:0,critDmg:150};
 const attacker=(id='p1')=>({id,x:0,y:0.25,z:-2,heading:0,avatar:'boy',stance:'idle',hp:1000,ready:true});
@@ -66,4 +69,15 @@ test('Recovery cannot resurrect dead monsters before their normal respawn',()=>{
   assert.equal(mob.state,'dead');assert.equal(mob.hp,0);
   sim.tick(1000+MONSTER_RESPAWN_MS,0.05,[],{canStand:()=>true});
   assert.equal(mob.hp,mob.maxHp);assert.equal(mob.lastDamagedAt,null);
+});
+
+test('disposeOldScene and MonsterController.onRegionChanged handle unbuilt monster entries safely',()=>{
+  assert.equal(disposeOldScene(null,new THREE.Group()),0);
+  assert.equal(disposeOldScene(new THREE.Group(),null),0);
+  const ctrl=new MonsterController({online:true,world:{region:{id:'quoc-hoc'}}});
+  ctrl.applyServerMonsters([{id:'m1',kind:'wild-cat',x:0,y:0.25,z:0,hp:100,maxHp:100,alive:true}]);
+  assert.equal(ctrl.entries.size,1);
+  assert.equal(ctrl.entries.get('m1').group,null);
+  assert.doesNotThrow(()=>ctrl.onRegionChanged());
+  assert.equal(ctrl.entries.size,0);
 });

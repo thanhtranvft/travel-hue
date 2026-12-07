@@ -51,9 +51,11 @@ export function loadSharedModel(url) {
   return models.get(url);
 }
 export function disposeOldScene(scene, retainedScene) {
+  if (!scene || typeof scene.traverse !== "function") return 0;
   const retained = new Set(),
     disposed = new Set(),
-    collect = (root, set) =>
+    collect = (root, set) => {
+      if (!root || typeof root.traverse !== "function") return;
       root.traverse((o) => {
         if (o.geometry) set.add(o.geometry);
         for (const m of Array.isArray(o.material)
@@ -66,6 +68,7 @@ export function disposeOldScene(scene, retainedScene) {
             if (value?.isTexture) set.add(value);
         }
       });
+    };
   collect(retainedScene, retained);
   scene.traverse((o) => {
     for (const resource of [
@@ -100,6 +103,6 @@ export function disposeOldScene(scene, retainedScene) {
     if (o.isInstancedMesh) o.dispose();
     o.shadow?.map?.dispose();
   });
-  scene.clear();
+  scene.clear?.();
   return disposed.size;
 }
