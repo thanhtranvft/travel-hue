@@ -377,7 +377,11 @@ if (game) {
       game.skills?.syncAccountLoadouts?.(resolvedLoadouts, resolvedCharacters);
     }
     if (!statsOnly && !inventoryOnly) {
-      game.combatStats?.syncProfile?.(profile || session?.account || null);
+      game.combatStats?.syncProfile?.(
+        profile
+          ? { ...profile, ...(opts?.levelUp ? { levelUp: true } : {}) }
+          : session?.account || null,
+      );
       game.charms?.applyInventorySync?.({
         inventory: resolvedInventory,
         quickSlotsByAvatar: resolvedQuickSlotsByAvatar,
@@ -533,7 +537,14 @@ if (game) {
       equippedGearByAvatar: resolvedGearByAvatar,
       quickSlotsByAvatar: resolvedQuickSlotsByAvatar,
     });
-    syncAccountHud(nextProfile, { name: session?.name, avatarId: activeAvatarId });
+    syncAccountHud(nextProfile, {
+      name: session?.name,
+      avatarId: activeAvatarId,
+      levelUp: result.levelUp,
+    });
+    if (result.levelUp) {
+      game.view?.updateCombatHpHud?.(game);
+    }
     accountSettings?.sync?.({
       name: session?.name || nextProfile.name,
       avatarId: nextProfile.selectedAvatar,

@@ -620,13 +620,13 @@
   background: rgba(10, 24, 21, 0.88);
   border: 1px solid rgba(246, 213, 155, 0.28);
   display: grid;
-  grid-template-rows: auto auto minmax(0, 1fr);
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
   gap: 10px;
   align-content: start;
 }
 
 .inv-gear-cards-scroll {
-  max-height: 460px;
+  max-height: 360px;
   overflow-y: auto;
   padding-right: 4px;
 }
@@ -635,8 +635,9 @@
   grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
 }
 
-.inv-gear-bag-card.is-equipped-card {
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--rarity-color, #ffd36a) 55%, transparent);
+.inv-gear-bag-card.is-equipped-card,
+.inv-shop-tile.is-equipped-tile {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--rarity-color, #ffd36a) 62%, transparent);
 }
 
 .inv-section-box {
@@ -998,17 +999,27 @@
   }
 }
 
-/* Large visual tiles for NPC Shop (details shown only on click/tap) */
+/* Large visual tiles for Shop, Equipment Warehouse & Bag (details shown only on click/tap) */
 .inv-shop-gallery {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(134px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(126px, 1fr));
   gap: 10px;
+}
+
+.inv-gear-gallery {
+  grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
+  gap: 8px;
 }
 
 @media (max-width: 640px) {
   .inv-shop-gallery {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 8px;
+  }
+  .inv-gear-gallery,
+  .inv-bag-gallery {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 7px;
   }
 }
 
@@ -1031,6 +1042,22 @@
   gap: 8px;
   text-align: center;
   transition: transform 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.inv-gear-tile,
+.inv-bag-tile {
+  padding: 10px 8px 9px;
+  min-height: 122px;
+  gap: 6px;
+}
+
+@media (max-width: 640px) {
+  .inv-gear-tile,
+  .inv-bag-tile {
+    padding: 9px 6px 8px;
+    min-height: 112px;
+    gap: 5px;
+  }
 }
 
 .inv-shop-tile:hover,
@@ -1056,14 +1083,17 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
-  font-size: 11px;
+  gap: 4px;
+  font-size: 10.5px;
   font-weight: 800;
   font-variant-numeric: tabular-nums;
 }
 
 .inv-shop-tile-price {
   color: #fde68a;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .inv-shop-tile.is-sell-tile .inv-shop-tile-price {
@@ -1071,11 +1101,19 @@
 }
 
 .inv-shop-tile-owned {
-  padding: 1px 6px;
+  padding: 1px 5px;
   border-radius: 6px;
   background: rgba(255, 255, 255, 0.1);
   color: #d6f5e6;
-  font-size: 10px;
+  font-size: 9.5px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.inv-shop-tile-owned.is-equipped {
+  background: rgba(52, 211, 153, 0.2);
+  border: 1px solid rgba(52, 211, 153, 0.48);
+  color: #a7f3d0;
 }
 
 .inv-shop-tile-icon {
@@ -1089,6 +1127,26 @@
   font-size: 38px;
   line-height: 1;
   box-shadow: inset 0 0 14px rgba(0, 0, 0, 0.35);
+}
+
+.inv-gear-tile .inv-shop-tile-icon,
+.inv-bag-tile .inv-shop-tile-icon {
+  width: 54px;
+  height: 54px;
+  font-size: 30px;
+}
+
+@media (max-width: 640px) {
+  .inv-gear-tile .inv-shop-tile-icon,
+  .inv-bag-tile .inv-shop-tile-icon {
+    width: 48px;
+    height: 48px;
+    font-size: 26px;
+  }
+  .inv-gear-tile .inv-shop-tile-name,
+  .inv-bag-tile .inv-shop-tile-name {
+    font-size: 11.5px;
+  }
 }
 
 .inv-shop-tile-name {

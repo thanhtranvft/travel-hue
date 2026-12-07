@@ -207,11 +207,12 @@ test("bindMultiTouchAction toggles tactile is-pressed state cleanly", () => {
   assert.equal(classes.has("is-pressed"), false);
 });
 
-test("Mobile HUD stylesheets hide speedometer, move map info into #map-panel, and arrange ARPG right-thumb arc", () => {
+test("Mobile HUD stylesheets hide speedometer, place movement+dodge+jump left, skill arc+charms right, and constrain boss HUD", () => {
   const sessionCss = readFileSync("src/ui/session.css", "utf8");
   const mobileCss = readFileSync("src/mobile.css", "utf8");
   const touchCss = readFileSync("src/touch-layout.css", "utf8");
   const skillCss = readFileSync("src/ui/skill-panel.css", "utf8");
+  const stylesCss = readFileSync("src/styles.css", "utf8");
   const mainJs = readFileSync("src/main.js", "utf8");
 
   assert.match(mobileCss, /\.ride-panel\{display:none!important\}/);
@@ -219,7 +220,12 @@ test("Mobile HUD stylesheets hide speedometer, move map info into #map-panel, an
   assert.match(sessionCss, /\.brand-area-head\s*\{\s*display:\s*none\s*!important/);
   assert.match(sessionCss, /#stats-panel-open-btn\s*\{\s*display:\s*none\s*!important/);
   assert.match(sessionCss, /#home-btn \.hud-btn-label\s*\{\s*display:\s*none/);
+  assert.match(touchCss, /\.touch-dodge\{left:calc\(max\(14px,env\(safe-area-inset-left\)\) \+ 134px\);right:auto;/);
+  assert.match(touchCss, /\.touch-controls #touch-jump\{left:calc\(max\(14px,env\(safe-area-inset-left\)\) \+ 122px\);right:auto;/);
+  assert.match(touchCss, /\.charm-bar\{right:max\(14px,env\(safe-area-inset-right\)\);left:auto;/);
+  assert.match(mobileCss, /\.charm-bar\{right:max\(14px,env\(safe-area-inset-right\)\);left:auto;/);
   assert.match(skillCss, /\.skill-slot\[data-skill-slot="slot3"\]/);
+  assert.match(stylesCss, /\.boss-hud-bar\{width:min\(360px,100%\);max-width:100%;/);
   assert.match(mainJs, /class="map-info-line"/);
   assert.match(mainJs, /userMetaEl\?\.addEventListener\("click",\s*openCurrentAvatarStats\)/);
 });

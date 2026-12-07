@@ -86,16 +86,17 @@ button { font: inherit; }
 #level-up-toast strong{font-size:13.5px;letter-spacing:.02em;color:#ffdf82}
 #level-up-toast span{font-size:11.5px;color:#bcefd3;font-weight:600}
 
-.boss-hud-bar{width:min(380px,92vw);padding:8px 13px;border-radius:14px;background:linear-gradient(135deg,rgba(48,14,14,.94),rgba(24,18,22,.94));border:1.5px solid rgba(255,208,82,.78);box-shadow:0 10px 28px rgba(0,0,0,.52);color:#fff6e2;pointer-events:none}
+.boss-hud-bar{width:min(360px,100%);max-width:100%;padding:7px 12px;border-radius:14px;background:linear-gradient(135deg,rgba(48,14,14,.94),rgba(24,18,22,.94));border:1.5px solid rgba(255,208,82,.78);box-shadow:0 10px 28px rgba(0,0,0,.52);color:#fff6e2;pointer-events:none}
 .boss-hud-bar[hidden]{display:none!important}
-.boss-hud-head{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:12px;margin-bottom:5px}
-.boss-hud-name{color:#ffe082;font-weight:700;letter-spacing:.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.boss-hud-dist{font-size:11px;font-weight:700;color:#ffc4a8;font-variant-numeric:tabular-nums}
+.boss-hud-head{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px;margin-bottom:4px}
+.boss-hud-name{color:#ffe082;font-weight:700;letter-spacing:.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.boss-hud-dist{font-size:11px;font-weight:700;color:#ffc4a8;font-variant-numeric:tabular-nums;flex-shrink:0}
 .boss-hud-track{position:relative;height:14px;border-radius:999px;background:rgba(12,10,12,.92);border:1px solid rgba(255,216,128,.42);overflow:hidden}
 .boss-hud-fill{height:100%;width:100%;background:linear-gradient(90deg,#d9382c,#ff7f32);transition:width .12s ease}
 .boss-hud-hp{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:700;color:#fffdf6;text-shadow:0 1px 2px rgba(0,0,0,.85);font-variant-numeric:tabular-nums}
 .boss-hud-warn{margin-top:5px;padding:3px 8px;border-radius:8px;background:rgba(255,62,48,.22);border:1px solid rgba(255,118,92,.72);color:#ffd2c2;font-size:11px;font-weight:700;text-align:center}
 .boss-hud-warn[hidden]{display:none!important}
+@media(pointer:coarse),(max-width:760px),(max-height:500px){.boss-hud-bar{padding:5px 9px;border-radius:11px}.boss-hud-head{font-size:10.5px;margin-bottom:3px;gap:6px}.boss-hud-dist{font-size:10px}.boss-hud-track{height:11px}.boss-hud-hp{font-size:9px}.boss-hud-warn{font-size:10px;padding:2px 6px}}
 
 .charm-bar{position:fixed;right:16px;bottom:146px;display:flex;gap:10px;align-items:center;pointer-events:auto;z-index:9}
 .charm-slot{--tier-color:#2ee59d;--tier-glow:rgba(46,229,157,.38);position:relative;width:54px;height:54px;padding:0;border-radius:50%;border:2px solid rgba(255,255,255,.2);background:radial-gradient(circle at 35% 30%,rgba(34,64,56,.94),rgba(10,24,21,.94));color:#b8cabf;display:flex;flex-direction:column;align-items:center;justify-content:center;cursor:pointer;box-shadow:0 6px 18px rgba(0,0,0,.45);transition:transform .14s ease,border-color .18s ease,box-shadow .18s ease,opacity .18s ease;opacity:.52;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}

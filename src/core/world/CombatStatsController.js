@@ -57,7 +57,7 @@ export class CombatStatsController {
     return el;
   }
 
-  recomputeStats({ resetHp = false, healDiff = false } = {}) {
+  recomputeStats({ resetHp = false, healDiff = false, fullHeal = false } = {}) {
     const resolvedGear =
       this.equippedGearByAvatar?.[this.avatarId] || this.equippedGear || null;
     const nextStats = computeCharacterStats({
@@ -69,8 +69,14 @@ export class CombatStatsController {
     const prevMaxHp = this.maxHp || nextStats.maxHp;
     this.stats = nextStats;
     this.maxHp = nextStats.maxHp;
-    if (resetHp || !Number.isFinite(this.hp)) {
+    if (resetHp || fullHeal || !Number.isFinite(this.hp)) {
       this.hp = this.maxHp;
+      if (fullHeal) {
+        this.koUntil = 0;
+        this.koKind = null;
+        this._regenCarry = 0;
+        this._syncKoNotice(this.now());
+      }
     } else if (healDiff && this.maxHp > prevMaxHp) {
       this.hp = Math.min(this.maxHp, this.hp + (this.maxHp - prevMaxHp));
     } else {
@@ -106,6 +112,7 @@ export class CombatStatsController {
     }
     const prevLevel = this.level;
     const nextLevel = Math.max(1, Math.floor(Number(profile.level) || 1));
+    const leveledUp = Boolean(profile.levelUp || nextLevel > prevLevel);
     this.level = nextLevel;
     if (Array.isArray(profile.skills)) {
       this.accountSkills = [...profile.skills];
@@ -124,10 +131,16 @@ export class CombatStatsController {
       } else if (Number.isFinite(profile.stats.maxHp)) {
         this.maxHp = Math.max(50, Math.round(profile.stats.maxHp));
       }
-      if (Number.isFinite(profile.hp)) {
+      if (profile.levelUp) {
+        this.hp = this.maxHp;
+        this.koUntil = 0;
+        this.koKind = null;
+        this._regenCarry = 0;
+        this._syncKoNotice(this.now());
+      } else if (Number.isFinite(profile.hp)) {
         this.hp = Math.max(0, Math.min(this.maxHp, Math.round(profile.hp)));
       }
-      if (Number.isFinite(profile.koUntil)) {
+      if (Number.isFinite(profile.koUntil) && !profile.levelUp) {
         this.koUntil = Math.max(0, profile.koUntil);
       }
       this._syncOverhead();
@@ -135,7 +148,8 @@ export class CombatStatsController {
     }
     return this.recomputeStats({
       resetHp: false,
-      healDiff: nextLevel > prevLevel,
+      healDiff: leveledUp,
+      fullHeal: leveledUp,
     });
   }
 

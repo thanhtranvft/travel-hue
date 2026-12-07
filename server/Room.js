@@ -1152,7 +1152,7 @@ export class Room {
     p.accountCharacters = result.characters;
     p.profileDirty = true;
     p.profileUpdatedAt = this.now();
-    this.syncPlayerCombatStats(p, { healDiff: result.levelUp });
+    this.syncPlayerCombatStats(p, { fullHeal: result.levelUp });
     const skillMilestones = result.levelUp
       ? getSkillLevelMilestonesForLevel(activeAvatar, result.previousLevel, result.level)
       : { newlyUnlockedSkills: [], newlyEligibleRanks: [] };
@@ -3010,7 +3010,7 @@ export class Room {
       ...(modeData ? { modeData } : {}),
     };
   }
-  syncPlayerCombatStats(p, { resetHp = false, healDiff = false } = {}) {
+  syncPlayerCombatStats(p, { resetHp = false, healDiff = false, fullHeal = false } = {}) {
     if (!p) return null;
     const avatarId = cleanAvatarId(p.avatar);
     const level = Math.max(1, Math.floor(Number(p.accountLevel) || 1));
@@ -3025,8 +3025,12 @@ export class Room {
       Number.isFinite(p.maxHp) && p.maxHp > 0 ? p.maxHp : stats.maxHp;
     p.rpgStats = stats;
     p.maxHp = stats.maxHp;
-    if (resetHp || !Number.isFinite(p.hp)) {
+    if (resetHp || fullHeal || !Number.isFinite(p.hp)) {
       p.hp = p.maxHp;
+      if (fullHeal) {
+        p.koUntil = 0;
+        p.koKind = null;
+      }
     } else if (healDiff && p.maxHp > prevMaxHp) {
       p.hp = Math.min(p.maxHp, p.hp + (p.maxHp - prevMaxHp));
     } else {

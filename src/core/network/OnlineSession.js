@@ -164,6 +164,12 @@ export class OnlineSession {
           detail.profile.loadouts,
           detail.profile.characters,
         );
+        if (detail.levelUp) {
+          this.game.combatStats?.syncProfile?.({
+            ...detail.profile,
+            levelUp: true,
+          });
+        }
         this.onProfile?.(detail.profile);
       }
       game.handleProgressionEvent?.(detail);

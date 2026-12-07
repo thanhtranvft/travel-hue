@@ -111,7 +111,7 @@ test("SkillTreeView renders 5-column passive + active graph strictly scoped to c
   }
 });
 
-test("Balo embeds Kỹ năng tab and NPC Shop uses large tiles with tap-for-details", () => {
+test("Balo embeds Kỹ năng tab and Shop, Gear & Bag use icon tiles with tap-for-details", () => {
   const invCode = fs.readFileSync(path.join(ROOT, "src/ui/InventoryShopUI.js"), "utf8");
   const invCss = fs.readFileSync(path.join(ROOT, "src/ui/inventory-shop.css"), "utf8");
   const mainCode = fs.readFileSync(path.join(ROOT, "src/main.js"), "utf8");
@@ -120,11 +120,17 @@ test("Balo embeds Kỹ năng tab and NPC Shop uses large tiles with tap-for-deta
   assert.ok(invCode.includes("renderSkillsTab"));
   assert.ok(invCode.includes("renderSkillTreePanelHtml"));
   assert.ok(invCode.includes("data-inspect-shop-item"));
+  assert.ok(invCode.includes("data-inspect-gear-item"));
+  assert.ok(invCode.includes("data-inspect-bag-item"));
+  assert.ok(invCode.includes("inv-gear-detail"));
+  assert.ok(invCode.includes("inv-bag-detail"));
   assert.ok(invCode.includes("renderShopDetailPanel"));
   assert.ok(invCode.includes("inv-shop-tile-icon"));
   assert.ok(invCode.includes("inv-shop-tile-name"));
 
   assert.ok(invCss.includes(".inv-shop-gallery"));
+  assert.ok(invCss.includes(".inv-gear-gallery"));
+  assert.ok(invCss.includes(".inv-bag-gallery"));
   assert.ok(invCss.includes(".inv-shop-tile"));
   assert.ok(invCss.includes(".inv-shop-detail"));
 

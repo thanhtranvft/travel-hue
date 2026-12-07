@@ -343,22 +343,22 @@
     filter: brightness(1.16);
   }
   .skill-slot[data-skill-slot="slot1"] {
-    right: calc(max(18px, env(safe-area-inset-right)) + 144px);
-    bottom: max(22px, env(safe-area-inset-bottom));
+    right: calc(max(18px, env(safe-area-inset-right)) + 104px);
+    bottom: calc(max(16px, env(safe-area-inset-bottom)) + 8px);
   }
   .skill-slot[data-skill-slot="slot2"] {
-    right: calc(max(18px, env(safe-area-inset-right)) + 130px);
+    right: calc(max(18px, env(safe-area-inset-right)) + 94px);
     bottom: calc(max(16px, env(safe-area-inset-bottom)) + 68px);
   }
   .skill-slot[data-skill-slot="slot3"] {
     width: 52px;
     height: 52px;
-    right: calc(max(18px, env(safe-area-inset-right)) + 80px);
-    bottom: calc(max(16px, env(safe-area-inset-bottom)) + 118px);
+    right: calc(max(18px, env(safe-area-inset-right)) + 50px);
+    bottom: calc(max(16px, env(safe-area-inset-bottom)) + 112px);
   }
   .skill-slot[data-skill-slot="slot4"] {
-    right: calc(max(18px, env(safe-area-inset-right)) + 20px);
-    bottom: calc(max(16px, env(safe-area-inset-bottom)) + 140px);
+    right: max(14px, env(safe-area-inset-right));
+    bottom: calc(max(16px, env(safe-area-inset-bottom)) + 92px);
   }
   .skill-icon {
     font-size: 14px;
@@ -385,26 +385,26 @@
 
 @media (max-width: 440px) and (orientation: portrait) {
   .skill-slot {
-    width: 44px;
-    height: 44px;
+    width: 42px;
+    height: 42px;
   }
   .skill-slot[data-skill-slot="slot1"] {
-    right: calc(max(12px, env(safe-area-inset-right)) + 128px);
-    bottom: max(18px, env(safe-area-inset-bottom));
+    right: calc(max(12px, env(safe-area-inset-right)) + 88px);
+    bottom: calc(max(14px, env(safe-area-inset-bottom)) + 6px);
   }
   .skill-slot[data-skill-slot="slot2"] {
-    right: calc(max(12px, env(safe-area-inset-right)) + 112px);
-    bottom: calc(max(14px, env(safe-area-inset-bottom)) + 54px);
+    right: calc(max(12px, env(safe-area-inset-right)) + 78px);
+    bottom: calc(max(14px, env(safe-area-inset-bottom)) + 58px);
   }
   .skill-slot[data-skill-slot="slot3"] {
-    width: 48px;
-    height: 48px;
-    right: calc(max(12px, env(safe-area-inset-right)) + 64px);
-    bottom: calc(max(14px, env(safe-area-inset-bottom)) + 102px);
+    width: 46px;
+    height: 46px;
+    right: calc(max(12px, env(safe-area-inset-right)) + 42px);
+    bottom: calc(max(14px, env(safe-area-inset-bottom)) + 98px);
   }
   .skill-slot[data-skill-slot="slot4"] {
-    right: calc(max(12px, env(safe-area-inset-right)) + 6px);
-    bottom: calc(max(14px, env(safe-area-inset-bottom)) + 126px);
+    right: max(10px, env(safe-area-inset-right));
+    bottom: calc(max(14px, env(safe-area-inset-bottom)) + 80px);
   }
   .skill-short {
     font-size: 7px;

@@ -10,19 +10,19 @@
  .touch-controls{display:block;position:fixed;inset:0;z-index:6}.thumbstick{position:absolute;left:max(14px,env(safe-area-inset-left));bottom:max(14px,env(safe-area-inset-bottom));width:120px;height:120px;border:1px solid #d7e7cf55;border-radius:50%;background:radial-gradient(circle,#304f4066,#102a2477);box-shadow:inset 0 0 30px #0003}.thumbstick::before{content:"";position:absolute;inset:-16px;border-radius:50%}.stick-arrows{position:absolute;inset:0;display:grid;place-items:center;font-size:84px;line-height:1;color:#e1eedb19;font-weight:400}#stick-thumb{position:absolute;left:calc(50% - 23px);top:calc(50% - 23px);width:46px;height:46px;border-radius:50%;background:#d4c99cd9;border:2px solid #fff2c777;box-shadow:0 4px 12px #0005;pointer-events:none}.thumbstick.engaged{border-color:#ffe6ab99;background:#284e3c88}.touch-caption{position:absolute;bottom:10px;left:0;right:0;text-align:center;font-size:8.5px;font-weight:600;letter-spacing:.06em;color:#d3ddc8;pointer-events:none}.map-panel{position:fixed;left:50%;top:50%;bottom:auto;width:min(290px,calc(100vw - 28px));transform:translate(-50%,-50%);z-index:18}.map-panel.expanded{width:min(360px,calc(100vw - 24px))}.ride-panel{display:none!important}.utility-toolbar{z-index:11}
 }
 @media(orientation:landscape) and (max-height:500px){
- .hud{padding:8px 12px}.brand{padding:5px 8px;max-width:310px}.brand small,.brand .map-note{display:none}.brand h1{font-size:15px}.tour-toolbar button{font-size:14px}.destinations{top:62px;left:12px;width:145px}.destinations #district-list{max-height:calc(100dvh - 125px)}.destinations:has(#toggle-districts[aria-expanded=true]){width:235px}.map-panel{width:min(260px,70vw);max-height:calc(100dvh - 24px)}.map-panel.expanded{width:min(340px,80vw)}.ride-panel{display:none!important}.thumbstick{width:118px;height:118px;left:max(14px,env(safe-area-inset-left));bottom:max(14px,env(safe-area-inset-bottom))}.card{padding:7px 12px}.card span{font-size:9px}.card h2{font-size:14px;margin:2px 0}.card p{font-size:11px;line-height:1.35;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}#collision-toast{padding:9px 14px}#collision-toast strong{font-size:13px}#collision-toast p{font-size:11px}#orientation-hint{bottom:12px}
+ .hud{padding:8px 12px}.brand{padding:5px 8px;max-width:310px}.brand small,.brand .map-note{display:none}.brand h1{font-size:15px}.tour-toolbar button{font-size:14px}.destinations{top:62px;left:12px;width:145px}.destinations #district-list{max-height:calc(100dvh - 125px)}.destinations:has(#toggle-districts[aria-expanded=true]){width:235px}.map-panel{width:min(260px,70vw);max-height:calc(100dvh - 24px)}.map-panel.expanded{width:min(340px,80vw)}.ride-panel{display:none!important}.thumbstick{width:120px;height:120px;left:max(14px,env(safe-area-inset-left));bottom:max(14px,env(safe-area-inset-bottom))}.card{padding:7px 12px}.card span{font-size:9px}.card h2{font-size:14px;margin:2px 0}.card p{font-size:11px;line-height:1.35;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}#collision-toast{padding:9px 14px}#collision-toast strong{font-size:13px}#collision-toast p{font-size:11px}#orientation-hint{bottom:12px}
 }
 .audio-collapse{display:block;margin:0 0 8px auto;border:1px solid #ffffff25;border-radius:12px;padding:7px 10px;background:#28443c;color:#f1e5c9;font:inherit;font-size:11px;cursor:pointer}
 #touch-transport{touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;pointer-events:auto;-webkit-tap-highlight-color:transparent;position:absolute;right:max(18px,env(safe-area-inset-right));bottom:max(18px,env(safe-area-inset-bottom));width:54px;height:54px;border-radius:50%;border:1px solid #d7e7cf66;background:#1d4239d9;color:#fff4dc;font-size:21px;display:grid;place-items:center;box-shadow:0 4px 16px #0004}
 #touch-transport.active{background:#2d6880;border-color:#9bd7f2}
 @media(pointer:coarse),(max-width:760px),(max-height:500px){
- .charm-bar{left:max(14px,env(safe-area-inset-left));right:auto;bottom:calc(max(14px,env(safe-area-inset-bottom)) + 132px);display:flex;align-items:center;gap:7px;pointer-events:none;z-index:9}
- .charm-slot{width:42px;height:42px;pointer-events:auto;position:relative}
+ .charm-bar{right:max(14px,env(safe-area-inset-right));left:auto;bottom:calc(max(16px,env(safe-area-inset-bottom)) + 178px);display:flex;align-items:center;gap:6px;pointer-events:none;z-index:9}
+ .charm-slot{width:40px;height:40px;pointer-events:auto;position:relative}
  .charm-slot::after{content:"";position:absolute;inset:-3px;border-radius:50%}
  .charm-slot.has-item.is-pressed{transform:scale(.92);border-color:#fff5c4}
- .charm-icon{width:16px;height:16px;font-size:14px}
- .charm-icon svg{width:15px;height:15px}
- .charm-pct{font-size:7px;max-width:38px}
+ .charm-icon{width:15px;height:15px;font-size:13px}
+ .charm-icon svg{width:14px;height:14px}
+ .charm-pct{font-size:6.8px;max-width:34px}
  .charm-cd{font-size:10px}
  .charm-key{display:none}
  #boost-banner{min-width:146px;padding:5px 12px}
@@ -31,15 +31,17 @@
  #npc-shop-prompt{bottom:max(148px,calc(env(safe-area-inset-bottom) + 140px));padding:8px 13px;font-size:11.5px;max-width:min(340px,calc(100vw - 24px))}
 }
 @media(max-width:440px) and (orientation:portrait){
- .thumbstick{width:110px;height:110px;left:max(10px,env(safe-area-inset-left));bottom:max(14px,env(safe-area-inset-bottom))}
- .charm-bar{left:max(10px,env(safe-area-inset-left));bottom:calc(max(14px,env(safe-area-inset-bottom)) + 122px);gap:6px}
- .charm-slot{width:40px;height:40px}
+ .thumbstick{width:106px;height:106px;left:max(10px,env(safe-area-inset-left));bottom:max(14px,env(safe-area-inset-bottom))}
+ #stick-thumb{width:42px;height:42px;left:calc(50% - 21px);top:calc(50% - 21px)}
+ .charm-bar{right:max(12px,env(safe-area-inset-right));left:auto;bottom:calc(max(14px,env(safe-area-inset-bottom)) + 156px);gap:5px}
+ .charm-slot{width:38px;height:38px}
+ .charm-pct{font-size:6.5px;max-width:32px}
 }
 @media(orientation:landscape) and (max-height:500px){
- .charm-bar{left:max(14px,env(safe-area-inset-left));right:auto;bottom:calc(max(14px,env(safe-area-inset-bottom)) + 130px);display:flex;gap:7px}
- .charm-slot{width:42px;height:42px}
- .charm-icon{width:16px;height:16px;font-size:14px}
- .charm-pct{font-size:7px;max-width:38px}
+ .charm-bar{right:max(14px,env(safe-area-inset-right));left:auto;bottom:calc(max(14px,env(safe-area-inset-bottom)) + 176px);display:flex;gap:6px}
+ .charm-slot{width:40px;height:40px}
+ .charm-icon{width:15px;height:15px;font-size:13px}
+ .charm-pct{font-size:6.8px;max-width:34px}
  #npc-shop-prompt{bottom:max(68px,calc(env(safe-area-inset-bottom) + 64px));max-width:min(320px,calc(100vw - 360px));font-size:11px;padding:7px 12px}
 }
 @media(pointer:coarse),(max-width:900px),(max-height:500px){

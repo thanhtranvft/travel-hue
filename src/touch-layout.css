@@ -11,12 +11,25 @@
   .ride-panel{display:none!important}
 }
 
-/* Right thumb ARPG action cluster, independent of the left movement stick. */
+/* Left thumb movement cluster: stick + dodge + jump; Right thumb combat cluster: attack + 4-skill arc + charms above. */
 .touch-jump-action {
-  position: fixed; right: max(18px, env(safe-area-inset-right)); bottom: calc(max(16px, env(safe-area-inset-bottom)) + 82px);
-  width: 46px; height: 46px; border-radius: 50%; border: 1.5px solid #e6d59a;
-  background: rgba(22, 54, 48, 0.92); color: #fff3ce; font-size: 17px; display: grid; place-content: center;
-  touch-action: none; user-select: none; -webkit-user-select: none; pointer-events: auto;
+  position: fixed;
+  left: calc(max(14px, env(safe-area-inset-left)) + 122px);
+  right: auto;
+  bottom: calc(max(14px, env(safe-area-inset-bottom)) + 78px);
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  border: 1.5px solid #e6d59a;
+  background: rgba(22, 54, 48, 0.92);
+  color: #fff3ce;
+  font-size: 17px;
+  display: grid;
+  place-content: center;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  pointer-events: auto;
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.44);
   transition: transform 0.08s ease, filter 0.08s ease, background 0.1s ease;
 }
@@ -31,24 +44,24 @@
 .touch-attack{right:max(18px,env(safe-area-inset-right));bottom:max(16px,env(safe-area-inset-bottom));width:68px;height:68px;font-size:24px;border:2px solid #ffd28a;background:radial-gradient(circle at 35% 30%,#9b4a2ce8,#632818f0);box-shadow:0 6px 20px rgba(0,0,0,.48),0 0 14px rgba(255,156,74,.28)}
 .touch-attack small{font-size:9px}
 .touch-attack.is-pressed{box-shadow:0 2px 10px rgba(0,0,0,.48),0 0 20px rgba(255,196,104,.55)}
-.touch-dodge{right:calc(max(18px,env(safe-area-inset-right)) + 82px);bottom:max(14px,env(safe-area-inset-bottom));width:50px;height:50px;font-size:18px}
-.touch-controls #touch-jump{right:max(18px,env(safe-area-inset-right));bottom:calc(max(16px,env(safe-area-inset-bottom)) + 82px);width:46px;height:46px}
+.touch-dodge{left:calc(max(14px,env(safe-area-inset-left)) + 134px);right:auto;bottom:max(18px,env(safe-area-inset-bottom));width:48px;height:48px;font-size:18px}
+.touch-controls #touch-jump{left:calc(max(14px,env(safe-area-inset-left)) + 122px);right:auto;bottom:calc(max(14px,env(safe-area-inset-bottom)) + 78px);width:46px;height:46px}
 .touch-combat-action[hidden]{display:none!important}
 .combat-training-button{position:fixed;left:50%;bottom:20px;z-index:70;padding:8px 14px;background:#234b44;color:#fff6db;border:1px solid #c7ac73;border-radius:12px}
 @media(max-width:440px) and (orientation:portrait){
-  .touch-attack{right:max(12px,env(safe-area-inset-right));bottom:max(14px,env(safe-area-inset-bottom));width:64px;height:64px}
-  .touch-dodge{right:calc(max(12px,env(safe-area-inset-right)) + 74px);bottom:max(14px,env(safe-area-inset-bottom));width:46px;height:46px}
-  .touch-controls #touch-jump{right:max(12px,env(safe-area-inset-right));bottom:calc(max(14px,env(safe-area-inset-bottom)) + 74px);width:44px;height:44px}
+  .touch-attack{right:max(12px,env(safe-area-inset-right));bottom:max(14px,env(safe-area-inset-bottom));width:62px;height:62px}
+  .touch-dodge{left:calc(max(10px,env(safe-area-inset-left)) + 116px);right:auto;bottom:max(16px,env(safe-area-inset-bottom));width:44px;height:44px}
+  .touch-controls #touch-jump{left:calc(max(10px,env(safe-area-inset-left)) + 104px);right:auto;bottom:calc(max(14px,env(safe-area-inset-bottom)) + 68px);width:42px;height:42px}
 }
 @media(pointer:coarse),(max-width:760px),(max-height:500px){
-  /* Quick charms stay stacked neatly above the left movement stick. */
-  .charm-bar{left:max(14px,env(safe-area-inset-left));right:auto;bottom:calc(max(14px,env(safe-area-inset-bottom)) + 132px)}
+  /* Quick charms sit cleanly on the right above the combat skill arc. */
+  .charm-bar{right:max(14px,env(safe-area-inset-right));left:auto;bottom:calc(max(16px,env(safe-area-inset-bottom)) + 178px)}
   #quick-feedback-pill{top:max(70px,calc(env(safe-area-inset-top) + 66px));left:50%;right:auto;bottom:auto;transform:translateX(-50%);font-size:10.5px;padding:5px 12px;border-radius:12px}
 }
 @media(max-width:440px) and (orientation:portrait){
-  .charm-bar{left:max(10px,env(safe-area-inset-left));bottom:calc(max(14px,env(safe-area-inset-bottom)) + 122px)}
+  .charm-bar{right:max(12px,env(safe-area-inset-right));left:auto;bottom:calc(max(14px,env(safe-area-inset-bottom)) + 156px)}
 }
 @media(orientation:landscape) and (max-height:500px){
-  .charm-bar{left:max(14px,env(safe-area-inset-left));bottom:calc(max(14px,env(safe-area-inset-bottom)) + 130px)}
+  .charm-bar{right:max(14px,env(safe-area-inset-right));left:auto;bottom:calc(max(14px,env(safe-area-inset-bottom)) + 176px)}
   #quick-feedback-pill{top:max(62px,calc(env(safe-area-inset-top) + 58px));left:50%;right:auto;bottom:auto;transform:translateX(-50%)}
 }
