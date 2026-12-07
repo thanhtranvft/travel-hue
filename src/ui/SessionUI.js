@@ -254,12 +254,19 @@ export function renderAvatarGrid(
         : a.id === active
           ? currentLvl
           : 1;
+      const charCoins = charEntry
+        ? Math.max(0, Math.floor(Number(charEntry.coins) || 0))
+        : a.id === active
+          ? currentCoins
+          : 0;
       const isSelected = !locked && a.id === active;
       const subtitle = locked
         ? unlockCost > 0
           ? `Mở khóa ở Lv.${minLvl} · hoặc ${unlockCost} Xu`
           : `Mở khóa ở Lv.${minLvl}`
-        : a.subtitle;
+        : charList
+          ? `${a.subtitle} · ${charCoins} Xu`
+          : a.subtitle;
       const canUnlockCoins =
         locked &&
         unlockCost > 0 &&
@@ -520,6 +527,7 @@ export function chooseSession(
       level: initialSelectedChar.level,
       exp: initialSelectedChar.exp,
       nextLevelExp: initialSelectedChar.nextLevelExp,
+      coins: Math.max(0, Math.floor(Number(initialSelectedChar.coins) || 0)),
       title: initialSelectedChar.title,
       characters: activeCharacters,
     };
@@ -835,6 +843,7 @@ export function chooseSession(
               level: charEntry.level,
               exp: charEntry.exp,
               nextLevelExp: charEntry.nextLevelExp,
+              coins: Math.max(0, Math.floor(Number(charEntry.coins) || 0)),
               title: charEntry.title,
             }
           : {}),
@@ -851,6 +860,7 @@ export function chooseSession(
           selectedAvatar = cleanAvatarId(btn.dataset.avatar);
           saveAvatar(selectedAvatar);
           syncSelectedCharToAccount(selectedAvatar);
+          refreshAvatarGrid();
           syncRadios();
           void accountApi.updateCharacterSelection({
             sessionToken: activeSessionToken,
@@ -871,30 +881,39 @@ export function chooseSession(
           btn.textContent = "Đang mở…";
           try {
             if (!activeSessionToken && activeAccount && !activeAccount.id) {
-              const curCoins = Math.max(0, Math.floor(Number(activeAccount.coins) || 0));
+              const payingAvatarId = cleanAvatarId(selectedAvatar);
+              const baseChars = buildAccountCharacters({
+                selectedAvatar: payingAvatarId,
+                legacyLevel: activeAccount.level || 1,
+                legacyExp: activeAccount.exp || 0,
+                legacyCoins: activeAccount.coins || 0,
+                existing: activeCharacters?.length ? activeCharacters : null,
+                isMigration: !activeCharacters?.length,
+              });
+              const payingChar = baseChars.find((c) => c.avatarId === payingAvatarId);
+              const curCoins = payingChar
+                ? Math.max(0, Math.floor(Number(payingChar.coins) || 0))
+                : Math.max(0, Math.floor(Number(activeAccount.coins) || 0));
               if (curCoins < cost) {
                 if (errorEl) {
                   errorEl.textContent = `Cần ${cost} Xu để mở khóa ${targetLabel}.`;
                 }
                 return;
               }
-              const baseChars = buildAccountCharacters({
-                selectedAvatar,
-                legacyLevel: activeAccount.level || 1,
-                legacyExp: activeAccount.exp || 0,
-                existing: activeCharacters?.length ? activeCharacters : null,
-                isMigration: !activeCharacters?.length,
+              activeCharacters = baseChars.map((c) => {
+                let next = c;
+                if (c.avatarId === payingAvatarId) {
+                  next = { ...next, coins: Math.max(0, curCoins - cost) };
+                }
+                if (c.avatarId === targetId) {
+                  next = { ...next, unlocked: true, unlockedVia: "coins" };
+                }
+                return next;
               });
-              activeCharacters = baseChars.map((c) =>
-                c.avatarId === targetId
-                  ? { ...c, unlocked: true, unlockedVia: "coins" }
-                  : c,
-              );
               selectedAvatar = targetId;
               saveAvatar(selectedAvatar);
               activeAccount = {
                 ...activeAccount,
-                coins: curCoins - cost,
                 selectedAvatar,
                 characters: activeCharacters,
               };

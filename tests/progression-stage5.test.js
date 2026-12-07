@@ -190,7 +190,7 @@ test("Stage 5 progressionCatalog handles raised milestones, early coin prices, m
   assert.equal(isAvatarUnlockedForAccount("ao-dai-woman", { characters: gainGirl.characters }), false);
 });
 
-test("Stage 5 zero-data-loss SQLite migration and MemoryAccountStore keep legacy Lv/EXP on selectedAvatar and share Xu", async () => {
+test("Stage 5 zero-data-loss SQLite migration and MemoryAccountStore keep legacy Lv/EXP/Xu on selectedAvatar", async () => {
   const db = new DatabaseSync(":memory:");
   try {
     let now = 50_000;
@@ -227,6 +227,10 @@ test("Stage 5 zero-data-loss SQLite migration and MemoryAccountStore keep legacy
       42,
     );
     assert.equal(
+      restored.characters.find((c) => c.avatarId === "boy").coins,
+      300,
+    );
+    assert.equal(
       restored.characters.find((c) => c.avatarId === "boy").unlockedVia,
       "migration",
     );
@@ -236,6 +240,10 @@ test("Stage 5 zero-data-loss SQLite migration and MemoryAccountStore keep legacy
     );
     assert.equal(
       restored.characters.find((c) => c.avatarId === "girl").exp,
+      0,
+    );
+    assert.equal(
+      restored.characters.find((c) => c.avatarId === "girl").coins,
       0,
     );
     assert.equal(
@@ -251,7 +259,7 @@ test("Stage 5 zero-data-loss SQLite migration and MemoryAccountStore keep legacy
       false,
     );
 
-    // Switching selected avatar updates level/exp to that character while preserving shared coins
+    // Switching selected avatar updates level/exp/coins to that character
     const switchedToGirl = await store.updateCharacter({
       sessionToken: restored.sessionToken,
       selectedAvatar: "girl",
@@ -259,7 +267,7 @@ test("Stage 5 zero-data-loss SQLite migration and MemoryAccountStore keep legacy
     assert.equal(switchedToGirl.account.selectedAvatar, "girl");
     assert.equal(switchedToGirl.account.level, 1);
     assert.equal(switchedToGirl.account.exp, 0);
-    assert.equal(switchedToGirl.account.coins, 300);
+    assert.equal(switchedToGirl.account.coins, 0);
 
     const switchedBackToBoy = await store.updateCharacter({
       sessionToken: restored.sessionToken,
@@ -288,6 +296,7 @@ test("Stage 5 zero-data-loss SQLite migration and MemoryAccountStore keep legacy
       sessionToken: memCreated.sessionToken,
     });
     assert.equal(memFetched.account.level, 5);
+    assert.equal(memFetched.account.coins, 300);
     assert.equal(
       memFetched.characters.find((c) => c.avatarId === "girl").level,
       1,
@@ -297,7 +306,12 @@ test("Stage 5 zero-data-loss SQLite migration and MemoryAccountStore keep legacy
       selectedAvatar: "girl",
     });
     assert.equal(memSwitched.account.level, 1);
-    assert.equal(memSwitched.account.coins, 300);
+    assert.equal(memSwitched.account.coins, 0);
+    const memSwitchedBack = await memStore.updateCharacter({
+      sessionToken: memCreated.sessionToken,
+      selectedAvatar: "boy",
+    });
+    assert.equal(memSwitchedBack.account.coins, 300);
   } finally {
     db.close();
   }
@@ -461,7 +475,7 @@ test("Stage 5 early Xu unlock API, live Room character switching, per-character 
     assert.equal(player.avatar, "cat");
     assert.equal(switchProg.profile.level, 1);
     assert.equal(switchProg.profile.exp, 0);
-    assert.equal(switchProg.profile.coins, 100);
+    assert.equal(switchProg.profile.coins, 0);
 
     // Under Stage 9 rules, coin-unlocked 'cat' starts at Lv.1 and must reach cat Lv.10 to upgrade Rank 2
     const earlyCatRes = await fetch(`${baseHttp}/api/account/skills/upgrade`, {
@@ -475,11 +489,11 @@ test("Stage 5 early Xu unlock API, live Room character switching, per-character 
     assert.equal(earlyCatRes.status, 400);
     assert.equal((await earlyCatRes.json()).error, "LEVEL_LOCKED");
 
-    // Grant EXP on 'cat' only (1000 max per anti-cheat award × 4 = 4000 EXP) so 'cat' reaches Lv.10 while 'boy' stays Lv.2
+    // Grant EXP + 100 Xu on 'cat' only (1000 EXP + 25 Xu × 4 = 4000 EXP, 100 Xu) so 'cat' reaches Lv.10 while 'boy' keeps 100 Xu
     for (let i = 0; i < 4; i++) {
       app.room.grantProgression(player, {
         exp: 1000,
-        coins: 0,
+        coins: 25,
         source: "orb",
         label: "Ngọc Di Sản",
       });
@@ -488,6 +502,7 @@ test("Stage 5 early Xu unlock API, live Room character switching, per-character 
       msgs.find((m) => m.type === "progression" && m.newLevel >= 10),
     );
     assert.ok(catLv10Prog.newLevel >= 10);
+    assert.equal(catLv10Prog.profile.coins, 100);
 
     const upCatRes = await fetch(`${baseHttp}/api/account/skills/upgrade`, {
       method: "POST",
@@ -548,10 +563,18 @@ test("Stage 5 early Xu unlock API, live Room character switching, per-character 
       catLv10Prog.newLevel,
     );
     assert.equal(
+      afterRestart.characters.find((c) => c.avatarId === "boy").coins,
+      100,
+    );
+    assert.equal(
+      afterRestart.characters.find((c) => c.avatarId === "cat").coins,
+      20,
+    );
+    assert.equal(
       afterRestart.characters.find((c) => c.avatarId === "girl").level,
       1,
     );
-    assert.equal(afterRestart.account.coins, 20); // 100 - 80 skill upgrade cost (Stage 11 balance)
+    assert.equal(afterRestart.account.coins, 20); // 'cat' 100 - 80 skill upgrade cost (Stage 11 balance)
   } finally {
     if (ws && ws.readyState === WebSocket.OPEN) {
       ws.close();
@@ -610,6 +633,7 @@ test("Stage 5 client Lobby UI (renderAvatarGrid) and accountClient persistence s
     selectedAvatar: "boy",
     legacyLevel: 3,
     legacyExp: 80,
+    legacyCoins: 150,
     isMigration: true,
   });
 
@@ -662,18 +686,25 @@ test("Stage 5 client Lobby UI (renderAvatarGrid) and accountClient persistence s
   assert.equal(switched.account.selectedAvatar, "girl");
   assert.equal(switched.account.level, 1);
   assert.equal(switched.account.exp, 0);
-  assert.equal(switched.account.coins, 150);
+  assert.equal(switched.account.coins, 0);
 
   const reloaded = loadStoredAccount(storage);
   assert.equal(reloaded.account.level, 1);
+  assert.equal(reloaded.account.coins, 0);
   assert.equal(
     reloaded.characters.find((c) => c.avatarId === "boy").level,
     3,
   );
-
-  const unlockedChars = chars.map((c) =>
-    c.avatarId === "cat" ? { ...c, unlocked: true, unlockedVia: "coins" } : c,
+  assert.equal(
+    reloaded.characters.find((c) => c.avatarId === "boy").coins,
+    150,
   );
+
+  const unlockedChars = chars.map((c) => {
+    if (c.avatarId === "boy") return { ...c, coins: 30 };
+    if (c.avatarId === "cat") return { ...c, unlocked: true, unlockedVia: "coins" };
+    return c;
+  });
   const mockFetch = async () =>
     new Response(
       JSON.stringify({
@@ -684,9 +715,9 @@ test("Stage 5 client Lobby UI (renderAvatarGrid) and accountClient persistence s
         account: {
           id: "acc-ui-1",
           name: "Huế Learner",
-          selectedAvatar: "girl",
-          level: 1,
-          exp: 0,
+          selectedAvatar: "boy",
+          level: 3,
+          exp: 80,
           coins: 30,
           characters: unlockedChars,
         },

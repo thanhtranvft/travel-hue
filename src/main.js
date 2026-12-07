@@ -456,11 +456,21 @@ if (game) {
     );
     const gainedExp = Math.max(0, Math.floor(Number(exp) || 0));
     const gainedCoins = Math.max(0, Math.floor(Number(coins) || 0));
+    const charList = Array.isArray(base.characters) && base.characters.length > 0
+      ? base.characters
+      : stored?.characters;
+    const activeChar = Array.isArray(charList)
+      ? charList.find((c) => c.avatarId === activeAvatarId) || null
+      : null;
+    const activeBaseCoins = activeChar
+      ? Math.max(0, Math.floor(Number(activeChar.coins) || 0))
+      : Math.max(0, Math.floor(Number(base.coins) || 0));
     const result = applyCharacterExpGain(
       {
-        characters: base.characters || stored?.characters,
+        characters: charList,
         activeAvatarId,
-        coins: base.coins || 0,
+        coins: activeBaseCoins,
+        legacyCoins: Math.max(0, Math.floor(Number(base.coins) || 0)),
         fallbackLevel: base.level || 1,
         fallbackExp: base.exp || 0,
       },

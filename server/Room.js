@@ -2302,8 +2302,12 @@ export class Room {
           selectedAvatar: cleanAvatarId(p.avatar),
           legacyLevel: p.accountLevel || 1,
           legacyExp: p.accountExp || 0,
+          legacyCoins: p.accountCoins || 0,
           existing: characters,
         });
+        this.syncPlayerActiveCharacterStats(p);
+      } else {
+        this.syncActiveAvatarToCharacters(p);
       }
       if (loadouts && typeof loadouts === "object") {
         p.accountLoadouts = structuredClone(loadouts);
@@ -2337,8 +2341,11 @@ export class Room {
           selectedAvatar: cleanAvatarId(selectedAvatar || p.avatar),
           legacyLevel: p.accountLevel || 1,
           legacyExp: p.accountExp || 0,
+          legacyCoins: p.accountCoins || 0,
           existing: characters,
         });
+      } else {
+        this.syncActiveAvatarToCharacters(p);
       }
       if (typeof selectedAvatar === "string") {
         const nextAv = cleanAvatarId(selectedAvatar);
@@ -2364,13 +2371,31 @@ export class Room {
     }
     return updated;
   }
-  applySkillUpgrade(accountId, { skill, coins, skills, loadouts } = {}) {
+  applySkillUpgrade(accountId, { skill, coins, skills, characters, loadouts } = {}) {
     if (!accountId) return false;
     let updated = false;
     for (const p of this.players.values()) {
       if (p.accountId !== accountId || p.evicted) continue;
-      if (Number.isFinite(coins)) {
-        p.accountCoins = Math.max(0, Math.floor(coins));
+      if (Array.isArray(characters) && characters.length > 0) {
+        p.accountCharacters = buildAccountCharacters({
+          selectedAvatar: cleanAvatarId(p.avatar),
+          legacyLevel: p.accountLevel || 1,
+          legacyExp: p.accountExp || 0,
+          legacyCoins: p.accountCoins || 0,
+          existing: characters,
+        });
+        this.syncPlayerActiveCharacterStats(p);
+      } else if (Number.isFinite(coins)) {
+        const nextCoins = Math.max(0, Math.floor(coins));
+        const targetAv = cleanAvatarId(skill?.avatarId || p.avatar);
+        if (targetAv === cleanAvatarId(p.avatar)) {
+          p.accountCoins = nextCoins;
+          this.syncActiveAvatarToCharacters(p);
+        } else if (Array.isArray(p.accountCharacters)) {
+          p.accountCharacters = p.accountCharacters.map((c) =>
+            c.avatarId === targetAv ? { ...c, coins: nextCoins } : c,
+          );
+        }
       }
       if (Array.isArray(skills)) {
         p.accountSkills = structuredClone(skills);
@@ -2433,6 +2458,7 @@ export class Room {
     accountId,
     {
       coins,
+      characters,
       inventory,
       equippedGearByAvatar,
       quickSlotsByAvatar,
@@ -2445,8 +2471,18 @@ export class Room {
     const now = this.now();
     for (const p of this.players.values()) {
       if (p.accountId !== accountId || p.evicted) continue;
-      if (Number.isFinite(coins)) {
+      if (Array.isArray(characters) && characters.length > 0) {
+        p.accountCharacters = buildAccountCharacters({
+          selectedAvatar: cleanAvatarId(p.avatar),
+          legacyLevel: p.accountLevel || 1,
+          legacyExp: p.accountExp || 0,
+          legacyCoins: p.accountCoins || 0,
+          existing: characters,
+        });
+        this.syncPlayerActiveCharacterStats(p);
+      } else if (Number.isFinite(coins)) {
         p.accountCoins = Math.max(0, Math.floor(coins));
+        this.syncActiveAvatarToCharacters(p);
       }
       if (Array.isArray(inventory)) {
         p.accountInventory = sanitizeAccountInventory(inventory, now);
@@ -3306,10 +3342,12 @@ export class Room {
   syncActiveAvatarToCharacters(p) {
     if (!p?.accountId) return [];
     const activeId = cleanAvatarId(p.avatar);
+    const nextCoins = Math.max(0, Math.floor(Number(p.accountCoins) || 0));
     const base = buildAccountCharacters({
       selectedAvatar: activeId,
       legacyLevel: p.accountLevel || 1,
       legacyExp: p.accountExp || 0,
+      legacyCoins: nextCoins,
       existing: Array.isArray(p.accountCharacters) && p.accountCharacters.length > 0
         ? p.accountCharacters
         : null,
@@ -3319,7 +3357,7 @@ export class Room {
     const nextExp = Math.max(0, Math.floor(Number(p.accountExp) || 0));
     const updated = base.map((c) =>
       c.avatarId === activeId
-        ? { ...c, level: nextLevel, exp: nextExp }
+        ? { ...c, level: nextLevel, exp: nextExp, coins: nextCoins }
         : c,
     );
     p.accountCharacters = buildAccountCharacters({
@@ -3336,6 +3374,7 @@ export class Room {
     if (active) {
       p.accountLevel = Math.max(1, Math.floor(Number(active.level) || 1));
       p.accountExp = Math.max(0, Math.floor(Number(active.exp) || 0));
+      p.accountCoins = Math.max(0, Math.floor(Number(active.coins) || 0));
     }
   }
   applyAccountData(p, accountData) {
@@ -3349,10 +3388,12 @@ export class Room {
         : Array.isArray(acc.characters) && acc.characters.length > 0
           ? acc.characters
           : null;
+    const rawAccCoins = Math.max(0, Math.floor(Number(acc.coins) || 0));
     p.accountCharacters = buildAccountCharacters({
       selectedAvatar: cleanAvatarId(acc.selectedAvatar || activeAvatar),
       legacyLevel: Math.max(1, Math.floor(Number(acc.level) || 1)),
       legacyExp: Math.max(0, Math.floor(Number(acc.exp) || 0)),
+      legacyCoins: rawAccCoins,
       existing: incomingChars,
       isMigration: !incomingChars,
     });
@@ -3363,7 +3404,9 @@ export class Room {
     p.accountExp = activeChar
       ? activeChar.exp
       : Math.max(0, Math.floor(Number(acc.exp) || 0));
-    p.accountCoins = Math.max(0, Math.floor(Number(acc.coins) || 0));
+    p.accountCoins = activeChar
+      ? Math.max(0, Math.floor(Number(activeChar.coins) || 0))
+      : rawAccCoins;
     p.accountEquipped = acc.equipped || {};
     p.visitedLandmarks = Array.isArray(acc.visitedLandmarks)
       ? [...acc.visitedLandmarks]

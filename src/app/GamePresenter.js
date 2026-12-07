@@ -1276,9 +1276,13 @@ export class GamePresenter {
       this.onLocalProgression({ exp, coins, source, label, landmarkId });
       return;
     }
-    const baseLevel = Math.max(1, Number(this.session?.account?.level) || 1);
-    const baseExp = Math.max(0, Number(this.session?.account?.exp) || 0);
-    const baseCoins = Math.max(0, Number(this.session?.account?.coins) || 0);
+    const activeAv = this.bike?.avatarId || this.session?.account?.selectedAvatar || "boy";
+    const activeChar = Array.isArray(this.session?.account?.characters)
+      ? this.session.account.characters.find((c) => c.avatarId === activeAv) || null
+      : null;
+    const baseLevel = Math.max(1, Number(activeChar?.level ?? this.session?.account?.level) || 1);
+    const baseExp = Math.max(0, Number(activeChar?.exp ?? this.session?.account?.exp) || 0);
+    const baseCoins = Math.max(0, Number(activeChar?.coins ?? this.session?.account?.coins) || 0);
     const result = applyExpGain(
       { level: baseLevel, exp: baseExp, coins: baseCoins },
       { expDelta: exp, coinsDelta: coins },

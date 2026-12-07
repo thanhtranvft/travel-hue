@@ -50,11 +50,14 @@ export function renderAccountSettingsContent({
   const safeAvatarId = cleanAvatarId(account?.selectedAvatar || avatarId);
   const avatarLabel =
     AVATAR_CATALOG.find((item) => item.id === safeAvatarId)?.label || "Chibi Huế";
-  const level = Math.max(1, Math.floor(Number(account?.level) || 1));
-  const exp = Math.max(0, Math.floor(Number(account?.exp) || 0));
-  const nextExp = Math.max(1, Math.floor(Number(account?.nextLevelExp) || 100));
-  const coins = Math.max(0, Math.floor(Number(account?.coins) || 0));
-  const rankTitle = account?.title || getLevelTitle(level);
+  const activeChar = Array.isArray(account?.characters)
+    ? account.characters.find((c) => c && cleanAvatarId(c.avatarId) === safeAvatarId) || null
+    : null;
+  const level = Math.max(1, Math.floor(Number(activeChar?.level ?? account?.level) || 1));
+  const exp = Math.max(0, Math.floor(Number(activeChar?.exp ?? account?.exp) || 0));
+  const nextExp = Math.max(1, Math.floor(Number(activeChar?.nextLevelExp ?? account?.nextLevelExp) || 100));
+  const coins = Math.max(0, Math.floor(Number(activeChar?.coins ?? account?.coins) || 0));
+  const rankTitle = activeChar?.title || account?.title || getLevelTitle(level);
   const expPct = Math.min(100, Math.round((exp / nextExp) * 100));
   const hasCode = Boolean(restoreCode);
   const hasToken = Boolean(sessionToken);

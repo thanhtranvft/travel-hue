@@ -1514,17 +1514,18 @@ export class GeographicWorld {
       this.region?.id === "truong-tien" ? 3.2 : 3,
     );
     this.sun.castShadow = Boolean(this.quality?.shadows);
-    this.sun.shadow.mapSize.set(1024, 1024);
+    this.sun.shadow.mapSize.set(2048, 2048);
     Object.assign(this.sun.shadow.camera, {
-      left: -95,
-      right: 95,
-      top: 95,
-      bottom: -95,
-      near: 1,
-      far: 380,
+      left: -34,
+      right: 34,
+      top: 34,
+      bottom: -34,
+      near: 40,
+      far: 300,
     });
-    this.sun.shadow.bias = -0.0004;
-    this.sun.shadow.normalBias = 0.03;
+    this.sun.shadow.bias = -0.00018;
+    this.sun.shadow.normalBias = 0.012;
+    this.sun.shadow.radius = 0.75;
     this.sun.position.set(-70, 160, 70);
     scene.add(this.sun, this.sun.target);
     this._built = true;
@@ -2212,11 +2213,12 @@ export class GeographicWorld {
         const lastSun = this._lastSunPos;
         if (
           !lastSun ||
-          (position.x - lastSun.x) ** 2 + (position.z - lastSun.z) ** 2 >= 2.25
+          (position.x - lastSun.x) ** 2 + (position.z - lastSun.z) ** 2 >= 0.0625
         ) {
           this._lastSunPos = { x: position.x, z: position.z };
           this.sun.position.set(position.x - 70, 160, position.z + 70);
           this.sun.target.position.set(position.x, 0, position.z);
+          this.sun.target.updateMatrixWorld();
         }
       }
       const labels = (this._allLabels ??= [

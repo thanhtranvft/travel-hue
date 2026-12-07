@@ -208,6 +208,7 @@ export function renderSkillTreePanelHtml({
     avatarLabel,
     characterName,
     playerLevel,
+    coins: scopedCoins,
     avatarUnlocked,
     archetype,
     accent,
@@ -218,7 +219,10 @@ export function renderSkillTreePanelHtml({
     account,
   } = scoped;
 
-  const coins = Math.max(0, Math.floor(Number(account?.coins) || 0));
+  const coins = Math.max(
+    0,
+    Math.floor(Number(Number.isFinite(scopedCoins) ? scopedCoins : account?.coins) || 0),
+  );
   const allEntries = [passive, ...(activeAndRageSkills || [])].filter(Boolean);
   const bySlot = new Map(allEntries.map((entry) => [entry.def.slot, entry]));
   const posBySlot = new Map(SKILL_TREE_NODES.map((n) => [n.slot, n]));

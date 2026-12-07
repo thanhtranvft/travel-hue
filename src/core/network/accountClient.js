@@ -59,13 +59,19 @@ export function formatClientRestoreCode(raw) {
 
 export function sanitizeAccountCharacters(
   raw,
-  { selectedAvatar = DEFAULT_AVATAR_ID, fallbackLevel = 1, fallbackExp = 0 } = {},
+  {
+    selectedAvatar = DEFAULT_AVATAR_ID,
+    fallbackLevel = 1,
+    fallbackExp = 0,
+    fallbackCoins = 0,
+  } = {},
 ) {
   if (!Array.isArray(raw) || raw.length === 0) return [];
   return buildAccountCharacters({
     selectedAvatar: cleanAvatarId(selectedAvatar),
     legacyLevel: Math.max(1, Math.floor(Number(fallbackLevel) || 1)),
     legacyExp: Math.max(0, Math.floor(Number(fallbackExp) || 0)),
+    legacyCoins: Math.max(0, Math.floor(Number(fallbackCoins) || 0)),
     existing: raw,
     isMigration: false,
   });
@@ -105,14 +111,17 @@ export function sanitizePublicAccount(raw) {
   const selectedAvatar = cleanAvatarId(raw.selectedAvatar || DEFAULT_AVATAR_ID);
   const rawLevel = Math.max(1, Math.floor(Number(raw.level) || 1));
   const rawExp = Math.max(0, Math.floor(Number(raw.exp) || 0));
+  const rawCoins = Math.max(0, Math.floor(Number(raw.coins) || 0));
   const characters = sanitizeAccountCharacters(raw.characters, {
     selectedAvatar,
     fallbackLevel: rawLevel,
     fallbackExp: rawExp,
+    fallbackCoins: rawCoins,
   });
   const activeChar = characters.find((c) => c.avatarId === selectedAvatar) || null;
   const level = activeChar ? activeChar.level : rawLevel;
   const exp = activeChar ? activeChar.exp : rawExp;
+  const coins = activeChar ? Math.max(0, Math.floor(Number(activeChar.coins) || 0)) : rawCoins;
   const nextLevelExp = Math.max(
     1,
     Math.floor(Number(raw.nextLevelExp) || expRequiredForLevel(level)),
@@ -145,7 +154,7 @@ export function sanitizePublicAccount(raw) {
     level,
     exp,
     nextLevelExp,
-    coins: Math.max(0, Math.floor(Number(raw.coins) || 0)),
+    coins,
     ...(typeof raw.title === "string" && raw.title.length <= 64
       ? { title: raw.title }
       : { title: getLevelTitle(level) }),
@@ -198,6 +207,7 @@ export function loadStoredAccount(storage = globalThis.localStorage) {
         selectedAvatar: account?.selectedAvatar || DEFAULT_AVATAR_ID,
         fallbackLevel: account?.level || 1,
         fallbackExp: account?.exp || 0,
+        fallbackCoins: account?.coins || 0,
       },
     );
     const loadouts = sanitizeAccountLoadouts(
@@ -297,6 +307,7 @@ export function saveStoredAccount(patch, storage = globalThis.localStorage) {
     selectedAvatar: nextAccount?.selectedAvatar || DEFAULT_AVATAR_ID,
     fallbackLevel: nextAccount?.level || 1,
     fallbackExp: nextAccount?.exp || 0,
+    fallbackCoins: nextAccount?.coins || 0,
   });
   const rawLoadouts =
     patch.loadouts !== undefined
@@ -766,6 +777,7 @@ export async function updateCharacterSelection({
             level: matchedChar.level,
             exp: matchedChar.exp,
             nextLevelExp: matchedChar.nextLevelExp,
+            coins: Math.max(0, Math.floor(Number(matchedChar.coins) || 0)),
             title: matchedChar.title,
           }
         : {}),
@@ -1150,8 +1162,21 @@ export async function buyShopItem({
         message: `Kho đồ chỉ chứa tối đa ${def.maxStack} ${def.shortName || def.name}.`,
       };
     }
+    const activeAvatarId = cleanAvatarId(baseAccount.selectedAvatar || DEFAULT_AVATAR_ID);
+    const existingChars = sanitizeAccountCharacters(
+      existing?.characters || baseAccount.characters,
+      {
+        selectedAvatar: activeAvatarId,
+        fallbackLevel: baseAccount.level || 1,
+        fallbackExp: baseAccount.exp || 0,
+        fallbackCoins: baseAccount.coins || 0,
+      },
+    );
+    const activeChar = existingChars.find((c) => c.avatarId === activeAvatarId) || null;
     const cost = def.buyPrice * cleanQty;
-    const curCoins = Math.max(0, Math.floor(Number(baseAccount.coins) || 0));
+    const curCoins = activeChar
+      ? Math.max(0, Math.floor(Number(activeChar.coins) || 0))
+      : Math.max(0, Math.floor(Number(baseAccount.coins) || 0));
     if (curCoins < cost) {
       return {
         ok: false,
@@ -1159,15 +1184,24 @@ export async function buyShopItem({
         message: `Chưa đủ Xu (${cost} Xu · thiếu ${cost - curCoins} Xu).`,
       };
     }
+    const nextCoins = curCoins - cost;
+    const nextChars = existingChars.map((c) =>
+      c.avatarId === activeAvatarId ? { ...c, coins: nextCoins } : c,
+    );
     invMap[def.id] = currentQty + cleanQty;
     const nextInv = inventoryMapToList(invMap, Date.now());
     const nextAccount = {
       ...baseAccount,
-      coins: curCoins - cost,
+      coins: nextCoins,
       inventory: nextInv,
+      ...(nextChars.length > 0 ? { characters: nextChars } : {}),
     };
     const saved = saveStoredAccount(
-      { account: nextAccount, inventory: nextInv },
+      {
+        account: nextAccount,
+        inventory: nextInv,
+        ...(nextChars.length > 0 ? { characters: nextChars } : {}),
+      },
       storage,
     );
     return {
@@ -1320,12 +1354,35 @@ export async function sellShopItem({
       soldItems.push({ itemId: def.id, name: def.name, qty: cleanQty, coins: gainedCoins });
     }
 
+    const activeAvatarId = cleanAvatarId(baseAccount.selectedAvatar || DEFAULT_AVATAR_ID);
+    const existingChars = sanitizeAccountCharacters(
+      existing?.characters || baseAccount.characters,
+      {
+        selectedAvatar: activeAvatarId,
+        fallbackLevel: baseAccount.level || 1,
+        fallbackExp: baseAccount.exp || 0,
+        fallbackCoins: baseAccount.coins || 0,
+      },
+    );
+    const activeChar = existingChars.find((c) => c.avatarId === activeAvatarId) || null;
+    const curCoins = activeChar
+      ? Math.max(0, Math.floor(Number(activeChar.coins) || 0))
+      : Math.max(0, Math.floor(Number(baseAccount.coins) || 0));
     const nextInv = inventoryMapToList(invMap, Date.now());
-    const nextCoins = Math.max(0, Math.floor(Number(baseAccount.coins) || 0)) + gainedCoins;
+    const nextCoins = curCoins + gainedCoins;
+    const nextChars = existingChars.map((c) =>
+      c.avatarId === activeAvatarId ? { ...c, coins: nextCoins } : c,
+    );
     const saved = saveStoredAccount(
       {
-        account: { ...baseAccount, coins: nextCoins, inventory: nextInv },
+        account: {
+          ...baseAccount,
+          coins: nextCoins,
+          inventory: nextInv,
+          ...(nextChars.length > 0 ? { characters: nextChars } : {}),
+        },
         inventory: nextInv,
+        ...(nextChars.length > 0 ? { characters: nextChars } : {}),
       },
       storage,
     );

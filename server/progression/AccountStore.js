@@ -154,6 +154,7 @@ export function toPublicAccount(row, characters = null) {
         selectedAvatar,
         legacyLevel: row.level,
         legacyExp: row.exp,
+        legacyCoins: row.coins,
         existing: characters,
       })
     : null;
@@ -164,6 +165,9 @@ export function toPublicAccount(row, characters = null) {
   const exp = activeChar
     ? Math.max(0, Math.floor(Number(activeChar.exp) || 0))
     : Math.max(0, Math.floor(Number(row.exp) || 0));
+  const coins = activeChar
+    ? Math.max(0, Math.floor(Number(activeChar.coins) || 0))
+    : Math.max(0, Math.floor(Number(row.coins) || 0));
 
   return {
     id: row.id,
@@ -171,7 +175,7 @@ export function toPublicAccount(row, characters = null) {
     level,
     exp,
     nextLevelExp: expRequiredForLevel(level),
-    coins: Math.max(0, Math.floor(Number(row.coins) || 0)),
+    coins,
     title: getLevelTitle(level),
     selectedAvatar,
     equipped:
@@ -198,8 +202,10 @@ function mergeCharactersForSave({
   selectedAvatar,
   incomingLevel = null,
   incomingExp = null,
+  incomingCoins = null,
 }) {
   const map = new Map(existingChars.map((c) => [c.avatarId, { ...c }]));
+  let incomingCoinsSpecifiedForSelected = false;
 
   if (Array.isArray(incomingChars) && incomingChars.length > 0) {
     for (const raw of incomingChars) {
@@ -210,6 +216,7 @@ function mergeCharactersForSave({
         avatarId: rawId,
         level: 1,
         exp: 0,
+        coins: 0,
         unlocked: false,
         unlockedVia: "level",
       };
@@ -219,6 +226,16 @@ function mergeCharactersForSave({
       const exp = Number.isFinite(raw.exp)
         ? Math.max(0, Math.floor(raw.exp))
         : prev.exp;
+      const hasRawCoins =
+        raw.coins !== undefined &&
+        raw.coins !== null &&
+        Number.isFinite(Number(raw.coins));
+      if (hasRawCoins && rawId === selectedAvatar) {
+        incomingCoinsSpecifiedForSelected = true;
+      }
+      const coins = hasRawCoins
+        ? Math.max(0, Math.floor(Number(raw.coins)))
+        : Math.max(0, Math.floor(Number(prev.coins) || 0));
       const unlocked = Boolean(prev.unlocked || raw.unlocked);
       const unlockedVia = prev.unlocked
         ? prev.unlockedVia
@@ -229,26 +246,41 @@ function mergeCharactersForSave({
         avatarId: rawId,
         level: lvl,
         exp,
+        coins,
         unlocked,
         unlockedVia,
       });
     }
-  } else if (Number.isFinite(incomingLevel) || Number.isFinite(incomingExp)) {
+  }
+
+  if (
+    Number.isFinite(incomingLevel) ||
+    Number.isFinite(incomingExp) ||
+    (!incomingCoinsSpecifiedForSelected && Number.isFinite(incomingCoins))
+  ) {
     const prev = map.get(selectedAvatar) || {
       avatarId: selectedAvatar,
       level: 1,
       exp: 0,
+      coins: 0,
       unlocked: true,
       unlockedVia: "level",
     };
+    const hasIncomingCharStats = Array.isArray(incomingChars) && incomingChars.length > 0;
     map.set(selectedAvatar, {
       ...prev,
-      level: Number.isFinite(incomingLevel)
-        ? Math.max(1, Math.floor(incomingLevel))
-        : prev.level,
-      exp: Number.isFinite(incomingExp)
-        ? Math.max(0, Math.floor(incomingExp))
-        : prev.exp,
+      level:
+        !hasIncomingCharStats && Number.isFinite(incomingLevel)
+          ? Math.max(1, Math.floor(incomingLevel))
+          : prev.level,
+      exp:
+        !hasIncomingCharStats && Number.isFinite(incomingExp)
+          ? Math.max(0, Math.floor(incomingExp))
+          : prev.exp,
+      coins:
+        !incomingCoinsSpecifiedForSelected && Number.isFinite(incomingCoins)
+          ? Math.max(0, Math.floor(incomingCoins))
+          : Math.max(0, Math.floor(Number(prev.coins) || 0)),
     });
   }
 
@@ -367,6 +399,7 @@ export class MemoryAccountStore {
       selectedAvatar: record.selectedAvatar,
       legacyLevel: record.level,
       legacyExp: record.exp,
+      legacyCoins: record.coins,
       existing,
       isMigration: !existing,
     });
@@ -375,6 +408,7 @@ export class MemoryAccountStore {
     if (active) {
       record.level = active.level;
       record.exp = active.exp;
+      record.coins = active.coins;
     }
     return structuredClone(chars);
   }
@@ -425,6 +459,7 @@ export class MemoryAccountStore {
       selectedAvatar: avatarId,
       legacyLevel: 1,
       legacyExp: 0,
+      legacyCoins: 0,
       existing: null,
       isMigration: false,
     });
@@ -600,6 +635,7 @@ export class MemoryAccountStore {
       if (activeChar) {
         record.level = activeChar.level;
         record.exp = activeChar.exp;
+        record.coins = activeChar.coins;
       }
       const loadouts = this._ensureLoadouts(record.id, characters);
       return {
@@ -642,10 +678,16 @@ export class MemoryAccountStore {
       };
     }
     return this._withAccountLock(record.id, async () => {
-      if (Number.isFinite(coinsOverride)) {
-        record.coins = Math.max(0, Math.floor(coinsOverride));
-      }
       let characters = this._ensureCharacters(record);
+      const activeId = cleanAvatarId(record.selectedAvatar);
+      if (Number.isFinite(coinsOverride)) {
+        const safeOv = Math.max(0, Math.floor(coinsOverride));
+        characters = characters.map((c) =>
+          c.avatarId === activeId ? { ...c, coins: safeOv } : c,
+        );
+        this.charactersByAccountId.set(record.id, characters);
+        record.coins = safeOv;
+      }
       const maxLvl = Number.isFinite(maxLevelOverride)
         ? Math.max(1, Math.floor(maxLevelOverride))
         : record.level || 1;
@@ -662,7 +704,11 @@ export class MemoryAccountStore {
         };
       }
       const cost = getAvatarUnlockCost(avatarId);
-      const currentCoins = Math.max(0, Math.floor(Number(record.coins) || 0));
+      const activeChar = characters.find((c) => c.avatarId === activeId);
+      const currentCoins = Math.max(
+        0,
+        Math.floor(Number(activeChar ? activeChar.coins : record.coins) || 0),
+      );
       if (currentCoins < cost) {
         return {
           error: "INSUFFICIENT_COINS",
@@ -670,13 +716,21 @@ export class MemoryAccountStore {
           message: `Cần ${cost} Xu để mở khóa sớm (bạn hiện có ${currentCoins} Xu).`,
         };
       }
-      record.coins = currentCoins - cost;
+      const remainingCoins = currentCoins - cost;
+      record.coins = remainingCoins;
       record.updatedAt = now;
-      characters = characters.map((c) =>
-        c.avatarId === avatarId
-          ? { ...c, unlocked: true, unlockedVia: cost > 0 ? "coins" : "level" }
-          : c,
-      );
+      characters = characters.map((c) => {
+        const nextCoins = c.avatarId === activeId ? remainingCoins : c.coins;
+        if (c.avatarId === avatarId) {
+          return {
+            ...c,
+            coins: nextCoins,
+            unlocked: true,
+            unlockedVia: cost > 0 ? "coins" : "level",
+          };
+        }
+        return c.avatarId === activeId ? { ...c, coins: nextCoins } : c;
+      });
       this.charactersByAccountId.set(record.id, characters);
       const loadouts = this._ensureLoadouts(record.id, characters);
       const unlockedChar = characters.find((c) => c.avatarId === avatarId);
@@ -725,11 +779,16 @@ export class MemoryAccountStore {
       };
     }
     return this._withAccountLock(record.id, async () => {
-      if (Number.isFinite(coinsOverride)) {
-        record.coins = Math.max(0, Math.floor(coinsOverride));
-      }
       let characters = this._ensureCharacters(record);
       const activeId = cleanAvatarId(record.selectedAvatar);
+      if (Number.isFinite(coinsOverride)) {
+        const safeOv = Math.max(0, Math.floor(coinsOverride));
+        characters = characters.map((c) =>
+          c.avatarId === activeId ? { ...c, coins: safeOv } : c,
+        );
+        this.charactersByAccountId.set(record.id, characters);
+        record.coins = safeOv;
+      }
       if (characterLevelsOverride && typeof characterLevelsOverride === "object") {
         characters = characters.map((c) => {
           const ov = Number(characterLevelsOverride[c.avatarId]);
@@ -757,6 +816,7 @@ export class MemoryAccountStore {
       if (activeChar) {
         record.level = activeChar.level;
         record.exp = activeChar.exp;
+        record.coins = activeChar.coins;
       }
 
       const maxCharLvl = characters.reduce((m, c) => Math.max(m, Number(c.level) || 1), 1);
@@ -777,7 +837,10 @@ export class MemoryAccountStore {
       const list = sanitizeSkillsList(this.skillsByAccountId.get(record.id) || []);
       const existing = list.find((s) => s.skillId === def.id);
       const currentRank = existing ? existing.skillLevel : SKILL_MIN_RANK;
-      const currentCoins = Math.max(0, Math.floor(Number(record.coins) || 0));
+      const currentCoins = Math.max(
+        0,
+        Math.floor(Number(targetChar ? targetChar.coins : record.coins) || 0),
+      );
 
       const check = canUpgradeSkill({
         def,
@@ -797,7 +860,14 @@ export class MemoryAccountStore {
         };
       }
 
-      record.coins = currentCoins - check.cost;
+      const nextTargetCoins = currentCoins - check.cost;
+      characters = characters.map((c) =>
+        c.avatarId === def.avatarId ? { ...c, coins: nextTargetCoins } : c,
+      );
+      this.charactersByAccountId.set(record.id, characters);
+      if (def.avatarId === activeId) {
+        record.coins = nextTargetCoins;
+      }
       record.updatedAt = now;
       const updatedSkill = {
         skillId: def.id,
@@ -946,9 +1016,12 @@ export class MemoryAccountStore {
       if (!record) {
         return { error: "UNAUTHORIZED", status: 401, message: "Phiên đăng nhập không hợp lệ." };
       }
+      let characters = this._ensureCharacters(record);
+      const activeId = cleanAvatarId(record.selectedAvatar);
+      const activeChar = characters.find((c) => c.avatarId === activeId);
       const effectiveCoins = Number.isFinite(coinsOverride)
         ? Math.max(0, Math.floor(coinsOverride))
-        : Math.max(0, Math.floor(Number(record.coins) || 0));
+        : Math.max(0, Math.floor(Number(activeChar ? activeChar.coins : record.coins) || 0));
       const invMap = inventoryListToMap(this.inventoryByAccountId.get(record.id) || []);
       const currentQty = invMap[def.id] || 0;
       if (currentQty + cleanQty > def.maxStack) {
@@ -966,12 +1039,16 @@ export class MemoryAccountStore {
           message: `Cần ${totalCost} Xu để mua (bạn hiện có ${effectiveCoins} Xu).`,
         };
       }
-      record.coins = effectiveCoins - totalCost;
+      const nextCoins = effectiveCoins - totalCost;
+      record.coins = nextCoins;
       record.updatedAt = now;
+      characters = characters.map((c) =>
+        c.avatarId === activeId ? { ...c, coins: nextCoins } : c,
+      );
+      this.charactersByAccountId.set(record.id, characters);
       invMap[def.id] = currentQty + cleanQty;
       const nextInventory = inventoryMapToList(invMap, now);
       this.inventoryByAccountId.set(record.id, nextInventory);
-      const characters = this._ensureCharacters(record);
       const equippedGearByAvatar = this._ensureGearByAvatar(record.id, characters, nextInventory);
       const quickSlotsByAvatar = this._ensureQuickSlotsByAvatar(record.id, characters);
       return {
@@ -979,7 +1056,7 @@ export class MemoryAccountStore {
         inventory: structuredClone(nextInventory),
         equippedGearByAvatar,
         quickSlotsByAvatar,
-        characters,
+        characters: structuredClone(characters),
         npcId: npc.id,
         item: { ...def },
         qty: cleanQty,
@@ -1015,10 +1092,12 @@ export class MemoryAccountStore {
       if (!record) {
         return { error: "UNAUTHORIZED", status: 401, message: "Phiên đăng nhập không hợp lệ." };
       }
+      let characters = this._ensureCharacters(record);
+      const activeId = cleanAvatarId(record.selectedAvatar);
+      const activeChar = characters.find((c) => c.avatarId === activeId);
       const effectiveCoins = Number.isFinite(coinsOverride)
         ? Math.max(0, Math.floor(coinsOverride))
-        : Math.max(0, Math.floor(Number(record.coins) || 0));
-      const characters = this._ensureCharacters(record);
+        : Math.max(0, Math.floor(Number(activeChar ? activeChar.coins : record.coins) || 0));
       const invList = sanitizeAccountInventory(this.inventoryByAccountId.get(record.id) || []);
       const invMap = inventoryListToMap(invList);
       const equippedGearByAvatar = this._ensureGearByAvatar(record.id, characters, invList);
@@ -1077,8 +1156,13 @@ export class MemoryAccountStore {
         soldItems.push({ itemId: def.id, name: def.name, qty: cleanQty, coins: gainedCoins });
       }
 
-      record.coins = effectiveCoins + gainedCoins;
+      const nextCoins = effectiveCoins + gainedCoins;
+      record.coins = nextCoins;
       record.updatedAt = now;
+      characters = characters.map((c) =>
+        c.avatarId === activeId ? { ...c, coins: nextCoins } : c,
+      );
+      this.charactersByAccountId.set(record.id, characters);
       const nextInventory = inventoryMapToList(invMap, now);
       this.inventoryByAccountId.set(record.id, nextInventory);
       const quickSlotsByAvatar = this._ensureQuickSlotsByAvatar(record.id, characters);
@@ -1087,7 +1171,7 @@ export class MemoryAccountStore {
         inventory: structuredClone(nextInventory),
         equippedGearByAvatar,
         quickSlotsByAvatar,
-        characters,
+        characters: structuredClone(characters),
         npcId: npc.id,
         gainedCoins,
         soldItems,
@@ -1280,9 +1364,6 @@ export class MemoryAccountStore {
           const clean = cleanPlayerName(item.name);
           if (clean) record.name = clean;
         }
-        if (Number.isFinite(item.coins)) {
-          record.coins = Math.max(0, Math.floor(item.coins));
-        }
         const nextSelectedAvatar =
           typeof item.selectedAvatar === "string"
             ? cleanAvatarId(item.selectedAvatar)
@@ -1295,12 +1376,16 @@ export class MemoryAccountStore {
           selectedAvatar: nextSelectedAvatar,
           incomingLevel: item.level,
           incomingExp: item.exp,
+          incomingCoins: item.coins,
         });
         this.charactersByAccountId.set(record.id, mergedChars);
         const activeChar = mergedChars.find((c) => c.avatarId === nextSelectedAvatar);
         if (activeChar) {
           record.level = activeChar.level;
           record.exp = activeChar.exp;
+          record.coins = activeChar.coins;
+        } else if (Number.isFinite(item.coins)) {
+          record.coins = Math.max(0, Math.floor(item.coins));
         }
 
         if (item.equipped && typeof item.equipped === "object") {
@@ -1403,6 +1488,7 @@ export class SqliteAccountStore {
         avatar_id TEXT NOT NULL,
         level INTEGER NOT NULL DEFAULT 1,
         exp INTEGER NOT NULL DEFAULT 0,
+        coins INTEGER NOT NULL DEFAULT 0,
         unlocked INTEGER NOT NULL DEFAULT 0,
         unlocked_via TEXT NOT NULL DEFAULT 'level',
         updated_at INTEGER NOT NULL,
@@ -1438,6 +1524,23 @@ export class SqliteAccountStore {
         this.sql.exec(
           "ALTER TABLE account_characters ADD COLUMN quick_slots_json TEXT NOT NULL DEFAULT '[]'",
         );
+      }
+      if (charCols.length > 0 && !charCols.some((c) => c?.name === "coins")) {
+        this.sql.exec(
+          "ALTER TABLE account_characters ADD COLUMN coins INTEGER NOT NULL DEFAULT 0",
+        );
+        this.sql.exec(`
+          UPDATE account_characters
+          SET coins = COALESCE(
+            (SELECT a.coins FROM accounts a WHERE a.id = account_characters.account_id),
+            0
+          )
+          WHERE EXISTS (
+            SELECT 1 FROM accounts a
+            WHERE a.id = account_characters.account_id
+              AND a.selected_avatar = account_characters.avatar_id
+          )
+        `);
       }
     } catch {}
     this.schemaReady = true;
@@ -1492,11 +1595,12 @@ export class SqliteAccountStore {
     for (const char of characters) {
       this.sql.exec(
         `INSERT INTO account_characters (
-          account_id, avatar_id, level, exp, unlocked, unlocked_via, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?)
+          account_id, avatar_id, level, exp, coins, unlocked, unlocked_via, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(account_id, avatar_id) DO UPDATE SET
           level = excluded.level,
           exp = excluded.exp,
+          coins = excluded.coins,
           unlocked = excluded.unlocked,
           unlocked_via = excluded.unlocked_via,
           updated_at = excluded.updated_at`,
@@ -1504,6 +1608,7 @@ export class SqliteAccountStore {
         char.avatarId,
         char.level,
         char.exp,
+        Math.max(0, Math.floor(Number(char.coins) || 0)),
         char.unlocked ? 1 : 0,
         char.unlockedVia || "level",
         now,
@@ -1514,7 +1619,7 @@ export class SqliteAccountStore {
   _ensureAccountCharacters(accountRow, now = this.now()) {
     const existingRows = this._allRows(
       this.sql.exec(
-        "SELECT avatar_id, level, exp, unlocked, unlocked_via, updated_at FROM account_characters WHERE account_id = ?",
+        "SELECT avatar_id, level, exp, coins, unlocked, unlocked_via, updated_at FROM account_characters WHERE account_id = ?",
         accountRow.id,
       ),
     );
@@ -1522,6 +1627,7 @@ export class SqliteAccountStore {
       selectedAvatar: accountRow.selected_avatar,
       legacyLevel: accountRow.level,
       legacyExp: accountRow.exp,
+      legacyCoins: accountRow.coins,
       existing: existingRows.length > 0 ? existingRows : null,
       isMigration: existingRows.length === 0,
     });
@@ -1532,7 +1638,11 @@ export class SqliteAccountStore {
       const byId = new Map(existingRows.map((r) => [r.avatar_id, r]));
       const needsSync = normalized.filter((c) => {
         const r = byId.get(c.avatarId);
-        return !r || Boolean(r.unlocked) !== Boolean(c.unlocked);
+        return (
+          !r ||
+          Boolean(r.unlocked) !== Boolean(c.unlocked) ||
+          Number(r.coins ?? 0) !== Number(c.coins ?? 0)
+        );
       });
       if (needsSync.length > 0) {
         this._upsertCharacters(accountRow.id, needsSync, now);
@@ -1968,13 +2078,15 @@ export class SqliteAccountStore {
       const activeChar = characters.find((c) => c.avatarId === nextAvatar);
       const nextLevel = activeChar ? activeChar.level : Number(row.level) || 1;
       const nextExp = activeChar ? activeChar.exp : Number(row.exp) || 0;
+      const nextCoins = activeChar ? activeChar.coins : Number(row.coins) || 0;
 
       this.sql.exec(
-        "UPDATE accounts SET selected_avatar = ?, name = ?, level = ?, exp = ?, updated_at = ? WHERE id = ?",
+        "UPDATE accounts SET selected_avatar = ?, name = ?, level = ?, exp = ?, coins = ?, updated_at = ? WHERE id = ?",
         nextAvatar,
         nextName,
         nextLevel,
         nextExp,
+        nextCoins,
         now,
         row.id,
       );
@@ -1984,6 +2096,7 @@ export class SqliteAccountStore {
         name: nextName,
         level: nextLevel,
         exp: nextExp,
+        coins: nextCoins,
         updated_at: now,
       };
       const loadouts = this._ensureAccountLoadouts(row.id, characters, now);
@@ -2036,10 +2149,18 @@ export class SqliteAccountStore {
         this._firstRow(
           this.sql.exec("SELECT * FROM accounts WHERE id = ? LIMIT 1", initialRow.id),
         ) || initialRow;
+      let characters = this._ensureAccountCharacters(row, now);
+      const activeId = cleanAvatarId(row.selected_avatar);
+      if (Number.isFinite(coinsOverride)) {
+        const safeOv = Math.max(0, Math.floor(coinsOverride));
+        characters = characters.map((c) =>
+          c.avatarId === activeId ? { ...c, coins: safeOv } : c,
+        );
+      }
+      const activeChar = characters.find((c) => c.avatarId === activeId);
       const effectiveCoins = Number.isFinite(coinsOverride)
         ? Math.max(0, Math.floor(coinsOverride))
-        : Math.max(0, Math.floor(Number(row.coins) || 0));
-      let characters = this._ensureAccountCharacters(row, now);
+        : Math.max(0, Math.floor(Number(activeChar ? activeChar.coins : row.coins) || 0));
       const maxLvl = Number.isFinite(maxLevelOverride)
         ? Math.max(1, Math.floor(maxLevelOverride))
         : Math.max(1, Math.floor(Number(row.level) || 1));
@@ -2066,37 +2187,20 @@ export class SqliteAccountStore {
         };
       }
       const nextCoins = effectiveCoins - cost;
+      const nextVia = cost > 0 ? "coins" : "level";
+      characters = characters.map((c) => {
+        const cCoins = c.avatarId === activeId ? nextCoins : c.coins;
+        if (c.avatarId === avatarId) {
+          return { ...c, coins: cCoins, unlocked: true, unlockedVia: nextVia };
+        }
+        return c.avatarId === activeId ? { ...c, coins: cCoins } : c;
+      });
+      this._upsertCharacters(row.id, characters, now);
       this.sql.exec(
         "UPDATE accounts SET coins = ?, updated_at = ? WHERE id = ?",
         nextCoins,
         now,
         row.id,
-      );
-      const targetChar = characters.find((c) => c.avatarId === avatarId) || {
-        avatarId,
-        level: 1,
-        exp: 0,
-      };
-      const nextVia = cost > 0 ? "coins" : "level";
-      this.sql.exec(
-        `INSERT INTO account_characters (
-          account_id, avatar_id, level, exp, unlocked, unlocked_via, updated_at
-        ) VALUES (?, ?, ?, ?, 1, ?, ?)
-        ON CONFLICT(account_id, avatar_id) DO UPDATE SET
-          unlocked = 1,
-          unlocked_via = excluded.unlocked_via,
-          updated_at = excluded.updated_at`,
-        row.id,
-        avatarId,
-        targetChar.level,
-        targetChar.exp,
-        nextVia,
-        now,
-      );
-      characters = characters.map((c) =>
-        c.avatarId === avatarId
-          ? { ...c, unlocked: true, unlockedVia: nextVia }
-          : c,
       );
       const loadouts = this._ensureAccountLoadouts(row.id, characters, now);
       const unlockedChar = characters.find((c) => c.avatarId === avatarId);
@@ -2156,12 +2260,15 @@ export class SqliteAccountStore {
         this._firstRow(
           this.sql.exec("SELECT * FROM accounts WHERE id = ? LIMIT 1", initialRow.id),
         ) || initialRow;
-      const effectiveCoins = Number.isFinite(coinsOverride)
-        ? Math.max(0, Math.floor(coinsOverride))
-        : Math.max(0, Math.floor(Number(row.coins) || 0));
-
       let characters = this._ensureAccountCharacters(row, now);
       const activeId = cleanAvatarId(row.selected_avatar);
+      if (Number.isFinite(coinsOverride)) {
+        const safeOv = Math.max(0, Math.floor(coinsOverride));
+        characters = characters.map((c) =>
+          c.avatarId === activeId ? { ...c, coins: safeOv } : c,
+        );
+        this._upsertCharacters(row.id, characters, now);
+      }
       if (characterLevelsOverride && typeof characterLevelsOverride === "object") {
         const nextChars = characters.map((c) => {
           const ov = Number(characterLevelsOverride[c.avatarId]);
@@ -2216,6 +2323,10 @@ export class SqliteAccountStore {
       const currentRank = existingRow
         ? clampSkillRank(existingRow.skill_level)
         : SKILL_MIN_RANK;
+      const effectiveCoins = Math.max(
+        0,
+        Math.floor(Number(targetChar ? targetChar.coins : row.coins) || 0),
+      );
 
       const check = canUpgradeSkill({
         def,
@@ -2235,10 +2346,18 @@ export class SqliteAccountStore {
         };
       }
 
-      const nextCoins = effectiveCoins - check.cost;
+      const nextTargetCoins = effectiveCoins - check.cost;
+      characters = characters.map((c) =>
+        c.avatarId === def.avatarId ? { ...c, coins: nextTargetCoins } : c,
+      );
+      this._upsertCharacters(row.id, characters, now);
+      const nextActiveCoins =
+        def.avatarId === activeId
+          ? nextTargetCoins
+          : Math.max(0, Math.floor(Number(activeChar ? activeChar.coins : row.coins) || 0));
       this.sql.exec(
         "UPDATE accounts SET coins = ?, level = ?, updated_at = ? WHERE id = ?",
-        nextCoins,
+        nextActiveCoins,
         effectiveActiveLevel,
         now,
         row.id,
@@ -2259,7 +2378,7 @@ export class SqliteAccountStore {
 
       const updatedRow = {
         ...row,
-        coins: nextCoins,
+        coins: nextActiveCoins,
         level: effectiveActiveLevel,
         updated_at: now,
       };
@@ -2415,9 +2534,12 @@ export class SqliteAccountStore {
         const row =
           this._firstRow(this.sql.exec("SELECT * FROM accounts WHERE id = ? LIMIT 1", initialRow.id)) ||
           initialRow;
+        let characters = this._ensureAccountCharacters(row, now);
+        const activeId = cleanAvatarId(row.selected_avatar);
+        const activeChar = characters.find((c) => c.avatarId === activeId);
         const effectiveCoins = Number.isFinite(coinsOverride)
           ? Math.max(0, Math.floor(coinsOverride))
-          : Math.max(0, Math.floor(Number(row.coins) || 0));
+          : Math.max(0, Math.floor(Number(activeChar ? activeChar.coins : row.coins) || 0));
         const invRows = this._allRows(
           this.sql.exec("SELECT item_id, qty FROM account_inventory WHERE account_id = ?", row.id),
         );
@@ -2439,11 +2561,14 @@ export class SqliteAccountStore {
           };
         }
         const nextCoins = effectiveCoins - totalCost;
+        characters = characters.map((c) =>
+          c.avatarId === activeId ? { ...c, coins: nextCoins } : c,
+        );
+        this._upsertCharacters(row.id, characters, now);
         invMap[def.id] = currentQty + cleanQty;
         const nextInventory = this._saveAccountInventory(row.id, inventoryMapToList(invMap, now), now);
         this.sql.exec("UPDATE accounts SET coins = ?, updated_at = ? WHERE id = ?", nextCoins, now, row.id);
         const updatedRow = { ...row, coins: nextCoins, updated_at: now };
-        const characters = this._ensureAccountCharacters(updatedRow, now);
         const equippedGearByAvatar = this._ensureAccountGear(row.id, characters, nextInventory);
         const quickSlotsByAvatar = this._ensureAccountQuickSlots(row.id, characters);
         return {
@@ -2490,10 +2615,12 @@ export class SqliteAccountStore {
         const row =
           this._firstRow(this.sql.exec("SELECT * FROM accounts WHERE id = ? LIMIT 1", initialRow.id)) ||
           initialRow;
+        let characters = this._ensureAccountCharacters(row, now);
+        const activeId = cleanAvatarId(row.selected_avatar);
+        const activeChar = characters.find((c) => c.avatarId === activeId);
         const effectiveCoins = Number.isFinite(coinsOverride)
           ? Math.max(0, Math.floor(coinsOverride))
-          : Math.max(0, Math.floor(Number(row.coins) || 0));
-        const characters = this._ensureAccountCharacters(row, now);
+          : Math.max(0, Math.floor(Number(activeChar ? activeChar.coins : row.coins) || 0));
         const invRows = this._allRows(
           this.sql.exec("SELECT item_id, qty FROM account_inventory WHERE account_id = ?", row.id),
         );
@@ -2556,6 +2683,10 @@ export class SqliteAccountStore {
         }
 
         const nextCoins = effectiveCoins + gainedCoins;
+        characters = characters.map((c) =>
+          c.avatarId === activeId ? { ...c, coins: nextCoins } : c,
+        );
+        this._upsertCharacters(row.id, characters, now);
         const nextInventory = this._saveAccountInventory(row.id, inventoryMapToList(invMap, now), now);
         this.sql.exec("UPDATE accounts SET coins = ?, updated_at = ? WHERE id = ?", nextCoins, now, row.id);
         const updatedRow = { ...row, coins: nextCoins, updated_at: now };
@@ -2778,9 +2909,6 @@ export class SqliteAccountStore {
             typeof item.name === "string" && cleanPlayerName(item.name)
               ? cleanPlayerName(item.name)
               : existing.name;
-          const coins = Number.isFinite(item.coins)
-            ? Math.max(0, Math.floor(item.coins))
-            : Number(existing.coins) || 0;
           const selectedAvatar =
             typeof item.selectedAvatar === "string"
               ? cleanAvatarId(item.selectedAvatar)
@@ -2792,6 +2920,7 @@ export class SqliteAccountStore {
             selectedAvatar,
             incomingLevel: item.level,
             incomingExp: item.exp,
+            incomingCoins: item.coins,
           });
           const activeChar = mergedChars.find((c) => c.avatarId === selectedAvatar);
           const level = activeChar
@@ -2804,6 +2933,11 @@ export class SqliteAccountStore {
             : Number.isFinite(item.exp)
               ? Math.max(0, Math.floor(item.exp))
               : Number(existing.exp) || 0;
+          const coins = activeChar
+            ? activeChar.coins
+            : Number.isFinite(item.coins)
+              ? Math.max(0, Math.floor(item.coins))
+              : Number(existing.coins) || 0;
 
           const equippedJson =
             item.equipped && typeof item.equipped === "object"

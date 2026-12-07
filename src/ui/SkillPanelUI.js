@@ -36,23 +36,32 @@ function resolveScopedCharacterState(activeAvatar, account, characters) {
       : Array.isArray(account?.characters) && account.characters.length > 0
         ? account.characters
         : [];
+  const selected = cleanAvatarId(account?.selectedAvatar || activeAvatar);
   if (charList.length > 0) {
     const matched =
       charList.find((c) => c && cleanAvatarId(c.avatarId) === activeAvatar) || null;
     const level = matched ? Math.max(1, Math.floor(Number(matched.level) || 1)) : 1;
+    const coins = matched
+      ? Math.max(0, Math.floor(Number(matched.coins) || 0))
+      : activeAvatar === selected
+        ? Math.max(0, Math.floor(Number(account?.coins) || 0))
+        : 0;
     const avatarUnlocked = isAvatarUnlockedForAccount(activeAvatar, {
       characters: charList,
       level,
     });
-    return { charList, level, avatarUnlocked };
+    return { charList, level, coins, avatarUnlocked };
   }
-  const selected = cleanAvatarId(account?.selectedAvatar || activeAvatar);
   const level =
     activeAvatar === selected
       ? Math.max(1, Math.floor(Number(account?.level) || 1))
       : 1;
+  const coins =
+    activeAvatar === selected
+      ? Math.max(0, Math.floor(Number(account?.coins) || 0))
+      : 0;
   const avatarUnlocked = activeAvatar === selected || activeAvatar === "boy";
-  return { charList, level, avatarUnlocked };
+  return { charList, level, coins, avatarUnlocked };
 }
 
 function buildSkillViewEntry(def, {
@@ -117,12 +126,11 @@ export function getScopedSkillPanelData({
     AVATAR_CATALOG.find((a) => a.id === activeAvatar) || AVATAR_CATALOG[0];
   const archetype = getClassArchetypeForAvatar(activeAvatar);
   const accent = getAvatarAccentColor(activeAvatar);
-  const { level: playerLevel, avatarUnlocked } = resolveScopedCharacterState(
+  const { level: playerLevel, coins, avatarUnlocked } = resolveScopedCharacterState(
     activeAvatar,
     account,
     characters,
   );
-  const coins = Math.max(0, Math.floor(Number(account?.coins) || 0));
   const skillList = Array.isArray(skills)
     ? skills
     : Array.isArray(account?.skills)
@@ -155,6 +163,7 @@ export function getScopedSkillPanelData({
     avatarLabel: avatarMeta?.label || activeAvatar,
     characterName: typeof account?.name === "string" ? account.name.trim() : "",
     playerLevel,
+    coins,
     avatarUnlocked,
     archetype,
     accent,
@@ -289,7 +298,7 @@ export function initializeSkillPanelUI({ getState, onAccountUpdate } = {}) {
       characters: viewState.characters,
       loadouts: viewState.loadouts,
     });
-    const coins = Math.max(0, Math.floor(Number(account.coins) || 0));
+    const coins = Math.max(0, Math.floor(Number(scoped.coins) || 0));
     const hasToken = Boolean(viewState.sessionToken);
     const minLevel = getAvatarMinLevel(scoped.activeAvatar);
     selectedTargetSlot = ensureValidTargetSlot(scoped.loadout);

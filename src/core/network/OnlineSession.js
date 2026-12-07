@@ -180,9 +180,20 @@ export class OnlineSession {
         );
       }
       if (game.session?.account) {
+        const activeAv = game.bike?.avatarId || game.session.account.selectedAvatar || "boy";
+        const nextCoins = Number.isFinite(detail.coins)
+          ? Math.max(0, Math.floor(detail.coins))
+          : null;
+        const nextChars =
+          nextCoins !== null && Array.isArray(game.session.account.characters)
+            ? game.session.account.characters.map((c) =>
+                c.avatarId === activeAv ? { ...c, coins: nextCoins } : c,
+              )
+            : game.session.account.characters;
         game.session.account = {
           ...game.session.account,
-          ...(Number.isFinite(detail.coins) ? { coins: detail.coins } : {}),
+          ...(nextCoins !== null ? { coins: nextCoins } : {}),
+          ...(nextChars ? { characters: nextChars } : {}),
           ...(Array.isArray(detail.inventory) ? { inventory: detail.inventory } : {}),
           ...(detail.equippedGearByAvatar
             ? { equippedGearByAvatar: detail.equippedGearByAvatar }

@@ -1085,7 +1085,18 @@ export function initializeInventoryShopUI({
   };
 
   const render = () => {
-    const coins = Math.max(0, Math.floor(Number(viewState.account?.coins) || 0));
+    const activeId = getActiveAvatarId();
+    const charList =
+      Array.isArray(viewState.characters) && viewState.characters.length > 0
+        ? viewState.characters
+        : Array.isArray(viewState.account?.characters)
+          ? viewState.account.characters
+          : [];
+    const activeChar = charList.find((c) => c && cleanAvatarId(c.avatarId) === activeId) || null;
+    const coins = Math.max(
+      0,
+      Math.floor(Number(activeChar ? activeChar.coins : viewState.account?.coins) || 0),
+    );
     if (coinsEl) coinsEl.textContent = `${coins} Xu`;
     if (statusEl) {
       statusEl.textContent = statusMessage;

@@ -479,6 +479,7 @@ export async function handleAccountApiRequest({
           skill: upgraded.skill,
           coins: upgraded.account.coins,
           skills: upgraded.skills,
+          characters: upgraded.characters,
           loadouts: upgraded.loadouts,
         });
       }
@@ -640,6 +641,7 @@ export async function handleAccountApiRequest({
       if (sessionHooks?.applyInventoryShopToRoom) {
         await sessionHooks.applyInventoryShopToRoom(bought.account.id, {
           coins: bought.account.coins,
+          characters: bought.characters,
           inventory: bought.inventory,
           equippedGearByAvatar: bought.equippedGearByAvatar,
           quickSlotsByAvatar: bought.quickSlotsByAvatar,
@@ -719,6 +721,7 @@ export async function handleAccountApiRequest({
       if (sessionHooks?.applyInventoryShopToRoom) {
         await sessionHooks.applyInventoryShopToRoom(sold.account.id, {
           coins: sold.account.coins,
+          characters: sold.characters,
           inventory: sold.inventory,
           equippedGearByAvatar: sold.equippedGearByAvatar,
           quickSlotsByAvatar: sold.quickSlotsByAvatar,

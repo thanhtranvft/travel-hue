@@ -78,14 +78,17 @@ export function buildAccountCharacters({
   selectedAvatar = DEFAULT_AVATAR_ID,
   legacyLevel = 1,
   legacyExp = 0,
+  legacyCoins = 0,
   existing = null,
   isMigration = false,
 } = {}) {
   const safeSelected = cleanAvatarId(selectedAvatar);
   const safeLegacyLvl = Math.max(1, Math.floor(Number(legacyLevel) || 1));
   const safeLegacyExp = Math.max(0, Math.floor(Number(legacyExp) || 0));
+  const safeLegacyCoins = Math.max(0, Math.floor(Number(legacyCoins) || 0));
 
   const byId = new Map();
+  let anyExplicitCoins = false;
   if (Array.isArray(existing)) {
     for (const item of existing) {
       if (!item || typeof item !== "object") continue;
@@ -95,10 +98,17 @@ export function buildAccountCharacters({
       if (!AVATAR_CATALOG.some((a) => a.id === cleaned)) continue;
       const lvl = Math.max(1, Math.floor(Number(item.level) || 1));
       const exp = Math.max(0, Math.floor(Number(item.exp) || 0));
+      const hasCoins =
+        item.coins !== undefined &&
+        item.coins !== null &&
+        Number.isFinite(Number(item.coins));
+      if (hasCoins) anyExplicitCoins = true;
+      const coins = hasCoins ? Math.max(0, Math.floor(Number(item.coins))) : null;
       byId.set(cleaned, {
         avatarId: cleaned,
         level: lvl,
         exp,
+        coins,
         unlocked: Boolean(item.unlocked),
         unlockedVia: cleanUnlockedVia(item.unlockedVia ?? item.unlocked_via),
       });
@@ -116,10 +126,17 @@ export function buildAccountCharacters({
     if (found) {
       const unlockedByLevel = isAvatarUnlockedForLevel(item.id, maxLevel);
       const unlocked = Boolean(found.unlocked || unlockedByLevel);
+      const coins =
+        found.coins !== null
+          ? found.coins
+          : !anyExplicitCoins && item.id === safeSelected
+            ? safeLegacyCoins
+            : 0;
       return {
         avatarId: item.id,
         level: found.level,
         exp: found.exp,
+        coins,
         nextLevelExp: expRequiredForLevel(found.level),
         unlocked,
         unlockedVia: found.unlocked
@@ -136,6 +153,7 @@ export function buildAccountCharacters({
         avatarId: item.id,
         level: safeLegacyLvl,
         exp: safeLegacyExp,
+        coins: safeLegacyCoins,
         nextLevelExp: expRequiredForLevel(safeLegacyLvl),
         unlocked: true,
         unlockedVia: "migration",
@@ -149,6 +167,7 @@ export function buildAccountCharacters({
       avatarId: item.id,
       level: 1,
       exp: 0,
+      coins: 0,
       nextLevelExp: expRequiredForLevel(1),
       unlocked,
       unlockedVia: "level",
@@ -227,17 +246,22 @@ export function applyCharacterExpGain(
   {
     characters = [],
     activeAvatarId = DEFAULT_AVATAR_ID,
-    coins = 0,
+    coins = undefined,
     fallbackLevel = 1,
     fallbackExp = 0,
   } = {},
   { expDelta = 0, coinsDelta = 0 } = {},
 ) {
   const safeAvatar = cleanAvatarId(activeAvatarId);
+  const safeFallbackCoins =
+    coins !== undefined && coins !== null && Number.isFinite(Number(coins))
+      ? Math.max(0, Math.floor(Number(coins)))
+      : 0;
   const baseChars = buildAccountCharacters({
     selectedAvatar: safeAvatar,
     legacyLevel: fallbackLevel,
     legacyExp: fallbackExp,
+    legacyCoins: safeFallbackCoins,
     existing: Array.isArray(characters) && characters.length > 0 ? characters : null,
     isMigration: !Array.isArray(characters) || characters.length === 0,
   });
@@ -245,13 +269,18 @@ export function applyCharacterExpGain(
     avatarId: safeAvatar,
     level: Math.max(1, Math.floor(Number(fallbackLevel) || 1)),
     exp: Math.max(0, Math.floor(Number(fallbackExp) || 0)),
+    coins: safeFallbackCoins,
   };
+  const startingCoins =
+    coins !== undefined && coins !== null && Number.isFinite(Number(coins))
+      ? Math.max(0, Math.floor(Number(coins)))
+      : Math.max(0, Math.floor(Number(activeEntry.coins) || 0));
 
   const result = applyExpGain(
     {
       level: activeEntry.level,
       exp: activeEntry.exp,
-      coins,
+      coins: startingCoins,
     },
     { expDelta, coinsDelta },
   );
@@ -265,6 +294,10 @@ export function applyCharacterExpGain(
   const nextCharacters = baseChars.map((c) => {
     const nextLvl = c.avatarId === safeAvatar ? result.level : c.level;
     const nextExp = c.avatarId === safeAvatar ? result.exp : c.exp;
+    const nextCoins =
+      c.avatarId === safeAvatar
+        ? result.coins
+        : Math.max(0, Math.floor(Number(c.coins) || 0));
     const shouldUnlockByLevel = isAvatarUnlockedForLevel(c.avatarId, maxAfter);
     const unlockedNow = Boolean(c.unlocked || shouldUnlockByLevel);
     if (!c.unlocked && unlockedNow) {
@@ -279,6 +312,7 @@ export function applyCharacterExpGain(
       avatarId: c.avatarId,
       level: nextLvl,
       exp: nextExp,
+      coins: nextCoins,
       nextLevelExp: expRequiredForLevel(nextLvl),
       unlocked: unlockedNow,
       unlockedVia: c.unlocked
