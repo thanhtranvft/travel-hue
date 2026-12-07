@@ -1,5 +1,5 @@
-import { anySegmentWithin, nearestPoint } from "../shared/geography/geometry.js";
-import { roadWidth, isFootway } from "./roadProfile.js";
+import { anySegmentWithin, nearestPoint, polyHits } from "../shared/geography/geometry.js";
+import { roadWidth, isFootway, isTruongTienSpan } from "./roadProfile.js";
 export function roadsidePoint(a, b, distance, offset, direction = 1) {
   const length = Math.hypot(b.x - a.x, b.z - a.z) || 1,
     dx = (b.x - a.x) / length,
@@ -310,3 +310,219 @@ export function filterSegmentsClearOfRoads(
   return result;
 }
 
+const BOARDWALK_AND_PIER_IDS = new Set([
+  683633953,
+  1167513733,
+  1167513732,
+  1473289702,
+  1493443035,
+  1493443034,
+  1493443036,
+]);
+
+const NON_STREET_HIGHWAYS = new Set([
+  "footway",
+  "path",
+  "pedestrian",
+  "steps",
+  "cycleway",
+  "track",
+  "bridleway",
+  "corridor",
+  "construction",
+  "proposed",
+]);
+
+const streetSampleCache = new WeakMap();
+
+export function isStreetRespawnRoad(road, { allowService = false } = {}) {
+  if (!road?.points || road.points.length < 2) return false;
+  const hw = road.tags?.highway;
+  if (!hw || isFootway(road) || NON_STREET_HIGHWAYS.has(hw)) return false;
+  if (!allowService && hw === "service") return false;
+  if (BOARDWALK_AND_PIER_IDS.has(road.id)) return false;
+  if (
+    road.tags?.bridge === "yes" ||
+    isTruongTienSpan(road) ||
+    road.tags?.name === "Cầu Phú Xuân"
+  ) {
+    return false;
+  }
+  return true;
+}
+
+function getEligibleRespawnRoads(roads) {
+  if (!Array.isArray(roads) || roads.length === 0) return [];
+  const publicStreets = roads.filter((r) => isStreetRespawnRoad(r, { allowService: false }));
+  if (publicStreets.length > 0) return publicStreets;
+  return roads.filter((r) => isStreetRespawnRoad(r, { allowService: true }));
+}
+
+function sampleStreetRoadPoints(roads, sampleSpacing = 22) {
+  if (!Array.isArray(roads) || roads.length === 0) return [];
+  let cached = streetSampleCache.get(roads);
+  if (cached && cached.spacing === sampleSpacing) return cached.points;
+  const eligible = getEligibleRespawnRoads(roads);
+  const points = [];
+  for (const road of eligible) {
+    const pts = road.points;
+    for (let i = 1; i < pts.length; i++) {
+      const a = pts[i - 1];
+      const b = pts[i];
+      if (!a || !b) continue;
+      const dx = b.x - a.x;
+      const dz = b.z - a.z;
+      const len = Math.hypot(dx, dz);
+      if (len < 1) continue;
+      const heading = Math.atan2(dx, dz);
+      const steps = Math.max(2, Math.ceil(len / sampleSpacing));
+      for (let k = 1; k < steps; k++) {
+        const t = k / steps;
+        points.push({
+          x: a.x + dx * t,
+          z: a.z + dz * t,
+          heading,
+        });
+      }
+      if (len <= sampleSpacing * 0.6 && len >= 3) {
+        points.push({
+          x: (a.x + b.x) * 0.5,
+          z: (a.z + b.z) * 0.5,
+          heading,
+        });
+      }
+    }
+  }
+  cached = { spacing: sampleSpacing, points };
+  streetSampleCache.set(roads, cached);
+  return points;
+}
+
+export function isStreetRespawnPointSafe(
+  pt,
+  {
+    roads = null,
+    riverRings = null,
+    contains = null,
+    groundAt = null,
+    canStand = null,
+    riverBuffer = 5.0,
+    minY = null,
+    maxY = null,
+  } = {},
+) {
+  if (!pt || !Number.isFinite(pt.x) || !Number.isFinite(pt.z)) return false;
+  if (typeof contains === "function" && !contains(pt.x, pt.z)) return false;
+  if (
+    Array.isArray(riverRings) &&
+    riverRings.some((ring) => polyHits(pt, ring, riverBuffer))
+  ) {
+    return false;
+  }
+  const hasRoads = Array.isArray(roads) && roads.length > 0;
+  if (hasRoads) {
+    const eligible = getEligibleRespawnRoads(roads);
+    if (eligible.length === 0) return false;
+    let best = { distance: Infinity, road: null };
+    for (const road of eligible) {
+      const box = roadBox(road);
+      const reach = roadWidth(road) / 2;
+      if (
+        pt.x < box.minX - reach ||
+        pt.x > box.maxX + reach ||
+        pt.z < box.minZ - reach ||
+        pt.z > box.maxZ + reach
+      ) {
+        continue;
+      }
+      const hit = nearestPoint(pt, road.points);
+      if (hit.distance < best.distance) {
+        best = { ...hit, road };
+      }
+    }
+    if (!best.road) return false;
+    const maxOffset = Math.max(0.35, roadWidth(best.road) / 2 - 0.9);
+    if (best.distance > maxOffset) return false;
+  }
+
+  const gy = typeof groundAt === "function" ? groundAt(pt.x, pt.z) : 0.25;
+  const effMinY = Number.isFinite(minY) ? minY : hasRoads ? 0.1 : -0.5;
+  const effMaxY = Number.isFinite(maxY) ? maxY : hasRoads ? 1.25 : 1.35;
+  if (!Number.isFinite(gy) || gy < effMinY || gy > effMaxY) return false;
+
+  if (typeof canStand === "function") {
+    if (!canStand(pt.x, pt.z, gy)) return false;
+    const offsets = [
+      [0.45, 0],
+      [-0.45, 0],
+      [0, 0.45],
+      [0, -0.45],
+    ];
+    for (let i = 0; i < offsets.length; i++) {
+      const [dx, dz] = offsets[i];
+      if (!canStand(pt.x + dx, pt.z + dz, gy)) return false;
+    }
+  }
+  return true;
+}
+
+export function resolveStreetRespawnPoint({
+  x = 0,
+  z = 0,
+  heading = 0,
+  roads = null,
+  riverRings = null,
+  contains = null,
+  groundAt = null,
+  canStand = null,
+  extraAnchors = [],
+  sampleSpacing = 22,
+} = {}) {
+  const px = Number.isFinite(x) ? x : 0;
+  const pz = Number.isFinite(z) ? z : 0;
+  const safeHeading = Number.isFinite(heading) ? heading : 0;
+
+  const anchors = [];
+  if (Array.isArray(extraAnchors)) {
+    for (const pt of extraAnchors) {
+      if (pt && Number.isFinite(pt.x) && Number.isFinite(pt.z)) {
+        anchors.push({
+          x: pt.x,
+          z: pt.z,
+          heading: Number.isFinite(pt.heading) ? pt.heading : safeHeading,
+        });
+      }
+    }
+  }
+
+  const roadSamples = sampleStreetRoadPoints(roads, sampleSpacing);
+  const rawCandidates = [...anchors, ...roadSamples];
+  rawCandidates.sort((a, b) => {
+    const da = (a.x - px) ** 2 + (a.z - pz) ** 2;
+    const db = (b.x - px) ** 2 + (b.z - pz) ** 2;
+    return da - db;
+  });
+
+  const checkOpts = { roads, riverRings, contains, groundAt, canStand };
+  for (let i = 0; i < rawCandidates.length; i++) {
+    const candidate = rawCandidates[i];
+    if (isStreetRespawnPointSafe(candidate, checkOpts)) {
+      const gy = typeof groundAt === "function" ? groundAt(candidate.x, candidate.z) : 0.25;
+      return {
+        x: candidate.x,
+        z: candidate.z,
+        y: Number.isFinite(gy) ? gy : 0.25,
+        heading: Number.isFinite(candidate.heading) ? candidate.heading : safeHeading,
+      };
+    }
+  }
+
+  const fallback = anchors[0] || { x: px, z: pz, heading: safeHeading };
+  const gy = typeof groundAt === "function" ? groundAt(fallback.x, fallback.z) : 0.25;
+  return {
+    x: fallback.x,
+    z: fallback.z,
+    y: Number.isFinite(gy) ? gy : 0.25,
+    heading: Number.isFinite(fallback.heading) ? fallback.heading : safeHeading,
+  };
+}

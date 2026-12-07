@@ -8,6 +8,8 @@ import {
 } from "../progression/statsCatalog.js";
 import { updateOverheadHpBar } from "../vehicle/OverheadHpBar.js";
 import {effectiveCombatStats} from '../progression/combatSkills.js';
+import { resolveStreetRespawnPoint } from "./streetPlacement.js";
+import { regionContains } from "../../modules/areas/AreaModel.js";
 
 export class CombatStatsController {
   constructor(game, { now = () => Date.now() } = {}) {
@@ -378,70 +380,24 @@ export class CombatStatsController {
   respawnLocally(now = this.now()) {
     const district = this.game?.district;
     const world = this.game?.world;
-    const isSpotSafe = (pt) => {
-      if (!pt || !Number.isFinite(pt.x) || !Number.isFinite(pt.z)) return false;
-      if (!world) return true;
-      const gy = world.groundAt(pt.x, pt.z, 0.25);
-      if (!Number.isFinite(gy) || gy > 1.35 || gy < -0.5) return false;
-      return Boolean(world.canRide(pt.x, pt.z, gy));
-    };
+    const region = world?.region || district?.region || null;
+    const pos = this.game?.bike?.position;
+    const heading = this.game?.bike?.motion?.heading || 0;
+    const target = resolveStreetRespawnPoint({
+      x: pos?.x ?? district?.spawn?.x ?? 0,
+      z: pos?.z ?? district?.spawn?.z ?? 0,
+      heading,
+      roads: world?.roads || null,
+      riverRings: world?.riverRings || null,
+      contains: region ? (x, z) => regionContains(region, x, z) : null,
+      groundAt: world ? (x, z) => world.groundAt(x, z, 0.28) : null,
+      canStand: world ? (x, z, gy) => Boolean(world.canRide(x, z, gy)) : null,
+      extraAnchors: [
+        district?.spawn,
+        ...(Array.isArray(district?.spawnSlots) ? district.spawnSlots : []),
+      ],
+    });
 
-    const landmarkPts = world?.landmarks?.values
-      ? [...world.landmarks.values()].map((lm) => ({
-          x: lm.position?.x,
-          z: lm.position?.z,
-        }))
-      : [];
-    const rawAnchors = [
-      district?.spawn,
-      ...(Array.isArray(district?.spawnSlots) ? district.spawnSlots : []),
-      ...landmarkPts,
-    ].filter((pt) => pt && Number.isFinite(pt.x) && Number.isFinite(pt.z));
-
-    const candidates = [];
-    for (const pt of rawAnchors) {
-      if (isSpotSafe(pt)) {
-        candidates.push(pt);
-        continue;
-      }
-      for (const r of [14, 24, 34]) {
-        let found = false;
-        for (let k = 0; k < 8; k++) {
-          const ang = (k * Math.PI) / 4;
-          const probe = {
-            x: pt.x + Math.cos(ang) * r,
-            z: pt.z + Math.sin(ang) * r,
-          };
-          if (isSpotSafe(probe)) {
-            candidates.push(probe);
-            found = true;
-            break;
-          }
-        }
-        if (found) break;
-      }
-    }
-
-    let target = district?.spawn || {
-      x: this.game?.bike?.position?.x || 0,
-      z: this.game?.bike?.position?.z || 0,
-      heading: this.game?.bike?.motion?.heading || 0,
-    };
-    if (candidates.length > 0 && this.game?.bike?.position) {
-      const px = this.game.bike.position.x || 0;
-      const pz = this.game.bike.position.z || 0;
-      let best = candidates[0];
-      let bestDist = Math.hypot(px - best.x, pz - best.z);
-      for (let i = 1; i < candidates.length; i++) {
-        const c = candidates[i];
-        const d = Math.hypot(px - c.x, pz - c.z);
-        if (d < bestDist) {
-          best = c;
-          bestDist = d;
-        }
-      }
-      target = best;
-    }
     this.koUntil = 0;
     this.koKind = null;
     this.hp = this.maxHp;
@@ -454,13 +410,28 @@ export class CombatStatsController {
       if (this.game.bike) {
         this.game.bike.combatHitUntil = 0;
         this.game.bike.combatPose = null;
+        this.game.bike.motion?.resetJump?.();
+      }
+      if (this.game.combat) {
+        this.game.combat.state?.cancel?.();
+        this.game.combat.bufferedAttackUntil = 0;
       }
     }
-    this.game?.setPose?.(
+    const targetHeading = Number.isFinite(target.heading) ? target.heading : undefined;
+    const posed = this.game?.setPose?.(
       target.x,
       target.z,
-      Number.isFinite(target.heading) ? target.heading : undefined,
+      targetHeading,
+      Number.isFinite(target.y) ? target.y : undefined,
     );
+    if (posed === false && district?.spawn) {
+      this.game?.setPose?.(
+        district.spawn.x,
+        district.spawn.z,
+        Number.isFinite(district.spawn.heading) ? district.spawn.heading : undefined,
+        0.28,
+      );
+    }
     this._syncOverhead();
     this._syncKoNotice(now);
   }
