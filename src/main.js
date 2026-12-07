@@ -328,7 +328,14 @@ if (game) {
   const userMetaEl = document.querySelector("#brand-user-meta");
   const syncAccountHud = (
     profile,
-    { name, avatarId, statsOnly = false, statsDetail = null, inventoryOnly = false } = {},
+    {
+      name,
+      avatarId,
+      statsOnly = false,
+      statsDetail = null,
+      inventoryOnly = false,
+      levelUp = false,
+    } = {},
   ) => {
     if (Array.isArray(profile?.visitedLandmarks) && game.visitedLandmarks) {
       for (const lmId of profile.visitedLandmarks) {
@@ -379,7 +386,7 @@ if (game) {
     if (!statsOnly && !inventoryOnly) {
       game.combatStats?.syncProfile?.(
         profile
-          ? { ...profile, ...(opts?.levelUp ? { levelUp: true } : {}) }
+          ? { ...profile, ...(levelUp ? { levelUp: true } : {}) }
           : session?.account || null,
       );
       game.charms?.applyInventorySync?.({
