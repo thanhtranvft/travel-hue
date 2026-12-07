@@ -309,3 +309,25 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+@media (pointer: coarse), (max-width: 760px), (max-height: 500px) {
+  #stats-panel-modal {
+    padding: 10px;
+  }
+  .stats-panel-dialog {
+    padding: 13px 14px;
+    border-radius: 16px;
+    max-height: 92dvh;
+    gap: 10px;
+  }
+  .stats-panel-header h2 {
+    font-size: 17px;
+  }
+  .stats-panel-close {
+    width: 40px;
+    height: 40px;
+  }
+  .stats-avatar-tab,
+  .stats-lvl-btn {
+    min-height: 32px;
+  }
+}

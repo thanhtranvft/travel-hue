@@ -262,7 +262,8 @@ export class RiverActivities {
     if (!host) return;
     const toastHost = document.querySelector("#hud-top-center") || host;
 
-    const iconHost = document.querySelector("#tc-icon-actions") || toastHost;
+    const utilityHost = document.querySelector(".utility-buttons");
+    const iconHost = document.querySelector("#tc-icon-actions") || utilityHost || toastHost;
 
     const scoreBadge = document.createElement("button");
     scoreBadge.type = "button";
@@ -273,7 +274,11 @@ export class RiverActivities {
     scoreBadge.title = "0 cá · 0đ sông";
     scoreBadge.innerHTML =
       '<span class="river-badge-icon" aria-hidden="true">🎣</span><span class="river-badge-count" id="river-fish-count">0</span><span id="river-score-text">0 cá · 0đ sông</span>';
-    iconHost.append(scoreBadge);
+    if (iconHost === utilityHost) {
+      iconHost.prepend(scoreBadge);
+    } else {
+      iconHost.append(scoreBadge);
+    }
 
     const rewardToast = document.createElement("aside");
     rewardToast.id = "river-reward-toast";

@@ -140,8 +140,8 @@ body[data-snack-stall="active"] .ride-panel {
 
 @media (orientation: landscape) and (max-height: 500px) {
   #snack-stall-prompt {
-    bottom: max(74px, calc(env(safe-area-inset-bottom) + 68px));
-    width: min(380px, calc(100vw - 290px));
+    bottom: max(68px, calc(env(safe-area-inset-bottom) + 64px));
+    width: min(320px, calc(100vw - 360px));
   }
 
   #snack-enjoy-panel {

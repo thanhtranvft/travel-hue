@@ -77,7 +77,7 @@ document.querySelector("#app").innerHTML = `
   <div id="scene-loading" role="status"><div class="loading-box"><span data-loading-text>Đang chuẩn bị hành trình bên sông Hương…</span><span class="loading-track"><i class="loading-fill" data-loading-bar></i></span><small class="loading-pct" data-loading-pct>6%</small><div class="loading-actions" data-loading-actions hidden></div></div></div><div id="asset-notice" role="status" hidden>Một số cảnh vật chưa tải được. Đang dùng mô hình dự phòng.</div>
   <div class="hud">
     <div class="topbar">
-      <div class="brand"><div><small>Huế · City Tour</small><h1 id="brand-area-title">${defaultArea?.title || "Huế · City Tour"}</h1><div class="map-note">Tọa độ OSM · kiến trúc ước lượng</div></div><div class="brand-account" id="brand-account" hidden><div class="brand-user-meta" id="brand-user-meta">${renderHudPlayerProfile()}</div><div class="brand-actions"><button id="stats-panel-open-btn" type="button" title="Xem 6 chỉ số RPG nhân vật">📊 Chỉ số</button><button id="inventory-shop-open-btn" type="button" title="Mở Balo, Trang bị &amp; Phím tắt 1–4 [P]">🎒 Balo [P]</button><button id="home-btn" type="button" title="Về Trang chủ / Đổi chế độ">Về Trang chủ / Đổi chế độ</button></div></div></div>
+      <div class="brand"><div class="brand-area-head"><small>Huế · City Tour</small><h1 id="brand-area-title">${defaultArea?.title || "Huế · City Tour"}</h1><div class="map-note">Tọa độ OSM · kiến trúc ước lượng</div></div><div class="brand-account" id="brand-account" hidden><div class="brand-user-meta" id="brand-user-meta">${renderHudPlayerProfile()}</div><div class="brand-actions"><button id="stats-panel-open-btn" type="button" title="Xem 6 chỉ số RPG nhân vật">📊 Chỉ số</button><button id="inventory-shop-open-btn" type="button" title="Mở Balo, Trang bị &amp; Phím tắt 1–4 [P]" aria-label="Mở Balo và Cửa hàng [P]"><span class="hud-btn-icon" aria-hidden="true">🎒</span><span class="hud-btn-label">Balo [P]</span></button><button id="home-btn" type="button" title="Về Trang chủ / Đổi chế độ" aria-label="Về Trang chủ / Đổi chế độ"><span class="hud-btn-icon" aria-hidden="true">🏠</span><span class="hud-btn-label">Về Trang chủ / Đổi chế độ</span></button></div></div></div>
       <div id="hud-top-center" class="hud-top-center">
         <aside id="boost-banner" role="status" hidden><span class="boost-label">⚡ +10% TỐC ĐỘ</span><i class="boost-track"><b class="boost-fill"></b></i></aside>
         <aside id="charm-toast" role="status" hidden>✨ Vật phẩm bùa tăng tốc vừa làm mới ngẫu nhiên trên bản đồ!</aside>
@@ -87,7 +87,7 @@ document.querySelector("#app").innerHTML = `
       <div class="topbar-right">
         <div class="topbar-controls-row">
           <div class="utility-buttons"><button id="landscape-toggle" type="button" aria-pressed="false" title="Chơi ngang">↔</button></div>
-          <div class="tour-toolbar"><button id="map-toggle" type="button" title="Hiện / Ẩn bản đồ khu vực [M]" aria-pressed="false" aria-expanded="false" aria-controls="map-panel">🗺 Bản đồ</button><button id="reset" title="Về đầu khu vực [Backspace]">↺ Về đầu</button></div>
+          <div class="tour-toolbar"><button id="map-toggle" type="button" title="Hiện / Ẩn bản đồ khu vực [M]" aria-label="Hiện hoặc ẩn bản đồ khu vực [M]" aria-pressed="false" aria-expanded="false" aria-controls="map-panel"><span class="hud-btn-icon" aria-hidden="true">🗺</span><span class="hud-btn-label">Bản đồ</span></button><button id="reset" title="Về đầu khu vực [Backspace]" aria-label="Về đầu khu vực [Backspace]"><span class="hud-btn-icon" aria-hidden="true">↺</span><span class="hud-btn-label">Về đầu</span></button></div>
         </div>
         <div class="utility-toolbar"></div>
       </div>
@@ -105,7 +105,7 @@ document.querySelector("#app").innerHTML = `
       </div>
     </div>
     <div class="bottom">
-      <section class="map-panel" id="map-panel" hidden><div class="map-panel-head"><button id="expand-map" title="Mở rộng / Thu nhỏ bản đồ">BẢN ĐỒ KHU VỰC ↗</button><button id="close-map" type="button" title="Ẩn bản đồ [M]" aria-label="Ẩn bản đồ">✕</button></div><div class="map-area-title" id="map-area-title">Khoa Quốc tế → Tràng Tiền</div><canvas id="minimap" width="480" height="340" aria-label="Bản đồ khu vực và tọa độ di chuyển"></canvas><div class="map-coords" id="map-coords">16.45898°N · 107.58096°E</div><div class="map-local-coords" id="map-local-coords">X: 313 m · Z: -283 m</div><a id="open-osm" href="https://www.openstreetmap.org/" target="_blank" rel="noopener noreferrer">Đối chiếu OSM ↗</a></section>
+      <section class="map-panel" id="map-panel" hidden><div class="map-panel-head"><button id="expand-map" title="Mở rộng / Thu nhỏ bản đồ">BẢN ĐỒ KHU VỰC ↗</button><button id="close-map" type="button" title="Ẩn bản đồ [M]" aria-label="Ẩn bản đồ">✕</button></div><div class="map-info-line"><span class="map-city-kicker">Huế · City Tour</span> · <span class="map-area-title" id="map-area-title">Khoa Quốc tế → Tràng Tiền</span></div><canvas id="minimap" width="480" height="340" aria-label="Bản đồ khu vực và tọa độ di chuyển"></canvas><div class="map-coords" id="map-coords">16.45898°N · 107.58096°E</div><div class="map-local-coords" id="map-local-coords">X: 313 m · Z: -283 m</div><a id="open-osm" href="https://www.openstreetmap.org/" target="_blank" rel="noopener noreferrer">Đối chiếu OSM ↗</a></section>
       <div class="touch-controls"><div class="thumbstick" id="move-stick" role="group" aria-label="Cần lái bên trái: kéo nhẹ để đi bộ, kéo hết mức để chạy, hoặc rẽ"><span class="stick-arrows" aria-hidden="true">＋</span><span id="stick-thumb" aria-hidden="true"></span><span class="touch-caption">ĐI / RẼ</span></div><button id="touch-attack" class="touch-combat-action touch-attack" type="button" aria-label="Đánh thường">⚔<small>ĐÁNH</small></button><button id="touch-dodge" class="touch-combat-action touch-dodge" type="button" aria-label="Lướt né">↝<small>NÉ</small></button><button id="touch-jump" class="touch-jump-action" type="button" aria-label="Nhảy bật cao và tăng tốc khi đi bộ">↟<small>NHẢY</small></button></div>
       <aside id="quick-feedback-pill" class="quick-feedback-pill" role="status" hidden></aside>
       <div class="charm-bar" id="charm-bar" role="group" aria-label="Thanh dùng nhanh bùa hồi máu và tốc độ 1–4">
@@ -1367,11 +1367,19 @@ if (game) {
     },
   });
   game.onOpenInventoryShop = (opts) => inventoryShop?.open(opts);
+  const openCurrentAvatarStats = () => {
+    statsPanel?.open(game.bike?.avatarId || session?.avatar);
+  };
   document
     .querySelector("#stats-panel-open-btn")
-    ?.addEventListener("click", () => {
-      statsPanel?.open(game.bike?.avatarId || session?.avatar);
-    });
+    ?.addEventListener("click", openCurrentAvatarStats);
+  userMetaEl?.addEventListener("click", openCurrentAvatarStats);
+  userMetaEl?.addEventListener("keydown", (event) => {
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      openCurrentAvatarStats();
+    }
+  });
   document
     .querySelector("#inventory-shop-open-btn")
     ?.addEventListener("click", () => {

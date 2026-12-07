@@ -31,6 +31,11 @@ test("optimizeMobileStaticScene preserves emissive meshes instead of flattening 
   assert.equal(glowing.parent, scene);
 });
 
+import { readFileSync } from "node:fs";
+import { AutoCombatController } from "../src/core/world/AutoCombatController.js";
+import { renderHudPlayerProfile } from "../src/ui/SessionUI.js";
+import { bindMultiTouchAction } from "../src/core/input/TouchControls.js";
+
 test("GameView landmark notification shows gently on entry and auto-dismisses after timeout", () => {
   const prevDoc = globalThis.document;
   const prevNow = Date.now;
@@ -112,4 +117,109 @@ test("GameView landmark notification shows gently on entry and auto-dismisses af
     globalThis.document = prevDoc;
     Date.now = prevNow;
   }
+});
+
+test("AutoCombatController renders icon ON/OFF markup while keeping hotkey label", () => {
+  const attrs = new Map();
+  const btn = {
+    dataset: {},
+    innerHTML: "",
+    title: "",
+    setAttribute(k, v) {
+      attrs.set(k, v);
+    },
+  };
+  const ac = new AutoCombatController({
+    bike: { transportMode: "foot", avatarId: "hs-nu", position: { x: 0, z: 0 }, motion: { speed: 0 } },
+    combat: { available: () => true },
+    world: { region: { id: "quoc-hoc" } },
+  });
+  ac.bindButton(btn);
+  assert.equal(attrs.get("aria-pressed"), "false");
+  assert.equal(btn.dataset.state, "off");
+  assert.match(btn.innerHTML, /auto-combat-icon/);
+  assert.match(btn.innerHTML, /auto-combat-badge">OFF</);
+  assert.match(btn.innerHTML, /Tự đánh \[I\]: TẮT/);
+
+  ac.setEnabled(true);
+  assert.equal(attrs.get("aria-pressed"), "true");
+  assert.equal(btn.dataset.state, "on");
+  assert.match(btn.innerHTML, /auto-combat-badge">ON</);
+  assert.match(btn.innerHTML, /Tự đánh \[I\]: BẬT/);
+});
+
+test("renderHudPlayerProfile exposes tappable stats trigger with compact character telemetry", () => {
+  const html = renderHudPlayerProfile({
+    name: "KinQuan",
+    avatarId: "hs-nam",
+    level: 2,
+    exp: 24,
+    nextLevelExp: 180,
+    coins: 24,
+    hp: 685,
+    maxHp: 685,
+  });
+  assert.match(html, /id="player-hud-badge"[^>]*role="button"[^>]*tabindex="0"/);
+  assert.match(html, /Lv\.2/);
+  assert.match(html, /KinQuan/);
+  assert.match(html, /24 Xu/);
+  assert.match(html, /685\/685 HP/);
+  assert.match(html, /24\/180 EXP/);
+});
+
+test("bindMultiTouchAction toggles tactile is-pressed state cleanly", () => {
+  const listeners = new Map();
+  const classes = new Set();
+  const btn = {
+    disabled: false,
+    classList: {
+      toggle(cls, force) {
+        if (force === undefined) {
+          if (classes.has(cls)) classes.delete(cls);
+          else classes.add(cls);
+        } else if (force) classes.add(cls);
+        else classes.delete(cls);
+      },
+      remove(cls) {
+        classes.delete(cls);
+      },
+    },
+    getAttribute: () => null,
+    addEventListener(type, fn) {
+      listeners.set(type, fn);
+    },
+  };
+  let calls = 0;
+  bindMultiTouchAction(btn, () => {
+    calls += 1;
+  }, () => 1000);
+
+  listeners.get("pointerdown")({
+    pointerType: "touch",
+    pointerId: 1,
+    preventDefault() {},
+    stopPropagation() {},
+  });
+  assert.equal(calls, 1);
+  assert.equal(classes.has("is-pressed"), true);
+
+  listeners.get("pointerup")({ pointerId: 1 });
+  assert.equal(classes.has("is-pressed"), false);
+});
+
+test("Mobile HUD stylesheets hide speedometer, move map info into #map-panel, and arrange ARPG right-thumb arc", () => {
+  const sessionCss = readFileSync("src/ui/session.css", "utf8");
+  const mobileCss = readFileSync("src/mobile.css", "utf8");
+  const touchCss = readFileSync("src/touch-layout.css", "utf8");
+  const skillCss = readFileSync("src/ui/skill-panel.css", "utf8");
+  const mainJs = readFileSync("src/main.js", "utf8");
+
+  assert.match(mobileCss, /\.ride-panel\{display:none!important\}/);
+  assert.match(touchCss, /\.ride-panel\{display:none!important\}/);
+  assert.match(sessionCss, /\.brand-area-head\s*\{\s*display:\s*none\s*!important/);
+  assert.match(sessionCss, /#stats-panel-open-btn\s*\{\s*display:\s*none\s*!important/);
+  assert.match(sessionCss, /#home-btn \.hud-btn-label\s*\{\s*display:\s*none/);
+  assert.match(skillCss, /\.skill-slot\[data-skill-slot="slot3"\]/);
+  assert.match(mainJs, /class="map-info-line"/);
+  assert.match(mainJs, /userMetaEl\?\.addEventListener\("click",\s*openCurrentAvatarStats\)/);
 });

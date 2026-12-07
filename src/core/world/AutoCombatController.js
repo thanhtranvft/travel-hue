@@ -27,9 +27,14 @@ export class AutoCombatController {
 
   syncButton() {
     if (!this.button) return;
-    this.button.setAttribute('aria-pressed', String(this.enabled));
-    this.button.textContent = `⚔ Tự đánh [I]: ${this.enabled ? 'BẬT' : 'TẮT'}`;
-    this.button.title = 'Tìm quái trong 20 m, đánh thường và dùng kỹ năng đang trang bị [I]. Di chuyển để tắt.';
+    const pressed = Boolean(this.enabled);
+    const stateText = pressed ? 'BẬT' : 'TẮT';
+    const badgeText = pressed ? 'ON' : 'OFF';
+    this.button.setAttribute('aria-pressed', String(pressed));
+    this.button.dataset.state = pressed ? 'on' : 'off';
+    this.button.setAttribute('aria-label', `Tự đánh [I]: ${stateText}`);
+    this.button.title = `Tự đánh [I]: ${stateText} — Tìm quái trong 20 m, đánh thường và dùng kỹ năng đang trang bị. Di chuyển để tắt.`;
+    this.button.innerHTML = `<span class="auto-combat-icon" aria-hidden="true">⚔</span><span class="auto-combat-badge">${badgeText}</span><span class="auto-combat-label">Tự đánh [I]: ${stateText}</span>`;
   }
 
   setEnabled(value) {

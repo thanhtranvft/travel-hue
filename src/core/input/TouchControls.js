@@ -5,6 +5,21 @@ export function bindMultiTouchAction(button, handler, now = () => Date.now()) {
   let activePointerId = null;
   let lastDownAt = -Infinity;
   let lastUpAt = -Infinity;
+  let pressTimer = null;
+
+  const setPressed = (pressed) => {
+    button.classList?.toggle?.("is-pressed", pressed);
+    if (pressTimer) {
+      clearTimeout(pressTimer);
+      pressTimer = null;
+    }
+    if (pressed) {
+      pressTimer = setTimeout(() => {
+        button.classList?.remove?.("is-pressed");
+        pressTimer = null;
+      }, 220);
+    }
+  };
 
   button.addEventListener("pointerdown", (e) => {
     if (e.pointerType === "mouse" && e.button !== 0) return;
@@ -14,10 +29,12 @@ export function bindMultiTouchAction(button, handler, now = () => Date.now()) {
     e.stopPropagation();
     activePointerId = e.pointerId ?? 0;
     lastDownAt = now();
+    setPressed(true);
     handler(e);
   });
 
   const clearPointer = (e) => {
+    setPressed(false);
     if (activePointerId !== null && (e.pointerId ?? 0) === activePointerId) {
       activePointerId = null;
       lastUpAt = now();
@@ -25,6 +42,7 @@ export function bindMultiTouchAction(button, handler, now = () => Date.now()) {
   };
   button.addEventListener("pointerup", clearPointer);
   button.addEventListener("pointercancel", clearPointer);
+  button.addEventListener("pointerleave", () => setPressed(false));
 
   button.addEventListener("click", (e) => {
     e.stopPropagation();

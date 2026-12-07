@@ -295,28 +295,84 @@
 
 @media (pointer: coarse), (max-width: 760px), (max-height: 500px) {
   .skill-bar {
-    bottom: max(92px, calc(env(safe-area-inset-bottom) + 74px));
-    gap: 5px;
+    position: fixed;
+    inset: 0;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    transform: none;
+    pointer-events: none;
+    z-index: 9;
   }
-  .skill-hud-row {
-    gap: 6px;
-  }
+  .skill-hud-row,
   .skill-arc-group {
-    gap: 6px;
+    display: contents;
+    pointer-events: none;
   }
   .skill-passive-chip {
     display: none;
   }
+  .skill-feedback-pill {
+    position: fixed;
+    left: 50%;
+    top: max(68px, calc(env(safe-area-inset-top) + 64px));
+    transform: translateX(-50%);
+    max-width: min(340px, calc(100vw - 24px));
+    white-space: normal;
+    text-align: center;
+    border-radius: 12px;
+    padding: 5px 12px;
+    pointer-events: none;
+  }
   .skill-slot {
-    width: 44px;
-    height: 44px;
+    position: fixed;
+    pointer-events: auto;
+    width: 48px;
+    height: 48px;
+    z-index: 10;
+  }
+  .skill-slot::after {
+    content: "";
+    position: absolute;
+    inset: -3px;
+    border-radius: 50%;
+  }
+  .skill-slot.is-pressed,
+  .skill-slot.is-ready:active {
+    transform: scale(0.91);
+    filter: brightness(1.16);
+  }
+  .skill-slot[data-skill-slot="slot1"] {
+    right: calc(max(18px, env(safe-area-inset-right)) + 144px);
+    bottom: max(22px, env(safe-area-inset-bottom));
+  }
+  .skill-slot[data-skill-slot="slot2"] {
+    right: calc(max(18px, env(safe-area-inset-right)) + 130px);
+    bottom: calc(max(16px, env(safe-area-inset-bottom)) + 68px);
+  }
+  .skill-slot[data-skill-slot="slot3"] {
+    width: 52px;
+    height: 52px;
+    right: calc(max(18px, env(safe-area-inset-right)) + 80px);
+    bottom: calc(max(16px, env(safe-area-inset-bottom)) + 118px);
+  }
+  .skill-slot[data-skill-slot="slot4"] {
+    right: calc(max(18px, env(safe-area-inset-right)) + 20px);
+    bottom: calc(max(16px, env(safe-area-inset-bottom)) + 140px);
   }
   .skill-icon {
-    font-size: 13px;
+    font-size: 14px;
   }
   .skill-short {
-    font-size: 7.2px;
-    max-width: 36px;
+    font-size: 7.5px;
+    max-width: 38px;
+  }
+  .skill-rage-pct {
+    top: -4px;
+    right: -4px;
+    min-width: 22px;
+    height: 15px;
+    font-size: 8.5px;
   }
   .skill-key {
     display: none;
@@ -324,6 +380,35 @@
   .skill-panel-open-btn {
     padding: 6px 9px;
     font-size: 10px;
+  }
+}
+
+@media (max-width: 440px) and (orientation: portrait) {
+  .skill-slot {
+    width: 44px;
+    height: 44px;
+  }
+  .skill-slot[data-skill-slot="slot1"] {
+    right: calc(max(12px, env(safe-area-inset-right)) + 128px);
+    bottom: max(18px, env(safe-area-inset-bottom));
+  }
+  .skill-slot[data-skill-slot="slot2"] {
+    right: calc(max(12px, env(safe-area-inset-right)) + 112px);
+    bottom: calc(max(14px, env(safe-area-inset-bottom)) + 54px);
+  }
+  .skill-slot[data-skill-slot="slot3"] {
+    width: 48px;
+    height: 48px;
+    right: calc(max(12px, env(safe-area-inset-right)) + 64px);
+    bottom: calc(max(14px, env(safe-area-inset-bottom)) + 102px);
+  }
+  .skill-slot[data-skill-slot="slot4"] {
+    right: calc(max(12px, env(safe-area-inset-right)) + 6px);
+    bottom: calc(max(14px, env(safe-area-inset-bottom)) + 126px);
+  }
+  .skill-short {
+    font-size: 7px;
+    max-width: 34px;
   }
 }
 

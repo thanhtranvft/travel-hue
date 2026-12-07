@@ -1036,6 +1036,13 @@
   display: inline-flex;
   align-items: center;
   min-width: 0;
+  cursor: pointer;
+  border-radius: 12px;
+  transition: transform 0.12s ease;
+}
+
+.brand-user-meta:active {
+  transform: scale(0.97);
 }
 
 .player-hud-badge {
@@ -1044,6 +1051,12 @@
   gap: 10px;
   min-width: 0;
   padding-bottom: 3px;
+  border-radius: 10px;
+}
+
+.player-hud-badge:focus-visible {
+  outline: 2px solid #ffe28e;
+  outline-offset: 3px;
 }
 
 .player-avatar-wrap {
@@ -1063,6 +1076,13 @@
   border: 2px solid color-mix(in srgb, var(--player-accent, #f6d59b) 78%, #fff 22%);
   background: radial-gradient(circle at 35% 28%, rgba(255, 240, 200, 0.22), rgba(14, 38, 33, 0.94));
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.42);
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.brand-user-meta:hover .player-avatar-circle,
+.player-hud-badge:focus-visible .player-avatar-circle {
+  border-color: #ffe39a;
+  box-shadow: 0 0 12px rgba(255, 224, 138, 0.45);
 }
 
 .player-avatar-circle svg {
@@ -1212,6 +1232,9 @@
   font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
 }
 
 #stats-panel-open-btn {
@@ -1327,36 +1350,81 @@
   }
 }
 
-@media (max-width: 760px), (max-height: 500px) {
+@media (pointer: coarse), (max-width: 760px), (max-height: 500px) {
   #session-panel {
-    padding: 7px 9px;
-    font-size: 11px;
+    padding: 4px 9px;
+    border-radius: 999px;
+    font-size: 10px;
+  }
+  #session-panel summary {
+    max-width: 175px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  #session-panel .connection-status {
+    font-size: 9px;
+    margin-top: 1px;
   }
   #session-panel ul {
     max-height: 110px;
   }
-  .brand {
-    max-width: min(268px, 64vw);
+  .brand-area-head {
+    display: none !important;
   }
-  .brand h1#brand-area-title {
-    font-size: 14px;
+  #stats-panel-open-btn {
+    display: none !important;
+  }
+  #home-btn .hud-btn-label {
+    display: none;
+  }
+  #home-btn {
+    position: relative;
+    width: 34px;
+    height: 34px;
+    padding: 0;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    font-size: 15px;
+    line-height: 1;
+  }
+  #home-btn::after {
+    content: "";
+    position: absolute;
+    inset: -5px;
+  }
+  .brand {
+    max-width: min(295px, 60vw);
+    padding: 5px 8px;
+    border-radius: 15px;
+    display: flex;
+    align-items: center;
   }
   .brand-account {
-    margin-top: 6px;
-    padding-top: 6px;
-    gap: 6px 8px;
+    margin-top: 0;
+    padding-top: 0;
+    border-top: 0;
+    flex-wrap: nowrap;
+    gap: 7px;
+  }
+  .brand-actions {
+    flex-wrap: nowrap;
+    gap: 5px;
+    flex-shrink: 0;
   }
   .player-hud-badge {
-    gap: 8px;
+    gap: 7px;
+    padding-bottom: 2px;
   }
   .player-avatar-wrap,
   .player-avatar-circle {
-    width: 32px;
-    height: 32px;
+    width: 34px;
+    height: 34px;
   }
   .player-avatar-circle svg {
-    width: 27px;
-    height: 27px;
+    width: 28px;
+    height: 28px;
   }
   .player-level-badge {
     font-size: 8.5px;
@@ -1364,23 +1432,53 @@
     bottom: -4px;
   }
   .player-hud-info {
-    min-width: 72px;
-    max-width: 108px;
-    gap: 4px;
+    min-width: 82px;
+    max-width: 122px;
+    gap: 2px;
   }
   #current-user-name {
-    font-size: 11px;
+    font-size: 11.5px;
   }
-  .player-xp-track {
-    height: 5px;
+  .player-coins-chip {
+    font-size: 9px;
+    padding: 0.5px 5px;
   }
-  #home-btn,
-  #stats-panel-open-btn {
-    padding: 4px 9px;
-    font-size: 9.5px;
+  .player-hp-row {
+    gap: 4px;
+  }
+  .player-hp-track {
+    height: 6px;
   }
   .player-hp-text {
     font-size: 8.5px;
+  }
+  .player-xp-track {
+    height: 4px;
+  }
+  .player-xp-text {
+    font-size: 8.5px;
+  }
+}
+
+@media (max-width: 440px) and (orientation: portrait) {
+  .brand {
+    max-width: min(244px, 58vw);
+    padding: 4px 7px;
+  }
+  .player-hud-info {
+    min-width: 72px;
+    max-width: 98px;
+  }
+  #home-btn {
+    width: 31px;
+    height: 31px;
+    font-size: 14px;
+  }
+  .brand-account {
+    gap: 5px;
+  }
+  .brand-actions {
+    gap: 4px;
   }
 }
 
@@ -1403,31 +1501,31 @@
   }
   .brand {
     display: flex;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
     align-items: center;
-    gap: 4px 8px;
-    max-width: min(350px, 46vw);
-    padding: 6px 9px;
+    gap: 6px;
+    max-width: min(310px, 46vw);
+    padding: 5px 8px;
   }
   .brand-account {
     margin-top: 0;
     padding-top: 0;
     border-top: 0;
-    padding-left: 8px;
-    border-left: 1px solid #ffffff22;
+    padding-left: 0;
+    border-left: 0;
   }
   .player-avatar-wrap,
   .player-avatar-circle {
-    width: 30px;
-    height: 30px;
+    width: 32px;
+    height: 32px;
   }
   .player-avatar-circle svg {
-    width: 25px;
-    height: 25px;
+    width: 26px;
+    height: 26px;
   }
   .player-hud-info {
-    min-width: 68px;
-    max-width: 108px;
+    min-width: 78px;
+    max-width: 118px;
   }
   .player-xp-text {
     font-size: 8.5px;

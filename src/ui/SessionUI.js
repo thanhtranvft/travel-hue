@@ -161,7 +161,7 @@ export function renderHudPlayerProfile({
   const hpPct = Math.max(0, Math.min(100, Math.round((safeHp / Math.max(1, safeMaxHp)) * 100)));
   const rawPct = Math.min(100, Math.round((curExp / nextExp) * 100));
   const fillPct = curExp > 0 ? Math.max(6, rawPct) : 0;
-  return `<div class="player-hud-badge${ko ? " is-ko" : ""}" id="player-hud-badge" title="${escapeHtml(`${safeName} · Lv.${lvl} ${rankTitle} · ${safeHp}/${safeMaxHp} HP · ${curExp}/${nextExp} EXP · ${curCoins} Xu`)}">
+  return `<div class="player-hud-badge${ko ? " is-ko" : ""}" id="player-hud-badge" role="button" tabindex="0" aria-label="${escapeHtml(`${safeName} Lv.${lvl} · Chạm để xem chỉ số nhân vật`)}" title="${escapeHtml(`${safeName} · Lv.${lvl} ${rankTitle} · ${safeHp}/${safeMaxHp} HP · ${curExp}/${nextExp} EXP · ${curCoins} Xu · Chạm để xem chỉ số`)}">
     <div class="player-avatar-wrap" style="--player-accent:${escapeHtml(accent)}">
       <span class="player-avatar-circle" id="current-user-avatar" aria-hidden="true">${chibiBadgeSvg(safeAvatar)}</span>
       <span class="player-level-badge" id="current-user-level">Lv.${lvl}</span>
