@@ -82,7 +82,7 @@ export class OnlineSession {
         this.hasServerProfile = false;
         this.onMissingProfile?.(detail);
       }
-      setRiderIdentity(game.bike, name, detail.player.color, true);
+      setRiderIdentity(game.bike, name, detail.player.color, false);
       game.combatStats?._syncOverhead?.();
       if (detail.reconnected && detail.player.stance === "bike") {
         game.riverActivities?.reset?.();

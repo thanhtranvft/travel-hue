@@ -377,7 +377,7 @@ export class GameView {
           btn.setAttribute("aria-disabled", String(isDisabled));
           btn.title = def
             ? `${def.name} [${entry.keyLabel}]`
-            : `Ô dùng nhanh [${entry.keyLabel}] trống · Mở Balo [B] để gắn`;
+            : `Ô dùng nhanh [${entry.keyLabel}] trống · Mở Balo [P] để gắn`;
 
           const iconEl = btn.querySelector(".charm-icon");
           const iconKey = def ? `${def.id}:${def.icon}` : "empty";

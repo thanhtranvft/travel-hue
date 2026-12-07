@@ -129,4 +129,6 @@ test("Balo embeds Kỹ năng tab and NPC Shop uses large tiles with tap-for-deta
   assert.ok(invCss.includes(".inv-shop-detail"));
 
   assert.ok(mainCode.includes('inventoryShop?.open({ tab: "skills" })'));
+  assert.equal(mainCode.includes("data-skill-passive"), false);
+  assert.equal(mainCode.includes("skill-panel-open-btn"), false);
 });

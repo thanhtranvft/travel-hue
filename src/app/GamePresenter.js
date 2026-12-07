@@ -241,7 +241,7 @@ export class GamePresenter {
         e.metaKey ||
         e.altKey ||
         document.querySelector(
-          "#capture-modal:not([hidden]), #skill-panel-modal:not([hidden]), #stats-panel-modal:not([hidden]), #inventory-shop-modal:not([hidden]), #game-settings-modal:not([hidden]), #session-overlay:not([hidden])",
+          "#capture-modal:not([hidden]), #skill-panel-modal:not([hidden]), #stats-panel-modal:not([hidden]), #inventory-shop-modal:not([hidden]), #game-settings-modal:not([hidden]), .session-overlay:not([hidden])",
         ) ||
         e.target.closest?.('input,select,textarea,[contenteditable="true"]')
       )
@@ -276,7 +276,10 @@ export class GamePresenter {
         if (this.useSkill("slot4")) e.preventDefault();
       }
       if (key === "p" || e.code === "KeyP") {
-        if (this.openInventoryShop()) e.preventDefault();
+        if (this.openInventoryShop()) {
+          e.preventDefault();
+          e.stopImmediatePropagation?.();
+        }
       }
       if (key === "i" || e.code === "KeyI") {
         if (this.autoCombat) {

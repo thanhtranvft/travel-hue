@@ -32,7 +32,7 @@ export function setRiderIdentity(
   const label = cleanPlayerName(name);
   bike.playerName = label;
   const ringColor = color || "#247bba";
-  if (overhead && color && typeof bike.setBikeColor === "function") {
+  if (color && typeof bike.setBikeColor === "function") {
     bike.setBikeColor(color);
   }
   if (!overhead || typeof document === "undefined" || !label) return;

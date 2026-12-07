@@ -96,18 +96,12 @@ document.querySelector("#app").innerHTML = `
     <div class="skill-bar" id="skill-bar" role="group" aria-label="Kỹ năng nhân vật">
       <aside id="skill-feedback-pill" class="skill-feedback-pill" role="status" hidden></aside>
       <div class="skill-hud-row">
-        <button type="button" class="skill-passive-chip" data-skill-passive title="Kỹ năng bị động · Xem & Nâng cấp">
-          <span class="skill-passive-dot" aria-hidden="true"></span>
-          <span class="skill-passive-text"><strong data-skill-passive-name>Bị động</strong><small>Bị động</small></span>
-          <span class="skill-passive-rank" data-skill-passive-rank>Bậc 1</span>
-        </button>
         <div class="skill-arc-group">
           <button type="button" class="skill-slot" data-skill-slot="slot1" title="Ô kỹ năng 1 [Q]"><svg class="skill-ring" viewBox="0 0 44 44" aria-hidden="true"><circle class="skill-ring-track" cx="22" cy="22" r="20"/><circle class="skill-ring-arc" cx="22" cy="22" r="20"/></svg><span class="skill-icon" aria-hidden="true">✨</span><span class="skill-short">Kỹ năng 1</span><span class="skill-cd-overlay" hidden></span><span class="skill-rage-pct" hidden>0%</span><kbd class="skill-key">Q</kbd></button>
           <button type="button" class="skill-slot" data-skill-slot="slot2" title="Ô kỹ năng 2 [E]"><svg class="skill-ring" viewBox="0 0 44 44" aria-hidden="true"><circle class="skill-ring-track" cx="22" cy="22" r="20"/><circle class="skill-ring-arc" cx="22" cy="22" r="20"/></svg><span class="skill-icon" aria-hidden="true">⚡</span><span class="skill-short">Kỹ năng 2</span><span class="skill-cd-overlay" hidden></span><span class="skill-rage-pct" hidden>0%</span><kbd class="skill-key">E</kbd></button>
           <button type="button" class="skill-slot" data-skill-slot="slot3" title="Ô kỹ năng 3 [R]"><svg class="skill-ring" viewBox="0 0 44 44" aria-hidden="true"><circle class="skill-ring-track" cx="22" cy="22" r="20"/><circle class="skill-ring-arc" cx="22" cy="22" r="20"/></svg><span class="skill-icon" aria-hidden="true">🔥</span><span class="skill-short">Nộ</span><span class="skill-cd-overlay" hidden></span><span class="skill-rage-pct">0%</span><kbd class="skill-key">R</kbd></button>
           <button type="button" class="skill-slot is-empty" data-skill-slot="slot4" title="Ô kỹ năng 4 [F] · Trống"><svg class="skill-ring" viewBox="0 0 44 44" aria-hidden="true"><circle class="skill-ring-track" cx="22" cy="22" r="20"/><circle class="skill-ring-arc" cx="22" cy="22" r="20"/></svg><span class="skill-icon" aria-hidden="true">＋</span><span class="skill-short">Trống</span><span class="skill-cd-overlay" hidden></span><span class="skill-rage-pct" hidden>0%</span><kbd class="skill-key">F</kbd></button>
         </div>
-        <button type="button" id="skill-panel-open-btn" class="skill-panel-open-btn" title="Mở Cây kỹ năng trong Balo">✨ Kỹ năng</button>
       </div>
     </div>
     <div class="bottom">
@@ -913,7 +907,7 @@ if (game) {
       restoreCode: next.restoreCode ?? storedAccount?.restoreCode ?? "",
     });
     userAccountEl.hidden = false;
-    setRiderIdentity(game.bike, session.name, null, true);
+    setRiderIdentity(game.bike, session.name, null, false);
     game.combatStats?._syncOverhead?.();
     const panel = createSessionPanel(session, () =>
       openSessionPicker(session.name),
@@ -1372,16 +1366,6 @@ if (game) {
     .querySelector("#inventory-shop-open-btn")
     ?.addEventListener("click", () => {
       inventoryShop?.open();
-    });
-  document
-    .querySelector("#skill-bar [data-skill-passive]")
-    ?.addEventListener("click", () => {
-      inventoryShop?.open({ tab: "skills" });
-    });
-  document
-    .querySelector("#skill-panel-open-btn")
-    ?.addEventListener("click", () => {
-      inventoryShop?.open({ tab: "skills" });
     });
   initializeMobileUI();
   initializeCaptureShareUI(game, game.audio);

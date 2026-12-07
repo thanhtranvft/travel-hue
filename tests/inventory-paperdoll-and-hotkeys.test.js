@@ -94,11 +94,14 @@ test("Equipment UI layout matches paper-doll left / bag right and active-charact
 
 test("Keyboard shortcuts use P for bag and I for auto-combat across HUD and GamePresenter", () => {
   const presenterCode = fs.readFileSync(path.join(ROOT, "src/app/GamePresenter.js"), "utf8");
+  const uiCode = fs.readFileSync(path.join(ROOT, "src/ui/InventoryShopUI.js"), "utf8");
   const mainCode = fs.readFileSync(path.join(ROOT, "src/main.js"), "utf8");
   const autoCombatCode = fs.readFileSync(path.join(ROOT, "src/core/world/AutoCombatController.js"), "utf8");
 
   assert.equal(presenterCode.includes('e.code === "KeyB"'), false, "Legacy KeyB should be removed");
   assert.ok(presenterCode.includes('e.code === "KeyP"'), "Bag shortcut should use KeyP");
+  assert.ok(presenterCode.includes("stopImmediatePropagation"), "KeyP open should stop immediate propagation so InventoryShopUI does not close it in the same keypress");
+  assert.ok(uiCode.includes("!event.defaultPrevented") && uiCode.includes("lastOpenedAt"), "InventoryShopUI KeyP close should ignore same-keypress open events");
   assert.ok(presenterCode.includes('e.code === "KeyI"'), "Auto-combat shortcut should use KeyI");
   assert.ok(presenterCode.includes("this.autoCombat.toggle()"));
 
@@ -106,4 +109,10 @@ test("Keyboard shortcuts use P for bag and I for auto-combat across HUD and Game
   assert.ok(mainCode.includes("<b>P</b> balo"));
   assert.ok(mainCode.includes("<b>I</b> tự đánh"));
   assert.ok(autoCombatCode.includes("Tự đánh [I]"));
+
+  assert.equal(mainCode.includes("skill-passive-chip"), false, "Outer passive chip should be removed from HUD");
+  assert.equal(mainCode.includes("skill-panel-open-btn"), false, "Outer skill button should be removed from HUD");
+  assert.ok(mainCode.includes("setRiderIdentity(game.bike, session.name, null, false)"), "Local player overhead name should be hidden");
+  const onlineSessionCode = fs.readFileSync(path.join(ROOT, "src/core/network/OnlineSession.js"), "utf8");
+  assert.ok(onlineSessionCode.includes("setRiderIdentity(game.bike, name, detail.player.color, false)"), "Online local player overhead name should be hidden");
 });

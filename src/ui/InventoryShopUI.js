@@ -347,6 +347,7 @@ export function initializeInventoryShopUI({
   let busyLoadout = false;
   let statusMessage = "";
   let statusTone = "info";
+  let lastOpenedAt = 0;
   let disposed = false;
 
   const pullState = (override = {}) => {
@@ -1145,6 +1146,7 @@ export function initializeInventoryShopUI({
     }
 
     render();
+    lastOpenedAt = Date.now();
     modal.hidden = false;
     closeBtn?.focus();
   };
@@ -1816,6 +1818,8 @@ export function initializeInventoryShopUI({
       return;
     }
     if (
+      !event.defaultPrevented &&
+      Date.now() - lastOpenedAt >= 60 &&
       !event.ctrlKey &&
       !event.metaKey &&
       !event.altKey &&
