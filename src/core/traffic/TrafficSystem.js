@@ -262,17 +262,45 @@ export class TrafficSystem {
   }
   async loadDetailedCars() {
     if (this.world?.disposed) return;
-    for (const actor of this.actors.filter((a) => a.type === "car")) {
+    const castShadow = Boolean(this.world?.quality?.shadows);
+    const sizeVec = new THREE.Vector3();
+    for (const actor of this.actors) {
+      if (actor.type !== "car") continue;
       const meshes = [];
       actor.mesh.traverse((o) => {
         if (o.isMesh) {
-          o.castShadow = true;
-          o.receiveShadow = true;
+          if (castShadow) {
+            if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
+            o.geometry.boundingBox?.getSize(sizeVec);
+            o.castShadow = Math.max(sizeVec.x, sizeVec.y, sizeVec.z) >= 0.7;
+          } else {
+            o.castShadow = false;
+          }
+          o.receiveShadow = castShadow;
           meshes.push(o);
         }
       });
+      actor._cachedCameraMeshes = meshes;
       actor.cameraMeshes = meshes;
     }
+    const traffic = this;
+    this.desktopCars = {
+      update(position) {
+        if (!position) return;
+        for (let i = 0; i < traffic.actors.length; i++) {
+          const actor = traffic.actors[i];
+          if (actor.type === "pedestrian") continue;
+          const dx = actor.mesh.position.x - position.x;
+          const dz = actor.mesh.position.z - position.z;
+          const d2 = dx * dx + dz * dz;
+          actor.mesh.visible = d2 < 210 * 210;
+          if (actor.type === "car") {
+            actor.cameraMeshes =
+              d2 < 70 * 70 ? actor._cachedCameraMeshes || [] : [];
+          }
+        }
+      },
+    };
   }
   cameraObstacles(position) {
     const out = (this._camObsOut ??= []);

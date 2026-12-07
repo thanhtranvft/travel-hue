@@ -108,6 +108,7 @@ export class MonsterWorldSim {
         damageByPlayer: new Map(),
         lastDamagedBy: null,
         lastDamagedAt: null,
+        _spec: spec,
       };
     });
   }
@@ -141,10 +142,14 @@ export class MonsterWorldSim {
   _alertPack(sourceMob, targetId, now) {
     if (!targetId) return;
     const alertRadius = sourceMob.isBoss ? 17 : 12;
-    for (const ally of this.monsters) {
+    const alertRadiusSq = alertRadius * alertRadius;
+    for (let i = 0; i < this.monsters.length; i++) {
+      const ally = this.monsters[i];
       if (ally === sourceMob || ally.state === "dead" || ally.hp <= 0) continue;
       if (ally.state === "windup" || ally.state === "leash" || ally.targetId) continue;
-      if (Math.hypot(ally.x - sourceMob.x, ally.z - sourceMob.z) <= alertRadius) {
+      const dx = ally.x - sourceMob.x;
+      const dz = ally.z - sourceMob.z;
+      if (dx * dx + dz * dz <= alertRadiusSq) {
         ally.targetId = targetId;
         ally.state = "chase";
         ally.lastAggro = { at: now, targetId };
@@ -154,29 +159,39 @@ export class MonsterWorldSim {
 
   _selectChaseTarget(mob, spec, livePlayers, byId) {
     let target = mob.targetId ? byId.get(mob.targetId) : null;
-    if (
-      target &&
-      ((mob.habitatContains && !mob.canOccupy(target.x, target.z)) ||
-      Math.hypot(target.x - mob.homeX, target.z - mob.homeZ) > spec.leashRange + 4)
-    ) {
-      target = null;
-      mob.targetId = null;
+    if (target) {
+      const dxH = target.x - mob.homeX;
+      const dzH = target.z - mob.homeZ;
+      const maxH = spec.leashRange + 4;
+      if (
+        (mob.habitatContains && !mob.canOccupy(target.x, target.z)) ||
+        dxH * dxH + dzH * dzH > maxH * maxH
+      ) {
+        target = null;
+        mob.targetId = null;
+      }
     }
 
     const currentDist = target ? Math.hypot(target.x - mob.x, target.z - mob.z) : Infinity;
     let best = target;
     let bestScore = Infinity;
+    const maxLeash = spec.leashRange + 2;
+    const maxLeashSq = maxLeash * maxLeash;
+    const aggroRangeSq = spec.aggroRange * spec.aggroRange;
 
-    for (const p of livePlayers) {
+    for (let i = 0; i < livePlayers.length; i++) {
+      const p = livePlayers[i];
       const dxHome = p.x - mob.homeX;
       const dzHome = p.z - mob.homeZ;
-      const maxLeash = spec.leashRange + 2;
-      if (dxHome * dxHome + dzHome * dzHome > maxLeash * maxLeash) {
+      if (dxHome * dxHome + dzHome * dzHome > maxLeashSq) {
         continue;
       }
-      const d = Math.hypot(p.x - mob.x, p.z - mob.z);
-      if (d > spec.aggroRange && p.id !== mob.targetId) continue;
+      const dx = p.x - mob.x;
+      const dz = p.z - mob.z;
+      const dSq = dx * dx + dz * dz;
+      if (dSq > aggroRangeSq && p.id !== mob.targetId) continue;
       if (mob.canOccupy && !mob.canOccupy(p.x, p.z)) continue;
+      const d = Math.sqrt(dSq);
       const dealtDmg = mob.damageByPlayer.get(p.id) || 0;
       // Score lower = higher priority: proximity weighted heavily, threat reduces score slightly
       const score = d - Math.min(4.5, dealtDmg / Math.max(40, mob.maxHp * 0.15)) - (p.id === mob.targetId ? 1.8 : 0);
@@ -259,7 +274,7 @@ export class MonsterWorldSim {
   }
 
   _beginAttack(mob, target, now, livePlayers = []) {
-    const spec = getMonsterSpec(mob.kind);
+    const spec = mob._spec || (mob._spec = getMonsterSpec(mob.kind));
     const dx = target.x - mob.x;
     const dz = target.z - mob.z;
     const dist = Math.hypot(dx, dz);
@@ -355,7 +370,7 @@ export class MonsterWorldSim {
   }
 
   _resolveAttack(mob, players, now, { canStand, groundAt, onHitPlayer }) {
-    const spec = getMonsterSpec(mob.kind);
+    const spec = mob._spec || (mob._spec = getMonsterSpec(mob.kind));
     const atkSpec = mob.attackSpec || { id: "melee", multiplier: 1 };
     mob.attackAnimUntil = now + 380;
     mob.lastSkill = {
@@ -440,8 +455,9 @@ export class MonsterWorldSim {
     this._trackPlayers(livePlayers, now);
     const byId = new Map(livePlayers.map((p) => [p.id, p]));
 
-    for (const mob of this.monsters) {
-      const spec = getMonsterSpec(mob.kind);
+    for (let mIdx = 0; mIdx < this.monsters.length; mIdx++) {
+      const mob = this.monsters[mIdx];
+      const spec = mob._spec || (mob._spec = getMonsterSpec(mob.kind));
       if (mob.state === "dead") {
         if (now >= (mob.respawnAt || 0)) {
           mob.state = "patrol";
@@ -498,8 +514,10 @@ export class MonsterWorldSim {
         continue;
       }
 
-      const distFromHome = Math.hypot(mob.x - mob.homeX, mob.z - mob.homeZ);
-      if (distFromHome > spec.leashRange && mob.state !== "leash") {
+      const homeDx = mob.x - mob.homeX;
+      const homeDz = mob.z - mob.homeZ;
+      const homeDistSq = homeDx * homeDx + homeDz * homeDz;
+      if (homeDistSq > spec.leashRange * spec.leashRange && mob.state !== "leash") {
         mob.state = "leash";
         mob.targetId = null;
       }
@@ -514,7 +532,9 @@ export class MonsterWorldSim {
           canStand,
           groundAt,
         );
-        if (Math.hypot(mob.x - mob.homeX, mob.z - mob.homeZ) <= 1.2) {
+        const ldx = mob.x - mob.homeX;
+        const ldz = mob.z - mob.homeZ;
+        if (ldx * ldx + ldz * ldz <= 1.44) {
           mob.state = "patrol";
           mob.speed = 0;
           mob.stance = "idle";
@@ -582,14 +602,14 @@ export class MonsterWorldSim {
         continue;
       }
 
-      // Patrol (skip ambient collision-heavy wandering when no player is within 145m)
+      // Patrol (skip ambient collision-heavy wandering when no player is within 96m)
       let anyPlayerNear = false;
       for (let pIdx = 0; pIdx < players.length; pIdx++) {
         const pl = players[pIdx];
         if (!pl || !Number.isFinite(pl.x) || !Number.isFinite(pl.z)) continue;
         const dxp = pl.x - mob.x;
         const dzp = pl.z - mob.z;
-        if (dxp * dxp + dzp * dzp <= 21025) {
+        if (dxp * dxp + dzp * dzp <= 9216) {
           anyPlayerNear = true;
           break;
         }

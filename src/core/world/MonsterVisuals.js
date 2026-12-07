@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { buildChibiActor } from "../vehicle/ChibiCharacters.js";
+import { markSharedResource } from "../shared/resources/sceneResources.js";
 
 const monsterMatCache = new Map();
 
@@ -8,13 +9,15 @@ function getMonsterMat(color, roughness = 0.72, metalness = 0.06, emissive = 0, 
   if (!monsterMatCache.has(key)) {
     monsterMatCache.set(
       key,
-      new THREE.MeshStandardMaterial({
-        color,
-        roughness,
-        metalness,
-        emissive,
-        emissiveIntensity,
-      }),
+      markSharedResource(
+        new THREE.MeshStandardMaterial({
+          color,
+          roughness,
+          metalness,
+          emissive,
+          emissiveIntensity,
+        }),
+      ),
     );
   }
   return monsterMatCache.get(key);
@@ -25,25 +28,27 @@ function getMonsterGlowMat(color, opacity = 0.9) {
   if (!monsterMatCache.has(key)) {
     monsterMatCache.set(
       key,
-      new THREE.MeshBasicMaterial({
-        color,
-        transparent: opacity < 1,
-        opacity,
-        side: THREE.DoubleSide,
-        depthWrite: false,
-      }),
+      markSharedResource(
+        new THREE.MeshBasicMaterial({
+          color,
+          transparent: opacity < 1,
+          opacity,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+        }),
+      ),
     );
   }
   return monsterMatCache.get(key);
 }
 
-function addDecor(parent, geo, mat, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1) {
+function addDecor(parent, geo, mat, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1, castShadows = true) {
   const mesh = new THREE.Mesh(geo, mat);
   mesh.position.set(x, y, z);
   mesh.rotation.set(rx, ry, rz);
   mesh.scale.set(sx, sy, sz);
-  mesh.castShadow = true;
-  mesh.receiveShadow = true;
+  mesh.castShadow = castShadows;
+  mesh.receiveShadow = castShadows;
   parent.add(mesh);
   return mesh;
 }
@@ -94,14 +99,16 @@ function createMonsterFaceMat(coatColor, muzzleColor, { irisColor = "#ffd24a", i
     ctx.fill();
   }
 
-  const tex = new THREE.CanvasTexture(canvas);
+  const tex = markSharedResource(new THREE.CanvasTexture(canvas));
   tex.colorSpace = THREE.SRGBColorSpace;
-  const mat = new THREE.MeshStandardMaterial({
-    color: "#ffffff",
-    map: tex,
-    roughness: 0.76,
-    metalness: 0.03,
-  });
+  const mat = markSharedResource(
+    new THREE.MeshStandardMaterial({
+      color: "#ffffff",
+      map: tex,
+      roughness: 0.76,
+      metalness: 0.03,
+    }),
+  );
   monsterMatCache.set(key, mat);
   return mat;
 }
@@ -556,5 +563,13 @@ export function createMonsterVisualRig(spec) {
   });
   decorateKindRig(rig.character, spec.kind);
   rig.actor.scale.setScalar(spec.scale);
+  if (!spec.isBoss) {
+    rig.actor.traverse((obj) => {
+      if (obj.isMesh) {
+        obj.castShadow = false;
+        obj.receiveShadow = false;
+      }
+    });
+  }
   return rig;
 }

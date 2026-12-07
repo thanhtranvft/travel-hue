@@ -51,14 +51,34 @@ export class GameView {
       skillBar: document.querySelector("#skill-bar"),
       skillFeedback: document.querySelector("#skill-feedback-pill"),
     };
+    this._dom = {};
+    this._cardTitleEl = null;
+    this._cardDescEl = null;
     this.activeLandmarkKey = null;
     this.lastShownLandmarkKey = null;
     this.landmarkDismissAt = 0;
+  }
+  _q(sel) {
+    if (typeof document === "undefined" || typeof document.querySelector !== "function") {
+      return null;
+    }
+    let el = this._dom[sel];
+    if (!el || el.isConnected === false) {
+      el = document.querySelector(sel);
+      if (el) this._dom[sel] = el;
+    }
+    return el || null;
   }
   _setText(el, value) {
     if (!el) return;
     const next = String(value ?? "");
     if (el.textContent !== next) el.textContent = next;
+  }
+  _setAttr(el, name, value) {
+    if (!el || typeof el.setAttribute !== "function") return;
+    const next = String(value ?? "");
+    if (typeof el.getAttribute === "function" && el.getAttribute(name) === next) return;
+    el.setAttribute(name, next);
   }
   resetLandmarkNotice() {
     this.activeLandmarkKey = null;
@@ -68,11 +88,19 @@ export class GameView {
   }
   syncMode(game) {
     const isBike = game.bike.transportMode === "bike";
-    const jumpButton=document.querySelector("#touch-jump");
-    if(jumpButton)jumpButton.hidden=isBike || Boolean(game.riverActivities?.isActive?.()) || Boolean(game.cafeLounge?.isActive?.()) || Boolean(game.snackStalls?.isActive?.()) || Boolean(game.youthRides?.isActive?.());
+    const jumpButton = this._q("#touch-jump");
+    if (jumpButton) {
+      const nextHidden =
+        isBike ||
+        Boolean(game.riverActivities?.isActive?.()) ||
+        Boolean(game.cafeLounge?.isActive?.()) ||
+        Boolean(game.snackStalls?.isActive?.()) ||
+        Boolean(game.youthRides?.isActive?.());
+      if (jumpButton.hidden !== nextHidden) jumpButton.hidden = nextHidden;
+    }
     const stanceText = combatLabel(game) || STANCE_LABELS[game.bike.stance] || "Đi bộ tự do";
     if (game.hud.mode) {
-      game.hud.mode.textContent = stanceText;
+      this._setText(game.hud.mode, stanceText);
     }
     if (game.hud.auto) {
       game.hud.auto.classList.toggle("active", Boolean(game.auto));
@@ -124,7 +152,7 @@ export class GameView {
         game.hud.progress.style.width = pct;
       }
     }
-    const soundLocation = document.querySelector("#sound-location");
+    const soundLocation = this._q("#sound-location");
     if (soundLocation) {
       const soundText =
         game.audio.dragonCruiseMode && game.audio.activeCaHueBoat?.song
@@ -157,12 +185,14 @@ export class GameView {
     const cultureOpen =
       cultureOnDemand &&
       Boolean(document.body?.classList?.contains?.("tag-culture-open"));
-    const cultureButton = document.querySelector("#tc-culture-toggle");
+    const cultureButton = this._q("#tc-culture-toggle");
     if (cultureButton) {
-      cultureButton.disabled = !near;
-      cultureButton.title = near
+      const nextDisabled = !near;
+      if (cultureButton.disabled !== nextDisabled) cultureButton.disabled = nextDisabled;
+      const nextTitle = near
         ? near.title
         : "Đến gần địa danh để đọc giới thiệu";
+      if (cultureButton.title !== nextTitle) cultureButton.title = nextTitle;
     }
     const now = Date.now();
     if (near && nearKey) {
@@ -173,8 +203,10 @@ export class GameView {
         this.activeLandmarkKey = nearKey;
         this.lastShownLandmarkKey = nearKey;
         this.landmarkDismissAt = now + 4200;
-        game.hud.card.querySelector("h2").textContent = near.title;
-        game.hud.card.querySelector("p").textContent = near.description;
+        const h2 = this._cardTitleEl || (this._cardTitleEl = game.hud.card.querySelector("h2"));
+        const pEl = this._cardDescEl || (this._cardDescEl = game.hud.card.querySelector("p"));
+        if (h2) h2.textContent = near.title;
+        if (pEl) pEl.textContent = near.description;
         game.hud.card.classList[
           !cultureOnDemand || cultureOpen ? "add" : "remove"
         ]("visible");
@@ -184,7 +216,7 @@ export class GameView {
       if (cultureOnDemand) {
         game.hud.card.classList[cultureOpen ? "add" : "remove"]("visible");
       }
-    } else {
+    } else if (this.activeLandmarkKey !== null || this.lastShownLandmarkKey !== null) {
       this.activeLandmarkKey = null;
       this.lastShownLandmarkKey = null;
       this.landmarkDismissAt = 0;
@@ -198,10 +230,10 @@ export class GameView {
     if (typeof document === "undefined") return;
     const summary = game.combatStats?.getHudSummary?.();
     if (!summary) return;
-    const badge = document.querySelector("#player-hud-badge");
-    const hpTrack = document.querySelector(".player-hp-track");
-    const hpFill = document.querySelector("#current-user-hp-fill");
-    const hpText = document.querySelector("#current-user-hp-text");
+    const badge = this._q("#player-hud-badge");
+    const hpTrack = this._q(".player-hp-track");
+    const hpFill = this._q("#current-user-hp-fill");
+    const hpText = this._q("#current-user-hp-text");
     if (badge) {
       badge.classList?.toggle?.("is-ko", Boolean(summary.ko));
     }
@@ -262,10 +294,11 @@ export class GameView {
       const totalCd = Math.max(1, Number(slot.totalCdMs) || 1);
       const activeMs = Math.max(0, Number(slot.activeRemainingMs) || 0);
 
-      btn.style?.setProperty?.(
-        "--skill-accent",
-        isRage ? "#ffbf47" : equipped ? summary.accentColor || "#f6d59b" : "rgba(255,255,255,0.28)",
-      );
+      const accent = isRage ? "#ffbf47" : equipped ? summary.accentColor || "#f6d59b" : "rgba(255,255,255,0.28)";
+      if (btn._lastAccent !== accent) {
+        btn._lastAccent = accent;
+        btn.style?.setProperty?.("--skill-accent", accent);
+      }
       btn.classList?.toggle?.("is-empty", !equipped);
       btn.classList?.toggle?.("is-locked", equipped && !unlocked);
       btn.classList?.toggle?.("is-ready", Boolean(slot.ready));
@@ -275,21 +308,26 @@ export class GameView {
       btn.classList?.toggle?.("is-rage-active", isRage && Boolean(slot.rageActive));
       btn.classList?.toggle?.("is-invalid", Boolean(slot.invalidPulse));
 
-      btn.title = equipped
+      const nextTitle = equipped
         ? `${slot.name} (Bậc ${slot.rank}) [${slot.keyLabel}]`
         : `Ô kỹ năng [${slot.keyLabel}] trống · Mở Kỹ năng để trang bị`;
-      btn.setAttribute?.(
-        "aria-label",
-        equipped
-          ? `${slot.name} bậc ${slot.rank} phím ${slot.keyLabel}`
-          : `Ô trống phím ${slot.keyLabel}`,
-      );
+      if (btn.title !== nextTitle) btn.title = nextTitle;
+      const nextAria = equipped
+        ? `${slot.name} bậc ${slot.rank} phím ${slot.keyLabel}`
+        : `Ô trống phím ${slot.keyLabel}`;
+      if (btn._lastAria !== nextAria) {
+        btn._lastAria = nextAria;
+        btn.setAttribute?.("aria-label", nextAria);
+      }
 
-      const iconEl = btn.querySelector(".skill-icon");
-      const shortEl = btn.querySelector(".skill-short");
-      const cdEl = btn.querySelector(".skill-cd-overlay");
-      const arcEl = btn.querySelector(".skill-ring-arc");
-      const ragePctEl = btn.querySelector(".skill-rage-pct");
+      const refs = (btn._skillRefs ??= {
+        iconEl: btn.querySelector(".skill-icon"),
+        shortEl: btn.querySelector(".skill-short"),
+        cdEl: btn.querySelector(".skill-cd-overlay"),
+        arcEl: btn.querySelector(".skill-ring-arc"),
+        ragePctEl: btn.querySelector(".skill-rage-pct"),
+      });
+      const { iconEl, shortEl, cdEl, arcEl, ragePctEl } = refs;
 
       this._setText(iconEl, equipped ? skillGlyphForFx(slot.fxType) : "＋");
       this._setText(shortEl, equipped ? slot.shortLabel || slot.name : "Trống");
@@ -373,20 +411,29 @@ export class GameView {
             Boolean(entry.isHeal && entry.cooldownRemainingMs > 0),
           );
           const isDisabled = !def || entry.qty <= 0 || entry.cooldownRemainingMs > 0;
-          btn.disabled = isDisabled;
-          btn.setAttribute("aria-disabled", String(isDisabled));
-          btn.title = def
+          if (btn.disabled !== isDisabled) {
+            btn.disabled = isDisabled;
+            btn.setAttribute("aria-disabled", String(isDisabled));
+          }
+          const nextTitle = def
             ? `${def.name} [${entry.keyLabel}]`
             : `Ô dùng nhanh [${entry.keyLabel}] trống · Mở Balo [P] để gắn`;
+          if (btn.title !== nextTitle) btn.title = nextTitle;
 
-          const iconEl = btn.querySelector(".charm-icon");
+          const refs = (btn._charmRefs ??= {
+            iconEl: btn.querySelector(".charm-icon"),
+            pctEl: btn.querySelector(".charm-pct"),
+            countEl: btn.querySelector(".charm-count"),
+            cdEl: btn.querySelector(".charm-cd"),
+            arc: btn.querySelector(".charm-arc"),
+          });
+          const { iconEl, pctEl, countEl, cdEl, arc } = refs;
           const iconKey = def ? `${def.id}:${def.icon}` : "empty";
           if (iconEl && btn.dataset.iconKey !== iconKey) {
             btn.dataset.iconKey = iconKey;
             iconEl.textContent = def ? def.icon || "✨" : "＋";
           }
 
-          const pctEl = btn.querySelector(".charm-pct");
           if (pctEl) {
             const label = !def
               ? "Trống"
@@ -396,23 +443,20 @@ export class GameView {
             this._setText(pctEl, label);
           }
 
-          const countEl = btn.querySelector(".charm-count");
           if (countEl) {
             this._setText(countEl, def ? String(entry.qty) : "0");
           }
 
-          const cdEl = btn.querySelector(".charm-cd");
           if (cdEl) {
             if (entry.isHeal && entry.cooldownRemainingMs > 0) {
-              cdEl.hidden = false;
+              if (cdEl.hidden) cdEl.hidden = false;
               this._setText(cdEl, `${Math.ceil(entry.cooldownRemainingMs / 1000)}s`);
             } else {
-              cdEl.hidden = true;
+              if (!cdEl.hidden) cdEl.hidden = true;
               this._setText(cdEl, "");
             }
           }
 
-          const arc = btn.querySelector(".charm-arc");
           if (arc) {
             const circumference = 125.66;
             const showRing =
@@ -448,32 +492,39 @@ export class GameView {
       }
     }
     const quickFeedbackEl =
-      game.hud.quickFeedback || document.querySelector("#quick-feedback-pill");
+      game.hud.quickFeedback || this._q("#quick-feedback-pill");
     if (quickFeedbackEl) {
       if (quickFeedback?.text) {
-        quickFeedbackEl.hidden = false;
-        if (quickFeedbackEl.dataset) {
-          quickFeedbackEl.dataset.tone = quickFeedback.tone || "info";
+        if (quickFeedbackEl.hidden) quickFeedbackEl.hidden = false;
+        const tone = quickFeedback.tone || "info";
+        if (quickFeedbackEl.dataset && quickFeedbackEl.dataset.tone !== tone) {
+          quickFeedbackEl.dataset.tone = tone;
         }
         this._setText(quickFeedbackEl, quickFeedback.text);
-      } else {
+      } else if (!quickFeedbackEl.hidden) {
         quickFeedbackEl.hidden = true;
       }
     }
     const banner = game.hud.boostBanner;
     if (banner) {
       if (activeBoost && activeBoost.remainingMs > 0) {
-        banner.hidden = false;
-        banner.dataset.tier = activeBoost.tier;
-        const label = banner.querySelector(".boost-label");
-        const fill = banner.querySelector(".boost-fill");
+        if (banner.hidden) banner.hidden = false;
+        if (banner.dataset.tier !== activeBoost.tier) {
+          banner.dataset.tier = activeBoost.tier;
+        }
+        const label = banner._label || (banner._label = banner.querySelector(".boost-label"));
+        const fill = banner._fill || (banner._fill = banner.querySelector(".boost-fill"));
         if (label) {
-          label.textContent = `⚡ +${activeBoost.percent}% TỐC ĐỘ · ${(activeBoost.remainingMs / 1000).toFixed(1)}s`;
+          this._setText(
+            label,
+            `⚡ +${activeBoost.percent}% TỐC ĐỘ · ${(activeBoost.remainingMs / 1000).toFixed(1)}s`,
+          );
         }
         if (fill) {
-          fill.style.width = `${Math.round(activeBoost.progress * 100)}%`;
+          const nextW = `${Math.round(activeBoost.progress * 100)}%`;
+          if (fill.style.width !== nextW) fill.style.width = nextW;
         }
-      } else {
+      } else if (!banner.hidden) {
         banner.hidden = true;
       }
     }
@@ -501,10 +552,7 @@ export class GameView {
     }
   }
   drawMap(game) {
-    if (
-      typeof document !== "undefined" &&
-      document.querySelector("#map-panel")?.hidden
-    ) {
+    if (this._q("#map-panel")?.hidden) {
       return;
     }
     if (game.world.drawMap) {

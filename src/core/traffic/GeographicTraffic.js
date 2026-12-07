@@ -511,7 +511,6 @@ export class GeographicTraffic extends TrafficSystem {
     if (!this.enabled) return;
     this.time += dt;
     this._stepTick = (this._stepTick || 0) + 1;
-    const isMobile = Boolean(this.world.quality?.mobile);
     const farDistSq = 180 * 180;
     const bx = bike.position.x,
       bz = bike.position.z,
@@ -528,7 +527,7 @@ export class GeographicTraffic extends TrafficSystem {
       const isFar = actor.mesh.visible === false || distSq > farDistSq;
 
       let stepDt = dt;
-      if (isMobile && isFar) {
+      if (isFar) {
         actor._farDt = (actor._farDt || 0) + dt;
         if ((this._stepTick + i) % 3 !== 0) continue;
         stepDt = actor._farDt;
@@ -559,16 +558,12 @@ export class GeographicTraffic extends TrafficSystem {
       if (actor.type !== "pedestrian") {
         const desiredGap =
           actor.type === "truck" ? 18 : actor.type === "car" ? 15.5 : 11.5;
+        const desiredGapSq = desiredGap * desiredGap + 4;
         const minGap =
           actor.type === "truck" ? 8.5 : actor.type === "car" ? 7.2 : 5.0;
         for (let j = 0; j < this.actors.length; j++) {
           const other = this.actors[j];
           if (other === actor || other.type === "pedestrian") continue;
-          if (
-            other.track !== actor.track &&
-            Math.cos(other.heading - actor.heading) < 0.78
-          )
-            continue;
           if (
             actor.laneIndex &&
             other.laneIndex &&
@@ -579,6 +574,12 @@ export class GeographicTraffic extends TrafficSystem {
           }
           const odx = other.mesh.position.x - oldX,
             odz = other.mesh.position.z - oldZ;
+          if (odx * odx + odz * odz > desiredGapSq) continue;
+          if (
+            other.track !== actor.track &&
+            Math.cos(other.heading - actor.heading) < 0.78
+          )
+            continue;
           const gap = odx * aSin + odz * aCos,
             lane = Math.abs(odx * aCos - odz * aSin);
           if (gap > 0 && gap < desiredGap && lane < 1.3) {

@@ -298,24 +298,34 @@ export function renderAreaMap(ctx, state) {
     ctx.fill();
   }
 
-  // PvE Monsters & Bosses
-  for (const mob of state.monsters || []) {
+  // PvE Monsters & Bosses (batch small monsters into a single Canvas path)
+  const monsters = state.monsters || [];
+  let hasSmallMonsters = false;
+  ctx.fillStyle = "#ff9b42";
+  ctx.beginPath();
+  for (let i = 0; i < monsters.length; i++) {
+    const mob = monsters[i];
+    if (mob.isBoss) continue;
     const mx = proj.clampX(proj.toX(mob.x));
     const my = proj.clampY(proj.toY(mob.z));
-    if (mob.isBoss) {
-      ctx.fillStyle = "#ff453a";
-      ctx.strokeStyle = "#ffd24a";
-      ctx.lineWidth = 1.4;
-      ctx.beginPath();
-      ctx.arc(mx, my, 4.2, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-    } else {
-      ctx.fillStyle = "#ff9b42";
-      ctx.beginPath();
-      ctx.arc(mx, my, 2.2, 0, Math.PI * 2);
-      ctx.fill();
-    }
+    ctx.moveTo(mx + 2.2, my);
+    ctx.arc(mx, my, 2.2, 0, Math.PI * 2);
+    hasSmallMonsters = true;
+  }
+  if (hasSmallMonsters) ctx.fill();
+
+  for (let i = 0; i < monsters.length; i++) {
+    const mob = monsters[i];
+    if (!mob.isBoss) continue;
+    const mx = proj.clampX(proj.toX(mob.x));
+    const my = proj.clampY(proj.toY(mob.z));
+    ctx.fillStyle = "#ff453a";
+    ctx.strokeStyle = "#ffd24a";
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.arc(mx, my, 4.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
   }
 
   // NPC Shopkeepers

@@ -1514,7 +1514,7 @@ export class GeographicWorld {
       this.region?.id === "truong-tien" ? 3.2 : 3,
     );
     this.sun.castShadow = Boolean(this.quality?.shadows);
-    this.sun.shadow.mapSize.set(1536, 1536);
+    this.sun.shadow.mapSize.set(1024, 1024);
     Object.assign(this.sun.shadow.camera, {
       left: -95,
       right: 95,
@@ -1527,6 +1527,7 @@ export class GeographicWorld {
     this.sun.shadow.normalBias = 0.03;
     this.sun.position.set(-70, 160, 70);
     scene.add(this.sun, this.sun.target);
+    this._built = true;
   }
   roadHeight(road, index) {
     const boardwalkMod = this._areaMods?.BoardwalkView;
@@ -1762,7 +1763,10 @@ export class GeographicWorld {
     ].flatMap((campus) => campus?.students?.students || []);
   }
   getVendorPoints() {
-    return [
+    if (this._built && this._vendorPointsCache) {
+      return this._vendorPointsCache;
+    }
+    const points = [
       ...(this.quangTrungCampus?.vendorPoints || []),
       ...(this.boardwalkView?.vendorPoints || []),
       ...(this.truongTienSurroundings?.vendorPoints || []),
@@ -1778,6 +1782,10 @@ export class GeographicWorld {
         rearmDistance: 17,
       })),
     ];
+    if (this._built) {
+      this._vendorPointsCache = points;
+    }
+    return points;
   }
   nearCampusWalls(x, z) {
     return this.campusWallGrid
@@ -2200,9 +2208,16 @@ export class GeographicWorld {
     if (position) {
       this.grass?.update(position);
       this.pedestrianLife?.update(time, position);
-      if (this.sun) {
-        this.sun.position.set(position.x - 70, 160, position.z + 70);
-        this.sun.target.position.set(position.x, 0, position.z);
+      if (this.sun?.castShadow) {
+        const lastSun = this._lastSunPos;
+        if (
+          !lastSun ||
+          (position.x - lastSun.x) ** 2 + (position.z - lastSun.z) ** 2 >= 2.25
+        ) {
+          this._lastSunPos = { x: position.x, z: position.z };
+          this.sun.position.set(position.x - 70, 160, position.z + 70);
+          this.sun.target.position.set(position.x, 0, position.z);
+        }
       }
       const labels = (this._allLabels ??= [
         ...(this.areaLabels || []),
@@ -2229,7 +2244,11 @@ export class GeographicWorld {
     const template =
         gltf.scene.getObjectByName("Tree_CoastLiveOak_V4") || gltf.scene,
       bounds = new THREE.Box3().setFromObject(template),
-      height = bounds.max.y - bounds.min.y || 1;
+      height = bounds.max.y - bounds.min.y || 1,
+      castShadow = Boolean(this.quality?.shadows);
+    let shrubGeo = null;
+    let shrubMatA = null;
+    let shrubMatB = null;
     for (const [i, p] of this.treePositions.entries()) {
       if (i % 7 === 0) continue;
       const tree = template.clone(true),
@@ -2237,19 +2256,21 @@ export class GeographicWorld {
       tree.scale.setScalar(scale);
       tree.position.set(p.x, -bounds.min.y * scale, p.z);
       tree.rotation.y = i * 2.4;
-      tree.traverse((o) => {
-        if (o.isMesh) o.castShadow = true;
-      });
+      if (castShadow) {
+        tree.traverse((o) => {
+          if (o.isMesh) o.castShadow = true;
+        });
+      }
       this.scene.add(tree);
       const shrubPos = { x: p.x + 1.6, z: p.z + 1.5 };
       if (
         i % 3 === 0 &&
         (!this.isTreePositionSafe || this.isTreePositionSafe(shrubPos, 2.5, 0.8))
       ) {
-        const shrub = new THREE.Mesh(
-          new THREE.SphereGeometry(1.1, 10, 7),
-          mat(i % 2 ? "#527f46" : "#8d9d53"),
-        );
+        shrubGeo ||= new THREE.SphereGeometry(1.1, 10, 7);
+        shrubMatA ||= mat("#527f46");
+        shrubMatB ||= mat("#8d9d53");
+        const shrub = new THREE.Mesh(shrubGeo, i % 2 ? shrubMatA : shrubMatB);
         shrub.scale.set(1, 0.65, 1);
         shrub.position.set(shrubPos.x, 0.65, shrubPos.z);
         this.scene.add(shrub);

@@ -361,7 +361,8 @@ export class GamePresenter {
       window.devicePixelRatio > 0
         ? window.devicePixelRatio
         : this.quality?.pixelRatio || 1;
-    renderer.setPixelRatio(Math.min(Math.max(1, dpr), 1.8));
+    const maxPixelRatio = Math.min(1.5, this.quality?.pixelRatio || 1.5);
+    renderer.setPixelRatio(Math.min(Math.max(1, dpr), maxPixelRatio));
     if (innerWidth > 0 && innerHeight > 0) {
       renderer.setSize(innerWidth, innerHeight);
     }
@@ -369,7 +370,7 @@ export class GamePresenter {
     renderer.toneMappingExposure = 1.05;
     if (renderer.shadowMap) {
       renderer.shadowMap.enabled = Boolean(this.quality?.shadows);
-      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      renderer.shadowMap.type = THREE.PCFShadowMap;
     }
     return renderer;
   }
@@ -457,7 +458,9 @@ export class GamePresenter {
     this.churchBell?.reset();
     if (this.churchBellNotice) this.churchBellNotice.hidden = true;
     this.churchBellNoticeUntil = -Infinity;
-    document.querySelector("#collision-toast").hidden = true;
+    const toast = this.collisionToast || document.querySelector("#collision-toast");
+    if (toast) toast.hidden = true;
+    this._collisionToastHidden = true;
     this.riverActivities?.reset?.();
     this.cafeLounge?.reset?.();
     this.snackStalls?.reset?.();
@@ -908,6 +911,7 @@ export class GamePresenter {
     }
     this.world.mobileTrees?.update(this.bike.position);
     this.traffic.mobileCars?.update(this.bike.position);
+    this.traffic.desktopCars?.update?.(this.bike.position);
     if (this.elapsed > this.boundaryHintUntil && !this.boundaryHint.hidden) {
       this.boundaryHint.hidden = true;
     }
@@ -1192,8 +1196,8 @@ export class GamePresenter {
   resize() {
     if (innerWidth <= 0 || innerHeight <= 0) return;
     const dpr = Number.isFinite(window.devicePixelRatio) && window.devicePixelRatio > 0 ? window.devicePixelRatio : 1;
-    this.quality.pixelRatio = Math.min(dpr, this.quality.mobile ? 2 : 1.8);
-    this.renderer.setPixelRatio(Math.min(dpr, 1.8));
+    this.quality.pixelRatio = Math.min(dpr, this.quality.mobile ? 2 : 1.5);
+    this.renderer.setPixelRatio(Math.min(Math.max(1, dpr), 1.5));
     this.camera.aspect = innerWidth / innerHeight;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(innerWidth, innerHeight);
