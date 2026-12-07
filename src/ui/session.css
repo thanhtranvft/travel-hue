@@ -1000,8 +1000,21 @@
   color: #fff6dc;
 }
 
+.brand-area-head {
+  display: none !important;
+}
+
+#stats-panel-open-btn {
+  display: none !important;
+}
+
 .brand {
-  max-width: min(440px, 62vw);
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  max-width: min(360px, 46vw);
+  padding: 6px 10px;
+  border-radius: 16px;
 }
 
 .brand h1#brand-area-title {
@@ -1011,13 +1024,13 @@
 
 .brand-account {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
   justify-content: space-between;
-  gap: 10px 12px;
-  margin-top: 9px;
-  padding-top: 8px;
-  border-top: 1px solid #ffffff1a;
+  gap: 10px;
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
   pointer-events: auto;
 }
 
@@ -1027,9 +1040,10 @@
 
 .brand-actions {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
   gap: 6px;
+  flex-shrink: 0;
 }
 
 .brand-user-meta {
@@ -1221,34 +1235,36 @@
   white-space: nowrap;
 }
 
-#home-btn,
-#stats-panel-open-btn {
-  border: 1px solid #f6d59b66;
-  border-radius: 999px;
-  background: #1d4a44;
-  color: #fff7e1;
-  padding: 5px 11px;
-  font-size: 10.5px;
-  font-weight: 600;
-  cursor: pointer;
-  white-space: nowrap;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
+#home-btn .hud-btn-label {
+  display: none;
 }
 
-#stats-panel-open-btn {
-  border-color: rgba(124, 236, 178, 0.55);
-  background: #173f33;
-  color: #d8ffea;
+#home-btn {
+  position: relative;
+  width: 36px;
+  height: 36px;
+  border: 1px solid #f6d59b66;
+  border-radius: 50%;
+  background: #1d4a44;
+  color: #fff7e1;
+  padding: 0;
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  transition: background 0.14s ease, border-color 0.14s ease, transform 0.12s ease;
 }
 
 #home-btn:hover,
-#home-btn:focus-visible,
-#stats-panel-open-btn:hover,
-#stats-panel-open-btn:focus-visible {
+#home-btn:focus-visible {
   background: #2b645c;
   border-color: #f6d59b;
+}
+
+#home-btn:active {
+  transform: scale(0.94);
 }
 
 #ko-toast {

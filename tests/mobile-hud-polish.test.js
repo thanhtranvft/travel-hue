@@ -229,3 +229,21 @@ test("Mobile HUD stylesheets hide speedometer, place movement+dodge+jump left, s
   assert.match(mainJs, /class="map-info-line"/);
   assert.match(mainJs, /userMetaEl\?\.addEventListener\("click",\s*openCurrentAvatarStats\)/);
 });
+
+test("Desktop/web HUD stylesheets match mobile declutter: compact brand, icon toggles, no KM/H bar, and bottom-right skills + charms", () => {
+  const sessionCss = readFileSync("src/ui/session.css", "utf8");
+  const stylesCss = readFileSync("src/styles.css", "utf8");
+  const captureCss = readFileSync("src/ui/capture-share.css", "utf8");
+  const skillCss = readFileSync("src/ui/skill-panel.css", "utf8");
+  const riverCss = readFileSync("src/core/world/river-activities.css", "utf8");
+
+  assert.match(stylesCss, /\.ride-panel\{display:none!important\}/);
+  assert.match(stylesCss, /\.tour-toolbar \.hud-btn-label,#inventory-shop-open-btn \.hud-btn-label\{display:none\}/);
+  assert.match(stylesCss, /\.charm-bar\{position:fixed;right:20px;bottom:88px;/);
+  assert.match(captureCss, /#auto-combat-toggle \.auto-combat-label\s*\{\s*display:\s*none;\s*\}/);
+  assert.match(captureCss, /#auto-combat-toggle \.auto-combat-badge\s*\{\s*display:\s*inline-block;/);
+  assert.match(skillCss, /\.skill-bar\s*\{[^}]*right:\s*20px;[^}]*bottom:\s*20px;/);
+  assert.match(skillCss, /\.skill-feedback-pill\s*\{[^}]*right:\s*20px;[^}]*bottom:\s*152px;/);
+  assert.match(sessionCss, /\.brand-area-head\s*\{\s*display:\s*none\s*!important;\s*\}/);
+  assert.match(riverCss, /#river-score-badge #river-score-text\s*\{\s*display:\s*none;\s*\}/);
+});

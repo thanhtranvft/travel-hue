@@ -1,17 +1,21 @@
 .skill-bar {
   position: fixed;
-  left: 50%;
-  bottom: 146px;
-  transform: translateX(-50%);
+  left: auto;
+  right: 20px;
+  bottom: 20px;
+  transform: none;
   display: flex;
   flex-direction: column;
-  align-items: center;
+  align-items: flex-end;
   gap: 8px;
   pointer-events: none;
   z-index: 9;
 }
 
 .skill-feedback-pill {
+  position: fixed;
+  right: 20px;
+  bottom: 152px;
   pointer-events: none;
   padding: 5px 13px;
   border-radius: 999px;
@@ -315,7 +319,9 @@
   .skill-feedback-pill {
     position: fixed;
     left: 50%;
+    right: auto;
     top: max(68px, calc(env(safe-area-inset-top) + 64px));
+    bottom: auto;
     transform: translateX(-50%);
     max-width: min(340px, calc(100vw - 24px));
     white-space: normal;

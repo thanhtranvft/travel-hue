@@ -119,7 +119,7 @@
 /* Mini Scoreboard (Left side, below .brand) */
 #tag-chase-board {
   position: fixed;
-  top: 140px;
+  top: 94px;
   left: 16px;
   right: auto;
   z-index: 11;
