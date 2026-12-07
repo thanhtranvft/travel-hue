@@ -4,6 +4,8 @@ import {
   equipCharacterGear,
   sellShopItem,
   updateAccountQuickSlots,
+  updateCharacterSkillLoadout,
+  upgradeCharacterSkill,
 } from "../core/network/accountClient.js";
 import {
   getAvatarMinLevel,
@@ -14,6 +16,12 @@ import {
   computeCharacterStats,
   getClassArchetypeForAvatar,
 } from "../core/progression/statsCatalog.js";
+import {
+  BATTLE_SLOT_KEYS,
+  BATTLE_SLOT_LABELS,
+  getSkillDefinition,
+  getSkillRankFromList,
+} from "../core/progression/skillsCatalog.js";
 import {
   countEquippedCopies,
   DEFAULT_QUICK_SLOTS,
@@ -32,10 +40,13 @@ import {
   getNpcStockItems,
   NPC_MERCHANTS,
 } from "../core/progression/npcShopCatalog.js";
+import { getScopedSkillPanelData } from "./SkillPanelUI.js";
+import { renderSkillTreePanelHtml } from "./SkillTreeView.js";
 
 const TAB_DEFS = [
   { id: "gear", label: "🛡️ Trang bị & Chỉ số" },
   { id: "bag", label: "🎒 Balo & Phím 1–4" },
+  { id: "skills", label: "✨ Kỹ năng" },
   { id: "shop", label: "🏪 Cửa hàng NPC" },
 ];
 
@@ -286,8 +297,8 @@ export function initializeInventoryShopUI({
       <div class="inv-shop-dialog">
         <header class="inv-shop-header">
           <div>
-            <span class="inv-shop-kicker">Hành trang · Rèn trang bị · Giao dịch Huế</span>
-            <h2 id="inventory-shop-title">Trang bị Nhân vật · Kho đồ · Cửa hàng</h2>
+            <span class="inv-shop-kicker">Hành trang · Kỹ năng · Giao dịch Huế</span>
+            <h2 id="inventory-shop-title">Trang bị · Balo · Kỹ năng · Cửa hàng</h2>
           </div>
           <div class="inv-shop-header-right">
             <span class="inv-shop-coins" id="inventory-shop-coins">0 Xu</span>
@@ -314,6 +325,7 @@ export function initializeInventoryShopUI({
     account: null,
     skills: [],
     characters: [],
+    loadouts: {},
     inventory: [],
     equippedGearByAvatar: {},
     quickSlotsByAvatar: {},
@@ -327,7 +339,12 @@ export function initializeInventoryShopUI({
   let bagFilter = "all";
   let selectedQuickSlot = 0;
   let selectedNpcId = NPC_MERCHANTS[0].id;
+  let selectedShopItem = null;
+  let selectedSkillId = null;
+  let selectedSkillSlot = "slot4";
   let busy = false;
+  let busySkillId = null;
+  let busyLoadout = false;
   let statusMessage = "";
   let statusTone = "info";
   let disposed = false;
@@ -352,6 +369,10 @@ export function initializeInventoryShopUI({
         : Array.isArray(account?.characters)
           ? account.characters
           : viewState.characters;
+    const loadouts =
+      override.loadouts !== undefined
+        ? override.loadouts
+        : ext.loadouts || account?.loadouts || viewState.loadouts || {};
     const inventory = Array.isArray(override.inventory)
       ? override.inventory
       : Array.isArray(ext.inventory)
@@ -398,6 +419,7 @@ export function initializeInventoryShopUI({
       account,
       skills: skills || [],
       characters: characters || [],
+      loadouts: loadouts || {},
       inventory: inventory || [],
       equippedGearByAvatar,
       quickSlotsByAvatar,
@@ -789,6 +811,107 @@ export function initializeInventoryShopUI({
     `;
   };
 
+  const renderSkillsTab = () => {
+    const activeId = getActiveAvatarId();
+    const scoped = getScopedSkillPanelData({
+      avatarId: activeId,
+      account: viewState.account,
+      skills: viewState.skills,
+      characters: viewState.characters,
+      loadouts: viewState.loadouts,
+    });
+    if (!BATTLE_SLOT_KEYS.includes(selectedSkillSlot)) {
+      selectedSkillSlot = "slot1";
+    }
+    if (
+      selectedSkillId &&
+      !scoped.defs.some((d) => d.id === selectedSkillId)
+    ) {
+      selectedSkillId = null;
+    }
+    return renderSkillTreePanelHtml({
+      scoped,
+      selectedSkillId,
+      selectedTargetSlot: selectedSkillSlot,
+      busySkillId,
+      busyLoadout,
+      hasToken: Boolean(viewState.sessionToken),
+      inCombat: viewState.inCombat,
+      minLevel: getAvatarMinLevel(scoped.activeAvatar),
+      getSkillDefinition,
+      getSkillRankFromList,
+    });
+  };
+
+  const renderShopDetailPanel = (mode, def, { isAtCounter, owned, equippedCopies, spareQty }) => {
+    if (!def) return "";
+    const rMeta = rarityMeta(def.rarity);
+    const modText = def.category === "equipment" ? formatEquipmentModifiers(def) : "";
+    const canBuyBulk = isConsumableCharm(def) && owned + 5 <= def.maxStack;
+    const reqText = def.minLevel ? `Yêu cầu Lv.${def.minLevel}+` : "Mọi cấp độ";
+    const cdText =
+      def.cooldownMs && def.category === "healing_charm"
+        ? `Hồi chiêu ${Math.round(def.cooldownMs / 1000)}s`
+        : "";
+
+    let actionsHtml = "";
+    if (mode === "buy") {
+      actionsHtml = `
+        <button type="button" class="inv-btn" data-buy-item="${escapeHtml(def.id)}" data-buy-qty="1" ${busy || !isAtCounter ? "disabled" : ""}>Mua ×1 (${def.buyPrice} Xu)</button>
+        ${
+          canBuyBulk
+            ? `<button type="button" class="inv-btn is-secondary" data-buy-item="${escapeHtml(def.id)}" data-buy-qty="5" ${busy || !isAtCounter ? "disabled" : ""}>Mua ×5 (${def.buyPrice * 5} Xu)</button>`
+            : ""
+        }
+      `;
+    } else {
+      actionsHtml = `
+        <button
+          type="button"
+          class="inv-btn is-danger"
+          data-sell-item="${escapeHtml(def.id)}"
+          data-sell-qty="1"
+          ${busy || !isAtCounter || spareQty < 1 ? "disabled" : ""}
+        >${spareQty < 1 ? "Đang trang bị" : `Bán ×1 (+${def.sellPrice} Xu)`}</button>
+        ${
+          spareQty >= 2
+            ? `<button
+                type="button"
+                class="inv-btn is-secondary"
+                data-sell-item="${escapeHtml(def.id)}"
+                data-sell-qty="${spareQty}"
+                ${busy || !isAtCounter ? "disabled" : ""}
+              >Bán hết ×${spareQty} (+${spareQty * def.sellPrice} Xu)</button>`
+            : ""
+        }
+      `;
+    }
+
+    return `
+      <aside class="inv-shop-detail" style="--rarity-color:${escapeHtml(rMeta.color)}" aria-label="Chi tiết vật phẩm đang chọn">
+        <div class="inv-shop-detail-head">
+          <div class="inv-shop-detail-title">
+            <span class="inv-shop-detail-icon" aria-hidden="true">${escapeHtml(def.icon)}</span>
+            <div>
+              <span class="inv-item-rarity">${escapeHtml(rMeta.label)} · ${escapeHtml(reqText)}${cdText ? ` · ${escapeHtml(cdText)}` : ""}</span>
+              <h4>${escapeHtml(def.name)}</h4>
+            </div>
+          </div>
+          <button type="button" class="inv-shop-detail-close" data-close-shop-detail="1" aria-label="Đóng chi tiết vật phẩm">✕</button>
+        </div>
+        <p class="inv-shop-detail-desc">${escapeHtml(def.description)}</p>
+        ${modText ? `<div class="inv-item-mods">${escapeHtml(modText)}</div>` : ""}
+        <div class="inv-shop-detail-meta">
+          <span>Đang có: <strong>${owned}</strong>${equippedCopies > 0 ? ` (đang mặc ${equippedCopies})` : ""}</span>
+          ${mode === "buy" ? `<span>Giá mua: <strong>${def.buyPrice} Xu</strong></span>` : ""}
+          <span>Bán lại: <strong>+${def.sellPrice} Xu</strong></span>
+          ${!isAtCounter ? `<span class="inv-shop-detail-warn">Cần đứng gần quầy NPC để giao dịch</span>` : ""}
+        </div>
+        <div class="inv-shop-detail-actions">${actionsHtml}</div>
+      </aside>
+    `;
+  };
+
   const renderShopTab = () => {
     const nearNpc = viewState.nearNpc || null;
     const selectedNpc = getNpcMerchant(selectedNpcId) || NPC_MERCHANTS[0];
@@ -811,43 +934,48 @@ export function initializeInventoryShopUI({
     }).join("");
 
     const stockItems = getNpcStockItems(selectedNpc);
+    const selectedBuyDef =
+      selectedShopItem?.kind === "buy"
+        ? stockItems.find((d) => d.id === selectedShopItem.itemId) || null
+        : null;
+
     const stockHtml = stockItems
       .map((def) => {
         const rMeta = rarityMeta(def.rarity);
         const owned = invMap[def.id] || 0;
-        const modText =
-          def.category === "equipment" ? formatEquipmentModifiers(def) : "";
-        const canBuyBulk = isConsumableCharm(def) && owned + 5 <= def.maxStack;
+        const selected = selectedBuyDef?.id === def.id;
         return `
-          <article class="inv-item-card" style="--rarity-color:${escapeHtml(rMeta.color)}">
-            <div class="inv-item-top">
-              <div class="inv-item-title-wrap">
-                <span class="inv-item-glyph" aria-hidden="true">${escapeHtml(def.icon)}</span>
-                <div class="inv-item-meta">
-                  <span class="inv-item-rarity">${escapeHtml(rMeta.label)}${def.minLevel ? ` · Lv.${def.minLevel}+` : ""}</span>
-                  <h4>${escapeHtml(def.name)}</h4>
-                </div>
-              </div>
-              <span class="inv-qty-badge">Có: ${owned}</span>
-            </div>
-            <p class="inv-item-desc">${escapeHtml(def.description)}</p>
-            ${modText ? `<div class="inv-item-mods">${escapeHtml(modText)}</div>` : ""}
-            <div class="inv-item-subrow">
-              <strong>Giá: ${def.buyPrice} Xu</strong>
-              <span>Bán lại: ${def.sellPrice} Xu</span>
-            </div>
-            <div class="inv-item-actions">
-              <button type="button" class="inv-btn" data-buy-item="${escapeHtml(def.id)}" data-buy-qty="1" ${busy || !isAtCounter ? "disabled" : ""}>Mua ×1 (${def.buyPrice} Xu)</button>
-              ${
-                canBuyBulk
-                  ? `<button type="button" class="inv-btn is-secondary" data-buy-item="${escapeHtml(def.id)}" data-buy-qty="5" ${busy || !isAtCounter ? "disabled" : ""}>×5 (${def.buyPrice * 5})</button>`
-                  : ""
-              }
-            </div>
-          </article>
+          <button
+            type="button"
+            class="inv-shop-tile${selected ? " is-selected" : ""}"
+            style="--rarity-color:${escapeHtml(rMeta.color)}"
+            data-inspect-shop-item="${escapeHtml(def.id)}"
+            data-inspect-shop-mode="buy"
+            aria-pressed="${String(selected)}"
+          >
+            <span class="inv-shop-tile-top">
+              <span class="inv-shop-tile-price">${def.buyPrice} Xu</span>
+              ${owned > 0 ? `<span class="inv-shop-tile-owned">Có ${owned}</span>` : ""}
+            </span>
+            <span class="inv-shop-tile-icon" aria-hidden="true">${escapeHtml(def.icon)}</span>
+            <strong class="inv-shop-tile-name">${escapeHtml(def.name)}</strong>
+          </button>
         `;
       })
       .join("");
+
+    const buyDetailHtml = selectedBuyDef
+      ? renderShopDetailPanel("buy", selectedBuyDef, {
+          isAtCounter,
+          owned: invMap[selectedBuyDef.id] || 0,
+          equippedCopies: countEquippedCopies(viewState.equippedGearByAvatar, selectedBuyDef.id),
+          spareQty: Math.max(
+            0,
+            (invMap[selectedBuyDef.id] || 0) -
+              countEquippedCopies(viewState.equippedGearByAvatar, selectedBuyDef.id),
+          ),
+        })
+      : `<div class="inv-shop-tap-hint">👆 Nhấn hoặc chạm vào một món đồ ở trên để xem chi tiết chỉ số và mua.</div>`;
 
     const sellableEntries = Object.entries(invMap)
       .map(([id, qty]) => ({ def: getItemDefinition(id), qty }))
@@ -858,57 +986,58 @@ export function initializeInventoryShopUI({
         return rarityMeta(b.def.rarity).order - rarityMeta(a.def.rarity).order;
       });
 
+    const selectedSellEntry =
+      selectedShopItem?.kind === "sell"
+        ? sellableEntries.find((e) => e.def.id === selectedShopItem.itemId) || null
+        : null;
+
     const sellCardsHtml =
       sellableEntries.length === 0
         ? `<div class="inv-empty-state">Balo hiện chưa có vật phẩm nào để bán.</div>`
         : sellableEntries
             .map(({ def, qty }) => {
               const rMeta = rarityMeta(def.rarity);
-              const equippedCopies = countEquippedCopies(
-                viewState.equippedGearByAvatar,
-                def.id,
-              );
-              const spareQty = Math.max(0, qty - equippedCopies);
+              const selected = selectedSellEntry?.def.id === def.id;
               return `
-                <article class="inv-item-card" style="--rarity-color:${escapeHtml(rMeta.color)}">
-                  <div class="inv-item-top">
-                    <div class="inv-item-title-wrap">
-                      <span class="inv-item-glyph" aria-hidden="true">${escapeHtml(def.icon)}</span>
-                      <div class="inv-item-meta">
-                        <span class="inv-item-rarity">${escapeHtml(rMeta.label)}${equippedCopies > 0 ? ` · Đang mặc ${equippedCopies}` : ""}</span>
-                        <h4>${escapeHtml(def.name)}</h4>
-                      </div>
-                    </div>
-                    <span class="inv-qty-badge">×${qty}</span>
-                  </div>
-                  <div class="inv-item-subrow">
-                    <span>Thu mua: <strong>+${def.sellPrice} Xu / món</strong></span>
-                    <span>Có thể bán: ${spareQty}</span>
-                  </div>
-                  <div class="inv-item-actions">
-                    <button
-                      type="button"
-                      class="inv-btn is-danger"
-                      data-sell-item="${escapeHtml(def.id)}"
-                      data-sell-qty="1"
-                      ${busy || !isAtCounter || spareQty < 1 ? "disabled" : ""}
-                    >${spareQty < 1 ? "Đang trang bị" : `Bán ×1 (+${def.sellPrice} Xu)`}</button>
-                    ${
-                      spareQty >= 2
-                        ? `<button
-                            type="button"
-                            class="inv-btn is-secondary"
-                            data-sell-item="${escapeHtml(def.id)}"
-                            data-sell-qty="${spareQty}"
-                            ${busy || !isAtCounter ? "disabled" : ""}
-                          >Bán hết ×${spareQty} (+${spareQty * def.sellPrice})</button>`
-                        : ""
-                    }
-                  </div>
-                </article>
+                <button
+                  type="button"
+                  class="inv-shop-tile is-sell-tile${selected ? " is-selected" : ""}"
+                  style="--rarity-color:${escapeHtml(rMeta.color)}"
+                  data-inspect-shop-item="${escapeHtml(def.id)}"
+                  data-inspect-shop-mode="sell"
+                  aria-pressed="${String(selected)}"
+                >
+                  <span class="inv-shop-tile-top">
+                    <span class="inv-shop-tile-price">+${def.sellPrice} Xu</span>
+                    <span class="inv-shop-tile-owned">×${qty}</span>
+                  </span>
+                  <span class="inv-shop-tile-icon" aria-hidden="true">${escapeHtml(def.icon)}</span>
+                  <strong class="inv-shop-tile-name">${escapeHtml(def.name)}</strong>
+                </button>
               `;
             })
             .join("");
+
+    const sellDetailHtml = selectedSellEntry
+      ? renderShopDetailPanel("sell", selectedSellEntry.def, {
+          isAtCounter,
+          owned: selectedSellEntry.qty,
+          equippedCopies: countEquippedCopies(
+            viewState.equippedGearByAvatar,
+            selectedSellEntry.def.id,
+          ),
+          spareQty: Math.max(
+            0,
+            selectedSellEntry.qty -
+              countEquippedCopies(
+                viewState.equippedGearByAvatar,
+                selectedSellEntry.def.id,
+              ),
+          ),
+        })
+      : sellableEntries.length > 0
+        ? `<div class="inv-shop-tap-hint">👆 Chạm vào vật phẩm trong danh sách để xem chi tiết hoặc bán.</div>`
+        : "";
 
     return `
       <div class="inv-npc-strip" role="group" aria-label="Danh sách cửa hàng NPC tại Huế">${npcStripHtml}</div>
@@ -937,9 +1066,10 @@ export function initializeInventoryShopUI({
       <section class="inv-section-box">
         <div class="inv-section-head">
           <h3>Quầy Hàng Đang Bán (${stockItems.length} mặt hàng)</h3>
-          <span class="inv-section-sub">${isAtCounter ? "Nhấn Mua để thêm ngay vào Balo" : "Đang xem trước · Cần đứng gần NPC để mua"}</span>
+          <span class="inv-section-sub">${isAtCounter ? "Chạm vào đồ vật để xem chi tiết & mua" : "Chạm đồ vật để xem trước · Cần gần NPC để mua"}</span>
         </div>
-        <div class="inv-items-grid">${stockHtml}</div>
+        <div class="inv-shop-gallery">${stockHtml}</div>
+        ${buyDetailHtml}
       </section>
 
       <section class="inv-section-box">
@@ -947,7 +1077,8 @@ export function initializeInventoryShopUI({
           <h3>Bán Vật Phẩm &amp; Chiến Lợi Phẩm</h3>
           <span class="inv-section-sub">Trang bị đang mặc sẽ được bảo vệ khỏi bán nhầm</span>
         </div>
-        <div class="inv-items-grid">${sellCardsHtml}</div>
+        <div class="inv-shop-gallery">${sellCardsHtml}</div>
+        ${sellDetailHtml}
       </section>
     `;
   };
@@ -968,6 +1099,7 @@ export function initializeInventoryShopUI({
     if (bodyEl) {
       if (activeTab === "gear") bodyEl.innerHTML = renderGearTab();
       else if (activeTab === "bag") bodyEl.innerHTML = renderBagTab();
+      else if (activeTab === "skills") bodyEl.innerHTML = renderSkillsTab();
       else bodyEl.innerHTML = renderShopTab();
     }
   };
@@ -976,13 +1108,25 @@ export function initializeInventoryShopUI({
     if (!modal.hidden) modal.hidden = true;
   };
 
-  const open = ({ tab = null, npcId = null } = {}) => {
+  const open = ({ tab = null, npcId = null, skillId = null } = {}) => {
     if (disposed) return;
     statusMessage = "";
     statusTone = "info";
     gearSlotFilter = "all";
+    selectedShopItem = null;
+    selectedSkillId = skillId || null;
     const ext = pullState();
     ext?.onOpen?.();
+
+    const scopedSkills = getScopedSkillPanelData({
+      avatarId: getActiveAvatarId(),
+      account: viewState.account,
+      skills: viewState.skills,
+      characters: viewState.characters,
+      loadouts: viewState.loadouts,
+    });
+    const firstEmptySkillSlot = BATTLE_SLOT_KEYS.find((k) => !scopedSkills.loadout?.[k]);
+    selectedSkillSlot = firstEmptySkillSlot || "slot1";
 
     if (tab && TAB_DEFS.some((t) => t.id === tab)) {
       activeTab = tab;
@@ -1020,14 +1164,57 @@ export function initializeInventoryShopUI({
     if (Array.isArray(res.inventory)) viewState.inventory = res.inventory;
     if (res.equippedGearByAvatar) viewState.equippedGearByAvatar = res.equippedGearByAvatar;
     if (res.quickSlotsByAvatar) viewState.quickSlotsByAvatar = res.quickSlotsByAvatar;
+    if (Array.isArray(res.skills)) viewState.skills = res.skills;
+    if (res.loadouts) viewState.loadouts = res.loadouts;
     if (Array.isArray(res.characters)) viewState.characters = res.characters;
     onAccountUpdate?.({
       account: res.account || viewState.account,
       inventory: res.inventory || viewState.inventory,
       equippedGearByAvatar: res.equippedGearByAvatar || viewState.equippedGearByAvatar,
       quickSlotsByAvatar: res.quickSlotsByAvatar || viewState.quickSlotsByAvatar,
+      skills: res.skills || viewState.skills,
+      loadouts: res.loadouts || viewState.loadouts,
       characters: res.characters || viewState.characters,
     });
+  };
+
+  const applySkillLoadoutMutation = async (nextLoadout, successMsg) => {
+    pullState();
+    if (viewState.inCombat) {
+      statusTone = "error";
+      statusMessage = "Đang trong giao tranh · Hãy ra vùng an toàn để đổi ô kỹ năng.";
+      render();
+      return;
+    }
+    const scoped = getScopedSkillPanelData({
+      avatarId: getActiveAvatarId(),
+      account: viewState.account,
+      skills: viewState.skills,
+      characters: viewState.characters,
+      loadouts: viewState.loadouts,
+    });
+    busyLoadout = true;
+    statusMessage = "";
+    render();
+    try {
+      const res = await updateCharacterSkillLoadout({
+        avatarId: scoped.activeAvatar,
+        loadout: nextLoadout,
+        characterLevel: scoped.playerLevel,
+        avatarUnlocked: scoped.avatarUnlocked,
+        sessionToken: viewState.sessionToken,
+      });
+      if (disposed) return;
+      if (!res?.ok) {
+        statusTone = "error";
+        statusMessage = res?.message || "Chưa thể cập nhật bộ kỹ năng lúc này.";
+      } else {
+        notifyMutationSuccess(res, successMsg);
+      }
+    } finally {
+      busyLoadout = false;
+      if (!disposed) render();
+    }
   };
 
   const onModalClick = async (event) => {
@@ -1040,6 +1227,67 @@ export function initializeInventoryShopUI({
     if (tabBtn) {
       activeTab = tabBtn.dataset.invTab || "gear";
       statusMessage = "";
+      render();
+      return;
+    }
+
+    const skillNodeBtn = event.target.closest?.("[data-select-skill-node]");
+    if (skillNodeBtn) {
+      const id = skillNodeBtn.dataset.selectSkillNode;
+      selectedSkillId = selectedSkillId === id ? null : id;
+      statusMessage = "";
+      render();
+      if (selectedSkillId) {
+        bodyEl
+          ?.querySelector?.(".stree-inspector")
+          ?.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
+      }
+      return;
+    }
+
+    const closeSkillHintBtn = event.target.closest?.("[data-close-skill-hint]");
+    if (closeSkillHintBtn) {
+      selectedSkillId = null;
+      render();
+      return;
+    }
+
+    const selectSkillSlotBtn = event.target.closest?.("[data-select-slot]");
+    if (selectSkillSlotBtn) {
+      const slotKey = selectSkillSlotBtn.dataset.selectSlot;
+      if (BATTLE_SLOT_KEYS.includes(slotKey)) {
+        selectedSkillSlot = slotKey;
+        statusMessage = "";
+        render();
+      }
+      return;
+    }
+
+    const inspectShopBtn = event.target.closest?.("[data-inspect-shop-item]");
+    if (inspectShopBtn) {
+      const itemId = inspectShopBtn.dataset.inspectShopItem;
+      const kind = inspectShopBtn.dataset.inspectShopMode === "sell" ? "sell" : "buy";
+      if (
+        selectedShopItem &&
+        selectedShopItem.itemId === itemId &&
+        selectedShopItem.kind === kind
+      ) {
+        selectedShopItem = null;
+      } else {
+        selectedShopItem = { kind, itemId };
+      }
+      render();
+      if (selectedShopItem) {
+        bodyEl
+          ?.querySelector?.(".inv-shop-detail")
+          ?.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
+      }
+      return;
+    }
+
+    const closeShopDetailBtn = event.target.closest?.("[data-close-shop-detail]");
+    if (closeShopDetailBtn) {
+      selectedShopItem = null;
       render();
       return;
     }
@@ -1089,8 +1337,92 @@ export function initializeInventoryShopUI({
       const id = npcBtn.dataset.selectNpc;
       if (getNpcMerchant(id)) {
         selectedNpcId = id;
+        selectedShopItem = null;
         statusMessage = "";
         render();
+      }
+      return;
+    }
+
+    const unequipSkillBtn = event.target.closest?.("[data-unequip-slot]");
+    if (unequipSkillBtn && !unequipSkillBtn.disabled && !busyLoadout) {
+      const slotKey = unequipSkillBtn.dataset.unequipSlot;
+      const scoped = getScopedSkillPanelData({
+        avatarId: getActiveAvatarId(),
+        account: viewState.account,
+        skills: viewState.skills,
+        characters: viewState.characters,
+        loadouts: viewState.loadouts,
+      });
+      const nextLoadout = { ...scoped.loadout, [slotKey]: null };
+      selectedSkillSlot = slotKey;
+      await applySkillLoadoutMutation(
+        nextLoadout,
+        `Đã gỡ kỹ năng khỏi ô [${BATTLE_SLOT_LABELS[slotKey]}].`,
+      );
+      return;
+    }
+
+    const equipSkillBtn = event.target.closest?.("[data-equip-skill]");
+    if (equipSkillBtn && !equipSkillBtn.disabled && !busyLoadout) {
+      const skillId = equipSkillBtn.dataset.equipSkill;
+      const def = getSkillDefinition(skillId);
+      if (!def) return;
+      const scoped = getScopedSkillPanelData({
+        avatarId: getActiveAvatarId(),
+        account: viewState.account,
+        skills: viewState.skills,
+        characters: viewState.characters,
+        loadouts: viewState.loadouts,
+      });
+      const targetSlot = BATTLE_SLOT_KEYS.includes(selectedSkillSlot)
+        ? selectedSkillSlot
+        : "slot1";
+      const nextLoadout = { ...scoped.loadout };
+      for (const k of BATTLE_SLOT_KEYS) {
+        if (nextLoadout[k] === def.id) {
+          nextLoadout[k] = null;
+        } else if (def.category === "rage" && k !== targetSlot) {
+          const existingDef = getSkillDefinition(nextLoadout[k]);
+          if (existingDef?.category === "rage") {
+            nextLoadout[k] = null;
+          }
+        }
+      }
+      nextLoadout[targetSlot] = def.id;
+      const nextEmpty = BATTLE_SLOT_KEYS.find((k) => !nextLoadout[k]);
+      await applySkillLoadoutMutation(
+        nextLoadout,
+        `Đã trang bị ${def.name} vào ô [${BATTLE_SLOT_LABELS[targetSlot]}].`,
+      );
+      if (nextEmpty) {
+        selectedSkillSlot = nextEmpty;
+        if (!modal.hidden) render();
+      }
+      return;
+    }
+
+    const upgradeSkillBtn = event.target.closest?.("[data-upgrade-skill]");
+    if (upgradeSkillBtn && !upgradeSkillBtn.disabled && !busySkillId) {
+      const skillId = upgradeSkillBtn.dataset.upgradeSkill;
+      busySkillId = skillId;
+      statusMessage = "";
+      render();
+      try {
+        const res = await upgradeCharacterSkill({
+          skillId,
+          sessionToken: viewState.sessionToken,
+        });
+        if (disposed) return;
+        if (!res?.ok) {
+          statusTone = "error";
+          statusMessage = res?.message || "Chưa thể nâng cấp kỹ năng lúc này.";
+        } else {
+          notifyMutationSuccess(res, `✨ Đã nâng cấp lên Bậc ${res.skill?.skillLevel || ""}!`);
+        }
+      } finally {
+        busySkillId = null;
+        if (!disposed) render();
       }
       return;
     }

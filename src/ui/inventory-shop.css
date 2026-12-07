@@ -994,6 +994,205 @@
     max-height: 340px;
   }
   .inv-btn {
-    min-height: 40px;
+    min-height: 44px;
   }
+}
+
+/* Large visual tiles for NPC Shop (details shown only on click/tap) */
+.inv-shop-gallery {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(134px, 1fr));
+  gap: 10px;
+}
+
+@media (max-width: 640px) {
+  .inv-shop-gallery {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+}
+
+.inv-shop-tile {
+  padding: 12px 10px 11px;
+  min-height: 142px;
+  border-radius: 14px;
+  border: 1.5px solid color-mix(in srgb, var(--rarity-color, #cbd5e1) 44%, rgba(255, 255, 255, 0.16));
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--rarity-color, #cbd5e1) 12%, rgba(16, 40, 35, 0.94)),
+    rgba(9, 23, 20, 0.96)
+  );
+  color: #fff6df;
+  cursor: pointer;
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  justify-items: center;
+  align-items: center;
+  gap: 8px;
+  text-align: center;
+  transition: transform 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.inv-shop-tile:hover,
+.inv-shop-tile:focus-visible {
+  transform: translateY(-2px);
+  border-color: #ffe28a;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.42);
+  outline: none;
+}
+
+.inv-shop-tile.is-selected {
+  border-color: #ffe38e;
+  box-shadow: 0 0 0 2px rgba(255, 227, 142, 0.45), 0 10px 24px rgba(0, 0, 0, 0.5);
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--rarity-color, #ffe38e) 22%, rgba(24, 58, 49, 0.96)),
+    rgba(12, 31, 26, 0.98)
+  );
+}
+
+.inv-shop-tile-top {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.inv-shop-tile-price {
+  color: #fde68a;
+}
+
+.inv-shop-tile.is-sell-tile .inv-shop-tile-price {
+  color: #86efac;
+}
+
+.inv-shop-tile-owned {
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.1);
+  color: #d6f5e6;
+  font-size: 10px;
+}
+
+.inv-shop-tile-icon {
+  width: 68px;
+  height: 68px;
+  border-radius: 14px;
+  border: 1.5px solid color-mix(in srgb, var(--rarity-color, #f6d59b) 60%, rgba(255, 255, 255, 0.2));
+  background: radial-gradient(circle at 50% 35%, rgba(255, 255, 255, 0.12), rgba(7, 18, 16, 0.72));
+  display: grid;
+  place-items: center;
+  font-size: 38px;
+  line-height: 1;
+  box-shadow: inset 0 0 14px rgba(0, 0, 0, 0.35);
+}
+
+.inv-shop-tile-name {
+  font-size: 13px;
+  font-weight: 800;
+  line-height: 1.25;
+  color: #fff8e6;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.inv-shop-tap-hint {
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: 1px dashed rgba(246, 213, 155, 0.32);
+  background: rgba(9, 23, 20, 0.65);
+  color: #b7d7c8;
+  font-size: 12px;
+  text-align: center;
+}
+
+.inv-shop-detail {
+  padding: 14px;
+  border-radius: 14px;
+  border: 1.5px solid color-mix(in srgb, var(--rarity-color, #fde68a) 68%, rgba(255, 255, 255, 0.25));
+  background: linear-gradient(180deg, rgba(16, 40, 35, 0.98), rgba(9, 23, 20, 0.99));
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.5);
+  display: grid;
+  gap: 10px;
+}
+
+.inv-shop-detail-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.inv-shop-detail-title {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.inv-shop-detail-icon {
+  width: 54px;
+  height: 54px;
+  border-radius: 12px;
+  border: 1.5px solid color-mix(in srgb, var(--rarity-color, #fde68a) 65%, rgba(255, 255, 255, 0.2));
+  background: rgba(255, 255, 255, 0.08);
+  display: grid;
+  place-items: center;
+  font-size: 30px;
+  flex-shrink: 0;
+}
+
+.inv-shop-detail-title h4 {
+  margin: 2px 0 0;
+  font-size: 16px;
+  color: #fff6df;
+}
+
+.inv-shop-detail-close {
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff3d6;
+  font-size: 15px;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.inv-shop-detail-desc {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: #d6ebe0;
+}
+
+.inv-shop-detail-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  font-size: 12px;
+  color: #b7d2c5;
+  font-variant-numeric: tabular-nums;
+}
+
+.inv-shop-detail-meta strong {
+  color: #fde68a;
+}
+
+.inv-shop-detail-warn {
+  color: #ffd099;
+  font-weight: 700;
+}
+
+.inv-shop-detail-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
 }

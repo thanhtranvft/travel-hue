@@ -107,7 +107,7 @@ document.querySelector("#app").innerHTML = `
           <button type="button" class="skill-slot" data-skill-slot="slot3" title="Ô kỹ năng 3 [R]"><svg class="skill-ring" viewBox="0 0 44 44" aria-hidden="true"><circle class="skill-ring-track" cx="22" cy="22" r="20"/><circle class="skill-ring-arc" cx="22" cy="22" r="20"/></svg><span class="skill-icon" aria-hidden="true">🔥</span><span class="skill-short">Nộ</span><span class="skill-cd-overlay" hidden></span><span class="skill-rage-pct">0%</span><kbd class="skill-key">R</kbd></button>
           <button type="button" class="skill-slot is-empty" data-skill-slot="slot4" title="Ô kỹ năng 4 [F] · Trống"><svg class="skill-ring" viewBox="0 0 44 44" aria-hidden="true"><circle class="skill-ring-track" cx="22" cy="22" r="20"/><circle class="skill-ring-arc" cx="22" cy="22" r="20"/></svg><span class="skill-icon" aria-hidden="true">＋</span><span class="skill-short">Trống</span><span class="skill-cd-overlay" hidden></span><span class="skill-rage-pct" hidden>0%</span><kbd class="skill-key">F</kbd></button>
         </div>
-        <button type="button" id="skill-panel-open-btn" class="skill-panel-open-btn" title="Xem, nâng cấp & xếp bộ kỹ năng">✨ Kỹ năng</button>
+        <button type="button" id="skill-panel-open-btn" class="skill-panel-open-btn" title="Mở Cây kỹ năng trong Balo">✨ Kỹ năng</button>
       </div>
     </div>
     <div class="bottom">
@@ -414,6 +414,7 @@ if (game) {
       account: profile || session?.account || null,
       skills: resolvedSkills || undefined,
       characters: resolvedCharacters,
+      loadouts: resolvedLoadouts || undefined,
       inventory: resolvedInventory,
       equippedGearByAvatar: resolvedGearByAvatar,
       quickSlotsByAvatar: resolvedQuickSlotsByAvatar,
@@ -1266,6 +1267,7 @@ if (game) {
         account: activeAcct,
         skills: activeAcct?.skills || stored?.skills || [],
         characters: activeAcct?.characters || stored?.characters || [],
+        loadouts: activeAcct?.loadouts || stored?.loadouts || {},
         inventory:
           activeAcct?.inventory ||
           stored?.inventory ||
@@ -1289,6 +1291,8 @@ if (game) {
       inventory,
       equippedGearByAvatar,
       quickSlotsByAvatar,
+      skills,
+      loadouts,
       characters,
     }) => {
       const stored = loadStoredAccount();
@@ -1306,6 +1310,13 @@ if (game) {
         equippedGearByAvatar || base.equippedGearByAvatar || stored?.equippedGearByAvatar || {};
       const nextQuick =
         quickSlotsByAvatar || base.quickSlotsByAvatar || stored?.quickSlotsByAvatar || {};
+      const nextSkills = Array.isArray(skills)
+        ? skills
+        : Array.isArray(base.skills)
+          ? base.skills
+          : session?.account?.skills || stored?.skills || [];
+      const nextLoadouts =
+        loadouts || base.loadouts || session?.account?.loadouts || stored?.loadouts || {};
       const nextChars = Array.isArray(characters)
         ? characters
         : base.characters || stored?.characters || [];
@@ -1314,15 +1325,27 @@ if (game) {
         inventory: nextInventory,
         equippedGearByAvatar: nextGear,
         quickSlotsByAvatar: nextQuick,
+        skills: nextSkills,
+        loadouts: nextLoadouts,
         ...(nextChars.length > 0 ? { characters: nextChars } : {}),
       };
       if (session) session.account = merged;
+      const skillsOrLoadoutsChanged = Boolean(skills || loadouts);
       game.charms?.applyInventorySync?.({
         inventory: nextInventory,
         quickSlotsByAvatar: nextQuick,
       });
-      game.combatStats?.syncGear?.(nextGear);
-      syncAccountHud(merged, { name: session?.name, inventoryOnly: true });
+      if (skillsOrLoadoutsChanged) {
+        game.skills?.syncAccountSkills?.(nextSkills);
+        game.skills?.syncAccountLoadouts?.(nextLoadouts, nextChars);
+        game.combatStats?.syncProfile?.(merged);
+      } else {
+        game.combatStats?.syncGear?.(nextGear);
+      }
+      syncAccountHud(merged, {
+        name: session?.name,
+        inventoryOnly: !skillsOrLoadoutsChanged,
+      });
       game.updateHud?.();
       accountSettings?.sync?.({
         name: session?.name || merged.name,
@@ -1353,12 +1376,12 @@ if (game) {
   document
     .querySelector("#skill-bar [data-skill-passive]")
     ?.addEventListener("click", () => {
-      skillPanel?.open(game.bike?.avatarId || session?.avatar);
+      inventoryShop?.open({ tab: "skills" });
     });
   document
     .querySelector("#skill-panel-open-btn")
     ?.addEventListener("click", () => {
-      skillPanel?.open(game.bike?.avatarId || session?.avatar);
+      inventoryShop?.open({ tab: "skills" });
     });
   initializeMobileUI();
   initializeCaptureShareUI(game, game.audio);
@@ -1377,7 +1400,7 @@ if (game) {
       };
     },
     onOpenSkills: () => {
-      skillPanel?.open(game.bike?.avatarId || session?.avatar);
+      inventoryShop?.open({ tab: "skills" });
     },
     onSwitchCharacter: () =>
       openSessionPicker(session?.name || "", {

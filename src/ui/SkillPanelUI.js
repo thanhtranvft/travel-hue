@@ -22,65 +22,12 @@ import {
   sanitizeSkillLoadout,
   SKILL_MAX_RANK,
 } from "../core/progression/skillsCatalog.js";
+import {
+  renderSkillTreePanelHtml,
+  skillGlyphForFx,
+} from "./SkillTreeView.js";
 
-const FX_GLYPHS = Object.freeze({
-  "wind-stride": "💨",
-  "sprint-dash": "⚡",
-  "scarf-guard": "🛡️",
-  "royal-crest": "👑",
-  "blossom-breeze": "🌸",
-  "ribbon-evade": "🎀",
-  "petal-ring": "🌼",
-  "mai-blossom-storm": "🌺",
-  "scent-trail": "🐾",
-  "paw-dash": "💨",
-  "sonic-bark": "🔊",
-  "golden-hound": "🌟",
-  "feline-grace": "🐱",
-  "cat-leap": "⚡",
-  "amber-reflex": "🛡️",
-  "solar-cat": "🔥",
-  "silk-grace": "🎋",
-  "silk-glide": "🕊️",
-  "poem-shield": "👒",
-  "lotus-bloom": "🪷",
-  "steady-hoof": "🐂",
-  "horn-charge": "💥",
-  "bronze-bell": "🔔",
-  "golden-bull": "⚡",
-  "iron-hide": "🐃",
-  "stampede-rush": "🌪️",
-  "earth-stomp": "🌋",
-  "obsidian-titan": "👑",
-  "ink-wisdom": "📜",
-  "calligraphy-ink": "🖌️",
-  "imperial-seal": "🔱",
-  "imperial-decree": "🏮",
-});
-
-export function skillGlyphForFx(fxType) {
-  if (typeof fxType === "string" && FX_GLYPHS[fxType]) {
-    return FX_GLYPHS[fxType];
-  }
-  return "✨";
-}
-
-function escapeHtml(text) {
-  return String(text ?? "").replace(/[&<>"']/g, (ch) => {
-    switch (ch) {
-      case "&":
-        return "&amp;";
-      case "<":
-        return "&lt;";
-      case ">":
-        return "&gt;";
-      case '"':
-        return "&quot;";
-      default:
-        return "&#39;";
-    }
-  });
-}
+export { skillGlyphForFx };
 
 function resolveScopedCharacterState(activeAvatar, account, characters) {
   const charList =
@@ -216,74 +163,8 @@ export function getScopedSkillPanelData({
     loadout,
     passive,
     activeAndRageSkills,
+    account,
   };
-}
-
-function resolveUpgradeButtonCopy(entry, { busySkillId, avatarUnlocked, minLevel, hasToken, playerLevel }) {
-  const { def, isMax, nextRank, upgradeCheck } = entry;
-  if (busySkillId === def.id) {
-    return { label: "Đang nâng cấp…", disabled: true };
-  }
-  if (isMax) {
-    return { label: "Đã đạt Bậc tối đa", disabled: true };
-  }
-  if (!avatarUnlocked) {
-    return { label: `Mở nhân vật ở Lv.${minLevel}`, disabled: true };
-  }
-  if (upgradeCheck.error === "SKILL_LOCKED") {
-    return {
-      label: `Mở ở Lv.${def.unlockLevel} (Hiện Lv.${playerLevel})`,
-      disabled: true,
-    };
-  }
-  if (upgradeCheck.error === "LEVEL_LOCKED") {
-    return {
-      label: `Bậc ${nextRank} cần Lv.${upgradeCheck.requiredLevel} (Hiện Lv.${playerLevel})`,
-      disabled: true,
-    };
-  }
-  if (!hasToken) {
-    return { label: "Cần kết nối Online để nâng bằng Xu", disabled: true };
-  }
-  if (upgradeCheck.error === "INSUFFICIENT_COINS") {
-    return {
-      label: `Thiếu ${upgradeCheck.shortfall} Xu (${upgradeCheck.cost} Xu)`,
-      disabled: true,
-    };
-  }
-  if (!upgradeCheck.ok) {
-    return { label: upgradeCheck.message || "Chưa thể nâng cấp", disabled: true };
-  }
-  return {
-    label: `Nâng lên Bậc ${nextRank} · ${upgradeCheck.cost} Xu`,
-    disabled: false,
-  };
-}
-
-function renderRankRoadmap(entry) {
-  return entry.rankRequiredLevels
-    .map((reqLv, idx) => {
-      const rankNum = idx + 1;
-      let cls = "is-locked";
-      if (!entry.unlocked && rankNum === 1) {
-        cls = "is-locked";
-      } else if (rankNum <= entry.rank) {
-        cls = "is-done";
-      } else if (rankNum === entry.nextRank && entry.upgradeCheck.ok) {
-        cls = "is-ready";
-      } else if (rankNum === entry.nextRank) {
-        cls = "is-next";
-      }
-      return `<span class="skill-roadmap-chip ${cls}">B${rankNum}: Lv.${reqLv}</span>`;
-    })
-    .join("");
-}
-
-function renderRankPips(rank, unlocked) {
-  return Array.from({ length: SKILL_MAX_RANK }, (_, i) => {
-    const filled = unlocked && i + 1 <= rank;
-    return `<i class="skill-rank-pip${filled ? " is-filled" : ""}"></i>`;
-  }).join("");
 }
 
 export function initializeSkillPanelUI({ getState, onAccountUpdate } = {}) {
@@ -304,34 +185,24 @@ export function initializeSkillPanelUI({ getState, onAccountUpdate } = {}) {
       <div class="skill-panel-dialog">
         <header class="skill-panel-header">
           <div>
-            <span class="skill-panel-kicker">Bộ kỹ năng lớp nhân vật</span>
-            <h2 id="skill-panel-title">Kỹ năng · Cấp bậc &amp; Trang bị Q/E/R/F</h2>
+            <span class="skill-panel-kicker">Cây kỹ năng nhân vật đang chơi</span>
+            <h2 id="skill-panel-title">Cây Kỹ Năng · Bị động &amp; Chủ động</h2>
           </div>
           <div class="skill-panel-header-right">
             <span class="skill-panel-coins" id="skill-panel-coins">0 Xu</span>
             <button type="button" class="skill-panel-close" id="skill-panel-close" aria-label="Đóng bảng kỹ năng">✕</button>
           </div>
         </header>
-        <div class="skill-class-banner" id="skill-class-banner"></div>
         <p class="skill-panel-status" id="skill-panel-status" role="status"></p>
-        <div id="skill-passive-section"></div>
-        <div id="skill-loadout-section"></div>
-        <div class="skill-warehouse-header">
-          <h3>Kho chiêu thức lớp nhân vật</h3>
-          <span>Tự chọn tối đa 4 chiêu vào phím Q · E · R · F (tối đa 1 Tuyệt kỹ Nộ)</span>
-        </div>
-        <div class="skill-cards-list" id="skill-cards-list"></div>
+        <div id="skill-tree-host"></div>
       </div>
     `;
     document.body.append(modal);
   }
 
-  const classBannerEl = modal.querySelector("#skill-class-banner");
   const coinsEl = modal.querySelector("#skill-panel-coins");
   const statusEl = modal.querySelector("#skill-panel-status");
-  const passiveEl = modal.querySelector("#skill-passive-section");
-  const loadoutEl = modal.querySelector("#skill-loadout-section");
-  const listEl = modal.querySelector("#skill-cards-list");
+  const treeHostEl = modal.querySelector("#skill-tree-host");
   const closeBtn = modal.querySelector("#skill-panel-close");
 
   let viewState = {
@@ -344,6 +215,7 @@ export function initializeSkillPanelUI({ getState, onAccountUpdate } = {}) {
     inCombat: false,
   };
   let selectedTargetSlot = "slot4";
+  let selectedSkillId = null;
   let busySkillId = null;
   let busyLoadout = false;
   let statusMessage = "";
@@ -417,24 +289,19 @@ export function initializeSkillPanelUI({ getState, onAccountUpdate } = {}) {
       characters: viewState.characters,
       loadouts: viewState.loadouts,
     });
-    const {
-      activeAvatar,
-      avatarLabel,
-      characterName,
-      playerLevel,
-      avatarUnlocked,
-      archetype,
-      accent,
-      loadout,
-      passive,
-      activeAndRageSkills,
-    } = scoped;
     const coins = Math.max(0, Math.floor(Number(account.coins) || 0));
     const hasToken = Boolean(viewState.sessionToken);
-    const minLevel = getAvatarMinLevel(activeAvatar);
-    selectedTargetSlot = ensureValidTargetSlot(loadout);
+    const minLevel = getAvatarMinLevel(scoped.activeAvatar);
+    selectedTargetSlot = ensureValidTargetSlot(scoped.loadout);
 
-    modal.style.setProperty("--skill-panel-accent", accent);
+    if (
+      selectedSkillId &&
+      !scoped.defs.some((d) => d.id === selectedSkillId)
+    ) {
+      selectedSkillId = null;
+    }
+
+    modal.style.setProperty("--skill-panel-accent", scoped.accent);
     if (coinsEl) {
       coinsEl.textContent = `${coins} Xu`;
     }
@@ -442,210 +309,19 @@ export function initializeSkillPanelUI({ getState, onAccountUpdate } = {}) {
       statusEl.textContent = statusMessage;
       statusEl.dataset.tone = statusTone;
     }
-
-    if (classBannerEl) {
-      const displayTitle = characterName
-        ? `${characterName} · ${avatarLabel}`
-        : avatarLabel;
-      classBannerEl.innerHTML = `
-        <div class="skill-class-banner-top">
-          <div>
-            <span class="skill-class-badge">${escapeHtml(archetype.badge)} · ${escapeHtml(archetype.label)}</span>
-            <h3 class="skill-class-name">${escapeHtml(displayTitle)} <small>Lv.${playerLevel} (riêng lớp này)</small></h3>
-          </div>
-          <span class="skill-class-lock-pill">${avatarUnlocked ? "Đang sử dụng" : `Mở khóa Lv.${minLevel}`}</span>
-        </div>
-        <p class="skill-class-summary">${escapeHtml(archetype.summary)}</p>
-      `;
-    }
-
-    if (passiveEl) {
-      if (!passive) {
-        passiveEl.innerHTML = "";
-      } else {
-        const upg = resolveUpgradeButtonCopy(passive, {
-          busySkillId,
-          avatarUnlocked,
-          minLevel,
-          hasToken,
-          playerLevel,
-        });
-        passiveEl.innerHTML = `
-          <section class="skill-passive-section" aria-label="Kỹ năng nội tại">
-            <article class="skill-card skill-card-passive" data-skill-slot="passive">
-              <div class="skill-card-head">
-                <div class="skill-card-title-wrap">
-                  <span class="skill-card-glyph" aria-hidden="true">${skillGlyphForFx(passive.def.fxType)}</span>
-                  <div>
-                    <div class="skill-card-badges">
-                      <span class="skill-slot-badge">Nội tại · Luôn tự kích hoạt</span>
-                      <span class="skill-rank-badge">Bậc ${passive.rank}/${SKILL_MAX_RANK}</span>
-                    </div>
-                    <h3>${escapeHtml(passive.def.name)}</h3>
-                  </div>
-                </div>
-                <div class="skill-rank-pips" aria-hidden="true">${renderRankPips(passive.rank, passive.unlocked)}</div>
-              </div>
-              <p class="skill-card-desc">${escapeHtml(passive.def.description)}</p>
-              <div class="skill-rank-roadmap">${renderRankRoadmap(passive)}</div>
-              <div class="skill-card-stats">
-                <div><strong>Hiện tại:</strong> ${escapeHtml(passive.summary)}</div>
-                ${
-                  !passive.isMax
-                    ? `<div class="skill-next-stats"><strong>Bậc ${passive.nextRank} (Lv.${passive.requiredLevel}):</strong> ${escapeHtml(passive.nextSummary)}</div>`
-                    : ""
-                }
-              </div>
-              <div class="skill-card-actions">
-                <button
-                  type="button"
-                  class="skill-upgrade-btn"
-                  data-upgrade-skill="${escapeHtml(passive.def.id)}"
-                  ${upg.disabled ? "disabled" : ""}
-                >${escapeHtml(upg.label)}</button>
-              </div>
-            </article>
-          </section>
-        `;
-      }
-    }
-
-    if (loadoutEl) {
-      const slotCards = BATTLE_SLOT_KEYS.map((slotKey) => {
-        const keyLabel = BATTLE_SLOT_LABELS[slotKey];
-        const skillId = loadout?.[slotKey] || null;
-        const def = skillId ? getSkillDefinition(skillId) : null;
-        const isSelected = selectedTargetSlot === slotKey;
-        const isRage = def?.category === "rage";
-        const rank = def ? getSkillRankFromList(viewState.skills, def.id) : 0;
-        return `
-          <div class="skill-loadout-slot${isSelected ? " is-selected" : ""}${isRage ? " is-rage" : ""}${!def ? " is-empty" : ""}">
-            <button
-              type="button"
-              class="skill-loadout-select"
-              data-select-slot="${escapeHtml(slotKey)}"
-              aria-pressed="${isSelected ? "true" : "false"}"
-            >
-              <span class="skill-loadout-key">[${escapeHtml(keyLabel)}]</span>
-              <span class="skill-loadout-main">
-                <span class="skill-loadout-glyph">${def ? skillGlyphForFx(def.fxType) : "＋"}</span>
-                <span class="skill-loadout-text">
-                  <strong>${def ? escapeHtml(def.shortLabel) : "Ô trống"}</strong>
-                  <small>${
-                    def
-                      ? `${isRage ? "NỘ · " : ""}Bậc ${rank}`
-                      : isSelected
-                        ? "Chọn chiêu bên dưới để lắp"
-                        : "Nhấn để chọn ô"
-                  }</small>
-                </span>
-              </span>
-            </button>
-            ${
-              def
-                ? `<button
-                    type="button"
-                    class="skill-slot-clear"
-                    data-unequip-slot="${escapeHtml(slotKey)}"
-                    title="Gỡ khỏi ô [${escapeHtml(keyLabel)}]"
-                    ${busyLoadout ? "disabled" : ""}
-                  >Bỏ</button>`
-                : ""
-            }
-          </div>
-        `;
-      }).join("");
-
-      loadoutEl.innerHTML = `
-        <section class="skill-loadout-section" aria-label="Ô chiến đấu Q E R F">
-          <div class="skill-loadout-head">
-            <span>Thanh chiến đấu hiện tại · Đang chọn ô <strong>[${escapeHtml(BATTLE_SLOT_LABELS[selectedTargetSlot])}]</strong></span>
-            <span>${viewState.inCombat ? "⚠️ Đang giao tranh: tạm khóa đổi ô" : "Nhấn ô bất kỳ rồi chọn chiêu bên dưới"}</span>
-          </div>
-          <div class="skill-loadout-grid">${slotCards}</div>
-        </section>
-      `;
-    }
-
-    if (listEl) {
-      const targetKeyLabel = BATTLE_SLOT_LABELS[selectedTargetSlot] || "Q";
-      listEl.innerHTML = activeAndRageSkills
-        .map((entry) => {
-          const {
-            def,
-            rank,
-            unlocked,
-            isMax,
-            nextRank,
-            requiredLevel,
-            equippedSlot,
-            summary,
-            nextSummary,
-          } = entry;
-          const isRage = def.category === "rage";
-          const upg = resolveUpgradeButtonCopy(entry, {
-            busySkillId,
-            avatarUnlocked,
-            minLevel,
-            hasToken,
-            playerLevel,
-          });
-
-          let equipBtnHtml = "";
-          if (!avatarUnlocked) {
-            equipBtnHtml = `<button type="button" class="skill-equip-btn" disabled>Mở nhân vật Lv.${minLevel}</button>`;
-          } else if (!unlocked) {
-            equipBtnHtml = `<button type="button" class="skill-equip-btn" disabled>Mở ở Lv.${def.unlockLevel}</button>`;
-          } else if (equippedSlot) {
-            equipBtnHtml = `<button type="button" class="skill-equip-btn is-equipped" data-unequip-slot="${escapeHtml(equippedSlot)}" ${busyLoadout ? "disabled" : ""}>Bỏ khỏi ô [${escapeHtml(BATTLE_SLOT_LABELS[equippedSlot])}]</button>`;
-          } else {
-            equipBtnHtml = `<button type="button" class="skill-equip-btn" data-equip-skill="${escapeHtml(def.id)}" ${busyLoadout ? "disabled" : ""}>Trang bị vào [${escapeHtml(targetKeyLabel)}]</button>`;
-          }
-
-          return `
-            <article class="skill-card${!unlocked ? " is-locked" : ""}${isRage ? " is-rage-card" : ""}" data-skill-slot="${escapeHtml(def.slot)}">
-              <div class="skill-card-head">
-                <div class="skill-card-title-wrap">
-                  <span class="skill-card-glyph" aria-hidden="true">${skillGlyphForFx(def.fxType)}</span>
-                  <div>
-                    <div class="skill-card-badges">
-                      <span class="skill-slot-badge${isRage ? " is-rage" : ""}">${isRage ? "Tuyệt kỹ Nộ" : "Chủ động"}</span>
-                      <span class="skill-unlock-badge${unlocked ? " is-open" : ""}">${unlocked ? "Đã mở khóa" : `Mở ở Lv.${def.unlockLevel}`}</span>
-                      ${
-                        equippedSlot
-                          ? `<span class="skill-equipped-badge">Đang lắp [${escapeHtml(BATTLE_SLOT_LABELS[equippedSlot])}]</span>`
-                          : ""
-                      }
-                      <span class="skill-rank-badge">${unlocked ? `Bậc ${rank}/${SKILL_MAX_RANK}` : "Chưa mở"}</span>
-                    </div>
-                    <h3>${escapeHtml(def.name)}</h3>
-                  </div>
-                </div>
-                <div class="skill-rank-pips" aria-hidden="true">${renderRankPips(rank, unlocked)}</div>
-              </div>
-              <p class="skill-card-desc">${escapeHtml(def.description)}</p>
-              <div class="skill-rank-roadmap">${renderRankRoadmap(entry)}</div>
-              <div class="skill-card-stats">
-                <div><strong>${unlocked ? "Hiện tại:" : "Bậc 1 (preview):"}</strong> ${escapeHtml(summary)}</div>
-                ${
-                  !isMax && unlocked
-                    ? `<div class="skill-next-stats"><strong>Bậc ${nextRank} (Lv.${requiredLevel}):</strong> ${escapeHtml(nextSummary)}</div>`
-                    : ""
-                }
-              </div>
-              <div class="skill-card-actions">
-                <button
-                  type="button"
-                  class="skill-upgrade-btn"
-                  data-upgrade-skill="${escapeHtml(def.id)}"
-                  ${upg.disabled ? "disabled" : ""}
-                >${escapeHtml(upg.label)}</button>
-                ${equipBtnHtml}
-              </div>
-            </article>
-          `;
-        })
-        .join("");
+    if (treeHostEl) {
+      treeHostEl.innerHTML = renderSkillTreePanelHtml({
+        scoped,
+        selectedSkillId,
+        selectedTargetSlot,
+        busySkillId,
+        busyLoadout,
+        hasToken,
+        inCombat: viewState.inCombat,
+        minLevel,
+        getSkillDefinition,
+        getSkillRankFromList,
+      });
     }
   };
 
@@ -656,6 +332,7 @@ export function initializeSkillPanelUI({ getState, onAccountUpdate } = {}) {
   const open = (avatarId = null) => {
     statusMessage = "";
     statusTone = "info";
+    selectedSkillId = null;
     const ext = pullState(avatarId ? { avatarId } : {});
     const scoped = getScopedSkillPanelData({
       avatarId: viewState.avatarId,
@@ -731,6 +408,27 @@ export function initializeSkillPanelUI({ getState, onAccountUpdate } = {}) {
   const onModalClick = async (event) => {
     if (event.target === modal) {
       close();
+      return;
+    }
+
+    const nodeBtn = event.target.closest?.("[data-select-skill-node]");
+    if (nodeBtn) {
+      const skillId = nodeBtn.dataset.selectSkillNode;
+      selectedSkillId = selectedSkillId === skillId ? null : skillId;
+      statusMessage = "";
+      render();
+      if (selectedSkillId) {
+        treeHostEl
+          ?.querySelector?.(".stree-inspector")
+          ?.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
+      }
+      return;
+    }
+
+    const closeHintBtn = event.target.closest?.("[data-close-skill-hint]");
+    if (closeHintBtn) {
+      selectedSkillId = null;
+      render();
       return;
     }
 
