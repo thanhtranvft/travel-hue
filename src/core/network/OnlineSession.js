@@ -452,6 +452,9 @@ export class OnlineSession {
   sendUseSkill(slot, payload = {}) {
     this.client.send({ type: "use_skill", slot, ...payload });
   }
+  sendTrafficCrash(actorType = "pedestrian") {
+    this.client.send({ type: "traffic_crash", actorType });
+  }
   sendModeAction(action, payload = {}) {
     this.client.send({ type: "mode_action", action, ...payload });
   }

@@ -1,9 +1,6 @@
-import { AVATAR_CATALOG, cleanAvatarId, DEFAULT_AVATAR_ID } from "../core/network/protocol.js";
+import { cleanAvatarId, DEFAULT_AVATAR_ID } from "../core/network/protocol.js";
 import {
-  getAvatarMinLevel,
   getLevelTitle,
-  getMaxCharacterLevel,
-  isAvatarUnlockedForAccount,
 } from "../core/progression/progressionCatalog.js";
 import {
   computeCharacterStats,
@@ -153,12 +150,12 @@ export function initializeStatsPanelUI({ getState } = {}) {
         <header class="stats-panel-header">
           <div>
             <span class="stats-panel-kicker">Hệ thống RPG · 6 Chỉ số chiến đấu</span>
-            <h2 id="stats-panel-title">Chỉ số &amp; Lớp Nhân vật</h2>
+            <h2 id="stats-panel-title">Chỉ số Nhân vật</h2>
           </div>
           <button type="button" class="stats-panel-close" id="stats-panel-close" aria-label="Đóng bảng chỉ số">✕</button>
         </header>
         <div class="stats-toolbar">
-          <div class="stats-avatar-tabs" id="stats-avatar-tabs" role="tablist" aria-label="Chọn nhân vật xem chỉ số"></div>
+          <div class="stats-active-note" id="stats-active-note"></div>
           <div class="stats-level-preview" role="group" aria-label="Xem chỉ số theo cấp">
             <button type="button" class="stats-lvl-btn" data-preview-level="current" aria-pressed="true">Hiện tại</button>
             <button type="button" class="stats-lvl-btn" data-preview-level="10" aria-pressed="false">Lv.10</button>
@@ -171,7 +168,7 @@ export function initializeStatsPanelUI({ getState } = {}) {
     document.body.append(modal);
   }
 
-  const tabsEl = modal.querySelector("#stats-avatar-tabs");
+  const activeNoteEl = modal.querySelector("#stats-active-note");
   const bodyEl = modal.querySelector("#stats-detail-body");
   const closeBtn = modal.querySelector("#stats-panel-close");
   const levelBtns = [...modal.querySelectorAll("[data-preview-level]")];
@@ -202,7 +199,7 @@ export function initializeStatsPanelUI({ getState } = {}) {
         ? override.equippedGearByAvatar
         : ext.equippedGearByAvatar || account?.equippedGearByAvatar || viewState.equippedGearByAvatar || {};
     const avatarId = cleanAvatarId(
-      override.avatarId || ext.avatarId || viewState.avatarId || account?.selectedAvatar || DEFAULT_AVATAR_ID,
+      override.avatarId || ext.avatarId || account?.selectedAvatar || viewState.avatarId || DEFAULT_AVATAR_ID,
     );
     const hp = Number.isFinite(override.hp)
       ? override.hp
@@ -226,26 +223,24 @@ export function initializeStatsPanelUI({ getState } = {}) {
     const account = viewState.account || {};
     const characters = Array.isArray(account.characters) ? account.characters : [];
     const fallbackLevel = Math.max(1, Math.floor(Number(account.level) || 1));
-    const maxLevel = getMaxCharacterLevel(characters, fallbackLevel);
     const activeAvatar = cleanAvatarId(viewState.avatarId);
-    const activeChar = characters.find((c) => c.avatarId === activeAvatar);
+    const activeChar = characters.find((c) => cleanAvatarId(c?.avatarId) === activeAvatar);
     const charLevel = activeChar
       ? Math.max(1, Math.floor(Number(activeChar.level) || 1))
       : activeAvatar === cleanAvatarId(account.selectedAvatar || activeAvatar)
         ? fallbackLevel
         : 1;
 
-    if (tabsEl) {
-      tabsEl.innerHTML = AVATAR_CATALOG.map((av) => {
-        const entry = characters.find((c) => c.avatarId === av.id);
-        const unlocked =
-          characters.length > 0
-            ? isAvatarUnlockedForAccount(av.id, { characters, level: maxLevel })
-            : getAvatarMinLevel(av.id) <= fallbackLevel;
-        const lv = entry ? entry.level : 1;
-        const selected = av.id === activeAvatar;
-        return `<button type="button" class="stats-avatar-tab${unlocked ? "" : " is-locked"}" data-stats-avatar="${escapeHtml(av.id)}" role="tab" aria-selected="${String(selected)}">${escapeHtml(av.label)} <small>Lv.${lv}</small></button>`;
-      }).join("");
+    const activeGear = viewState.equippedGearByAvatar?.[activeAvatar] || null;
+    const activeStats = computeCharacterStats({
+      avatarId: activeAvatar,
+      level: charLevel,
+      skills: viewState.skills,
+      equippedGear: activeGear,
+    });
+
+    if (activeNoteEl) {
+      activeNoteEl.innerHTML = `<span class="stats-active-pill">Nhân vật đang dùng: <strong>${escapeHtml(activeStats.avatarLabel)}</strong> · Lv.${charLevel}</span>`;
     }
 
     levelBtns.forEach((btn) => {
@@ -256,29 +251,18 @@ export function initializeStatsPanelUI({ getState } = {}) {
       btn.setAttribute("aria-pressed", String(Boolean(active)));
     });
 
-    const isViewingLiveAvatar =
-      activeAvatar === cleanAvatarId(account.selectedAvatar || viewState.avatarId);
-    const activeGear = viewState.equippedGearByAvatar?.[activeAvatar] || null;
-
     if (bodyEl) {
       bodyEl.innerHTML = renderStatsDetailHtml({
         avatarId: activeAvatar,
         level: charLevel,
         skills: viewState.skills,
         equippedGear: activeGear,
-        hp: isViewingLiveAvatar ? viewState.hp : null,
-        maxHp: isViewingLiveAvatar ? viewState.maxHp : null,
+        hp: viewState.hp,
+        maxHp: viewState.maxHp,
         previewLevel,
       });
     }
   };
-
-  tabsEl?.addEventListener("click", (event) => {
-    const btn = event.target.closest?.("[data-stats-avatar]");
-    if (!btn) return;
-    viewState.avatarId = cleanAvatarId(btn.dataset.statsAvatar);
-    render();
-  });
 
   levelBtns.forEach((btn) => {
     btn.addEventListener("click", () => {

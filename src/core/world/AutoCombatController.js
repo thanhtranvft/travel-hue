@@ -6,6 +6,8 @@ const stopped = () => ({ throttle: 0, steer: 0, brake: true, sprint: false });
 
 // Uses the same movement, attack and skill APIs as manual play. No damage is
 // applied here: online combat remains authoritative on the server.
+// Auto-combat stays enabled until explicitly toggled off by the player; dodge
+// and jump are disabled while auto-combat is active.
 export class AutoCombatController {
   constructor(game) {
     this.game = game;
@@ -16,8 +18,6 @@ export class AutoCombatController {
     this.progressTarget = null;
     this.progressPosition = null;
     this.blockedUntil = new Map();
-    this.onBlur = () => this.setEnabled(false);
-    globalThis.addEventListener?.('blur', this.onBlur);
   }
 
   bindButton(button) {
@@ -33,13 +33,20 @@ export class AutoCombatController {
     this.button.setAttribute('aria-pressed', String(pressed));
     this.button.dataset.state = pressed ? 'on' : 'off';
     this.button.setAttribute('aria-label', `Tự đánh [I]: ${stateText}`);
-    this.button.title = `Tự đánh [I]: ${stateText} — Tìm quái trong 20 m, đánh thường và dùng kỹ năng đang trang bị. Di chuyển để tắt.`;
+    this.button.title = pressed
+      ? 'Tự đánh [I]: BẬT — Tìm quái trong 20 m, đánh thường và dùng kỹ năng. Chỉ tắt khi bấm nút Off hoặc phím [I].'
+      : 'Tự đánh [I]: TẮT — Bấm để bật tự động đánh quái (không dùng né và nhảy khi đang bật).';
     this.button.innerHTML = `<span class="auto-combat-icon" aria-hidden="true">⚔</span><span class="auto-combat-badge">${badgeText}</span><span class="auto-combat-label">Tự đánh [I]: ${stateText}</span>`;
   }
 
   setEnabled(value) {
     const g = this.game;
-    this.enabled = Boolean(value && g.bike.transportMode === 'foot' && g.combat.available());
+    const nextEnabled = Boolean(value);
+    if (nextEnabled) {
+      this.enabled = Boolean(g.bike.transportMode === 'foot' && g.combat.available());
+    } else {
+      this.enabled = false;
+    }
     this.targetId = null;
     this.nextScanAt = 0;
     this.nextRequestAt = 0;
@@ -53,6 +60,13 @@ export class AutoCombatController {
     // Cancel inertia from an automatic approach immediately on toggle-off.
     g.bike.motion.speed = 0;
     this.syncButton();
+    g.syncMode?.();
+    if (typeof document !== 'undefined') {
+      const dodgeBtn = document.getElementById('touch-dodge');
+      if (dodgeBtn) {
+        dodgeBtn.hidden = !g.combat?.available?.() || this.enabled;
+      }
+    }
     return this.enabled;
   }
 
@@ -60,7 +74,7 @@ export class AutoCombatController {
 
   manualMovement() {
     const i = this.game.input;
-    return Boolean(i.touchVector?.active || i.throttle || i.steer || i.brake || i.keys?.has('shift') || i.keys?.has(' '));
+    return Boolean(i.touchVector?.active || i.throttle || i.steer || i.brake);
   }
 
   monsters() {
@@ -85,16 +99,31 @@ export class AutoCombatController {
   step(dt, now = Date.now()) {
     if (!this.enabled) return null;
     const g = this.game, p = g.bike.position;
-    if (this.manualMovement() || g.sessionActive === false || g.isLoadingRegion
-      || g.world?.region?.id !== this.regionId || g.bike.avatarId !== this.avatarId
-      || g.bike.transportMode !== 'foot' || g.combatStats?.isKoActive?.()
+    if (g.world?.region?.id !== this.regionId || g.bike.avatarId !== this.avatarId) {
+      this.regionId = g.world?.region?.id;
+      this.avatarId = g.bike.avatarId;
+      this.anchor = { ...p };
+      this.targetId = null;
+      this.progressTarget = null;
+      this.blockedUntil.clear();
+    }
+    if (g.sessionActive === false || g.isLoadingRegion || g.bike.transportMode !== 'foot'
       || [g.riverActivities, g.cafeLounge, g.snackStalls, g.youthRides].some(a => a?.isActive?.())) {
-      this.setEnabled(false);
+      this.anchor = { ...p };
+      this.targetId = null;
       return null;
     }
-    if (!g.combat.available() || (g.bike.motion.jumpHeight || 0) > 0.03) return stopped();
+    if (this.manualMovement()) {
+      this.anchor = { ...p };
+      this.targetId = null;
+      this.progressTarget = null;
+      return null;
+    }
+    if (g.combatStats?.isKoActive?.() || !g.combat.available() || (g.bike.motion.jumpHeight || 0) > 0.03) {
+      return stopped();
+    }
     if (distance(p, this.anchor) > AUTO_COMBAT.leashRadius) {
-      this.setEnabled(false);
+      this.targetId = null;
       return stopped();
     }
     const mobs = this.monsters();
@@ -141,7 +170,6 @@ export class AutoCombatController {
 
   dispose() {
     this.setEnabled(false);
-    globalThis.removeEventListener?.('blur', this.onBlur);
     this.button = null;
   }
 }

@@ -480,6 +480,7 @@ export async function attachOnlineServer(
       else if (m.type === "use_charm") room.useCharm(player, m.tier);
       else if (m.type === "use_quick_item") room.useQuickItem?.(player, m);
       else if (m.type === "use_skill") room.useSkill?.(player, m.slot, m);
+      else if (m.type === "traffic_crash") room.trafficCrash?.(player, m);
       else if (m.type === "combat") room.combatAction(player, m);
       else if (m.type === "mode_action") room.modeAction(player, m);
       else if (m.type === "region") room.region(player, m.region);

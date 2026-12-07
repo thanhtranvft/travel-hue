@@ -633,7 +633,7 @@ export class GamePresenter {
     this.renderer.setAnimationLoop(() => this.frame());
   }
   jump() {
-    if(this.combat?.state.action)return false;
+    if(this.autoCombat?.enabled || this.combat?.state.action)return false;
     if(this.bike.transportMode !== "foot" || this.sessionActive === false || this.isLoadingRegion || this.stun > 0 || this.combatStats?.isKoActive?.() || this.riverActivities?.isActive?.() || this.cafeLounge?.isActive?.() || this.snackStalls?.isActive?.() || this.youthRides?.isActive?.() || (this.online && !this.online.canMove))return false;
     this.auto=false;
     const cdSec = 1.05 * (this.skills?.getJumpCooldownMultiplier?.() || 1);
@@ -853,18 +853,36 @@ export class GamePresenter {
     this.impact.visible = true;
     const actorType = actor?.type || "pedestrian";
     const label =
-      actorType === "car"
-        ? "ô tô"
-        : actorType === "scooter"
-          ? "xe máy"
-          : "người đi bộ";
+      actorType === "truck"
+        ? "xe tải"
+        : actorType === "car"
+          ? "ô tô"
+          : actorType === "scooter"
+            ? "xe máy"
+            : actorType === "bicycle"
+              ? "xe đạp"
+              : "người đi bộ";
+    let lostHp = 0;
+    if (actorType !== "player") {
+      if (this.online?.canMove) {
+        lostHp = this.combatStats?.previewTrafficCollisionDamage?.(actorType) || 0;
+        this.online.sendTrafficCrash?.(actorType);
+      } else {
+        const trafficHit = this.combatStats?.applyTrafficCollisionDamage?.(actorType);
+        if (trafficHit && !trafficHit.ignored && trafficHit.damage > 0) {
+          lostHp = trafficHit.damage;
+          this.bike.combatHitUntil = Date.now() + 260;
+          this.combat?.fx?.show?.(`-${lostHp} HP`, this.bike.position, "#ff8f7a");
+        }
+      }
+    }
     const actorHeading = Number.isFinite(actor?.heading)
       ? actor.heading
       : this.bike.motion.heading;
     const headOn = Math.cos(this.bike.motion.heading - actorHeading) < -0.4;
     const msgEl = this.collisionMessage || document.querySelector("#collision-message");
     if (msgEl) {
-      msgEl.textContent =
+      const baseMsg =
         (actor?.isPolice
           ? patrolConfig.dialogue
           : actor?.isStudent
@@ -873,6 +891,7 @@ export class GamePresenter {
               ? `Bạn vừa va chạm với ${actor?.name || "người chơi khác"}. Hãy giảm tốc và quan sát khi đi cùng nhau!`
               : collisionDialogue[actorType]) ||
         `${headOn ? "Bạn đã đi đối đầu và va chạm với" : "Bạn vừa va chạm với"} ${label}. Hãy cẩn thận hơn, đi bên phải, giảm tốc và quan sát phía trước!`;
+      msgEl.textContent = lostHp > 0 ? `${baseMsg} (-${lostHp} HP)` : baseMsg;
     }
     const toast = this.collisionToast || document.querySelector("#collision-toast");
     if (toast) toast.hidden = false;
@@ -881,6 +900,7 @@ export class GamePresenter {
     this.audio.speakCollision(
       actor?.isPolice ? "police" : actor?.isStudent ? "student" : actorType,
     );
+    this.updateHud?.();
   }
   frame() {
     const rawDt = this.clock.getDelta();

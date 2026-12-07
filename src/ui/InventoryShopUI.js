@@ -879,7 +879,7 @@ export function initializeInventoryShopUI({
                    <button type="button" class="inv-btn" data-use-bag-item="${escapeHtml(def.id)}" ${busy ? "disabled" : ""}>Dùng ngay</button>`
                 : def.category === "equipment"
                   ? `<button type="button" class="inv-btn" data-equip-from-bag="${escapeHtml(def.id)}" ${busy || viewState.inCombat ? "disabled" : ""}>Trang bị</button>`
-                  : `<span class="inv-section-sub">Mang lại quầy NPC để bán đổi Xu</span>`
+                  : `<button type="button" class="inv-btn is-gold" data-open-shop-tab="1">🏪 Bán tại Cửa hàng NPC (+${def.sellPrice} Xu)</button>`
             }
           </div>
         </aside>
@@ -942,7 +942,7 @@ export function initializeInventoryShopUI({
     });
   };
 
-  const renderShopDetailPanel = (mode, def, { isAtCounter, owned, equippedCopies, spareQty }) => {
+  const renderShopDetailPanel = (mode, def, { owned, equippedCopies, spareQty }) => {
     if (!def) return "";
     const rMeta = rarityMeta(def.rarity);
     const modText = def.category === "equipment" ? formatEquipmentModifiers(def) : "";
@@ -956,10 +956,10 @@ export function initializeInventoryShopUI({
     let actionsHtml = "";
     if (mode === "buy") {
       actionsHtml = `
-        <button type="button" class="inv-btn" data-buy-item="${escapeHtml(def.id)}" data-buy-qty="1" ${busy || !isAtCounter ? "disabled" : ""}>Mua ×1 (${def.buyPrice} Xu)</button>
+        <button type="button" class="inv-btn" data-buy-item="${escapeHtml(def.id)}" data-buy-qty="1" ${busy ? "disabled" : ""}>Mua ×1 (${def.buyPrice} Xu)</button>
         ${
           canBuyBulk
-            ? `<button type="button" class="inv-btn is-secondary" data-buy-item="${escapeHtml(def.id)}" data-buy-qty="5" ${busy || !isAtCounter ? "disabled" : ""}>Mua ×5 (${def.buyPrice * 5} Xu)</button>`
+            ? `<button type="button" class="inv-btn is-secondary" data-buy-item="${escapeHtml(def.id)}" data-buy-qty="5" ${busy ? "disabled" : ""}>Mua ×5 (${def.buyPrice * 5} Xu)</button>`
             : ""
         }
       `;
@@ -970,7 +970,7 @@ export function initializeInventoryShopUI({
           class="inv-btn is-danger"
           data-sell-item="${escapeHtml(def.id)}"
           data-sell-qty="1"
-          ${busy || !isAtCounter || spareQty < 1 ? "disabled" : ""}
+          ${busy || spareQty < 1 ? "disabled" : ""}
         >${spareQty < 1 ? "Đang trang bị" : `Bán ×1 (+${def.sellPrice} Xu)`}</button>
         ${
           spareQty >= 2
@@ -979,7 +979,7 @@ export function initializeInventoryShopUI({
                 class="inv-btn is-secondary"
                 data-sell-item="${escapeHtml(def.id)}"
                 data-sell-qty="${spareQty}"
-                ${busy || !isAtCounter ? "disabled" : ""}
+                ${busy ? "disabled" : ""}
               >Bán hết ×${spareQty} (+${spareQty * def.sellPrice} Xu)</button>`
             : ""
         }
@@ -1004,7 +1004,6 @@ export function initializeInventoryShopUI({
           <span>Đang có: <strong>${owned}</strong>${equippedCopies > 0 ? ` (đang mặc ${equippedCopies})` : ""}</span>
           ${mode === "buy" ? `<span>Giá mua: <strong>${def.buyPrice} Xu</strong></span>` : ""}
           <span>Bán lại: <strong>+${def.sellPrice} Xu</strong></span>
-          ${!isAtCounter ? `<span class="inv-shop-detail-warn">Cần đứng gần quầy NPC để giao dịch</span>` : ""}
         </div>
         <div class="inv-shop-detail-actions">${actionsHtml}</div>
       </aside>
@@ -1065,7 +1064,6 @@ export function initializeInventoryShopUI({
 
     const buyDetailHtml = selectedBuyDef
       ? renderShopDetailPanel("buy", selectedBuyDef, {
-          isAtCounter,
           owned: invMap[selectedBuyDef.id] || 0,
           equippedCopies: countEquippedCopies(viewState.equippedGearByAvatar, selectedBuyDef.id),
           spareQty: Math.max(
@@ -1119,7 +1117,6 @@ export function initializeInventoryShopUI({
 
     const sellDetailHtml = selectedSellEntry
       ? renderShopDetailPanel("sell", selectedSellEntry.def, {
-          isAtCounter,
           owned: selectedSellEntry.qty,
           equippedCopies: countEquippedCopies(
             viewState.equippedGearByAvatar,
@@ -1146,18 +1143,18 @@ export function initializeInventoryShopUI({
           <p>“${escapeHtml(selectedNpc.greeting)}”</p>
         </div>
         <div class="inv-npc-banner-actions">
-          <span class="inv-proximity-badge${isAtCounter ? " is-ready" : ""}">
+          <span class="inv-proximity-badge is-ready">
             ${
               isAtCounter
                 ? "🟢 Đang đứng tại quầy — Sẵn sàng giao dịch"
-                : `📍 Ở ${escapeHtml(REGION_LABELS[selectedNpc.region] || selectedNpc.region)} · Tới gần quầy & nhấn [G]`
+                : `🛒 Giao dịch trực tiếp ngay trong Balo · Quầy tại ${escapeHtml(REGION_LABELS[selectedNpc.region] || selectedNpc.region)}`
             }
           </span>
           <button
             type="button"
             class="inv-btn is-gold"
             data-quick-sell-loot="1"
-            ${busy || !isAtCounter || totalLootCoins <= 0 ? "disabled" : ""}
+            ${busy || totalLootCoins <= 0 ? "disabled" : ""}
           >💰 Bán hết Chiến lợi phẩm (+${totalLootCoins} Xu)</button>
         </div>
       </div>
@@ -1165,7 +1162,7 @@ export function initializeInventoryShopUI({
       <section class="inv-section-box">
         <div class="inv-section-head">
           <h3>Quầy Hàng Đang Bán (${stockItems.length} mặt hàng)</h3>
-          <span class="inv-section-sub">${isAtCounter ? "Chạm vào đồ vật để xem chi tiết & mua" : "Chạm đồ vật để xem trước · Cần gần NPC để mua"}</span>
+          <span class="inv-section-sub">Chạm vào đồ vật để xem chi tiết &amp; mua ngay</span>
         </div>
         <div class="inv-shop-gallery">${stockHtml}</div>
         ${buyDetailHtml}
@@ -1858,17 +1855,22 @@ export function initializeInventoryShopUI({
       return;
     }
 
-    // Buy item at NPC
+    const openShopShortcut = event.target.closest?.("[data-open-shop-tab]");
+    if (openShopShortcut) {
+      activeTab = "shop";
+      selectedShopItem = selectedBagItemId
+        ? { kind: "sell", itemId: selectedBagItemId }
+        : null;
+      statusMessage = "";
+      render();
+      return;
+    }
+
+    // Buy item at NPC (available directly inside Backpack -> NPC Shop)
     const buyBtn = event.target.closest?.("[data-buy-item]");
     if (buyBtn && !buyBtn.disabled) {
       const itemId = buyBtn.dataset.buyItem;
       const qty = Math.max(1, Math.floor(Number(buyBtn.dataset.buyQty) || 1));
-      if (viewState.nearNpc?.id !== selectedNpcId) {
-        statusTone = "error";
-        statusMessage = "Hãy đi tới gần quầy NPC để mua hàng.";
-        render();
-        return;
-      }
       busy = true;
       render();
       try {
@@ -1898,12 +1900,6 @@ export function initializeInventoryShopUI({
     // Quick sell all loot
     const quickSellBtn = event.target.closest?.("[data-quick-sell-loot]");
     if (quickSellBtn && !quickSellBtn.disabled) {
-      if (viewState.nearNpc?.id !== selectedNpcId) {
-        statusTone = "error";
-        statusMessage = "Hãy đi tới gần quầy NPC để bán chiến lợi phẩm.";
-        render();
-        return;
-      }
       busy = true;
       render();
       try {
@@ -1933,12 +1929,6 @@ export function initializeInventoryShopUI({
     if (sellBtn && !sellBtn.disabled) {
       const itemId = sellBtn.dataset.sellItem;
       const qty = Math.max(1, Math.floor(Number(sellBtn.dataset.sellQty) || 1));
-      if (viewState.nearNpc?.id !== selectedNpcId) {
-        statusTone = "error";
-        statusMessage = "Hãy đi tới gần quầy NPC để bán vật phẩm.";
-        render();
-        return;
-      }
       busy = true;
       render();
       try {

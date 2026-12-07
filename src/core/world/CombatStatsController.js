@@ -2,7 +2,9 @@ import { cleanAvatarId, DEFAULT_AVATAR_ID } from "../network/protocol.js";
 import {
   calculateCombatDamage,
   computeCharacterStats,
+  getTrafficCollisionDamage,
   HP_RULES,
+  normalizeTrafficActorType,
 } from "../progression/statsCatalog.js";
 import { updateOverheadHpBar } from "../vehicle/OverheadHpBar.js";
 import {effectiveCombatStats} from '../progression/combatSkills.js';
@@ -264,6 +266,60 @@ export class CombatStatsController {
       ...hit,
       hp: this.hp,
       maxHp: this.maxHp,
+      ko,
+      koUntil: this.koUntil,
+    };
+  }
+
+  previewTrafficCollisionDamage(actorType = "pedestrian") {
+    return getTrafficCollisionDamage(this.maxHp, actorType);
+  }
+
+  applyTrafficCollisionDamage(actorType = "pedestrian") {
+    const now = this.now();
+    const safeType = normalizeTrafficActorType(actorType);
+    if (safeType === "player") {
+      return {
+        ignored: true,
+        reason: "NOT_TRAFFIC",
+        damage: 0,
+        hp: this.hp,
+        maxHp: this.maxHp,
+      };
+    }
+    if (now < (this.koUntil || 0)) {
+      return {
+        ignored: true,
+        reason: "KO",
+        damage: 0,
+        hp: 0,
+        maxHp: this.maxHp,
+        ko: true,
+      };
+    }
+    const maxHp = Math.max(50, Math.round(Number(this.maxHp) || 150));
+    const damage = getTrafficCollisionDamage(maxHp, safeType);
+    const prevHp = Math.max(0, Math.min(maxHp, Math.round(Number(this.hp ?? maxHp) || 0)));
+    this.hp = Math.max(0, prevHp - damage);
+    this.maxHp = maxHp;
+    this.lastCombatAt = now;
+    this.lastRegenTickAt = now;
+    this._regenCarry = 0;
+    const ko = this.hp <= 0;
+    if (ko) {
+      this.koKind = "pve";
+      this.koUntil = now + HP_RULES.pveStunMs;
+      if (this.game?.bike?.motion) {
+        this.game.bike.motion.speed = 0;
+      }
+    }
+    this._syncOverhead();
+    this._syncKoNotice(now);
+    return {
+      actorType: safeType,
+      damage,
+      hp: this.hp,
+      maxHp,
       ko,
       koUntil: this.koUntil,
     };

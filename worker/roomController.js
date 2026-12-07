@@ -445,6 +445,8 @@ export class HueOnlineRoomController {
         this.room.useQuickItem?.(player, m);
       } else if (m.type === "use_skill") {
         this.room.useSkill?.(player, m.slot, m);
+      } else if (m.type === "traffic_crash") {
+        this.room.trafficCrash?.(player, m);
       } else if (m.type === "combat") {
         this.room.combatAction(player, m);
       } else if (m.type === "mode_action") {

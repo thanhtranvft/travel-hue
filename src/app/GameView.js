@@ -92,6 +92,7 @@ export class GameView {
     if (jumpButton) {
       const nextHidden =
         isBike ||
+        Boolean(game.autoCombat?.enabled) ||
         Boolean(game.riverActivities?.isActive?.()) ||
         Boolean(game.cafeLounge?.isActive?.()) ||
         Boolean(game.snackStalls?.isActive?.()) ||

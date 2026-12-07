@@ -9,6 +9,44 @@ export const HP_RULES = Object.freeze({
   pvpTimeoutMs: 120000,
 });
 
+export const TRAFFIC_COLLISION_DAMAGE_PCT = Object.freeze({
+  truck: 0.5,
+  car: 0.5,
+  scooter: 0.25,
+  bicycle: 0.12,
+  pedestrian: 0.05,
+});
+
+export function normalizeTrafficActorType(actorType) {
+  switch (String(actorType || "").toLowerCase()) {
+    case "truck":
+      return "truck";
+    case "car":
+      return "car";
+    case "scooter":
+    case "motorbike":
+    case "police":
+      return "scooter";
+    case "bicycle":
+    case "bike":
+      return "bicycle";
+    case "player":
+      return "player";
+    default:
+      return "pedestrian";
+  }
+}
+
+export function getTrafficCollisionDamage(maxHp = 150, actorType = "pedestrian") {
+  const safeType = normalizeTrafficActorType(actorType);
+  if (safeType === "player") return 0;
+  const pct =
+    TRAFFIC_COLLISION_DAMAGE_PCT[safeType] ??
+    TRAFFIC_COLLISION_DAMAGE_PCT.pedestrian;
+  const safeMaxHp = Math.max(50, Math.round(Number(maxHp) || 150));
+  return Math.max(1, Math.round(safeMaxHp * pct));
+}
+
 export const CLASS_ARCHETYPES = Object.freeze({
   heavy: Object.freeze({
     id: "heavy",

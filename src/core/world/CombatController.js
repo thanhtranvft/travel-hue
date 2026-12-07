@@ -85,7 +85,6 @@ class CombatController {
   }
 
   reset() {
-    this.game.autoCombat?.setEnabled(false);
     this.state.cancel();
     this.bufferedAttackUntil = 0;
     this.game.bike.combatPose = null;
@@ -122,6 +121,9 @@ class CombatController {
   }
 
   request(kind) {
+    if (kind === "dodge" && this.game.autoCombat?.enabled) {
+      return false;
+    }
     if (!this.available() || this.game.bike.motion.jumpHeight > 0.03) {
       return false;
     }
@@ -304,7 +306,10 @@ class CombatController {
           bike.position,
           "#ffb5a0",
         );
-        if (self || message.attackerId === g.online?.client.id) {
+        if (
+          message.kind !== "traffic" &&
+          (self || message.attackerId === g.online?.client.id)
+        ) {
           g.audio?.playMeleeHit?.(Boolean(message.isCrit), 1);
         }
       }
@@ -426,7 +431,7 @@ class CombatController {
     ) {
       this.request("attack");
     }
-    if (shift && !this.previousShift) this.request("dodge");
+    if (shift && !this.previousShift && !g.autoCombat?.enabled) this.request("dodge");
     this.previousShift = shift;
 
     if (!this.available()) {
@@ -583,7 +588,11 @@ class CombatController {
     }
     for (const id of ["touch-attack", "touch-dodge"]) {
       const b = document.getElementById(id);
-      if (b) b.hidden = !this.available();
+      if (b) {
+        b.hidden =
+          !this.available() ||
+          (id === "touch-dodge" && Boolean(this.game.autoCombat?.enabled));
+      }
     }
   }
 }

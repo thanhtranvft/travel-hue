@@ -38,7 +38,9 @@ import {
   calculateCombatDamage,
   computeCharacterStats,
   getClassArchetypeForAvatar,
+  getTrafficCollisionDamage,
   HP_RULES,
+  normalizeTrafficActorType,
 } from "../src/core/progression/statsCatalog.js";
 import {
   DEFAULT_QUICK_SLOTS,
@@ -3167,6 +3169,90 @@ export class Room {
       maxHp,
       ko: triggeredKo,
       koUntil: targetPlayer.koUntil || 0,
+    };
+  }
+  trafficCrash(p, msg = {}) {
+    if (!p || p.evicted) return null;
+    const now = this.now();
+    if (now < (p.lastTrafficCrashAt || 0) + 2200) {
+      return null;
+    }
+    if (now < (p.koUntil || 0)) {
+      return {
+        ignored: true,
+        reason: "KO",
+        hp: 0,
+        maxHp: p.maxHp || 150,
+        ko: true,
+      };
+    }
+    const actorType = normalizeTrafficActorType(msg?.actorType);
+    if (actorType === "player") {
+      return null;
+    }
+    p.lastTrafficCrashAt = now;
+    const defenderStats =
+      p.rpgStats ||
+      this.syncPlayerCombatStats(p, {
+        resetHp: !Number.isFinite(p.hp),
+      });
+    const maxHp = Math.max(
+      50,
+      Math.round(Number(p.maxHp ?? defenderStats.maxHp) || 150),
+    );
+    const prevHp = Math.max(
+      0,
+      Math.min(maxHp, Math.round(Number(p.hp ?? maxHp) || 0)),
+    );
+    const damage = getTrafficCollisionDamage(maxHp, actorType);
+    const nextHp = Math.max(0, prevHp - damage);
+    p.hp = nextHp;
+    p.maxHp = maxHp;
+    p.lastCombatAt = now;
+    p.lastHpRegenAt = now;
+    p._regenCarry = 0;
+    if (p.combatState) {
+      p.combatState.action = null;
+      p.combatState.comboUntil = 0;
+    }
+    p.stunnedUntil = Math.max(p.stunnedUntil || 0, now + 1000);
+    p.speed = 0;
+    const triggeredKo = nextHp <= 0;
+    if (triggeredKo) {
+      p.koKind = "pve";
+      p.koUntil = now + HP_RULES.pveStunMs;
+      p.stunnedUntil = Math.max(p.stunnedUntil || 0, p.koUntil);
+      p.lean = 0;
+    }
+    const hitEvent = {
+      type: "combat_hit",
+      targetId: p.id,
+      attackerId: null,
+      attackerName: actorType,
+      x: p.x,
+      y: p.y,
+      z: p.z,
+      damage,
+      rawDamage: damage,
+      mitigation: 1,
+      isCrit: false,
+      hp: nextHp,
+      maxHp,
+      ko: triggeredKo,
+      koUntil: p.koUntil || 0,
+      koKind: p.koKind || null,
+      kind: "traffic",
+      actorType,
+    };
+    this.publishToRoom(this.roomKeyForPlayer(p), hitEvent);
+    this.sendStatsSync(p, triggeredKo ? "ko" : "traffic_crash");
+    return {
+      actorType,
+      damage,
+      hp: nextHp,
+      maxHp,
+      ko: triggeredKo,
+      koUntil: p.koUntil || 0,
     };
   }
   respawnPlayerSafely(p, now = this.now()) {
