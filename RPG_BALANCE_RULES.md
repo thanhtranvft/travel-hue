@@ -138,9 +138,9 @@ Quy tắc mở khóa/nâng bậc dành riêng cho giai đoạn 9 nằm tại [RP
 
 1. Tăng level bằng công thức hiện có; không thêm các bảng HP/ATK riêng rời rạc theo màn hình hoặc theo map.
 2. Không tăng đồng thời HP, ATK, chí mạng, tốc độ đánh và hệ số kỹ năng theo cấp số nhân. Đo DPS và số giây sống trước/sau.
-3. Thêm vật phẩm: tách thưởng cộng thẳng, tổng phần trăm cộng dồn và hệ số đặc biệt; quy định giới hạn, thời hạn và thứ tự áp dụng. Mặc định cộng các phần trăm cùng nhóm trước khi nhân, không nhân từng món liên tiếp.
-4. Cấp kỹ năng phải có ngân sách riêng; không tự nhân sát thương thêm theo level nếu ATK và SKILL_PWR đã tăng theo level.
-5. Chưa có hệ trang bị hoàn chỉnh: không xem các quy tắc vật phẩm này là tính năng đã triển khai. Xe đạp thuộc hướng mở rộng vật phẩm; không cho nó tự tăng chỉ số chiến đấu nếu chưa được duyệt.
+3. Thêm vật phẩm & trang bị (Giai đoạn 11): tách thưởng cộng thẳng (`flat`) và tổng phần trăm cộng dồn (`pct`); cộng các phần trăm cùng nhóm trước khi nhân vào chỉ số nền, rồi cộng phần `flat`, không nhân từng món liên tiếp.
+4. Cấp kỹ năng dùng bậc giá Xu phân tầng (`core 80/180/320/520`, `mid 110/240/420/680`, `high 145/310/540/860`, `signature 165/350/600/950`) để cân bằng nguồn Xu từ Ngọc/Quái/Chiến lợi phẩm; không tự nhân sát thương thêm theo level nếu ATK và SKILL_PWR đã tăng theo level.
+5. Bùa Hồi Máu khi dùng trong PvP 1v1 bị giới hạn tối đa 2 lần/trận và hiệu lực 65%. Xe đạp thuộc hướng mở rộng ngoại trang, không tự tăng chỉ số chiến đấu.
 6. Muốn vượt level 99: thống nhất giới hạn EXP/chỉ số/lưu tài khoản/server/HUD, lập bảng chỉ số tới trần mới và kiểm thử trước. Không chỉ bỏ `min(99, ...)`.
 7. Cân bằng khám phá và chiến đấu: tiến trình vẫn có phần thưởng từ tham quan/nhiệm vụ Huế; không buộc mọi người cày giao tranh để tiếp tục khám phá.
 

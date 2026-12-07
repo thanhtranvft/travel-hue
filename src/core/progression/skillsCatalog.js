@@ -17,12 +17,34 @@ export const BATTLE_SLOT_LABELS = Object.freeze({
   slot4: "F",
 });
 
-export const UPGRADE_COSTS = Object.freeze({
-  1: 30,
-  2: 65,
-  3: 115,
-  4: 185,
+export const SKILL_UPGRADE_COSTS = Object.freeze({
+  core: Object.freeze({
+    1: 80,
+    2: 180,
+    3: 320,
+    4: 520,
+  }),
+  mid: Object.freeze({
+    1: 110,
+    2: 240,
+    3: 420,
+    4: 680,
+  }),
+  high: Object.freeze({
+    1: 145,
+    2: 310,
+    3: 540,
+    4: 860,
+  }),
+  signature: Object.freeze({
+    1: 165,
+    2: 350,
+    3: 600,
+    4: 950,
+  }),
 });
+
+export const UPGRADE_COSTS = SKILL_UPGRADE_COSTS.core;
 
 export const RAGE_CONFIG = Object.freeze({
   max: 100,
@@ -50,10 +72,30 @@ export function clampSkillRank(rank) {
   return Math.max(SKILL_MIN_RANK, Math.min(SKILL_MAX_RANK, num));
 }
 
-export function getNextUpgradeCost(currentRank = SKILL_MIN_RANK) {
+export function getSkillUpgradeTier(defOrId = null) {
+  if (!defOrId) return "core";
+  const def =
+    typeof defOrId === "string" ? getSkillDefinition(defOrId) : defOrId;
+  if (!def) return "core";
+  if (def.slot === "passive" || def.slot === "rage" || def.slot === "rage2" || def.category === "rage") {
+    return "signature";
+  }
+  const unlockLv = Number(def.unlockLevel) || 1;
+  if (unlockLv >= 40) return "high";
+  if (unlockLv >= 10) return "mid";
+  return "core";
+}
+
+export function getSkillUpgradeCost(defOrId = null, currentRank = SKILL_MIN_RANK) {
   const rank = clampSkillRank(currentRank);
   if (rank >= SKILL_MAX_RANK) return null;
-  return UPGRADE_COSTS[rank] ?? 185;
+  const tier = getSkillUpgradeTier(defOrId);
+  const table = SKILL_UPGRADE_COSTS[tier] || SKILL_UPGRADE_COSTS.core;
+  return table[rank] ?? table[4] ?? 520;
+}
+
+export function getNextUpgradeCost(currentRank = SKILL_MIN_RANK, defOrId = null) {
+  return getSkillUpgradeCost(defOrId, currentRank);
 }
 
 export function getAvatarAccentColor(avatarId) {
@@ -254,7 +296,7 @@ export function canUpgradeSkill({
       characterLevel: safeLevel,
     };
   }
-  const cost = getNextUpgradeCost(safeRank);
+  const cost = getNextUpgradeCost(safeRank, def);
   const safeCoins = Math.max(0, Math.floor(Number(coins) || 0));
   if (safeCoins < cost) {
     return {

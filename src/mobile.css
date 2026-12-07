@@ -18,20 +18,25 @@
 @media(pointer:coarse),(max-width:760px),(max-height:500px){
  .charm-bar{right:max(14px,env(safe-area-inset-right));bottom:max(18px,env(safe-area-inset-bottom));display:grid;grid-template-columns:repeat(2,48px);gap:9px;z-index:9}
  .charm-slot{width:48px;height:48px}
- .charm-icon{width:17px;height:17px}
+ .charm-icon{width:18px;height:18px;font-size:15px}
  .charm-icon svg{width:16px;height:16px}
- .charm-pct{font-size:8.5px}
+ .charm-pct{font-size:7.5px;max-width:42px}
+ .charm-cd{font-size:10.5px}
  .charm-key{display:none}
  #boost-banner{min-width:146px;padding:5px 12px}
  #boost-banner .boost-label{font-size:10px}
- #charm-toast{font-size:10px;white-space:normal;text-align:center}
+ #charm-toast,#loot-toast{font-size:10px;white-space:normal;text-align:center}
+ #npc-shop-prompt{bottom:max(156px,calc(env(safe-area-inset-bottom) + 148px));padding:9px 14px;font-size:12px}
 }
 @media(orientation:landscape) and (max-height:500px){
  .charm-bar{right:max(16px,env(safe-area-inset-right));bottom:max(14px,env(safe-area-inset-bottom));grid-template-columns:repeat(4,44px);gap:7px}
  .charm-slot{width:44px;height:44px}
+ .charm-icon{width:16px;height:16px;font-size:14px}
+ .charm-pct{font-size:7px;max-width:38px}
+ #npc-shop-prompt{bottom:max(74px,calc(env(safe-area-inset-bottom) + 68px));max-width:min(380px,calc(100vw - 290px));font-size:11.5px;padding:8px 13px}
 }
 @media(pointer:coarse),(max-width:900px),(max-height:500px){
- .destinations,.brand,.status,.guide,.card,.session-overlay,.session-card,.capture-modal-card,#capture-modal,#river-score-badge,#river-rental-prompt,#boat-controls-bar,#fishing-minigame,#youth-ride-prompt,#youth-ride-panel,#cafe-seat-prompt,#cafe-poetry-panel,#clean-mode-exit,#snack-stall-prompt,#snack-stall-panel,#exp-toast,#level-up-toast{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+ .destinations,.brand,.status,.guide,.card,.session-overlay,.session-card,.capture-modal-card,#capture-modal,#inventory-shop-modal,#river-score-badge,#river-rental-prompt,#boat-controls-bar,#fishing-minigame,#youth-ride-prompt,#youth-ride-panel,#cafe-seat-prompt,#cafe-poetry-panel,#clean-mode-exit,#snack-stall-prompt,#snack-stall-panel,#npc-shop-prompt,#loot-toast,#quick-feedback-pill,#exp-toast,#level-up-toast{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
  .destinations,.brand,.status,.guide,.card{background:rgba(12,31,28,.92)}
- #exp-toast,#level-up-toast{background:rgba(12,31,28,.95)}
+ #exp-toast,#level-up-toast,#loot-toast{background:rgba(12,31,28,.95)}
 }

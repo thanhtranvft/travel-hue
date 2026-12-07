@@ -121,6 +121,8 @@ export async function handleAccountApiRequest({
         skills: created.skills,
         characters: created.characters || created.account?.characters || [],
         loadouts: created.loadouts || {},
+        equippedGearByAvatar: created.equippedGearByAvatar || {},
+        quickSlotsByAvatar: created.quickSlotsByAvatar || {},
       },
       corsHeaders,
     );
@@ -219,6 +221,8 @@ export async function handleAccountApiRequest({
         skills: restored.skills,
         characters: restored.characters || restored.account?.characters || [],
         loadouts: restored.loadouts || {},
+        equippedGearByAvatar: restored.equippedGearByAvatar || {},
+        quickSlotsByAvatar: restored.quickSlotsByAvatar || {},
       },
       corsHeaders,
     );
@@ -262,6 +266,8 @@ export async function handleAccountApiRequest({
         skills: found.skills,
         characters: found.characters || found.account?.characters || [],
         loadouts: found.loadouts || {},
+        equippedGearByAvatar: found.equippedGearByAvatar || {},
+        quickSlotsByAvatar: found.quickSlotsByAvatar || {},
       },
       corsHeaders,
     );
@@ -581,6 +587,334 @@ export async function handleAccountApiRequest({
       );
     });
     return result;
+  }
+
+  if (pathname === "/api/account/shop/buy" && method === "POST") {
+    const token = extractBearerToken(headers);
+    if (!token) {
+      return jsonResponse(
+        401,
+        { ok: false, error: "UNAUTHORIZED", message: "Thiếu phiên đăng nhập." },
+        corsHeaders,
+      );
+    }
+    const body = await readJsonBody();
+    if (
+      body === null ||
+      typeof body.npcId !== "string" ||
+      !body.npcId ||
+      typeof body.itemId !== "string" ||
+      !body.itemId
+    ) {
+      return jsonResponse(
+        400,
+        { ok: false, error: "BAD_JSON", message: "Thiếu thông tin cửa hàng hoặc vật phẩm hợp lệ." },
+        corsHeaders,
+      );
+    }
+    const found = await store.getBySessionToken({ sessionToken: token });
+    if (!found?.account?.id) {
+      return jsonResponse(
+        401,
+        { ok: false, error: "UNAUTHORIZED", message: "Phiên đăng nhập không hợp lệ." },
+        corsHeaders,
+      );
+    }
+    return withApiMutationLock(found.account.id, async () => {
+      await sessionHooks?.flushAccountProfile?.(found.account.id);
+      const liveSnapshot = sessionHooks?.getLiveAccountSnapshot?.(found.account.id) || null;
+      const bought = await store.buyItem({
+        sessionToken: token,
+        npcId: body.npcId,
+        itemId: body.itemId,
+        qty: body.qty ?? 1,
+        coinsOverride: liveSnapshot?.coins,
+      });
+      if (bought?.error) {
+        return jsonResponse(
+          bought.status || 400,
+          { ok: false, error: bought.error, message: bought.message },
+          corsHeaders,
+        );
+      }
+      if (sessionHooks?.applyInventoryShopToRoom) {
+        await sessionHooks.applyInventoryShopToRoom(bought.account.id, {
+          coins: bought.account.coins,
+          inventory: bought.inventory,
+          equippedGearByAvatar: bought.equippedGearByAvatar,
+          quickSlotsByAvatar: bought.quickSlotsByAvatar,
+          reason: "shop_buy",
+          label: bought.item?.name || body.itemId,
+        });
+      }
+      return jsonResponse(
+        200,
+        {
+          ok: true,
+          account: bought.account,
+          coins: bought.account.coins,
+          inventory: bought.inventory,
+          equippedGearByAvatar: bought.equippedGearByAvatar || {},
+          quickSlotsByAvatar: bought.quickSlotsByAvatar || {},
+          characters: bought.characters || bought.account?.characters || [],
+          npcId: bought.npcId,
+          item: bought.item,
+          qty: bought.qty,
+          cost: bought.cost,
+        },
+        corsHeaders,
+      );
+    });
+  }
+
+  if (pathname === "/api/account/shop/sell" && method === "POST") {
+    const token = extractBearerToken(headers);
+    if (!token) {
+      return jsonResponse(
+        401,
+        { ok: false, error: "UNAUTHORIZED", message: "Thiếu phiên đăng nhập." },
+        corsHeaders,
+      );
+    }
+    const body = await readJsonBody();
+    const isQuickSell = body?.mode === "quick-sell-loot";
+    if (
+      body === null ||
+      typeof body.npcId !== "string" ||
+      !body.npcId ||
+      (!isQuickSell && (typeof body.itemId !== "string" || !body.itemId))
+    ) {
+      return jsonResponse(
+        400,
+        { ok: false, error: "BAD_JSON", message: "Thiếu thông tin bán vật phẩm hợp lệ." },
+        corsHeaders,
+      );
+    }
+    const found = await store.getBySessionToken({ sessionToken: token });
+    if (!found?.account?.id) {
+      return jsonResponse(
+        401,
+        { ok: false, error: "UNAUTHORIZED", message: "Phiên đăng nhập không hợp lệ." },
+        corsHeaders,
+      );
+    }
+    return withApiMutationLock(found.account.id, async () => {
+      await sessionHooks?.flushAccountProfile?.(found.account.id);
+      const liveSnapshot = sessionHooks?.getLiveAccountSnapshot?.(found.account.id) || null;
+      const sold = await store.sellItem({
+        sessionToken: token,
+        npcId: body.npcId,
+        itemId: body.itemId ?? null,
+        qty: body.qty ?? 1,
+        mode: isQuickSell ? "quick-sell-loot" : "single",
+        coinsOverride: liveSnapshot?.coins,
+      });
+      if (sold?.error) {
+        return jsonResponse(
+          sold.status || 400,
+          { ok: false, error: sold.error, message: sold.message },
+          corsHeaders,
+        );
+      }
+      if (sessionHooks?.applyInventoryShopToRoom) {
+        await sessionHooks.applyInventoryShopToRoom(sold.account.id, {
+          coins: sold.account.coins,
+          inventory: sold.inventory,
+          equippedGearByAvatar: sold.equippedGearByAvatar,
+          quickSlotsByAvatar: sold.quickSlotsByAvatar,
+          reason: "shop_sell",
+          label: sold.soldItems?.[0]?.name || "Bán vật phẩm",
+        });
+      }
+      return jsonResponse(
+        200,
+        {
+          ok: true,
+          account: sold.account,
+          coins: sold.account.coins,
+          inventory: sold.inventory,
+          equippedGearByAvatar: sold.equippedGearByAvatar || {},
+          quickSlotsByAvatar: sold.quickSlotsByAvatar || {},
+          characters: sold.characters || sold.account?.characters || [],
+          npcId: sold.npcId,
+          gainedCoins: sold.gainedCoins,
+          soldItems: sold.soldItems || [],
+        },
+        corsHeaders,
+      );
+    });
+  }
+
+  if (pathname === "/api/account/equipment/equip" && method === "POST") {
+    const token = extractBearerToken(headers);
+    if (!token) {
+      return jsonResponse(
+        401,
+        { ok: false, error: "UNAUTHORIZED", message: "Thiếu phiên đăng nhập." },
+        corsHeaders,
+      );
+    }
+    const body = await readJsonBody();
+    const validItemId =
+      body?.itemId === null ||
+      body?.itemId === undefined ||
+      typeof body?.itemId === "string";
+    if (
+      body === null ||
+      typeof body.avatarId !== "string" ||
+      !body.avatarId ||
+      typeof body.slot !== "string" ||
+      !body.slot ||
+      !validItemId
+    ) {
+      return jsonResponse(
+        400,
+        { ok: false, error: "BAD_JSON", message: "Thiếu thông tin trang bị hợp lệ." },
+        corsHeaders,
+      );
+    }
+    const found = await store.getBySessionToken({ sessionToken: token });
+    if (!found?.account?.id) {
+      return jsonResponse(
+        401,
+        { ok: false, error: "UNAUTHORIZED", message: "Phiên đăng nhập không hợp lệ." },
+        corsHeaders,
+      );
+    }
+    return withApiMutationLock(found.account.id, async () => {
+      const combatBlock = sessionHooks?.isPlayerInCombatOrBusy?.(found.account.id, {
+        actionLabel: "thay đổi trang bị",
+      });
+      if (combatBlock) {
+        return jsonResponse(
+          409,
+          {
+            ok: false,
+            error: combatBlock.error || "IN_COMBAT",
+            message:
+              combatBlock.message ||
+              "Không thể thay đổi trang bị khi đang giao tranh hoặc bị khống chế.",
+          },
+          corsHeaders,
+        );
+      }
+      await sessionHooks?.flushAccountProfile?.(found.account.id);
+      const liveSnapshot = sessionHooks?.getLiveAccountSnapshot?.(found.account.id) || null;
+      const equipped = await store.equipGear({
+        sessionToken: token,
+        avatarId: body.avatarId,
+        slot: body.slot,
+        itemId: body.itemId ?? null,
+        characterLevelsOverride: liveSnapshot?.characterLevels,
+        maxLevelOverride: liveSnapshot?.maxLevel ?? liveSnapshot?.level,
+      });
+      if (equipped?.error) {
+        return jsonResponse(
+          equipped.status || 400,
+          {
+            ok: false,
+            error: equipped.error,
+            message: equipped.message,
+            requiredLevel: equipped.requiredLevel,
+          },
+          corsHeaders,
+        );
+      }
+      if (sessionHooks?.applyEquipmentToRoom) {
+        await sessionHooks.applyEquipmentToRoom(equipped.account.id, {
+          avatarId: equipped.avatarId,
+          slot: equipped.slot,
+          itemId: equipped.itemId,
+          equippedGear: equipped.equippedGear,
+          equippedGearByAvatar: equipped.equippedGearByAvatar,
+          inventory: equipped.inventory,
+          characters: equipped.characters,
+        });
+      }
+      return jsonResponse(
+        200,
+        {
+          ok: true,
+          account: equipped.account,
+          avatarId: equipped.avatarId,
+          slot: equipped.slot,
+          itemId: equipped.itemId,
+          equippedGear: equipped.equippedGear,
+          equippedGearByAvatar: equipped.equippedGearByAvatar || {},
+          quickSlotsByAvatar: equipped.quickSlotsByAvatar || {},
+          inventory: equipped.inventory || [],
+          characters: equipped.characters || equipped.account?.characters || [],
+        },
+        corsHeaders,
+      );
+    });
+  }
+
+  if (pathname === "/api/account/quick-slots" && method === "POST") {
+    const token = extractBearerToken(headers);
+    if (!token) {
+      return jsonResponse(
+        401,
+        { ok: false, error: "UNAUTHORIZED", message: "Thiếu phiên đăng nhập." },
+        corsHeaders,
+      );
+    }
+    const body = await readJsonBody();
+    if (
+      body === null ||
+      typeof body.avatarId !== "string" ||
+      !body.avatarId ||
+      !Array.isArray(body.slots) ||
+      body.slots.length !== 4
+    ) {
+      return jsonResponse(
+        400,
+        { ok: false, error: "BAD_JSON", message: "Thanh dùng nhanh phải gồm đúng 4 ô hợp lệ." },
+        corsHeaders,
+      );
+    }
+    const found = await store.getBySessionToken({ sessionToken: token });
+    if (!found?.account?.id) {
+      return jsonResponse(
+        401,
+        { ok: false, error: "UNAUTHORIZED", message: "Phiên đăng nhập không hợp lệ." },
+        corsHeaders,
+      );
+    }
+    return withApiMutationLock(found.account.id, async () => {
+      await sessionHooks?.flushAccountProfile?.(found.account.id);
+      const updated = await store.updateQuickSlots({
+        sessionToken: token,
+        avatarId: body.avatarId,
+        slots: body.slots,
+      });
+      if (updated?.error) {
+        return jsonResponse(
+          updated.status || 400,
+          { ok: false, error: updated.error, message: updated.message },
+          corsHeaders,
+        );
+      }
+      if (sessionHooks?.applyQuickSlotsToRoom) {
+        await sessionHooks.applyQuickSlotsToRoom(updated.account.id, {
+          avatarId: updated.avatarId,
+          quickSlots: updated.quickSlots,
+          quickSlotsByAvatar: updated.quickSlotsByAvatar,
+        });
+      }
+      return jsonResponse(
+        200,
+        {
+          ok: true,
+          account: updated.account,
+          avatarId: updated.avatarId,
+          quickSlots: updated.quickSlots,
+          quickSlotsByAvatar: updated.quickSlotsByAvatar || {},
+          characters: updated.characters || updated.account?.characters || [],
+        },
+        corsHeaders,
+      );
+    });
   }
 
   return jsonResponse(404, { ok: false, error: "NOT_FOUND" }, corsHeaders);

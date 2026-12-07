@@ -1,0 +1,1516 @@
+import { AVATAR_CATALOG, cleanAvatarId, DEFAULT_AVATAR_ID } from "../core/network/protocol.js";
+import {
+  buyShopItem,
+  equipCharacterGear,
+  sellShopItem,
+  updateAccountQuickSlots,
+} from "../core/network/accountClient.js";
+import {
+  getAvatarMinLevel,
+  getMaxCharacterLevel,
+  isAvatarUnlockedForAccount,
+} from "../core/progression/progressionCatalog.js";
+import {
+  computeCharacterStats,
+  getClassArchetypeForAvatar,
+} from "../core/progression/statsCatalog.js";
+import {
+  countEquippedCopies,
+  DEFAULT_QUICK_SLOTS,
+  formatEquipmentModifiers,
+  GEAR_SLOT_ICONS,
+  GEAR_SLOT_LABELS,
+  GEAR_SLOTS,
+  getItemDefinition,
+  inventoryListToMap,
+  isConsumableCharm,
+  RARITY_META,
+  sanitizeQuickSlots,
+} from "../core/progression/itemsCatalog.js";
+import {
+  getNpcMerchant,
+  getNpcStockItems,
+  NPC_MERCHANTS,
+} from "../core/progression/npcShopCatalog.js";
+
+const TAB_DEFS = [
+  { id: "gear", label: "🛡️ Trang bị & Chỉ số" },
+  { id: "bag", label: "🎒 Balo & Phím 1–4" },
+  { id: "shop", label: "🏪 Cửa hàng NPC" },
+];
+
+const BAG_FILTERS = [
+  { id: "all", label: "Tất cả" },
+  { id: "healing_charm", label: "💚 Bùa Hồi máu" },
+  { id: "speed_charm", label: "⚡ Bùa Tốc độ" },
+  { id: "equipment", label: "🛡️ Trang bị" },
+  { id: "loot_material", label: "🦴 Chiến lợi phẩm" },
+];
+
+const GEAR_SLOT_FILTERS = [
+  { id: "all", label: "Tất cả" },
+  { id: "head", label: "👒 Nón" },
+  { id: "armor", label: "🥋 Áo" },
+  { id: "weapon", label: "⚔️ Vũ khí" },
+  { id: "boots", label: "👟 Giày" },
+  { id: "accessory", label: "🪷 Phụ kiện" },
+];
+
+const SHORT_SLOT_LABELS = {
+  head: "Nón",
+  armor: "Áo",
+  weapon: "Vũ khí",
+  boots: "Giày",
+  accessory: "Phụ kiện",
+};
+
+const LEFT_DOLL_SLOTS = ["head", "weapon", "accessory"];
+const RIGHT_DOLL_SLOTS = ["armor", "boots"];
+
+const REGION_LABELS = {
+  "quoc-hoc": "Quốc Học · Lê Lợi",
+  "truong-tien": "Cầu Trường Tiền · Sông Hương",
+  "nguyen-chi-dieu": "Ngã 6 Đống Đa · Nguyễn Chí Diểu",
+  "quang-trung": "Quang Trung · Nguyễn Huệ",
+};
+
+function escapeHtml(text) {
+  return String(text ?? "").replace(/[&<>"']/g, (ch) => {
+    switch (ch) {
+      case "&":
+        return "&amp;";
+      case "<":
+        return "&lt;";
+      case ">":
+        return "&gt;";
+      case '"':
+        return "&quot;";
+      default:
+        return "&#39;";
+    }
+  });
+}
+
+function rarityMeta(rarity) {
+  return RARITY_META[rarity] || RARITY_META.common;
+}
+
+export function getCharacterRankLetter(level = 1) {
+  const lv = Math.max(1, Math.floor(Number(level) || 1));
+  if (lv >= 40) return "SS";
+  if (lv >= 25) return "S";
+  if (lv >= 10) return "A";
+  return "B";
+}
+
+export function computeCombatPower(stats = {}) {
+  const maxHp = Math.max(0, Number(stats?.maxHp) || 0);
+  const atk = Math.max(0, Number(stats?.atk) || 0);
+  const def = Math.max(0, Number(stats?.def) || 0);
+  const agi = Math.max(0, Number(stats?.agi) || 0);
+  const critRate = Math.max(0, Number(stats?.critRate) || 0);
+  const critDmg = Math.max(100, Number(stats?.critDmg) || 100);
+  const skillPowerPct = Math.max(0, Number(stats?.skillPowerPct) || 0);
+  return Math.max(
+    0,
+    Math.round(
+      maxHp * 0.55 +
+        atk * 5.2 +
+        def * 4.4 +
+        agi * 3.8 +
+        critRate * 14 +
+        (critDmg - 100) * 3.2 +
+        skillPowerPct * 12,
+    ),
+  );
+}
+
+export function selectBestEquipmentPlan({
+  avatarId = DEFAULT_AVATAR_ID,
+  level = 1,
+  skills = [],
+  inventory = [],
+  equippedGear = {},
+} = {}) {
+  const safeAvatar = cleanAvatarId(avatarId);
+  const safeLevel = Math.max(1, Math.floor(Number(level) || 1));
+  const archetype = getClassArchetypeForAvatar(safeAvatar);
+  const invMap = inventoryListToMap(inventory);
+  const currentGear = { ...(equippedGear || {}) };
+  const changes = [];
+
+  for (const slot of GEAR_SLOTS) {
+    const currentItemId = currentGear[slot] || null;
+    const candidates = Object.entries(invMap)
+      .map(([id, qty]) => ({ def: getItemDefinition(id), qty }))
+      .filter(
+        ({ def, qty }) =>
+          def &&
+          def.category === "equipment" &&
+          def.slot === slot &&
+          qty > 0 &&
+          safeLevel >= (def.minLevel || 1) &&
+          (!Array.isArray(def.allowedClasses) || def.allowedClasses.includes(archetype.id)),
+      );
+
+    if (candidates.length === 0) continue;
+
+    let bestItemId = currentItemId;
+    let bestScore = currentItemId
+      ? computeCombatPower(
+          computeCharacterStats({
+            avatarId: safeAvatar,
+            level: safeLevel,
+            skills,
+            equippedGear: currentGear,
+          }),
+        )
+      : -1;
+    let bestRarityOrder = currentItemId
+      ? rarityMeta(getItemDefinition(currentItemId)?.rarity).order
+      : -1;
+    let bestDef = null;
+
+    for (const { def } of candidates) {
+      const candidateGear = { ...currentGear, [slot]: def.id };
+      const score = computeCombatPower(
+        computeCharacterStats({
+          avatarId: safeAvatar,
+          level: safeLevel,
+          skills,
+          equippedGear: candidateGear,
+        }),
+      );
+      const rOrder = rarityMeta(def.rarity).order;
+      if (
+        score > bestScore ||
+        (score === bestScore && rOrder > bestRarityOrder)
+      ) {
+        bestScore = score;
+        bestRarityOrder = rOrder;
+        bestItemId = def.id;
+        bestDef = def;
+      }
+    }
+
+    if (bestItemId && bestItemId !== currentItemId && bestDef) {
+      currentGear[slot] = bestItemId;
+      changes.push({
+        slot,
+        fromItemId: currentItemId,
+        toItemId: bestItemId,
+        def: bestDef,
+      });
+    }
+  }
+
+  return { changes, nextGear: currentGear };
+}
+
+function renderPortraitHeadSvg(id) {
+  const icons = {
+    scholar: `<svg viewBox="0 0 64 64" aria-hidden="true"><path d="M17 29V14Q32 0 47 14v15" fill="#191d25"/><path d="M18 15q14-9 28 0m-28 5q14-8 28 0" stroke="#55535c" fill="none" stroke-width="3"/><ellipse cx="32" cy="31" rx="15" ry="17" fill="#edc39e"/><path d="M20 29h10v7H20zm14 0h10v7H34z" fill="#15232d"/><path d="M30 31h4" stroke="#17191d" stroke-width="2"/><path d="M27 41q5 3 10 0" fill="none" stroke="#9c5c42" stroke-width="2"/><path d="M14 64V52q18-14 36 0v12" fill="#171b22"/><path d="M27 48v7h10v-7" fill="#393942"/></svg>`,
+    "ao-dai-woman": `<svg viewBox="0 0 64 64" aria-hidden="true"><path d="M13 54V26Q14 7 32 7t19 19v28" fill="#201c20"/><ellipse cx="32" cy="29" rx="15" ry="18" fill="#ffe0c8"/><path d="M17 24Q21 8 34 11l14 13Q38 20 33 15q-7 9-16 9" fill="#201c20"/><path d="M21 29q4-3 8 0m6 0q4-3 8 0" stroke="#34232a" stroke-width="2" fill="none"/><path d="M27 39q5 4 10 0" stroke="#bf7174" stroke-width="2" fill="none"/><path d="M13 64V52l14-8v7h10v-7l14 8v12" fill="#fffaf0"/><path d="M33 51v13" stroke="#d8d7cf"/></svg>`,
+    boy: `<svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="30" r="18" fill="#ffd9be"/><path d="M13 28c0-13 9-20 19-20s19 7 19 20c-3-7-9-11-19-11s-16 4-19 11z" fill="#3a2820"/><path d="M22 14l4-6 6 5 6-5 4 6z" fill="#3a2820"/><circle cx="25" cy="31" r="3.4" fill="#2a1a12"/><circle cx="39" cy="31" r="3.4" fill="#2a1a12"/><circle cx="24" cy="29.8" r="1.2" fill="#fff"/><circle cx="38" cy="29.8" r="1.2" fill="#fff"/><path d="M26 39q6 5 12 0" stroke="#c94c4c" stroke-width="2.5" fill="none" stroke-linecap="round"/><path d="M18 48h28v10H18z" fill="#f8fafc"/><path d="M24 48l8 10 8-10z" fill="#dc2f2f"/></svg>`,
+    girl: `<svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="14" cy="26" r="7" fill="#3b2318"/><circle cx="50" cy="26" r="7" fill="#3b2318"/><circle cx="15" cy="20" r="4" fill="#eb678e"/><circle cx="49" cy="20" r="4" fill="#eb678e"/><circle cx="32" cy="30" r="18" fill="#ffe0c8"/><path d="M14 28c1-13 9-20 18-20s17 7 18 20c-4-7-10-10-18-10s-14 3-18 10z" fill="#3b2318"/><circle cx="25" cy="31" r="3.4" fill="#2a1a12"/><circle cx="39" cy="31" r="3.4" fill="#2a1a12"/><circle cx="24" cy="29.8" r="1.2" fill="#fff"/><circle cx="38" cy="29.8" r="1.2" fill="#fff"/><path d="M27 39q5 4 10 0" stroke="#c94c4c" stroke-width="2.4" fill="none" stroke-linecap="round"/><path d="M19 48h26v10H19z" fill="#f8fafc"/><path d="M24 48l8 9 8-9z" fill="#dc2f2f"/></svg>`,
+    dog: `<svg viewBox="0 0 64 64" aria-hidden="true"><ellipse cx="14" cy="32" rx="6" ry="12" fill="#b97334" transform="rotate(14 14 32)"/><ellipse cx="50" cy="32" rx="6" ry="12" fill="#b97334" transform="rotate(-14 50 32)"/><circle cx="32" cy="32" r="18" fill="#f1b96b"/><ellipse cx="32" cy="39" rx="11" ry="8" fill="#fce5bd"/><circle cx="25" cy="28" r="3.2" fill="#241812"/><circle cx="39" cy="28" r="3.2" fill="#241812"/><circle cx="24" cy="27" r="1.1" fill="#fff"/><circle cx="38" cy="27" r="1.1" fill="#fff"/><ellipse cx="32" cy="35" rx="4" ry="2.8" fill="#282220"/><path d="M20 49h24v6H20z" fill="#d93636"/><circle cx="32" cy="54" r="3.5" fill="#ffd34e"/></svg>`,
+    cat: `<svg viewBox="0 0 64 64" aria-hidden="true"><polygon points="14,24 18,7 29,18" fill="#f5942c"/><polygon points="50,24 46,7 35,18" fill="#f5942c"/><polygon points="17,22 19,11 26,18" fill="#f6a6b2"/><polygon points="47,22 45,11 38,18" fill="#f6a6b2"/><circle cx="32" cy="33" r="18" fill="#f7a53e"/><rect x="30.5" y="16" width="3" height="6" rx="1.5" fill="#c96f1e"/><circle cx="25" cy="31" r="3.3" fill="#2a4518"/><circle cx="39" cy="31" r="3.3" fill="#2a4518"/><circle cx="24" cy="29.8" r="1.1" fill="#fff"/><circle cx="38" cy="29.8" r="1.1" fill="#fff"/><ellipse cx="32" cy="37" rx="3.4" ry="2.5" fill="#f07c86"/><path d="M13 36l9 2M13 40l9-1M51 36l-9 2M51 40l-9-1" stroke="#8a511c" stroke-width="1.8" stroke-linecap="round"/></svg>`,
+    cow: `<svg viewBox="0 0 64 64" aria-hidden="true"><path d="M18 17c-2-6 1-10 5-7l3 5zM46 17c2-6-1-10-5-7l-3 5z" fill="#f4e6c8"/><ellipse cx="12" cy="27" rx="6" ry="3.5" fill="#9c5e2c" transform="rotate(-18 12 27)"/><ellipse cx="52" cy="27" rx="6" ry="3.5" fill="#9c5e2c" transform="rotate(18 52 27)"/><circle cx="32" cy="31" r="17" fill="#e6af5d"/><circle cx="24" cy="24" r="5" fill="#8a5228"/><ellipse cx="32" cy="39" rx="12" ry="7.5" fill="#fde9ca"/><circle cx="25" cy="28" r="3" fill="#241812"/><circle cx="39" cy="28" r="3" fill="#241812"/><circle cx="28" cy="38" r="1.8" fill="#eb9a9a"/><circle cx="36" cy="38" r="1.8" fill="#eb9a9a"/><circle cx="32" cy="54" r="4" fill="#ffd34e"/></svg>`,
+    buffalo: `<svg viewBox="0 0 64 64" aria-hidden="true"><path d="M18 22C9 19 6 10 14 7c-2 5 2 9 7 10zM46 22c9-3 12-12 4-15 2 5-2 9-7 10z" fill="#262a31"/><ellipse cx="12" cy="28" rx="6" ry="3.2" fill="#3a404a" transform="rotate(-15 12 28)"/><ellipse cx="52" cy="28" rx="6" ry="3.2" fill="#3a404a" transform="rotate(15 52 28)"/><circle cx="32" cy="32" r="17" fill="#48505b"/><ellipse cx="32" cy="40" rx="11" ry="7" fill="#333942"/><circle cx="25" cy="29" r="3" fill="#17191d"/><circle cx="39" cy="29" r="3" fill="#17191d"/><circle cx="24" cy="28" r="1.1" fill="#fff"/><circle cx="38" cy="28" r="1.1" fill="#fff"/><circle cx="28" cy="39" r="1.8" fill="#1b1e24"/><circle cx="36" cy="39" r="1.8" fill="#1b1e24"/></svg>`,
+  };
+  return icons[id] || icons.boy;
+}
+
+function renderPaperDollFigureSvg(avatarId) {
+  const outfits = {
+    boy: { torso: "#f8fafc", trim: "#dc2f2f", pants: "#1f3a52", skin: "#ffd9be", boots: "#7c3f23" },
+    girl: { torso: "#fff4f7", trim: "#eb678e", pants: "#2b3752", skin: "#ffe0c8", boots: "#934565" },
+    "ao-dai-woman": { torso: "#fffaf0", trim: "#e7c683", pants: "#263b38", skin: "#ffe0c8", boots: "#8b6024" },
+    scholar: { torso: "#1c222d", trim: "#d9b97c", pants: "#131720", skin: "#edc39e", boots: "#2f241d" },
+    dog: { torso: "#f1b96b", trim: "#d93636", pants: "#d99d4f", skin: "#fce5bd", boots: "#7c4c24" },
+    cat: { torso: "#f7a53e", trim: "#f07c86", pants: "#dc8924", skin: "#fce5bd", boots: "#9a4b1f" },
+    cow: { torso: "#e6af5d", trim: "#ffd34e", pants: "#9c5e2c", skin: "#fde9ca", boots: "#4e3422" },
+    buffalo: { torso: "#48505b", trim: "#f6d59b", pants: "#333942", skin: "#333942", boots: "#1f2329" },
+  };
+  const pal = outfits[avatarId] || outfits.boy;
+  const headInner = renderPortraitHeadSvg(avatarId)
+    .replace('<svg viewBox="0 0 64 64" aria-hidden="true">', "")
+    .replace("</svg>", "");
+
+  return `
+    <svg class="inv-doll-svg" viewBox="0 0 140 168" aria-hidden="true">
+      <ellipse cx="70" cy="154" rx="40" ry="8" fill="rgba(0,0,0,0.45)"/>
+      <g transform="translate(0, 6)">
+        <rect x="40" y="70" width="14" height="36" rx="7" fill="${pal.torso}" stroke="rgba(15,23,42,0.45)" stroke-width="2"/>
+        <circle cx="47" cy="107" r="6" fill="${pal.skin}"/>
+        <rect x="86" y="70" width="14" height="36" rx="7" fill="${pal.torso}" stroke="rgba(15,23,42,0.45)" stroke-width="2"/>
+        <circle cx="93" cy="107" r="6" fill="${pal.skin}"/>
+
+        <rect x="51" y="106" width="16" height="30" rx="6" fill="${pal.pants}" stroke="rgba(15,23,42,0.45)" stroke-width="2"/>
+        <rect x="73" y="106" width="16" height="30" rx="6" fill="${pal.pants}" stroke="rgba(15,23,42,0.45)" stroke-width="2"/>
+        <rect x="48" y="132" width="21" height="11" rx="5" fill="${pal.boots}" stroke="rgba(15,23,42,0.5)" stroke-width="2"/>
+        <rect x="71" y="132" width="21" height="11" rx="5" fill="${pal.boots}" stroke="rgba(15,23,42,0.5)" stroke-width="2"/>
+
+        <path d="M47 68 Q70 62 93 68 L97 110 Q70 116 43 110 Z" fill="${pal.torso}" stroke="rgba(15,23,42,0.48)" stroke-width="2.2"/>
+        <path d="M52 70 L70 90 L88 70" fill="none" stroke="${pal.trim}" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+        <rect x="46" y="99" width="48" height="7" rx="3" fill="${pal.trim}" opacity="0.9"/>
+
+        <g transform="translate(26, 2) scale(1.375)">
+          ${headInner}
+        </g>
+      </g>
+    </svg>
+  `;
+}
+
+export function initializeInventoryShopUI({
+  getState,
+  onAccountUpdate,
+  onUseItem,
+  onOpenStats,
+} = {}) {
+  if (typeof document === "undefined") {
+    return { open() {}, close() {}, sync() {}, dispose() {} };
+  }
+
+  let modal = document.querySelector("#inventory-shop-modal");
+  if (!modal) {
+    modal = document.createElement("div");
+    modal.id = "inventory-shop-modal";
+    modal.className = "inv-shop-modal";
+    modal.setAttribute("role", "dialog");
+    modal.setAttribute("aria-modal", "true");
+    modal.setAttribute("aria-labelledby", "inventory-shop-title");
+    modal.hidden = true;
+    modal.innerHTML = `
+      <div class="inv-shop-dialog">
+        <header class="inv-shop-header">
+          <div>
+            <span class="inv-shop-kicker">Hành trang · Rèn trang bị · Giao dịch Huế</span>
+            <h2 id="inventory-shop-title">Trang bị Nhân vật · Kho đồ · Cửa hàng</h2>
+          </div>
+          <div class="inv-shop-header-right">
+            <span class="inv-shop-coins" id="inventory-shop-coins">0 Xu</span>
+            <button type="button" class="inv-shop-close" id="inventory-shop-close" aria-label="Đóng hành trang">✕</button>
+          </div>
+        </header>
+        <div class="inv-shop-tabs" id="inventory-shop-tabs" role="tablist" aria-label="Chuyển mục hành trang"></div>
+        <p class="inv-shop-status" id="inventory-shop-status" role="status"></p>
+        <div class="inv-shop-body" id="inventory-shop-body"></div>
+      </div>
+    `;
+    document.body.append(modal);
+  }
+
+  const coinsEl = modal.querySelector("#inventory-shop-coins");
+  const tabsEl = modal.querySelector("#inventory-shop-tabs");
+  const statusEl = modal.querySelector("#inventory-shop-status");
+  const bodyEl = modal.querySelector("#inventory-shop-body");
+  const closeBtn = modal.querySelector("#inventory-shop-close");
+
+  let viewState = {
+    avatarId: DEFAULT_AVATAR_ID,
+    regionId: "quoc-hoc",
+    account: null,
+    skills: [],
+    characters: [],
+    inventory: [],
+    equippedGearByAvatar: {},
+    quickSlotsByAvatar: {},
+    sessionToken: null,
+    inCombat: false,
+    nearNpc: null,
+  };
+
+  let activeTab = "gear";
+  let gearSlotFilter = "all";
+  let bagFilter = "all";
+  let selectedQuickSlot = 0;
+  let selectedNpcId = NPC_MERCHANTS[0].id;
+  let busy = false;
+  let statusMessage = "";
+  let statusTone = "info";
+  let disposed = false;
+
+  const pullState = (override = {}) => {
+    const ext = typeof getState === "function" ? getState() || {} : {};
+    const account =
+      override.account !== undefined
+        ? override.account
+        : ext.account || viewState.account;
+    const skills = Array.isArray(override.skills)
+      ? override.skills
+      : Array.isArray(ext.skills)
+        ? ext.skills
+        : Array.isArray(account?.skills)
+          ? account.skills
+          : viewState.skills;
+    const characters = Array.isArray(override.characters)
+      ? override.characters
+      : Array.isArray(ext.characters)
+        ? ext.characters
+        : Array.isArray(account?.characters)
+          ? account.characters
+          : viewState.characters;
+    const inventory = Array.isArray(override.inventory)
+      ? override.inventory
+      : Array.isArray(ext.inventory)
+        ? ext.inventory
+        : Array.isArray(account?.inventory)
+          ? account.inventory
+          : viewState.inventory;
+    const equippedGearByAvatar =
+      override.equippedGearByAvatar !== undefined
+        ? override.equippedGearByAvatar
+        : ext.equippedGearByAvatar ||
+          account?.equippedGearByAvatar ||
+          viewState.equippedGearByAvatar ||
+          {};
+    const quickSlotsByAvatar =
+      override.quickSlotsByAvatar !== undefined
+        ? override.quickSlotsByAvatar
+        : ext.quickSlotsByAvatar ||
+          account?.quickSlotsByAvatar ||
+          viewState.quickSlotsByAvatar ||
+          {};
+    const avatarId = cleanAvatarId(
+      override.avatarId ||
+        ext.avatarId ||
+        account?.selectedAvatar ||
+        viewState.avatarId ||
+        DEFAULT_AVATAR_ID,
+    );
+    const regionId = override.regionId || ext.regionId || viewState.regionId || "quoc-hoc";
+    const sessionToken =
+      override.sessionToken !== undefined
+        ? override.sessionToken
+        : ext.sessionToken ?? viewState.sessionToken;
+    const inCombat =
+      override.inCombat !== undefined
+        ? Boolean(override.inCombat)
+        : Boolean(ext.inCombat);
+    const nearNpc =
+      override.nearNpc !== undefined ? override.nearNpc : ext.nearNpc ?? null;
+
+    viewState = {
+      avatarId,
+      regionId,
+      account,
+      skills: skills || [],
+      characters: characters || [],
+      inventory: inventory || [],
+      equippedGearByAvatar,
+      quickSlotsByAvatar,
+      sessionToken,
+      inCombat,
+      nearNpc,
+    };
+    return ext;
+  };
+
+  const getActiveAvatarId = () =>
+    cleanAvatarId(viewState.avatarId || viewState.account?.selectedAvatar || DEFAULT_AVATAR_ID);
+
+  const resolveCharacterMeta = (avatarId) => {
+    const cleanId = cleanAvatarId(avatarId);
+    const chars = Array.isArray(viewState.characters) ? viewState.characters : [];
+    const fallbackLevel = Math.max(1, Math.floor(Number(viewState.account?.level) || 1));
+    const maxLevel = getMaxCharacterLevel(chars, fallbackLevel);
+    const entry = chars.find((c) => cleanAvatarId(c?.avatarId) === cleanId) || null;
+    const level = entry
+      ? Math.max(1, Math.floor(Number(entry.level) || 1))
+      : cleanId === cleanAvatarId(viewState.account?.selectedAvatar || cleanId)
+        ? fallbackLevel
+        : 1;
+    const unlocked =
+      chars.length > 0
+        ? isAvatarUnlockedForAccount(cleanId, { characters: chars, level: maxLevel })
+        : getAvatarMinLevel(cleanId) <= fallbackLevel;
+    const avatarMeta = AVATAR_CATALOG.find((a) => a.id === cleanId) || AVATAR_CATALOG[0];
+    const archetype = getClassArchetypeForAvatar(cleanId);
+    return {
+      avatarId: cleanId,
+      label: avatarMeta?.label || cleanId,
+      accent: avatarMeta?.accent || "#f6d59b",
+      level,
+      minLevel: getAvatarMinLevel(cleanId),
+      unlocked,
+      classId: archetype.id,
+      classBadge: archetype.badge,
+      classLabel: archetype.label,
+    };
+  };
+
+  const renderPaperDollSlotHtml = (slot, equippedGear) => {
+    const itemId = equippedGear?.[slot] || null;
+    const def = itemId ? getItemDefinition(itemId) : null;
+    const rMeta = def ? rarityMeta(def.rarity) : null;
+    const activeFilter = gearSlotFilter === slot;
+    const slotTitle = GEAR_SLOT_LABELS[slot] || slot;
+    const shortSlot = SHORT_SLOT_LABELS[slot] || slotTitle;
+    const modText = def ? formatEquipmentModifiers(def) : "Ô trống · Nhấn để lọc";
+
+    return `
+      <div class="inv-doll-slot-wrap${def ? " is-filled" : ""}${activeFilter ? " is-selected" : ""}" style="--rarity-color:${escapeHtml(rMeta?.color || "#64748b")}">
+        <button
+          type="button"
+          class="inv-doll-slot"
+          data-filter-gear-slot="${escapeHtml(slot)}"
+          aria-pressed="${String(activeFilter)}"
+          title="${escapeHtml(def ? `${slotTitle}: ${def.name} (${modText})` : `${slotTitle}: Trống · Nhấn để lọc kho`)}"
+        >
+          <span class="inv-doll-slot-corner" aria-hidden="true">${def ? `Lv.${def.minLevel || 1}` : ""}</span>
+          <span class="inv-doll-slot-icon" aria-hidden="true">${def ? escapeHtml(def.icon) : escapeHtml(GEAR_SLOT_ICONS[slot])}</span>
+          <span class="inv-doll-slot-name">${escapeHtml(def ? def.shortName || def.name : shortSlot)}</span>
+        </button>
+        ${
+          def
+            ? `<button type="button" class="inv-doll-slot-unequip" data-unequip-gear="${escapeHtml(slot)}" title="Tháo ${escapeHtml(def.name)}" aria-label="Tháo ${escapeHtml(def.name)}" ${busy || viewState.inCombat ? "disabled" : ""}>✕</button>`
+            : ""
+        }
+      </div>
+    `;
+  };
+
+  const renderGearTab = () => {
+    const activeId = getActiveAvatarId();
+    const charMeta = resolveCharacterMeta(activeId);
+    const equippedGear = viewState.equippedGearByAvatar?.[charMeta.avatarId] || {};
+    const invMap = inventoryListToMap(viewState.inventory);
+
+    const baseStats = computeCharacterStats({
+      avatarId: charMeta.avatarId,
+      level: charMeta.level,
+      skills: viewState.skills,
+      equippedGear: null,
+    });
+    const fullStats = computeCharacterStats({
+      avatarId: charMeta.avatarId,
+      level: charMeta.level,
+      skills: viewState.skills,
+      equippedGear,
+    });
+
+    const basePower = computeCombatPower(baseStats);
+    const combatPower = computeCombatPower(fullStats);
+    const powerDiff = Math.max(0, combatPower - basePower);
+    const rankLetter = getCharacterRankLetter(charMeta.level);
+
+    const statDiff = (val, base) => {
+      const diff = Math.round((val - base) * 10) / 10;
+      if (diff <= 0) return "";
+      return `<em>+${diff}</em>`;
+    };
+
+    const equippedCount = GEAR_SLOTS.filter((s) => Boolean(equippedGear?.[s])).length;
+    const bestPlan = selectBestEquipmentPlan({
+      avatarId: charMeta.avatarId,
+      level: charMeta.level,
+      skills: viewState.skills,
+      inventory: viewState.inventory,
+      equippedGear,
+    });
+
+    const ownedGearAll = Object.entries(invMap)
+      .map(([id, qty]) => ({ def: getItemDefinition(id), qty }))
+      .filter((entry) => entry.def && entry.def.category === "equipment" && entry.qty > 0);
+
+    const filteredGear = ownedGearAll
+      .filter(({ def }) => gearSlotFilter === "all" || def.slot === gearSlotFilter)
+      .sort((a, b) => {
+        const aEq = equippedGear?.[a.def.slot] === a.def.id ? 1 : 0;
+        const bEq = equippedGear?.[b.def.slot] === b.def.id ? 1 : 0;
+        if (aEq !== bEq) return bEq - aEq;
+        return (
+          rarityMeta(b.def.rarity).order - rarityMeta(a.def.rarity).order ||
+          (b.def.minLevel || 1) - (a.def.minLevel || 1)
+        );
+      });
+
+    const slotFilterHtml = GEAR_SLOT_FILTERS.map((f) => {
+      const pressed = gearSlotFilter === f.id;
+      return `<button type="button" class="inv-chip-btn" data-gear-slot-filter="${escapeHtml(f.id)}" aria-pressed="${String(pressed)}">${escapeHtml(f.label)}</button>`;
+    }).join("");
+
+    const gearCardsHtml =
+      filteredGear.length === 0
+        ? `<div class="inv-empty-state">${
+            ownedGearAll.length === 0
+              ? "Balo chưa có trang bị nào. Hãy ghé quầy NPC ở Tab Cửa hàng hoặc săn Boss để nhận trang bị!"
+              : "Không có trang bị nào trong ô lọc này. Chọn “Tất cả” để xem toàn bộ kho trang bị."
+          }</div>`
+        : filteredGear
+            .map(({ def, qty }) => {
+              const rMeta = rarityMeta(def.rarity);
+              const isEquippedHere = equippedGear?.[def.slot] === def.id;
+              const levelOk = charMeta.level >= (def.minLevel || 1);
+              const classOk =
+                !Array.isArray(def.allowedClasses) ||
+                def.allowedClasses.includes(charMeta.classId);
+              const modText = formatEquipmentModifiers(def);
+              let actionLabel = "Trang bị";
+              let canEquip = true;
+              if (!charMeta.unlocked) {
+                actionLabel = `Mở NV Lv.${charMeta.minLevel}`;
+                canEquip = false;
+              } else if (isEquippedHere) {
+                actionLabel = "Đang mặc ✓";
+                canEquip = false;
+              } else if (!levelOk) {
+                actionLabel = `Cần Lv.${def.minLevel}`;
+                canEquip = false;
+              } else if (!classOk) {
+                actionLabel = "Sai lớp NV";
+                canEquip = false;
+              } else if (viewState.inCombat) {
+                actionLabel = "Đang giao tranh";
+                canEquip = false;
+              }
+              return `
+                <article class="inv-item-card inv-gear-bag-card${isEquippedHere ? " is-equipped-card" : ""}" style="--rarity-color:${escapeHtml(rMeta.color)}">
+                  <div class="inv-item-top">
+                    <div class="inv-item-title-wrap">
+                      <span class="inv-item-glyph" aria-hidden="true">${escapeHtml(def.icon)}</span>
+                      <div class="inv-item-meta">
+                        <span class="inv-item-rarity">${escapeHtml(rMeta.label)} · ${escapeHtml(GEAR_SLOT_LABELS[def.slot] || def.slot)}</span>
+                        <h4>${escapeHtml(def.name)}</h4>
+                      </div>
+                    </div>
+                    <span class="inv-qty-badge">×${qty}</span>
+                  </div>
+                  <div class="inv-item-mods">${escapeHtml(modText)}</div>
+                  <div class="inv-item-subrow">
+                    <span>Yêu cầu: Lv.${def.minLevel || 1}</span>
+                    <span>Giá bán: +${def.sellPrice} Xu</span>
+                  </div>
+                  <div class="inv-item-actions">
+                    ${
+                      isEquippedHere
+                        ? `<button type="button" class="inv-btn is-danger" data-unequip-gear="${escapeHtml(def.slot)}" ${busy || viewState.inCombat ? "disabled" : ""}>Tháo ra</button>`
+                        : `<button type="button" class="inv-btn" data-equip-gear="${escapeHtml(def.id)}" ${busy || !canEquip ? "disabled" : ""}>${escapeHtml(actionLabel)}</button>`
+                    }
+                  </div>
+                </article>
+              `;
+            })
+            .join("");
+
+    return `
+      <div class="inv-rpg-split">
+        <section class="inv-paperdoll-pane" aria-label="Trang bị và chỉ số nhân vật đang chọn">
+          <div class="inv-hero-card">
+            <div class="inv-hero-portrait" style="--avatar-accent:${escapeHtml(charMeta.accent)}">
+              <span class="inv-hero-portrait-svg">${renderPortraitHeadSvg(charMeta.avatarId)}</span>
+              <span class="inv-hero-rank">${escapeHtml(rankLetter)}</span>
+            </div>
+
+            <div class="inv-hero-info">
+              <div class="inv-hero-title-row">
+                <div class="inv-hero-name-group">
+                  <span class="inv-hero-class-badge">${escapeHtml(charMeta.classBadge)}</span>
+                  <strong class="inv-hero-name">${escapeHtml(charMeta.label)}</strong>
+                </div>
+                <div class="inv-hero-level-wrap">
+                  <span class="inv-hero-level">Lv.${charMeta.level}</span>
+                  <button type="button" class="inv-detail-btn" data-open-char-stats="1" title="Xem chi tiết toàn bộ chỉ số RPG">Chi Tiết</button>
+                </div>
+              </div>
+
+              <div class="inv-hero-stats-grid">
+                <div class="inv-hero-stat"><span>HP</span><strong>${fullStats.maxHp}${statDiff(fullStats.maxHp, baseStats.maxHp)}</strong></div>
+                <div class="inv-hero-stat"><span>Công</span><strong>${fullStats.atk}${statDiff(fullStats.atk, baseStats.atk)}</strong></div>
+                <div class="inv-hero-stat"><span>Phòng</span><strong>${fullStats.def}${statDiff(fullStats.def, baseStats.def)}</strong></div>
+                <div class="inv-hero-stat"><span>Tốc</span><strong>${fullStats.agi}${statDiff(fullStats.agi, baseStats.agi)}</strong></div>
+              </div>
+
+              <div class="inv-power-banner">
+                <span class="inv-power-label">Lực Chiến</span>
+                <strong class="inv-power-value">${combatPower}</strong>
+                ${powerDiff > 0 ? `<em class="inv-power-diff">+${powerDiff} đồ</em>` : ""}
+              </div>
+            </div>
+          </div>
+
+          <div class="inv-doll-stage">
+            <div class="inv-doll-halo" aria-hidden="true"></div>
+            <div class="inv-doll-grid">
+              <div class="inv-doll-col is-left">
+                ${LEFT_DOLL_SLOTS.map((slot) => renderPaperDollSlotHtml(slot, equippedGear)).join("")}
+              </div>
+
+              <div class="inv-doll-center">
+                <div class="inv-doll-figure">${renderPaperDollFigureSvg(charMeta.avatarId)}</div>
+                <div class="inv-doll-pedestal" aria-hidden="true"></div>
+                <span class="inv-doll-caption">${
+                  viewState.inCombat
+                    ? "⚠️ Đang giao tranh: khóa thay đồ"
+                    : `${equippedCount}/${GEAR_SLOTS.length} ô đã mặc · ${charMeta.classLabel}`
+                }</span>
+              </div>
+
+              <div class="inv-doll-col is-right">
+                ${RIGHT_DOLL_SLOTS.map((slot) => renderPaperDollSlotHtml(slot, equippedGear)).join("")}
+              </div>
+            </div>
+
+            <div class="inv-doll-actions">
+              <button
+                type="button"
+                class="inv-doll-action-btn is-unequip"
+                data-quick-unequip-all="1"
+                ${busy || viewState.inCombat || equippedCount === 0 ? "disabled" : ""}
+              >Gỡ Nhanh</button>
+              <button
+                type="button"
+                class="inv-doll-action-btn is-auto"
+                data-quick-equip-best="1"
+                ${busy || viewState.inCombat || !charMeta.unlocked || bestPlan.changes.length === 0 ? "disabled" : ""}
+              >Đổi T.Bị Nhanh${bestPlan.changes.length > 0 ? ` (${bestPlan.changes.length})` : ""}</button>
+            </div>
+          </div>
+        </section>
+
+        <section class="inv-gear-bag-pane" aria-label="Kho trang bị trong balo">
+          <div class="inv-section-head">
+            <h3>Kho Trang Bị Trong Balo (${ownedGearAll.length})</h3>
+            <span class="inv-section-sub">Trang bị cho: <strong>${escapeHtml(charMeta.label)}</strong></span>
+          </div>
+          <div class="inv-filter-strip" role="group" aria-label="Lọc theo ô trang bị">${slotFilterHtml}</div>
+          <div class="inv-gear-cards-scroll">
+            <div class="inv-items-grid inv-gear-bag-grid">${gearCardsHtml}</div>
+          </div>
+        </section>
+      </div>
+    `;
+  };
+
+  const renderBagTab = () => {
+    const activeAvatar = getActiveAvatarId();
+    const invMap = inventoryListToMap(viewState.inventory);
+    const quickSlots = sanitizeQuickSlots(
+      viewState.quickSlotsByAvatar?.[activeAvatar] || DEFAULT_QUICK_SLOTS,
+    );
+
+    const quickStripHtml = [0, 1, 2, 3]
+      .map((idx) => {
+        const itemId = quickSlots[idx];
+        const def = itemId ? getItemDefinition(itemId) : null;
+        const qty = def ? invMap[def.id] || 0 : 0;
+        const selected = selectedQuickSlot === idx;
+        return `
+          <div class="inv-quick-card${selected ? " is-selected" : ""}">
+            <button type="button" class="inv-quick-select" data-select-quick-slot="${idx}" aria-pressed="${String(selected)}">
+              <span class="inv-quick-key">Phím [${idx + 1}]</span>
+              <span class="inv-quick-main">
+                <span>${def ? escapeHtml(def.icon) : "＋"}</span>
+                <strong>${def ? escapeHtml(def.shortName || def.name) : "Ô trống"}</strong>
+              </span>
+              <span class="inv-quick-qty">${def ? `Số lượng: ×${qty}` : "Nhấn để chọn ô"}</span>
+            </button>
+            ${
+              def
+                ? `<button type="button" class="inv-quick-clear" data-clear-quick-slot="${idx}" title="Gỡ khỏi phím [${idx + 1}]" ${busy ? "disabled" : ""}>Gỡ</button>`
+                : ""
+            }
+          </div>
+        `;
+      })
+      .join("");
+
+    const filterHtml = BAG_FILTERS.map((f) => {
+      const pressed = bagFilter === f.id;
+      return `<button type="button" class="inv-chip-btn" data-bag-filter="${escapeHtml(f.id)}" aria-pressed="${String(pressed)}">${escapeHtml(f.label)}</button>`;
+    }).join("");
+
+    const allOwned = Object.entries(invMap)
+      .map(([id, qty]) => ({ def: getItemDefinition(id), qty }))
+      .filter((entry) => entry.def && entry.qty > 0)
+      .filter((entry) => bagFilter === "all" || entry.def.category === bagFilter)
+      .sort((a, b) => rarityMeta(b.def.rarity).order - rarityMeta(a.def.rarity).order);
+
+    const bagCardsHtml =
+      allOwned.length === 0
+        ? `<div class="inv-empty-state">Không có vật phẩm nào trong mục này. Hãy nhặt bùa trên đường, tiêu diệt quái hoặc mua tại NPC!</div>`
+        : allOwned
+            .map(({ def, qty }) => {
+              const rMeta = rarityMeta(def.rarity);
+              const isConsumable = isConsumableCharm(def);
+              const slottedIdx = quickSlots.indexOf(def.id);
+              const modText =
+                def.category === "equipment" ? formatEquipmentModifiers(def) : "";
+              const equippedCopies =
+                def.category === "equipment"
+                  ? countEquippedCopies(viewState.equippedGearByAvatar, def.id)
+                  : 0;
+              return `
+                <article class="inv-item-card" style="--rarity-color:${escapeHtml(rMeta.color)}">
+                  <div class="inv-item-top">
+                    <div class="inv-item-title-wrap">
+                      <span class="inv-item-glyph" aria-hidden="true">${escapeHtml(def.icon)}</span>
+                      <div class="inv-item-meta">
+                        <span class="inv-item-rarity">${escapeHtml(rMeta.label)}${slottedIdx >= 0 ? ` · Phím [${slottedIdx + 1}]` : ""}${equippedCopies > 0 ? ` · Đang mặc ${equippedCopies}` : ""}</span>
+                        <h4>${escapeHtml(def.name)}</h4>
+                      </div>
+                    </div>
+                    <span class="inv-qty-badge">×${qty}</span>
+                  </div>
+                  <p class="inv-item-desc">${escapeHtml(def.description)}</p>
+                  ${modText ? `<div class="inv-item-mods">${escapeHtml(modText)}</div>` : ""}
+                  <div class="inv-item-subrow">
+                    <span>${def.sellPrice > 0 ? `Bán NPC: +${def.sellPrice} Xu` : "Không thể bán"}</span>
+                    ${def.cooldownMs && def.category === "healing_charm" ? `<span>Hồi: ${Math.round(def.cooldownMs / 1000)}s</span>` : ""}
+                  </div>
+                  <div class="inv-item-actions">
+                    ${
+                      isConsumable
+                        ? `<button type="button" class="inv-btn is-secondary" data-bind-quick-item="${escapeHtml(def.id)}" ${busy ? "disabled" : ""}>Gắn ô [${selectedQuickSlot + 1}]</button>
+                           <button type="button" class="inv-btn" data-use-bag-item="${escapeHtml(def.id)}" ${busy ? "disabled" : ""}>Dùng ngay</button>`
+                        : def.category === "equipment"
+                          ? `<button type="button" class="inv-btn" data-equip-from-bag="${escapeHtml(def.id)}" ${busy || viewState.inCombat ? "disabled" : ""}>Trang bị</button>`
+                          : `<span class="inv-section-sub">Mang lại quầy NPC để bán đổi Xu</span>`
+                    }
+                  </div>
+                </article>
+              `;
+            })
+            .join("");
+
+    return `
+      <section class="inv-section-box">
+        <div class="inv-section-head">
+          <h3>Thanh Phím Nhanh 1–4 · Nhân vật hiện tại</h3>
+          <span class="inv-section-sub">Chọn ô [1–4] rồi nhấn “Gắn ô” trên Bùa Hồi Máu / Tốc Độ</span>
+        </div>
+        <div class="inv-quick-strip">${quickStripHtml}</div>
+      </section>
+
+      <div class="inv-filter-strip" role="group" aria-label="Lọc vật phẩm trong balo">${filterHtml}</div>
+      <div class="inv-items-grid">${bagCardsHtml}</div>
+    `;
+  };
+
+  const renderShopTab = () => {
+    const nearNpc = viewState.nearNpc || null;
+    const selectedNpc = getNpcMerchant(selectedNpcId) || NPC_MERCHANTS[0];
+    const isAtCounter = Boolean(nearNpc && nearNpc.id === selectedNpc.id);
+    const invMap = inventoryListToMap(viewState.inventory);
+
+    let totalLootCoins = 0;
+    for (const [id, qty] of Object.entries(invMap)) {
+      const def = getItemDefinition(id);
+      if (def && def.category === "loot_material" && def.sellPrice > 0 && qty > 0) {
+        totalLootCoins += def.sellPrice * qty;
+      }
+    }
+
+    const npcStripHtml = NPC_MERCHANTS.map((npc) => {
+      const selected = npc.id === selectedNpc.id;
+      const nearby = nearNpc?.id === npc.id;
+      const inRegion = npc.region === viewState.regionId;
+      return `<button type="button" class="inv-chip-btn${nearby ? " is-nearby" : ""}" data-select-npc="${escapeHtml(npc.id)}" aria-pressed="${String(selected)}">${nearby ? "🟢 " : inRegion ? "📍 " : ""}${escapeHtml(npc.name)} · ${escapeHtml(REGION_LABELS[npc.region]?.split("·")[0]?.trim() || npc.region)}</button>`;
+    }).join("");
+
+    const stockItems = getNpcStockItems(selectedNpc);
+    const stockHtml = stockItems
+      .map((def) => {
+        const rMeta = rarityMeta(def.rarity);
+        const owned = invMap[def.id] || 0;
+        const modText =
+          def.category === "equipment" ? formatEquipmentModifiers(def) : "";
+        const canBuyBulk = isConsumableCharm(def) && owned + 5 <= def.maxStack;
+        return `
+          <article class="inv-item-card" style="--rarity-color:${escapeHtml(rMeta.color)}">
+            <div class="inv-item-top">
+              <div class="inv-item-title-wrap">
+                <span class="inv-item-glyph" aria-hidden="true">${escapeHtml(def.icon)}</span>
+                <div class="inv-item-meta">
+                  <span class="inv-item-rarity">${escapeHtml(rMeta.label)}${def.minLevel ? ` · Lv.${def.minLevel}+` : ""}</span>
+                  <h4>${escapeHtml(def.name)}</h4>
+                </div>
+              </div>
+              <span class="inv-qty-badge">Có: ${owned}</span>
+            </div>
+            <p class="inv-item-desc">${escapeHtml(def.description)}</p>
+            ${modText ? `<div class="inv-item-mods">${escapeHtml(modText)}</div>` : ""}
+            <div class="inv-item-subrow">
+              <strong>Giá: ${def.buyPrice} Xu</strong>
+              <span>Bán lại: ${def.sellPrice} Xu</span>
+            </div>
+            <div class="inv-item-actions">
+              <button type="button" class="inv-btn" data-buy-item="${escapeHtml(def.id)}" data-buy-qty="1" ${busy || !isAtCounter ? "disabled" : ""}>Mua ×1 (${def.buyPrice} Xu)</button>
+              ${
+                canBuyBulk
+                  ? `<button type="button" class="inv-btn is-secondary" data-buy-item="${escapeHtml(def.id)}" data-buy-qty="5" ${busy || !isAtCounter ? "disabled" : ""}>×5 (${def.buyPrice * 5})</button>`
+                  : ""
+              }
+            </div>
+          </article>
+        `;
+      })
+      .join("");
+
+    const sellableEntries = Object.entries(invMap)
+      .map(([id, qty]) => ({ def: getItemDefinition(id), qty }))
+      .filter((entry) => entry.def && entry.def.sellPrice > 0 && entry.qty > 0)
+      .sort((a, b) => {
+        if (a.def.category === "loot_material" && b.def.category !== "loot_material") return -1;
+        if (b.def.category === "loot_material" && a.def.category !== "loot_material") return 1;
+        return rarityMeta(b.def.rarity).order - rarityMeta(a.def.rarity).order;
+      });
+
+    const sellCardsHtml =
+      sellableEntries.length === 0
+        ? `<div class="inv-empty-state">Balo hiện chưa có vật phẩm nào để bán.</div>`
+        : sellableEntries
+            .map(({ def, qty }) => {
+              const rMeta = rarityMeta(def.rarity);
+              const equippedCopies = countEquippedCopies(
+                viewState.equippedGearByAvatar,
+                def.id,
+              );
+              const spareQty = Math.max(0, qty - equippedCopies);
+              return `
+                <article class="inv-item-card" style="--rarity-color:${escapeHtml(rMeta.color)}">
+                  <div class="inv-item-top">
+                    <div class="inv-item-title-wrap">
+                      <span class="inv-item-glyph" aria-hidden="true">${escapeHtml(def.icon)}</span>
+                      <div class="inv-item-meta">
+                        <span class="inv-item-rarity">${escapeHtml(rMeta.label)}${equippedCopies > 0 ? ` · Đang mặc ${equippedCopies}` : ""}</span>
+                        <h4>${escapeHtml(def.name)}</h4>
+                      </div>
+                    </div>
+                    <span class="inv-qty-badge">×${qty}</span>
+                  </div>
+                  <div class="inv-item-subrow">
+                    <span>Thu mua: <strong>+${def.sellPrice} Xu / món</strong></span>
+                    <span>Có thể bán: ${spareQty}</span>
+                  </div>
+                  <div class="inv-item-actions">
+                    <button
+                      type="button"
+                      class="inv-btn is-danger"
+                      data-sell-item="${escapeHtml(def.id)}"
+                      data-sell-qty="1"
+                      ${busy || !isAtCounter || spareQty < 1 ? "disabled" : ""}
+                    >${spareQty < 1 ? "Đang trang bị" : `Bán ×1 (+${def.sellPrice} Xu)`}</button>
+                    ${
+                      spareQty >= 2
+                        ? `<button
+                            type="button"
+                            class="inv-btn is-secondary"
+                            data-sell-item="${escapeHtml(def.id)}"
+                            data-sell-qty="${spareQty}"
+                            ${busy || !isAtCounter ? "disabled" : ""}
+                          >Bán hết ×${spareQty} (+${spareQty * def.sellPrice})</button>`
+                        : ""
+                    }
+                  </div>
+                </article>
+              `;
+            })
+            .join("");
+
+    return `
+      <div class="inv-npc-strip" role="group" aria-label="Danh sách cửa hàng NPC tại Huế">${npcStripHtml}</div>
+      <div class="inv-npc-banner">
+        <div>
+          <h3>🏪 ${escapeHtml(selectedNpc.name)} · ${escapeHtml(selectedNpc.shopTitle)}</h3>
+          <p>“${escapeHtml(selectedNpc.greeting)}”</p>
+        </div>
+        <div class="inv-npc-banner-actions">
+          <span class="inv-proximity-badge${isAtCounter ? " is-ready" : ""}">
+            ${
+              isAtCounter
+                ? "🟢 Đang đứng tại quầy — Sẵn sàng giao dịch"
+                : `📍 Ở ${escapeHtml(REGION_LABELS[selectedNpc.region] || selectedNpc.region)} · Tới gần quầy & nhấn [G]`
+            }
+          </span>
+          <button
+            type="button"
+            class="inv-btn is-gold"
+            data-quick-sell-loot="1"
+            ${busy || !isAtCounter || totalLootCoins <= 0 ? "disabled" : ""}
+          >💰 Bán hết Chiến lợi phẩm (+${totalLootCoins} Xu)</button>
+        </div>
+      </div>
+
+      <section class="inv-section-box">
+        <div class="inv-section-head">
+          <h3>Quầy Hàng Đang Bán (${stockItems.length} mặt hàng)</h3>
+          <span class="inv-section-sub">${isAtCounter ? "Nhấn Mua để thêm ngay vào Balo" : "Đang xem trước · Cần đứng gần NPC để mua"}</span>
+        </div>
+        <div class="inv-items-grid">${stockHtml}</div>
+      </section>
+
+      <section class="inv-section-box">
+        <div class="inv-section-head">
+          <h3>Bán Vật Phẩm &amp; Chiến Lợi Phẩm</h3>
+          <span class="inv-section-sub">Trang bị đang mặc sẽ được bảo vệ khỏi bán nhầm</span>
+        </div>
+        <div class="inv-items-grid">${sellCardsHtml}</div>
+      </section>
+    `;
+  };
+
+  const render = () => {
+    const coins = Math.max(0, Math.floor(Number(viewState.account?.coins) || 0));
+    if (coinsEl) coinsEl.textContent = `${coins} Xu`;
+    if (statusEl) {
+      statusEl.textContent = statusMessage;
+      statusEl.dataset.tone = statusTone;
+    }
+    if (tabsEl) {
+      tabsEl.innerHTML = TAB_DEFS.map((t) => {
+        const selected = t.id === activeTab;
+        return `<button type="button" class="inv-shop-tab" role="tab" aria-selected="${String(selected)}" data-inv-tab="${escapeHtml(t.id)}">${escapeHtml(t.label)}</button>`;
+      }).join("");
+    }
+    if (bodyEl) {
+      if (activeTab === "gear") bodyEl.innerHTML = renderGearTab();
+      else if (activeTab === "bag") bodyEl.innerHTML = renderBagTab();
+      else bodyEl.innerHTML = renderShopTab();
+    }
+  };
+
+  const close = () => {
+    if (!modal.hidden) modal.hidden = true;
+  };
+
+  const open = ({ tab = null, npcId = null } = {}) => {
+    if (disposed) return;
+    statusMessage = "";
+    statusTone = "info";
+    gearSlotFilter = "all";
+    const ext = pullState();
+    ext?.onOpen?.();
+
+    if (tab && TAB_DEFS.some((t) => t.id === tab)) {
+      activeTab = tab;
+    } else if (npcId || viewState.nearNpc) {
+      activeTab = "shop";
+    } else {
+      activeTab = "gear";
+    }
+    if (npcId && getNpcMerchant(npcId)) {
+      selectedNpcId = npcId;
+    } else if (viewState.nearNpc?.id) {
+      selectedNpcId = viewState.nearNpc.id;
+    } else {
+      const regional = NPC_MERCHANTS.find((n) => n.region === viewState.regionId);
+      if (regional) selectedNpcId = regional.id;
+    }
+
+    render();
+    modal.hidden = false;
+    closeBtn?.focus();
+  };
+
+  const sync = (next = {}) => {
+    if (disposed) return;
+    pullState(next);
+    if (!modal.hidden) {
+      render();
+    }
+  };
+
+  const notifyMutationSuccess = (res, msg) => {
+    statusTone = "success";
+    statusMessage = msg;
+    if (res.account) viewState.account = res.account;
+    if (Array.isArray(res.inventory)) viewState.inventory = res.inventory;
+    if (res.equippedGearByAvatar) viewState.equippedGearByAvatar = res.equippedGearByAvatar;
+    if (res.quickSlotsByAvatar) viewState.quickSlotsByAvatar = res.quickSlotsByAvatar;
+    if (Array.isArray(res.characters)) viewState.characters = res.characters;
+    onAccountUpdate?.({
+      account: res.account || viewState.account,
+      inventory: res.inventory || viewState.inventory,
+      equippedGearByAvatar: res.equippedGearByAvatar || viewState.equippedGearByAvatar,
+      quickSlotsByAvatar: res.quickSlotsByAvatar || viewState.quickSlotsByAvatar,
+      characters: res.characters || viewState.characters,
+    });
+  };
+
+  const onModalClick = async (event) => {
+    if (event.target === modal) {
+      close();
+      return;
+    }
+
+    const tabBtn = event.target.closest?.("[data-inv-tab]");
+    if (tabBtn) {
+      activeTab = tabBtn.dataset.invTab || "gear";
+      statusMessage = "";
+      render();
+      return;
+    }
+
+    const detailBtn = event.target.closest?.("[data-open-char-stats]");
+    if (detailBtn) {
+      const activeId = getActiveAvatarId();
+      close();
+      onOpenStats?.(activeId);
+      return;
+    }
+
+    const slotFilterChip = event.target.closest?.("[data-gear-slot-filter]");
+    if (slotFilterChip) {
+      gearSlotFilter = slotFilterChip.dataset.gearSlotFilter || "all";
+      render();
+      return;
+    }
+
+    const dollSlotBtn = event.target.closest?.("[data-filter-gear-slot]");
+    if (dollSlotBtn) {
+      const slot = dollSlotBtn.dataset.filterGearSlot || "all";
+      gearSlotFilter = gearSlotFilter === slot ? "all" : slot;
+      render();
+      return;
+    }
+
+    const filterBtn = event.target.closest?.("[data-bag-filter]");
+    if (filterBtn) {
+      bagFilter = filterBtn.dataset.bagFilter || "all";
+      render();
+      return;
+    }
+
+    const selectQuickBtn = event.target.closest?.("[data-select-quick-slot]");
+    if (selectQuickBtn) {
+      const idx = Math.floor(Number(selectQuickBtn.dataset.selectQuickSlot));
+      if (idx >= 0 && idx <= 3) {
+        selectedQuickSlot = idx;
+        render();
+      }
+      return;
+    }
+
+    const npcBtn = event.target.closest?.("[data-select-npc]");
+    if (npcBtn) {
+      const id = npcBtn.dataset.selectNpc;
+      if (getNpcMerchant(id)) {
+        selectedNpcId = id;
+        statusMessage = "";
+        render();
+      }
+      return;
+    }
+
+    if (busy) return;
+    pullState();
+    const activeAvatarId = getActiveAvatarId();
+
+    // Quick unequip all slots for the active character
+    const quickUnequipBtn = event.target.closest?.("[data-quick-unequip-all]");
+    if (quickUnequipBtn && !quickUnequipBtn.disabled) {
+      if (viewState.inCombat) {
+        statusTone = "error";
+        statusMessage = "Đang trong giao tranh · Hãy ra vùng an toàn để tháo trang bị.";
+        render();
+        return;
+      }
+      const equippedGear = viewState.equippedGearByAvatar?.[activeAvatarId] || {};
+      const filledSlots = GEAR_SLOTS.filter((slot) => Boolean(equippedGear?.[slot]));
+      if (filledSlots.length === 0) return;
+      busy = true;
+      render();
+      let lastOkRes = null;
+      let removedCount = 0;
+      let errMsg = "";
+      try {
+        for (const slot of filledSlots) {
+          const res = await equipCharacterGear({
+            avatarId: activeAvatarId,
+            slot,
+            itemId: null,
+            sessionToken: viewState.sessionToken,
+          });
+          if (!res?.ok) {
+            errMsg = res?.message || "Không thể tháo trang bị lúc này.";
+            break;
+          }
+          lastOkRes = res;
+          removedCount += 1;
+        }
+        if (lastOkRes) {
+          notifyMutationSuccess(
+            lastOkRes,
+            `Đã gỡ nhanh ${removedCount} trang bị của ${resolveCharacterMeta(activeAvatarId).label}.`,
+          );
+        } else if (errMsg) {
+          statusTone = "error";
+          statusMessage = errMsg;
+        }
+      } finally {
+        busy = false;
+        if (!disposed) render();
+      }
+      return;
+    }
+
+    // Quick equip best gear for the active character
+    const quickEquipBtn = event.target.closest?.("[data-quick-equip-best]");
+    if (quickEquipBtn && !quickEquipBtn.disabled) {
+      if (viewState.inCombat) {
+        statusTone = "error";
+        statusMessage = "Đang trong giao tranh · Hãy ra vùng an toàn để đổi trang bị.";
+        render();
+        return;
+      }
+      const charMeta = resolveCharacterMeta(activeAvatarId);
+      const equippedGear = viewState.equippedGearByAvatar?.[charMeta.avatarId] || {};
+      const plan = selectBestEquipmentPlan({
+        avatarId: charMeta.avatarId,
+        level: charMeta.level,
+        skills: viewState.skills,
+        inventory: viewState.inventory,
+        equippedGear,
+      });
+      if (plan.changes.length === 0) {
+        statusTone = "info";
+        statusMessage = `${charMeta.label} đã mặc bộ trang bị mạnh nhất hiện có.`;
+        render();
+        return;
+      }
+      busy = true;
+      render();
+      let lastOkRes = null;
+      let equippedCount = 0;
+      let errMsg = "";
+      try {
+        for (const step of plan.changes) {
+          const res = await equipCharacterGear({
+            avatarId: charMeta.avatarId,
+            slot: step.slot,
+            itemId: step.toItemId,
+            characterLevel: charMeta.level,
+            sessionToken: viewState.sessionToken,
+          });
+          if (!res?.ok) {
+            errMsg = res?.message || "Không thể đổi nhanh trang bị.";
+            break;
+          }
+          lastOkRes = res;
+          equippedCount += 1;
+        }
+        if (lastOkRes) {
+          notifyMutationSuccess(
+            lastOkRes,
+            `✨ Đã đổi nhanh ${equippedCount} trang bị mạnh nhất cho ${charMeta.label}!`,
+          );
+        } else if (errMsg) {
+          statusTone = "error";
+          statusMessage = errMsg;
+        }
+      } finally {
+        busy = false;
+        if (!disposed) render();
+      }
+      return;
+    }
+
+    // Unequip single gear slot
+    const unequipBtn = event.target.closest?.("[data-unequip-gear]");
+    if (unequipBtn && !unequipBtn.disabled) {
+      const slot = unequipBtn.dataset.unequipGear;
+      if (viewState.inCombat) {
+        statusTone = "error";
+        statusMessage = "Đang trong giao tranh · Hãy ra vùng an toàn để tháo trang bị.";
+        render();
+        return;
+      }
+      busy = true;
+      render();
+      try {
+        const res = await equipCharacterGear({
+          avatarId: activeAvatarId,
+          slot,
+          itemId: null,
+          sessionToken: viewState.sessionToken,
+        });
+        if (!res?.ok) {
+          statusTone = "error";
+          statusMessage = res?.message || "Không thể tháo trang bị lúc này.";
+        } else {
+          notifyMutationSuccess(res, `Đã tháo trang bị ô ${GEAR_SLOT_LABELS[slot] || slot}.`);
+        }
+      } finally {
+        busy = false;
+        if (!disposed) render();
+      }
+      return;
+    }
+
+    // Equip gear for the active character only
+    const equipBtn = event.target.closest?.("[data-equip-gear], [data-equip-from-bag]");
+    if (equipBtn && !equipBtn.disabled) {
+      const itemId = equipBtn.dataset.equipGear || equipBtn.dataset.equipFromBag;
+      const def = getItemDefinition(itemId);
+      if (!def || def.category !== "equipment") return;
+      if (viewState.inCombat) {
+        statusTone = "error";
+        statusMessage = "Đang trong giao tranh · Hãy ra vùng an toàn để đổi trang bị.";
+        render();
+        return;
+      }
+      const charMeta = resolveCharacterMeta(activeAvatarId);
+      busy = true;
+      render();
+      try {
+        const res = await equipCharacterGear({
+          avatarId: charMeta.avatarId,
+          slot: def.slot,
+          itemId: def.id,
+          characterLevel: charMeta.level,
+          sessionToken: viewState.sessionToken,
+        });
+        if (!res?.ok) {
+          statusTone = "error";
+          statusMessage = res?.message || "Không thể trang bị vật phẩm này.";
+        } else {
+          if (equipBtn.dataset.equipFromBag) activeTab = "gear";
+          notifyMutationSuccess(res, `✨ Đã mặc ${def.name} cho ${charMeta.label}!`);
+        }
+      } finally {
+        busy = false;
+        if (!disposed) render();
+      }
+      return;
+    }
+
+    // Bind quick slot
+    const bindBtn = event.target.closest?.("[data-bind-quick-item]");
+    if (bindBtn && !bindBtn.disabled) {
+      const itemId = bindBtn.dataset.bindQuickItem;
+      const def = getItemDefinition(itemId);
+      if (!def || !isConsumableCharm(def)) return;
+      const current = sanitizeQuickSlots(
+        viewState.quickSlotsByAvatar?.[activeAvatarId] || DEFAULT_QUICK_SLOTS,
+      );
+      const next = [...current];
+      for (let i = 0; i < 4; i++) {
+        if (next[i] === def.id) next[i] = null;
+      }
+      next[selectedQuickSlot] = def.id;
+      busy = true;
+      render();
+      try {
+        const res = await updateAccountQuickSlots({
+          avatarId: activeAvatarId,
+          slots: next,
+          sessionToken: viewState.sessionToken,
+        });
+        if (!res?.ok) {
+          statusTone = "error";
+          statusMessage = res?.message || "Không thể gắn vào thanh phím nhanh.";
+        } else {
+          notifyMutationSuccess(res, `⚡ Đã gắn ${def.shortName || def.name} vào phím [${selectedQuickSlot + 1}].`);
+          selectedQuickSlot = (selectedQuickSlot + 1) % 4;
+        }
+      } finally {
+        busy = false;
+        if (!disposed) render();
+      }
+      return;
+    }
+
+    // Clear quick slot
+    const clearQuickBtn = event.target.closest?.("[data-clear-quick-slot]");
+    if (clearQuickBtn && !clearQuickBtn.disabled) {
+      const idx = Math.floor(Number(clearQuickBtn.dataset.clearQuickSlot));
+      if (idx < 0 || idx > 3) return;
+      const current = sanitizeQuickSlots(
+        viewState.quickSlotsByAvatar?.[activeAvatarId] || DEFAULT_QUICK_SLOTS,
+      );
+      const next = [...current];
+      next[idx] = null;
+      if (next.every((x) => !x)) {
+        statusTone = "error";
+        statusMessage = "Cần giữ ít nhất 1 ô trên thanh dùng nhanh.";
+        render();
+        return;
+      }
+      busy = true;
+      render();
+      try {
+        const res = await updateAccountQuickSlots({
+          avatarId: activeAvatarId,
+          slots: next,
+          sessionToken: viewState.sessionToken,
+        });
+        if (!res?.ok) {
+          statusTone = "error";
+          statusMessage = res?.message || "Không thể gỡ phím nhanh.";
+        } else {
+          selectedQuickSlot = idx;
+          notifyMutationSuccess(res, `Đã gỡ vật phẩm khỏi phím [${idx + 1}].`);
+        }
+      } finally {
+        busy = false;
+        if (!disposed) render();
+      }
+      return;
+    }
+
+    // Use consumable directly from bag
+    const useBagBtn = event.target.closest?.("[data-use-bag-item]");
+    if (useBagBtn && !useBagBtn.disabled) {
+      const itemId = useBagBtn.dataset.useBagItem;
+      const ok = Boolean(onUseItem?.(itemId));
+      if (ok) {
+        statusTone = "success";
+        statusMessage = `Đã kích hoạt ${getItemDefinition(itemId)?.name || "bùa"}!`;
+        pullState();
+      } else {
+        statusTone = "error";
+        statusMessage = "Chưa thể dùng vật phẩm lúc này (đang hồi hoặc HP đã đầy).";
+      }
+      render();
+      return;
+    }
+
+    // Buy item at NPC
+    const buyBtn = event.target.closest?.("[data-buy-item]");
+    if (buyBtn && !buyBtn.disabled) {
+      const itemId = buyBtn.dataset.buyItem;
+      const qty = Math.max(1, Math.floor(Number(buyBtn.dataset.buyQty) || 1));
+      if (viewState.nearNpc?.id !== selectedNpcId) {
+        statusTone = "error";
+        statusMessage = "Hãy đi tới gần quầy NPC để mua hàng.";
+        render();
+        return;
+      }
+      busy = true;
+      render();
+      try {
+        const res = await buyShopItem({
+          npcId: selectedNpcId,
+          itemId,
+          qty,
+          sessionToken: viewState.sessionToken,
+        });
+        if (!res?.ok) {
+          statusTone = "error";
+          statusMessage = res?.message || "Chưa thể mua vật phẩm lúc này.";
+        } else {
+          const def = getItemDefinition(itemId);
+          notifyMutationSuccess(
+            res,
+            `🛒 Đã mua ×${res.qty || qty} ${def?.shortName || def?.name || itemId} (-${res.cost || 0} Xu).`,
+          );
+        }
+      } finally {
+        busy = false;
+        if (!disposed) render();
+      }
+      return;
+    }
+
+    // Quick sell all loot
+    const quickSellBtn = event.target.closest?.("[data-quick-sell-loot]");
+    if (quickSellBtn && !quickSellBtn.disabled) {
+      if (viewState.nearNpc?.id !== selectedNpcId) {
+        statusTone = "error";
+        statusMessage = "Hãy đi tới gần quầy NPC để bán chiến lợi phẩm.";
+        render();
+        return;
+      }
+      busy = true;
+      render();
+      try {
+        const res = await sellShopItem({
+          npcId: selectedNpcId,
+          mode: "quick-sell-loot",
+          sessionToken: viewState.sessionToken,
+        });
+        if (!res?.ok) {
+          statusTone = "error";
+          statusMessage = res?.message || "Không có chiến lợi phẩm nào để bán.";
+        } else {
+          notifyMutationSuccess(
+            res,
+            `💰 Đã bán hết chiến lợi phẩm, nhận +${res.gainedCoins || 0} Xu!`,
+          );
+        }
+      } finally {
+        busy = false;
+        if (!disposed) render();
+      }
+      return;
+    }
+
+    // Sell individual item
+    const sellBtn = event.target.closest?.("[data-sell-item]");
+    if (sellBtn && !sellBtn.disabled) {
+      const itemId = sellBtn.dataset.sellItem;
+      const qty = Math.max(1, Math.floor(Number(sellBtn.dataset.sellQty) || 1));
+      if (viewState.nearNpc?.id !== selectedNpcId) {
+        statusTone = "error";
+        statusMessage = "Hãy đi tới gần quầy NPC để bán vật phẩm.";
+        render();
+        return;
+      }
+      busy = true;
+      render();
+      try {
+        const res = await sellShopItem({
+          npcId: selectedNpcId,
+          itemId,
+          qty,
+          mode: "single",
+          sessionToken: viewState.sessionToken,
+        });
+        if (!res?.ok) {
+          statusTone = "error";
+          statusMessage = res?.message || "Không thể bán vật phẩm lúc này.";
+        } else {
+          const def = getItemDefinition(itemId);
+          notifyMutationSuccess(
+            res,
+            `💰 Đã bán ×${qty} ${def?.shortName || def?.name || itemId}, nhận +${res.gainedCoins || 0} Xu.`,
+          );
+        }
+      } finally {
+        busy = false;
+        if (!disposed) render();
+      }
+    }
+  };
+
+  const onKeyDown = (event) => {
+    if (modal.hidden) return;
+    if (event.key === "Escape") {
+      event.preventDefault();
+      close();
+      return;
+    }
+    if (
+      !event.ctrlKey &&
+      !event.metaKey &&
+      !event.altKey &&
+      !event.repeat &&
+      !event.target?.closest?.('input,select,textarea,[contenteditable="true"]') &&
+      (event.code === "KeyP" || event.key?.toLowerCase() === "p")
+    ) {
+      event.preventDefault();
+      close();
+    }
+  };
+
+  closeBtn?.addEventListener("click", close);
+  modal.addEventListener("click", onModalClick);
+  window.addEventListener("keydown", onKeyDown);
+
+  return {
+    open,
+    close,
+    sync,
+    isOpen: () => !modal.hidden,
+    dispose() {
+      disposed = true;
+      closeBtn?.removeEventListener("click", close);
+      modal.removeEventListener("click", onModalClick);
+      window.removeEventListener("keydown", onKeyDown);
+      modal.remove();
+    },
+  };
+}

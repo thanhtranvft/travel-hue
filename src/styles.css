@@ -95,6 +95,7 @@ button { font: inherit; }
 
 .charm-bar{position:fixed;right:16px;bottom:146px;display:flex;gap:10px;align-items:center;pointer-events:auto;z-index:9}
 .charm-slot{--tier-color:#2ee59d;--tier-glow:rgba(46,229,157,.38);position:relative;width:54px;height:54px;padding:0;border-radius:50%;border:2px solid rgba(255,255,255,.2);background:radial-gradient(circle at 35% 30%,rgba(34,64,56,.94),rgba(10,24,21,.94));color:#b8cabf;display:flex;flex-direction:column;align-items:center;justify-content:center;cursor:pointer;box-shadow:0 6px 18px rgba(0,0,0,.45);transition:transform .14s ease,border-color .18s ease,box-shadow .18s ease,opacity .18s ease;opacity:.52;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
+.charm-slot[data-category="healing_charm"]{--tier-color:#3ee898;--tier-glow:rgba(62,232,152,.44)}
 .charm-slot[data-tier="20"]{--tier-color:#38d9ff;--tier-glow:rgba(56,217,255,.42)}
 .charm-slot[data-tier="30"]{--tier-color:#b86bff;--tier-glow:rgba(184,107,255,.48)}
 .charm-slot[data-tier="100"]{--tier-color:#ffb838;--tier-glow:rgba(255,184,56,.58)}
@@ -102,14 +103,36 @@ button { font: inherit; }
 .charm-slot.has-item:hover,.charm-slot.has-item:focus-visible{transform:translateY(-2px) scale(1.06)}
 .charm-slot.has-item:active{transform:scale(.94)}
 .charm-slot.active{opacity:1;border-color:#fff5c4;box-shadow:0 0 24px var(--tier-color),0 0 8px #fff8}
+.charm-slot.is-empty{opacity:.42;border-style:dashed;border-color:rgba(255,255,255,.22)}
+.charm-slot.is-cooling{opacity:.68}
 .charm-ring{position:absolute;inset:-3px;width:calc(100% + 6px);height:calc(100% + 6px);transform:rotate(-90deg);pointer-events:none}
 .charm-track{fill:none;stroke:rgba(255,255,255,.08);stroke-width:3}
 .charm-arc{fill:none;stroke:var(--tier-color);stroke-width:3.2;stroke-linecap:round;stroke-dasharray:125.66;stroke-dashoffset:125.66;transition:stroke-dashoffset .1s linear}
-.charm-icon{width:20px;height:20px;color:var(--tier-color);display:grid;place-items:center;line-height:0;pointer-events:none}
+.charm-icon{width:22px;height:22px;color:var(--tier-color);display:grid;place-items:center;font-size:17px;line-height:1;pointer-events:none}
 .charm-icon svg{width:19px;height:19px}
-.charm-pct{font-size:9px;font-weight:700;line-height:1;margin-top:1px;color:#fff7e3;pointer-events:none}
-.charm-count{position:absolute;top:-4px;right:-4px;min-width:18px;height:18px;padding:0 4px;border-radius:999px;background:#102520;border:1.5px solid var(--tier-color);color:#fff6dc;font-size:10px;font-weight:700;display:grid;place-items:center;line-height:1;pointer-events:none}
+.charm-pct{font-size:8.5px;font-weight:700;line-height:1;margin-top:1px;color:#fff7e3;pointer-events:none;max-width:48px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.charm-cd{position:absolute;inset:0;border-radius:50%;background:rgba(8,18,15,.8);color:#ffe7a8;font:700 12px/1 'Be Vietnam Pro',sans-serif;font-variant-numeric:tabular-nums;display:grid;place-items:center;pointer-events:none;z-index:2}
+.charm-cd[hidden]{display:none!important}
+.charm-count{position:absolute;top:-4px;right:-4px;min-width:18px;height:18px;padding:0 4px;border-radius:999px;background:#102520;border:1.5px solid var(--tier-color);color:#fff6dc;font-size:10px;font-weight:700;font-variant-numeric:tabular-nums;display:grid;place-items:center;line-height:1;pointer-events:none;z-index:3}
 .charm-slot:not(.has-item) .charm-count{border-color:#687d73;color:#93a69d}
-.charm-key{position:absolute;bottom:-4px;left:-4px;width:16px;height:16px;border-radius:50%;background:#18332c;border:1px solid rgba(255,255,255,.28);color:#e4d3a1;font:700 9px/1 sans-serif;display:grid;place-items:center;pointer-events:none}
+.charm-key{position:absolute;bottom:-4px;left:-4px;width:16px;height:16px;border-radius:50%;background:#18332c;border:1px solid rgba(255,255,255,.28);color:#e4d3a1;font:700 9px/1 sans-serif;display:grid;place-items:center;pointer-events:none;z-index:3}
 
+#inventory-shop-open-btn{border:1px solid rgba(246,213,155,.58);border-radius:999px;background:#274a37;color:#ffeab3;padding:5px 11px;font-size:10.5px;font-weight:600;cursor:pointer;white-space:nowrap}
+#inventory-shop-open-btn:hover,#inventory-shop-open-btn:focus-visible{background:#326148;border-color:#ffe7a8}
+@media(max-width:760px),(max-height:500px){#inventory-shop-open-btn{padding:4px 9px;font-size:9.5px}}
 
+#quick-feedback-pill{position:fixed;right:16px;bottom:208px;z-index:12;pointer-events:none;padding:6px 13px;border-radius:999px;background:rgba(15,36,31,.94);border:1px solid rgba(246,213,155,.58);color:#fff4d6;font-size:11px;font-weight:700;box-shadow:0 8px 22px rgba(0,0,0,.42);white-space:nowrap;max-width:min(320px,calc(100vw - 24px));overflow:hidden;text-overflow:ellipsis}
+#quick-feedback-pill[hidden]{display:none!important}
+#quick-feedback-pill[data-tone="heal"]{border-color:rgba(62,232,152,.78);color:#c9ffea}
+#quick-feedback-pill[data-tone="warn"]{border-color:rgba(255,134,108,.78);color:#ffd8ce}
+
+#loot-toast{pointer-events:none;padding:7px 14px;border-radius:14px;background:rgba(16,36,30,.94);border:1.5px solid rgba(246,213,155,.6);color:#fff6dc;font-size:11.5px;font-weight:700;max-width:100%;text-align:center;box-shadow:0 10px 26px rgba(0,0,0,.45)}
+#loot-toast[hidden]{display:none!important}
+#loot-toast[data-rarity="uncommon"]{border-color:#6ce8a6;color:#d8ffeb}
+#loot-toast[data-rarity="rare"]{border-color:#69c8ff;color:#daf2ff}
+#loot-toast[data-rarity="epic"]{border-color:#c88cff;color:#f2e0ff}
+#loot-toast[data-rarity="legendary"]{border-color:#ffca57;background:linear-gradient(135deg,rgba(48,34,14,.96),rgba(24,48,38,.96));color:#ffebaa;box-shadow:0 10px 30px rgba(255,196,72,.32)}
+
+#npc-shop-prompt{position:fixed;left:50%;bottom:214px;transform:translateX(-50%);z-index:33;pointer-events:auto;padding:10px 18px;border-radius:999px;background:linear-gradient(135deg,rgba(20,48,40,.96),rgba(34,52,34,.96));border:1.5px solid rgba(252,206,128,.78);color:#ffe7a8;font-size:13px;font-weight:700;box-shadow:0 12px 28px rgba(0,0,0,.48);cursor:pointer;max-width:calc(100vw - 24px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#npc-shop-prompt[hidden]{display:none!important}
+#npc-shop-prompt:hover,#npc-shop-prompt:focus-visible{border-color:#fff0bd;filter:brightness(1.08)}

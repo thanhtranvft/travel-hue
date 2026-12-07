@@ -282,8 +282,8 @@ export async function attachOnlineServer(
     flushAccountProfile: (accountId) => flushAccountProfile(accountId),
     getLiveAccountSnapshot: (accountId) =>
       room.getLiveAccountSnapshot?.(accountId) || null,
-    isPlayerInCombatOrBusy: (accountId) =>
-      room.isPlayerInCombatOrBusy?.(accountId) || null,
+    isPlayerInCombatOrBusy: (accountId, opts) =>
+      room.isPlayerInCombatOrBusy?.(accountId, opts) || null,
     applyCharacterSelectionToRoom: async (accountId, payload) => {
       room.applyCharacterSelection?.(accountId, payload);
     },
@@ -295,6 +295,15 @@ export async function attachOnlineServer(
     },
     applyAvatarUnlockToRoom: async (accountId, payload) => {
       room.applyAvatarUnlock?.(accountId, payload);
+    },
+    applyInventoryShopToRoom: async (accountId, payload) => {
+      room.applyInventoryShop?.(accountId, payload);
+    },
+    applyEquipmentToRoom: async (accountId, payload) => {
+      room.applyEquipmentChange?.(accountId, payload);
+    },
+    applyQuickSlotsToRoom: async (accountId, payload) => {
+      room.applyQuickSlotsChange?.(accountId, payload);
     },
   };
   const wss = new WebSocketServer({
@@ -469,6 +478,7 @@ export async function attachOnlineServer(
       else if (m.type === "visit_landmark") room.visitLandmark(player, m.landmarkId);
       else if (m.type === "youth_reward") room.youthRideReward(player, m.rideId);
       else if (m.type === "use_charm") room.useCharm(player, m.tier);
+      else if (m.type === "use_quick_item") room.useQuickItem?.(player, m);
       else if (m.type === "use_skill") room.useSkill?.(player, m.slot, m);
       else if (m.type === "combat") room.combatAction(player, m);
       else if (m.type === "mode_action") room.modeAction(player, m);

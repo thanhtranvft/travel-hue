@@ -551,7 +551,7 @@ test("Stage 5 early Xu unlock API, live Room character switching, per-character 
       afterRestart.characters.find((c) => c.avatarId === "girl").level,
       1,
     );
-    assert.equal(afterRestart.account.coins, 70); // 100 - 30 skill upgrade cost
+    assert.equal(afterRestart.account.coins, 20); // 100 - 80 skill upgrade cost (Stage 11 balance)
   } finally {
     if (ws && ws.readyState === WebSocket.OPEN) {
       ws.close();

@@ -71,6 +71,7 @@ export class OnlineSession {
       if (detail?.profile) {
         this.hasServerProfile = true;
         this.game.combatStats?.syncProfile?.(detail.profile);
+        this.game.charms?.applyInventorySync?.(detail.profile);
         this.game.skills?.syncAccountSkills?.(detail.profile.skills);
         this.game.skills?.syncAccountLoadouts?.(
           detail.profile.loadouts,
@@ -169,6 +170,53 @@ export class OnlineSession {
     });
     this.client.addEventListener("inventory", ({ detail }) => {
       game.charms?.applyServerInventory?.(detail);
+    });
+    this.client.addEventListener("inventory_sync", ({ detail }) => {
+      if (!detail) return;
+      game.charms?.applyInventorySync?.(detail);
+      if (detail.equippedGearByAvatar || detail.equippedGear) {
+        game.combatStats?.syncGear?.(
+          detail.equippedGearByAvatar || detail.equippedGear,
+        );
+      }
+      if (game.session?.account) {
+        game.session.account = {
+          ...game.session.account,
+          ...(Number.isFinite(detail.coins) ? { coins: detail.coins } : {}),
+          ...(Array.isArray(detail.inventory) ? { inventory: detail.inventory } : {}),
+          ...(detail.equippedGearByAvatar
+            ? { equippedGearByAvatar: detail.equippedGearByAvatar }
+            : {}),
+          ...(detail.quickSlotsByAvatar
+            ? { quickSlotsByAvatar: detail.quickSlotsByAvatar }
+            : {}),
+        };
+      }
+      this.onProfile?.(game.session?.account || null, {
+        inventoryOnly: true,
+        inventoryDetail: detail,
+      });
+      game.updateHud?.();
+    });
+    this.client.addEventListener("quick_item_ack", ({ detail }) => {
+      if (!detail) return;
+      game.charms?.applyQuickItemAck?.(detail);
+      if (game.session?.account) {
+        game.session.account = {
+          ...game.session.account,
+          ...(Array.isArray(detail.inventory) ? { inventory: detail.inventory } : {}),
+          ...(Number.isFinite(detail.hp) ? { hp: detail.hp } : {}),
+          ...(Number.isFinite(detail.maxHp) ? { maxHp: detail.maxHp } : {}),
+        };
+      }
+      this.onProfile?.(game.session?.account || null, {
+        statsOnly: true,
+        statsDetail: detail,
+      });
+      game.updateHud?.();
+    });
+    this.client.addEventListener("loot_drop", ({ detail }) => {
+      game.monsters?.onServerLootDrop?.(detail);
     });
     this.client.addEventListener("boost_ack", ({ detail }) => {
       game.charms?.applyServerBoostAck?.(detail);
@@ -376,6 +424,13 @@ export class OnlineSession {
   }
   sendUseCharm(tier) {
     this.client.send({ type: "use_charm", tier });
+  }
+  sendUseQuickItem({ slotIndex = null, itemId = null } = {}) {
+    this.client.send({
+      type: "use_quick_item",
+      ...(Number.isInteger(slotIndex) ? { slotIndex } : {}),
+      ...(typeof itemId === "string" && itemId ? { itemId } : {}),
+    });
   }
   sendUseSkill(slot, payload = {}) {
     this.client.send({ type: "use_skill", slot, ...payload });

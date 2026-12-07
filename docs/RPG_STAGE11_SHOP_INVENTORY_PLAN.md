@@ -2,7 +2,7 @@
 
 Tài liệu này là bản thiết kế kỹ thuật cho **Giai đoạn 11** của hệ thống Action RPG Khám phá Huế, được xây dựng dựa trên kiến trúc chuẩn RPG hiện đại và khớp trực tiếp với các module hiện có (`AccountStore`, `Room.js`, `combat.js`, `statsCatalog.js`, `CharmController.js`, `monstersCatalog.js`).
 
-> **Trạng thái**: Đã lên kế hoạch chi tiết — **chưa triển khai code**. Tuân thủ các ràng buộc tại [RPG_BALANCE_RULES.md](../RPG_BALANCE_RULES.md) và [RPG_DATA_AND_STORAGE.md](RPG_DATA_AND_STORAGE.md).
+> **Trạng thái**: Đang triển khai Stage 11 (11A–11D). Tuân thủ các ràng buộc tại [RPG_BALANCE_RULES.md](../RPG_BALANCE_RULES.md) và [RPG_DATA_AND_STORAGE.md](RPG_DATA_AND_STORAGE.md).
 
 ---
 
@@ -43,10 +43,10 @@ Tất cả vật phẩm được định nghĩa tập trung trong `itemsCatalog.
 
 | Mã vật phẩm (`itemId`) | Tên hiển thị | Phẩm chất | Hiệu quả PvE | Hồi chiêu | Stack tối đa | Giá mua NPC | Giá bán lại |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `heal-lotus-s` | Trà Sen Hồi Sinh | Thường | Hồi `22%` HP tối đa (tối thiểu `150`) | `10s` | `99` | `12 Xu` | `4 Xu` |
-| `heal-lotus-m` | Bùa Sen Ngọc Huế | Hiếm | Hồi `40%` HP tối đa (tối thiểu `350`) | `12s` | `99` | `28 Xu` | `9 Xu` |
-| `heal-royal-l` | Ngự Dược Thái Y Viện | Sử thi | Hồi `65%` HP tối đa (tối thiểu `700`) + giải làm chậm | `15s` | `99` | `60 Xu` | `20 Xu` |
-| `heal-elixir-xl` | Linh Đan Cố Đô | Truyền thuyết | Hồi `100%` HP + hồi `+15` Nộ | `20s` | `50` | `130 Xu` | `45 Xu` |
+| `heal-lotus-s` | Trà Sen Hồi Sinh | Thường | Hồi `22%` HP tối đa (tối thiểu `150`) | `10s` | `99` | `16 Xu` | `5 Xu` |
+| `heal-lotus-m` | Bùa Sen Ngọc Huế | Hiếm | Hồi `40%` HP tối đa (tối thiểu `350`) | `12s` | `99` | `38 Xu` | `12 Xu` |
+| `heal-royal-l` | Ngự Dược Thái Y Viện | Sử thi | Hồi `65%` HP tối đa (tối thiểu `700`) + giải làm chậm | `15s` | `99` | `85 Xu` | `28 Xu` |
+| `heal-elixir-xl` | Linh Đan Cố Đô | Truyền thuyết | Hồi `100%` HP + hồi `+15` Nộ | `20s` | `50` | `180 Xu` | `60 Xu` |
 
 ### 3.2. Nhóm Bùa Tốc Độ (`category: "speed_charm"`) — Hợp nhất từ `speedCharms.js`
 
@@ -54,10 +54,10 @@ Chuyển toàn bộ 4 tier tốc độ hiện tại (`10`, `20`, `30`, `100`) t�
 
 | Mã vật phẩm (`itemId`) | Ánh xạ Tier cũ | Tên hiển thị | Hiệu ứng | Stack tối đa | Nguồn nhận | Giá mua NPC | Giá bán lại |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `speed-10` | `"10"` | Bùa Gió Nhẹ (`+10%`) | `+10%` tốc độ di chuyển trong `6.0s` | `99` | Nhặt trên map, NPC, Quái | `10 Xu` | `3 Xu` |
-| `speed-20` | `"20"` | Bùa Lướt Gió (`+20%`) | `+20%` tốc độ di chuyển trong `6.0s` | `99` | Nhặt trên map, NPC, Quái | `22 Xu` | `7 Xu` |
-| `speed-30` | `"30"` | Bùa Tia Chớp (`+30%`) | `+30%` tốc độ di chuyển trong `6.0s` | `99` | Nhặt trên map, NPC, Quái/Boss | `45 Xu` | `15 Xu` |
-| `speed-100` | `"100"` | Bùa Siêu Tốc (`+100%`) | `+100%` tốc độ di chuyển trong `5.5s` | `99` | Hiếm trên map, NPC, Boss | `110 Xu` | `35 Xu` |
+| `speed-10` | `"10"` | Bùa Gió Nhẹ (`+10%`) | `+10%` tốc độ di chuyển trong `6.0s` | `99` | Nhặt trên map, NPC, Quái | `14 Xu` | `4 Xu` |
+| `speed-20` | `"20"` | Bùa Lướt Gió (`+20%`) | `+20%` tốc độ di chuyển trong `6.0s` | `99` | Nhặt trên map, NPC, Quái | `30 Xu` | `10 Xu` |
+| `speed-30` | `"30"` | Bùa Tia Chớp (`+30%`) | `+30%` tốc độ di chuyển trong `6.0s` | `99` | Nhặt trên map, NPC, Quái/Boss | `65 Xu` | `20 Xu` |
+| `speed-100` | `"100"` | Bùa Siêu Tốc (`+100%`) | `+100%` tốc độ di chuyển trong `5.5s` | `99` | Hiếm trên map, NPC, Boss | `150 Xu` | `50 Xu` |
 
 > **Di trú mượt mà**: Khi tài khoản hoặc phiên cũ có `charmInventory: { "10": n1, "20": n2, "30": n3, "100": n4 }`, hệ thống tự động cộng/quy đổi sang `speed-10`, `speed-20`, `speed-30`, `speed-100` trong `account_inventory` ở lần đồng bộ đầu tiên, đảm bảo không mất bùa đã nhặt.
 

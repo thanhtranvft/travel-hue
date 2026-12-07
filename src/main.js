@@ -11,6 +11,7 @@ import "./ui/capture-share.css";
 import "./ui/account-settings.css";
 import "./ui/skill-panel.css";
 import "./ui/stats-panel.css";
+import "./ui/inventory-shop.css";
 import onlineConfig from "./data/online-config.json" with { type: "json" };
 import {
   chooseSession,
@@ -37,6 +38,11 @@ import {
 } from "./core/progression/progressionCatalog.js";
 import { getSkillLevelMilestonesForLevel } from "./core/progression/skillsCatalog.js";
 import {
+  getItemDefinition,
+  inventoryListToMap,
+  inventoryMapToList,
+} from "./core/progression/itemsCatalog.js";
+import {
   cleanMode,
   clearActiveSession,
   loadActiveSession,
@@ -60,6 +66,7 @@ import { initializeCaptureShareUI } from "./ui/CaptureShareUI.js";
 import { initializeAccountSettingsUI } from "./ui/AccountSettingsUI.js";
 import { initializeSkillPanelUI } from "./ui/SkillPanelUI.js";
 import { initializeStatsPanelUI } from "./ui/StatsPanelUI.js";
+import { initializeInventoryShopUI } from "./ui/InventoryShopUI.js";
 import { bindMultiTouchAction } from "./core/input/TouchControls.js";
 import { loadGeography } from "./modules/areas/AreaModel.js";
 import { areaIsEnabled, defaultArea } from "./app/catalog.js";
@@ -70,7 +77,7 @@ document.querySelector("#app").innerHTML = `
   <div id="scene-loading" role="status"><div class="loading-box"><span data-loading-text>Đang chuẩn bị hành trình bên sông Hương…</span><span class="loading-track"><i class="loading-fill" data-loading-bar></i></span><small class="loading-pct" data-loading-pct>6%</small><div class="loading-actions" data-loading-actions hidden></div></div></div><div id="asset-notice" role="status" hidden>Một số cảnh vật chưa tải được. Đang dùng mô hình dự phòng.</div>
   <div class="hud">
     <div class="topbar">
-      <div class="brand"><div><small>Huế · City Tour</small><h1 id="brand-area-title">${defaultArea?.title || "Huế · City Tour"}</h1><div class="map-note">Tọa độ OSM · kiến trúc ước lượng</div></div><div class="brand-account" id="brand-account" hidden><div class="brand-user-meta" id="brand-user-meta">${renderHudPlayerProfile()}</div><div class="brand-actions"><button id="stats-panel-open-btn" type="button" title="Xem 6 chỉ số RPG nhân vật">📊 Chỉ số</button><button id="home-btn" type="button" title="Về Trang chủ / Đổi chế độ">Về Trang chủ / Đổi chế độ</button></div></div></div>
+      <div class="brand"><div><small>Huế · City Tour</small><h1 id="brand-area-title">${defaultArea?.title || "Huế · City Tour"}</h1><div class="map-note">Tọa độ OSM · kiến trúc ước lượng</div></div><div class="brand-account" id="brand-account" hidden><div class="brand-user-meta" id="brand-user-meta">${renderHudPlayerProfile()}</div><div class="brand-actions"><button id="stats-panel-open-btn" type="button" title="Xem 6 chỉ số RPG nhân vật">📊 Chỉ số</button><button id="inventory-shop-open-btn" type="button" title="Mở Balo, Trang bị &amp; Phím tắt 1–4 [P]">🎒 Balo [P]</button><button id="home-btn" type="button" title="Về Trang chủ / Đổi chế độ">Về Trang chủ / Đổi chế độ</button></div></div></div>
       <div id="hud-top-center" class="hud-top-center">
         <aside id="boost-banner" role="status" hidden><span class="boost-label">⚡ +10% TỐC ĐỘ</span><i class="boost-track"><b class="boost-fill"></b></i></aside>
         <aside id="charm-toast" role="status" hidden>✨ Vật phẩm bùa tăng tốc vừa làm mới ngẫu nhiên trên bản đồ!</aside>
@@ -106,13 +113,14 @@ document.querySelector("#app").innerHTML = `
     <div class="bottom">
       <section class="map-panel" id="map-panel" hidden><div class="map-panel-head"><button id="expand-map" title="Mở rộng / Thu nhỏ bản đồ">BẢN ĐỒ KHU VỰC ↗</button><button id="close-map" type="button" title="Ẩn bản đồ [M]" aria-label="Ẩn bản đồ">✕</button></div><div class="map-area-title" id="map-area-title">Khoa Quốc tế → Tràng Tiền</div><canvas id="minimap" width="480" height="340" aria-label="Bản đồ khu vực và tọa độ di chuyển"></canvas><div class="map-coords" id="map-coords">16.45898°N · 107.58096°E</div><div class="map-local-coords" id="map-local-coords">X: 313 m · Z: -283 m</div><a id="open-osm" href="https://www.openstreetmap.org/" target="_blank" rel="noopener noreferrer">Đối chiếu OSM ↗</a></section>
       <div class="touch-controls"><div class="thumbstick" id="move-stick" role="group" aria-label="Cần lái bên trái: kéo nhẹ để đi bộ, kéo hết mức để chạy, hoặc rẽ"><span class="stick-arrows" aria-hidden="true">＋</span><span id="stick-thumb" aria-hidden="true"></span><span class="touch-caption">ĐI / RẼ</span></div><button id="touch-attack" class="touch-combat-action touch-attack" type="button" aria-label="Đánh thường">⚔<small>ĐÁNH</small></button><button id="touch-dodge" class="touch-combat-action touch-dodge" type="button" aria-label="Lướt né">↝<small>NÉ</small></button><button id="touch-jump" class="touch-jump-action" type="button" aria-label="Nhảy bật cao và tăng tốc khi đi bộ">↟<small>NHẢY</small></button></div>
-      <div class="charm-bar" id="charm-bar" role="group" aria-label="Bùa tăng tốc đã nhặt">
-        <button type="button" class="charm-slot" data-tier="10" disabled aria-disabled="true" title="Dùng Bùa +10% tốc độ [1]"><svg class="charm-ring" viewBox="0 0 44 44" aria-hidden="true"><circle class="charm-track" cx="22" cy="22" r="20"/><circle class="charm-arc" cx="22" cy="22" r="20"/></svg><span class="charm-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 13h11l-4-4m4 4-4 4" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="charm-pct">+10%</span><span class="charm-count">0</span><kbd class="charm-key">1</kbd></button>
-        <button type="button" class="charm-slot" data-tier="20" disabled aria-disabled="true" title="Dùng Bùa +20% tốc độ [2]"><svg class="charm-ring" viewBox="0 0 44 44" aria-hidden="true"><circle class="charm-track" cx="22" cy="22" r="20"/><circle class="charm-arc" cx="22" cy="22" r="20"/></svg><span class="charm-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 16l5-4-5-4m7 8l5-4-5-4" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="charm-pct">+20%</span><span class="charm-count">0</span><kbd class="charm-key">2</kbd></button>
-        <button type="button" class="charm-slot" data-tier="30" disabled aria-disabled="true" title="Dùng Bùa +30% tốc độ [3]"><svg class="charm-ring" viewBox="0 0 44 44" aria-hidden="true"><circle class="charm-track" cx="22" cy="22" r="20"/><circle class="charm-arc" cx="22" cy="22" r="20"/></svg><span class="charm-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M13 3L5 14h6l-1 7 9-11h-6z" fill="currentColor"/></svg></span><span class="charm-pct">+30%</span><span class="charm-count">0</span><kbd class="charm-key">3</kbd></button>
-        <button type="button" class="charm-slot" data-tier="100" disabled aria-disabled="true" title="Dùng Bùa +100% siêu tốc [4]"><svg class="charm-ring" viewBox="0 0 44 44" aria-hidden="true"><circle class="charm-track" cx="22" cy="22" r="20"/><circle class="charm-arc" cx="22" cy="22" r="20"/></svg><span class="charm-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M13 2L4 14h6l-2 8 12-13h-6z" fill="currentColor"/></svg></span><span class="charm-pct">+100%</span><span class="charm-count">0</span><kbd class="charm-key">4</kbd></button>
+      <aside id="quick-feedback-pill" class="quick-feedback-pill" role="status" hidden></aside>
+      <div class="charm-bar" id="charm-bar" role="group" aria-label="Thanh dùng nhanh bùa hồi máu và tốc độ 1–4">
+        <button type="button" class="charm-slot" data-quick-slot="0" data-item-id="heal-lotus-s" data-category="healing_charm" disabled aria-disabled="true" title="Trà Sen Hồi Sinh [1]"><svg class="charm-ring" viewBox="0 0 44 44" aria-hidden="true"><circle class="charm-track" cx="22" cy="22" r="20"/><circle class="charm-arc" cx="22" cy="22" r="20"/></svg><span class="charm-icon" aria-hidden="true">🍵</span><span class="charm-pct">+22% HP</span><span class="charm-cd" hidden></span><span class="charm-count">0</span><kbd class="charm-key">1</kbd></button>
+        <button type="button" class="charm-slot" data-quick-slot="1" data-item-id="speed-10" data-category="speed_charm" data-tier="10" disabled aria-disabled="true" title="Bùa Gió Nhẹ (+10%) [2]"><svg class="charm-ring" viewBox="0 0 44 44" aria-hidden="true"><circle class="charm-track" cx="22" cy="22" r="20"/><circle class="charm-arc" cx="22" cy="22" r="20"/></svg><span class="charm-icon" aria-hidden="true">🍃</span><span class="charm-pct">+10%</span><span class="charm-cd" hidden></span><span class="charm-count">0</span><kbd class="charm-key">2</kbd></button>
+        <button type="button" class="charm-slot" data-quick-slot="2" data-item-id="speed-20" data-category="speed_charm" data-tier="20" disabled aria-disabled="true" title="Bùa Lướt Gió (+20%) [3]"><svg class="charm-ring" viewBox="0 0 44 44" aria-hidden="true"><circle class="charm-track" cx="22" cy="22" r="20"/><circle class="charm-arc" cx="22" cy="22" r="20"/></svg><span class="charm-icon" aria-hidden="true">💨</span><span class="charm-pct">+20%</span><span class="charm-cd" hidden></span><span class="charm-count">0</span><kbd class="charm-key">3</kbd></button>
+        <button type="button" class="charm-slot" data-quick-slot="3" data-item-id="speed-30" data-category="speed_charm" data-tier="30" disabled aria-disabled="true" title="Bùa Tia Chớp (+30%) [4]"><svg class="charm-ring" viewBox="0 0 44 44" aria-hidden="true"><circle class="charm-track" cx="22" cy="22" r="20"/><circle class="charm-arc" cx="22" cy="22" r="20"/></svg><span class="charm-icon" aria-hidden="true">⚡</span><span class="charm-pct">+30%</span><span class="charm-cd" hidden></span><span class="charm-count">0</span><kbd class="charm-key">4</kbd></button>
       </div>
-      <div class="ride-panel"><div class="status"><strong id="destination">Quốc Học · Lê Lợi</strong><div id="distance">Đang đứng · Vẫy tay</div><div class="progress"><i id="progress"></i></div></div><div class="speed"><strong id="speed">0</strong><span>KM/H</span></div><div class="guide"><b>WASD</b> đi/lái · <b>Space</b> nhảy / phanh xe · <b>Chuột phải/J</b> đánh · <b>Shift</b> né / giữ chạy · <b>Q·E·R·F</b> skill · <b>1-4</b> bùa · <b>M</b> bản đồ</div></div>
+      <div class="ride-panel"><div class="status"><strong id="destination">Quốc Học · Lê Lợi</strong><div id="distance">Đang đứng · Vẫy tay</div><div class="progress"><i id="progress"></i></div></div><div class="speed"><strong id="speed">0</strong><span>KM/H</span></div><div class="guide"><b>WASD</b> đi/lái · <b>Space</b> nhảy / phanh · <b>Chuột phải/J</b> đánh · <b>Shift</b> né / chạy · <b>Q·E·R·F</b> skill · <b>1-4</b> bùa · <b>P</b> balo · <b>I</b> tự đánh · <b>G</b> NPC · <b>M</b> bản đồ</div></div>
     </div>
   </div>
   <aside id="orientation-hint" role="status" hidden><p id="orientation-message"></p><button id="dismiss-orientation">Đã hiểu</button></aside><a class="map-attribution" target="_blank" rel="noopener noreferrer">© Thanh Tran</a>`;
@@ -321,17 +329,19 @@ if (game) {
   let accountSettings = null;
   let skillPanel = null;
   let statsPanel = null;
+  let inventoryShop = null;
   const userAccountEl = document.querySelector("#brand-account");
   const userMetaEl = document.querySelector("#brand-user-meta");
   const syncAccountHud = (
     profile,
-    { name, avatarId, statsOnly = false, statsDetail = null } = {},
+    { name, avatarId, statsOnly = false, statsDetail = null, inventoryOnly = false } = {},
   ) => {
     if (Array.isArray(profile?.visitedLandmarks) && game.visitedLandmarks) {
       for (const lmId of profile.visitedLandmarks) {
         game.visitedLandmarks.add(lmId);
       }
     }
+    const storedSnapshot = loadStoredAccount();
     const resolvedAvatar = cleanAvatarId(
       profile?.selectedAvatar ||
         avatarId ||
@@ -341,26 +351,45 @@ if (game) {
     );
     const resolvedSkills = Array.isArray(profile?.skills)
       ? profile.skills
-      : Array.isArray(loadStoredAccount()?.skills)
-        ? loadStoredAccount().skills
+      : Array.isArray(storedSnapshot?.skills)
+        ? storedSnapshot.skills
         : null;
     const resolvedCharacters = Array.isArray(profile?.characters)
       ? profile.characters
-      : Array.isArray(loadStoredAccount()?.characters)
-        ? loadStoredAccount().characters
+      : Array.isArray(storedSnapshot?.characters)
+        ? storedSnapshot.characters
         : [];
     const resolvedLoadouts =
       profile?.loadouts && typeof profile.loadouts === "object"
         ? profile.loadouts
-        : loadStoredAccount()?.loadouts || null;
+        : storedSnapshot?.loadouts || null;
+    const resolvedInventory = Array.isArray(profile?.inventory)
+      ? profile.inventory
+      : Array.isArray(storedSnapshot?.inventory)
+        ? storedSnapshot.inventory
+        : [];
+    const resolvedGearByAvatar =
+      profile?.equippedGearByAvatar && typeof profile.equippedGearByAvatar === "object"
+        ? profile.equippedGearByAvatar
+        : storedSnapshot?.equippedGearByAvatar || {};
+    const resolvedQuickSlotsByAvatar =
+      profile?.quickSlotsByAvatar && typeof profile.quickSlotsByAvatar === "object"
+        ? profile.quickSlotsByAvatar
+        : storedSnapshot?.quickSlotsByAvatar || {};
     if (Array.isArray(resolvedSkills)) {
       game.skills?.syncAccountSkills?.(resolvedSkills);
     }
     if (resolvedLoadouts || resolvedCharacters.length > 0) {
       game.skills?.syncAccountLoadouts?.(resolvedLoadouts, resolvedCharacters);
     }
-    if (!statsOnly) {
+    if (!statsOnly && !inventoryOnly) {
       game.combatStats?.syncProfile?.(profile || session?.account || null);
+      game.charms?.applyInventorySync?.({
+        inventory: resolvedInventory,
+        quickSlotsByAvatar: resolvedQuickSlotsByAvatar,
+      });
+    } else if (inventoryOnly) {
+      game.combatStats?.syncGear?.(resolvedGearByAvatar);
     }
     const hpSummary = game.combatStats?.getHudSummary?.();
     skillPanel?.sync?.({
@@ -369,14 +398,27 @@ if (game) {
       skills: resolvedSkills || undefined,
       characters: resolvedCharacters,
       loadouts: resolvedLoadouts || undefined,
-      sessionToken: session?.sessionToken || loadStoredAccount()?.sessionToken || null,
+      sessionToken: session?.sessionToken || storedSnapshot?.sessionToken || null,
     });
     statsPanel?.sync?.({
       avatarId: resolvedAvatar,
       account: profile || session?.account || null,
       skills: resolvedSkills || undefined,
+      equippedGearByAvatar: resolvedGearByAvatar,
       hp: statsDetail?.hp ?? hpSummary?.hp,
       maxHp: statsDetail?.maxHp ?? hpSummary?.maxHp,
+    });
+    inventoryShop?.sync?.({
+      avatarId: resolvedAvatar,
+      regionId: game.world?.region?.id || session?.region || "quoc-hoc",
+      account: profile || session?.account || null,
+      skills: resolvedSkills || undefined,
+      characters: resolvedCharacters,
+      inventory: resolvedInventory,
+      equippedGearByAvatar: resolvedGearByAvatar,
+      quickSlotsByAvatar: resolvedQuickSlotsByAvatar,
+      sessionToken: session?.sessionToken || storedSnapshot?.sessionToken || null,
+      nearNpc: game.npcMerchants?.getNearbyNpc?.() || null,
     });
     if (statsOnly) {
       game.view?.updateCombatHpHud?.(game);
@@ -443,6 +485,15 @@ if (game) {
         : [];
     const resolvedLoadouts =
       base.loadouts || stored?.loadouts || {};
+    const resolvedInventory = Array.isArray(base.inventory)
+      ? base.inventory
+      : Array.isArray(stored?.inventory)
+        ? stored.inventory
+        : game.charms?.accountInventory || [];
+    const resolvedGearByAvatar =
+      base.equippedGearByAvatar || stored?.equippedGearByAvatar || {};
+    const resolvedQuickSlotsByAvatar =
+      base.quickSlotsByAvatar || stored?.quickSlotsByAvatar || game.charms?.quickSlotsByAvatar || {};
     const nextProfile = {
       ...base,
       name: base.name || session?.name || "Khách Huế",
@@ -455,6 +506,9 @@ if (game) {
       skills: resolvedSkills,
       characters: result.characters,
       loadouts: resolvedLoadouts,
+      inventory: resolvedInventory,
+      equippedGearByAvatar: resolvedGearByAvatar,
+      quickSlotsByAvatar: resolvedQuickSlotsByAvatar,
       selectedAvatar: activeAvatarId,
     };
     const milestones = result.levelUp
@@ -470,6 +524,9 @@ if (game) {
       skills: resolvedSkills,
       characters: result.characters,
       loadouts: resolvedLoadouts,
+      inventory: resolvedInventory,
+      equippedGearByAvatar: resolvedGearByAvatar,
+      quickSlotsByAvatar: resolvedQuickSlotsByAvatar,
     });
     syncAccountHud(nextProfile, { name: session?.name, avatarId: activeAvatarId });
     accountSettings?.sync?.({
@@ -491,6 +548,79 @@ if (game) {
       newlyUnlockedSkills: milestones.newlyUnlockedSkills,
       newlyEligibleSkillRanks: milestones.newlyEligibleRanks,
       profile: nextProfile,
+    });
+  };
+
+  game.onLocalInventoryChanged = ({
+    inventory,
+    quickSlotsByAvatar,
+  } = {}) => {
+    if (game.online) return;
+    const stored = loadStoredAccount();
+    const base = session?.account || stored?.account || {
+      name: session?.name || "Khách Huế",
+      level: 1,
+      exp: 0,
+      coins: 0,
+      selectedAvatar: game.bike?.avatarId || session?.avatar || getSavedAvatar(),
+    };
+    const nextInv = Array.isArray(inventory)
+      ? inventory
+      : base.inventory || stored?.inventory || [];
+    const nextQuick =
+      quickSlotsByAvatar ||
+      base.quickSlotsByAvatar ||
+      stored?.quickSlotsByAvatar ||
+      {};
+    const nextAccount = {
+      ...base,
+      inventory: nextInv,
+      quickSlotsByAvatar: nextQuick,
+    };
+    if (session) session.account = nextAccount;
+    const saved = saveStoredAccount({
+      account: nextAccount,
+      inventory: nextInv,
+      quickSlotsByAvatar: nextQuick,
+    });
+    inventoryShop?.sync?.({
+      account: saved.account || nextAccount,
+      inventory: saved.inventory,
+      quickSlotsByAvatar: saved.quickSlotsByAvatar,
+    });
+  };
+
+  game.onLocalLootDrop = (_mob, drops) => {
+    if (game.online || !Array.isArray(drops) || drops.length === 0) return;
+    const stored = loadStoredAccount();
+    const base = session?.account || stored?.account || {
+      name: session?.name || "Khách Huế",
+      level: 1,
+      exp: 0,
+      coins: 0,
+      selectedAvatar: game.bike?.avatarId || session?.avatar || getSavedAvatar(),
+    };
+    const invMap = inventoryListToMap(
+      base.inventory || stored?.inventory || game.charms?.accountInventory || [],
+    );
+    for (const drop of drops) {
+      const def = getItemDefinition(drop?.itemId);
+      const qty = Math.max(1, Math.floor(Number(drop?.qty) || 1));
+      if (!def) continue;
+      invMap[def.id] = Math.min(def.maxStack, (invMap[def.id] || 0) + qty);
+    }
+    const nextInv = inventoryMapToList(invMap, Date.now());
+    const nextAccount = { ...base, inventory: nextInv };
+    if (session) session.account = nextAccount;
+    const saved = saveStoredAccount({
+      account: nextAccount,
+      inventory: nextInv,
+    });
+    game.charms?.applyInventorySync?.({ inventory: saved.inventory });
+    syncAccountHud(saved.account || nextAccount, {
+      name: session?.name,
+      avatarId: game.bike?.avatarId || session?.avatar,
+      inventoryOnly: true,
     });
   };
 
@@ -521,6 +651,8 @@ if (game) {
       ...(charmState
         ? {
             inventory: charmState.inventory,
+            accountInventory: charmState.accountInventory,
+            quickSlotsByAvatar: charmState.quickSlotsByAvatar,
             activeBoost: charmState.activeBoost,
           }
         : {}),
@@ -576,6 +708,7 @@ if (game) {
     accountSettings?.close?.();
     skillPanel?.close?.();
     statsPanel?.close?.();
+    inventoryShop?.close?.();
     game.sessionActive = false;
     game.input.reset();
     game.bike.motion.speed = 0;
@@ -686,6 +819,7 @@ if (game) {
     accountSettings?.close?.();
     skillPanel?.close?.();
     statsPanel?.close?.();
+    inventoryShop?.close?.();
     activePanel?.remove?.();
     activePanel = null;
     session = null;
@@ -888,10 +1022,20 @@ if (game) {
                   ...(Array.isArray(profile?.characters)
                     ? { characters: profile.characters }
                     : {}),
+                  ...(Array.isArray(profile?.inventory)
+                    ? { inventory: profile.inventory }
+                    : {}),
+                  ...(profile?.equippedGearByAvatar
+                    ? { equippedGearByAvatar: profile.equippedGearByAvatar }
+                    : {}),
+                  ...(profile?.quickSlotsByAvatar
+                    ? { quickSlotsByAvatar: profile.quickSlotsByAvatar }
+                    : {}),
                 });
                 syncAccountHud(profile, {
                   name: session.name,
                   avatarId: profile?.selectedAvatar || avatarId,
+                  inventoryOnly: Boolean(meta?.inventoryOnly),
                 });
                 accountSettings?.sync?.({
                   name: session.name,
@@ -961,6 +1105,9 @@ if (game) {
       if (session.restored) {
         game.charms?.restoreState?.({
           inventory: session.inventory,
+          accountInventory: session.accountInventory || activeAccount?.inventory,
+          quickSlotsByAvatar:
+            session.quickSlotsByAvatar || activeAccount?.quickSlotsByAvatar,
           activeBoost: session.activeBoost,
         });
         if (session.pose && session.region === game.world?.region?.id) {
@@ -1012,9 +1159,9 @@ if (game) {
   document
     .querySelector("#expand-map")
     .addEventListener("click", () => mapPanelEl.classList.toggle("expanded"));
-  document.querySelectorAll("#charm-bar [data-tier]").forEach((btn) => {
+  document.querySelectorAll("#charm-bar [data-quick-slot]").forEach((btn) => {
     bindMultiTouchAction(btn, () => {
-      if (game.useCharm(btn.dataset.tier)) persistGameSnapshot();
+      if (game.useQuickSlot(Number(btn.dataset.quickSlot))) persistGameSnapshot();
     });
   });
   document.querySelectorAll("#skill-bar [data-skill-slot]").forEach((btn) => {
@@ -1094,16 +1241,114 @@ if (game) {
         avatarId: game.bike?.avatarId || session?.avatar || getSavedAvatar(),
         account: session?.account || stored?.account || null,
         skills: session?.account?.skills || stored?.skills || [],
+        equippedGearByAvatar:
+          session?.account?.equippedGearByAvatar || stored?.equippedGearByAvatar || {},
         hp: hpSummary?.hp ?? null,
         maxHp: hpSummary?.maxHp ?? null,
         onOpen: () => game?.input?.reset?.(),
       };
     },
   });
+  inventoryShop = initializeInventoryShopUI({
+    getState: () => {
+      const stored = loadStoredAccount();
+      const activeAcct = session?.account || stored?.account || null;
+      const inCombat = Boolean(
+        game.combat?.state?.action ||
+          game.combatStats?.isKoActive?.() ||
+          (game.stun || 0) > 0 ||
+          ((game.combatStats?.lastCombatAt || 0) > 0 &&
+            Date.now() - game.combatStats.lastCombatAt < 6000),
+      );
+      return {
+        avatarId: game.bike?.avatarId || session?.avatar || getSavedAvatar(),
+        regionId: game.world?.region?.id || session?.region || "quoc-hoc",
+        account: activeAcct,
+        skills: activeAcct?.skills || stored?.skills || [],
+        characters: activeAcct?.characters || stored?.characters || [],
+        inventory:
+          activeAcct?.inventory ||
+          stored?.inventory ||
+          game.charms?.accountInventory ||
+          [],
+        equippedGearByAvatar:
+          activeAcct?.equippedGearByAvatar || stored?.equippedGearByAvatar || {},
+        quickSlotsByAvatar:
+          activeAcct?.quickSlotsByAvatar ||
+          stored?.quickSlotsByAvatar ||
+          game.charms?.quickSlotsByAvatar ||
+          {},
+        sessionToken: session?.sessionToken || stored?.sessionToken || null,
+        inCombat,
+        nearNpc: game.npcMerchants?.getNearbyNpc?.() || null,
+        onOpen: () => game?.input?.reset?.(),
+      };
+    },
+    onAccountUpdate: ({
+      account,
+      inventory,
+      equippedGearByAvatar,
+      quickSlotsByAvatar,
+      characters,
+    }) => {
+      const stored = loadStoredAccount();
+      const base = account || session?.account || stored?.account || {
+        name: session?.name || "Khách Huế",
+        level: 1,
+        exp: 0,
+        coins: 0,
+        selectedAvatar: game.bike?.avatarId || session?.avatar || getSavedAvatar(),
+      };
+      const nextInventory = Array.isArray(inventory)
+        ? inventory
+        : base.inventory || stored?.inventory || [];
+      const nextGear =
+        equippedGearByAvatar || base.equippedGearByAvatar || stored?.equippedGearByAvatar || {};
+      const nextQuick =
+        quickSlotsByAvatar || base.quickSlotsByAvatar || stored?.quickSlotsByAvatar || {};
+      const nextChars = Array.isArray(characters)
+        ? characters
+        : base.characters || stored?.characters || [];
+      const merged = {
+        ...base,
+        inventory: nextInventory,
+        equippedGearByAvatar: nextGear,
+        quickSlotsByAvatar: nextQuick,
+        ...(nextChars.length > 0 ? { characters: nextChars } : {}),
+      };
+      if (session) session.account = merged;
+      game.charms?.applyInventorySync?.({
+        inventory: nextInventory,
+        quickSlotsByAvatar: nextQuick,
+      });
+      game.combatStats?.syncGear?.(nextGear);
+      syncAccountHud(merged, { name: session?.name, inventoryOnly: true });
+      game.updateHud?.();
+      accountSettings?.sync?.({
+        name: session?.name || merged.name,
+        avatarId: merged.selectedAvatar || game.bike?.avatarId,
+        account: merged,
+      });
+    },
+    onUseItem: (itemId) => {
+      const ok = game.useQuickItem(itemId);
+      if (ok) persistGameSnapshot();
+      return ok;
+    },
+    onOpenStats: (avatarId) => {
+      statsPanel?.open(avatarId || game.bike?.avatarId || session?.avatar);
+    },
+  });
+  game.onOpenInventoryShop = (opts) => inventoryShop?.open(opts);
   document
     .querySelector("#stats-panel-open-btn")
     ?.addEventListener("click", () => {
       statsPanel?.open(game.bike?.avatarId || session?.avatar);
+    });
+  document
+    .querySelector("#inventory-shop-open-btn")
+    ?.addEventListener("click", () => {
+      inventoryShop?.open();
     });
   document
     .querySelector("#skill-bar [data-skill-passive]")

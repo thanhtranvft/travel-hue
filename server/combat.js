@@ -3,7 +3,7 @@ import {effectiveCombatStats,mergeCombatBuff} from '../src/core/progression/comb
 import { calculateCombatDamage } from "../src/core/progression/statsCatalog.js";
 import { insideBoxed, lineHits, polyHits } from "../src/core/shared/geography/geometry.js";
 import { buildRegionMonsterSpawns } from "../src/core/combat/monsterSpawns.js";
-import { getMonsterSpec } from "../src/core/combat/monstersCatalog.js";
+import { getMonsterSpec, rollMonsterLoot } from "../src/core/combat/monstersCatalog.js";
 import { MonsterWorldSim } from "../src/core/combat/monsterAI.js";
 import { carriagewayWithin } from "../src/core/world/streetPlacement.js";
 import { DEFAULT_GAME_MODE_ID } from "../src/modules/game-modes/registry.js";
@@ -178,6 +178,18 @@ function tickCombat(room, now) {
                 "monster",
                 { now, forceSync: true },
               );
+              const rawDmg = mob.damageByPlayer?.get(contributor.id) || 0;
+              const lootEligible =
+                !mob.isBoss ||
+                rewards.length === 1 ||
+                reward.share >= 0.05 ||
+                rawDmg >= 150;
+              if (lootEligible) {
+                const drops = rollMonsterLoot(spec);
+                if (drops.length > 0) {
+                  room.grantMonsterLoot?.(contributor, mob, drops);
+                }
+              }
             }
             room.publishToRoom(roomKey, {
               type: "monster_defeated",

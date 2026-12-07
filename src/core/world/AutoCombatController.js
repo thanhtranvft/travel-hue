@@ -28,8 +28,8 @@ export class AutoCombatController {
   syncButton() {
     if (!this.button) return;
     this.button.setAttribute('aria-pressed', String(this.enabled));
-    this.button.textContent = `⚔ Tự đánh: ${this.enabled ? 'BẬT' : 'TẮT'}`;
-    this.button.title = 'Tìm quái trong 20 m, đánh thường và dùng kỹ năng đang trang bị. Di chuyển để tắt.';
+    this.button.textContent = `⚔ Tự đánh [I]: ${this.enabled ? 'BẬT' : 'TẮT'}`;
+    this.button.title = 'Tìm quái trong 20 m, đánh thường và dùng kỹ năng đang trang bị [I]. Di chuyển để tắt.';
   }
 
   setEnabled(value) {

@@ -18,6 +18,24 @@ import {
   getLevelTitle,
   isAvatarUnlockedForAccount,
 } from "../progression/progressionCatalog.js";
+import {
+  countEquippedCopies,
+  GEAR_SLOTS,
+  getItemDefinition,
+  inventoryListToMap,
+  inventoryMapToList,
+  isConsumableCharm,
+  migrateLegacyCharmInventory,
+  sanitizeAccountInventory,
+  sanitizeAccountQuickSlotsMap,
+  sanitizeCharacterGear,
+  sanitizeQuickSlots,
+} from "../progression/itemsCatalog.js";
+import {
+  canNpcSellItem,
+  getNpcMerchant,
+} from "../progression/npcShopCatalog.js";
+import { getClassArchetypeForAvatar } from "../progression/statsCatalog.js";
 
 export const ACCOUNT_STORAGE_KEY = "hue-character-account-v1";
 export const CLIENT_RESTORE_ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ";
@@ -53,6 +71,33 @@ export function sanitizeAccountCharacters(
   });
 }
 
+export function sanitizeEquippedGearMap(
+  rawGearMap = {},
+  { characters = [], inventory = [] } = {},
+) {
+  const result = {};
+  const invMap = inventoryListToMap(inventory || []);
+  const charByAvatar = new Map(
+    (Array.isArray(characters) ? characters : []).map((c) => [
+      cleanAvatarId(c?.avatarId || DEFAULT_AVATAR_ID),
+      c,
+    ]),
+  );
+  if (rawGearMap && typeof rawGearMap === "object") {
+    for (const [rawAvatar, rawLoadout] of Object.entries(rawGearMap)) {
+      const avId = cleanAvatarId(rawAvatar);
+      const ch = charByAvatar.get(avId);
+      const classId = getClassArchetypeForAvatar(avId)?.id || null;
+      result[avId] = sanitizeCharacterGear(rawLoadout, {
+        inventoryMap: invMap,
+        characterLevel: ch?.level || 99,
+        classId,
+      });
+    }
+  }
+  return result;
+}
+
 export function sanitizePublicAccount(raw) {
   if (!raw || typeof raw !== "object") return null;
   const name = cleanPlayerName(raw.name || "");
@@ -79,6 +124,21 @@ export function sanitizePublicAccount(raw) {
     raw.loadouts && typeof raw.loadouts === "object"
       ? sanitizeAccountLoadouts(raw.loadouts, { characters })
       : null;
+  const inventory =
+    Array.isArray(raw.inventory) || (raw.inventory && typeof raw.inventory === "object")
+      ? sanitizeAccountInventory(raw.inventory)
+      : null;
+  const equippedGearByAvatar =
+    raw.equippedGearByAvatar && typeof raw.equippedGearByAvatar === "object"
+      ? sanitizeEquippedGearMap(raw.equippedGearByAvatar, {
+          characters,
+          inventory: inventory || [],
+        })
+      : null;
+  const quickSlotsByAvatar =
+    raw.quickSlotsByAvatar && typeof raw.quickSlotsByAvatar === "object"
+      ? sanitizeAccountQuickSlotsMap(raw.quickSlotsByAvatar, characters)
+      : null;
   return {
     id: typeof raw.id === "string" && raw.id.length <= 128 ? raw.id : null,
     name,
@@ -93,6 +153,9 @@ export function sanitizePublicAccount(raw) {
     selectedAvatar,
     ...(characters.length > 0 ? { characters } : {}),
     ...(loadouts ? { loadouts } : {}),
+    ...(inventory ? { inventory } : {}),
+    ...(equippedGearByAvatar ? { equippedGearByAvatar } : {}),
+    ...(quickSlotsByAvatar ? { quickSlotsByAvatar } : {}),
   };
 }
 
@@ -141,19 +204,51 @@ export function loadStoredAccount(storage = globalThis.localStorage) {
       raw.loadouts || account?.loadouts || {},
       { characters },
     );
+    const inventory = raw.legacyCharmInventory
+      ? migrateLegacyCharmInventory(
+          raw.legacyCharmInventory,
+          raw.inventory !== undefined ? raw.inventory : account?.inventory || [],
+        )
+      : sanitizeAccountInventory(
+          raw.inventory !== undefined ? raw.inventory : account?.inventory || [],
+        );
+    const equippedGearByAvatar = sanitizeEquippedGearMap(
+      raw.equippedGearByAvatar || account?.equippedGearByAvatar || {},
+      { characters, inventory },
+    );
+    const quickSlotsByAvatar = sanitizeAccountQuickSlotsMap(
+      raw.quickSlotsByAvatar || account?.quickSlotsByAvatar || {},
+      characters,
+    );
     if (!account && !sessionToken) return null;
     return {
       sessionToken,
       restoreCode,
       account:
         account && characters.length > 0
-          ? { ...account, characters, loadouts }
+          ? {
+              ...account,
+              characters,
+              loadouts,
+              inventory,
+              equippedGearByAvatar,
+              quickSlotsByAvatar,
+            }
           : account
-            ? { ...account, loadouts }
+            ? {
+                ...account,
+                loadouts,
+                inventory,
+                equippedGearByAvatar,
+                quickSlotsByAvatar,
+              }
             : account,
       skills,
       characters,
       loadouts,
+      inventory,
+      equippedGearByAvatar,
+      quickSlotsByAvatar,
       savedAt: Number(raw.savedAt) || Date.now(),
     };
   } catch {
@@ -169,6 +264,9 @@ export function saveStoredAccount(patch, storage = globalThis.localStorage) {
     skills: [],
     characters: [],
     loadouts: {},
+    inventory: [],
+    equippedGearByAvatar: {},
+    quickSlotsByAvatar: {},
   };
   let nextAccount =
     patch.account !== undefined
@@ -209,11 +307,41 @@ export function saveStoredAccount(patch, storage = globalThis.localStorage) {
   const nextLoadouts = sanitizeAccountLoadouts(rawLoadouts, {
     characters: nextCharacters,
   });
+  const rawInventory =
+    patch.inventory !== undefined
+      ? patch.inventory
+      : patch.account?.inventory !== undefined
+        ? patch.account.inventory
+        : existing.inventory || [];
+  const nextInventory = sanitizeAccountInventory(rawInventory);
+  const rawGear =
+    patch.equippedGearByAvatar !== undefined
+      ? patch.equippedGearByAvatar
+      : patch.account?.equippedGearByAvatar !== undefined
+        ? patch.account.equippedGearByAvatar
+        : existing.equippedGearByAvatar || {};
+  const nextEquippedGearByAvatar = sanitizeEquippedGearMap(rawGear, {
+    characters: nextCharacters,
+    inventory: nextInventory,
+  });
+  const rawQuickSlots =
+    patch.quickSlotsByAvatar !== undefined
+      ? patch.quickSlotsByAvatar
+      : patch.account?.quickSlotsByAvatar !== undefined
+        ? patch.account.quickSlotsByAvatar
+        : existing.quickSlotsByAvatar || {};
+  const nextQuickSlotsByAvatar = sanitizeAccountQuickSlotsMap(
+    rawQuickSlots,
+    nextCharacters,
+  );
   if (nextAccount) {
     nextAccount = {
       ...nextAccount,
       ...(nextCharacters.length > 0 ? { characters: nextCharacters } : {}),
       loadouts: nextLoadouts,
+      inventory: nextInventory,
+      equippedGearByAvatar: nextEquippedGearByAvatar,
+      quickSlotsByAvatar: nextQuickSlotsByAvatar,
     };
   }
 
@@ -224,6 +352,9 @@ export function saveStoredAccount(patch, storage = globalThis.localStorage) {
     skills: nextSkills,
     characters: nextCharacters,
     loadouts: nextLoadouts,
+    inventory: nextInventory,
+    equippedGearByAvatar: nextEquippedGearByAvatar,
+    quickSlotsByAvatar: nextQuickSlotsByAvatar,
     savedAt: Date.now(),
   };
   try {
@@ -391,6 +522,19 @@ export async function createCharacterAccount({
             data.account?.loadouts ||
             sanitized.loadouts ||
             undefined,
+          inventory: Array.isArray(data.inventory)
+            ? data.inventory
+            : sanitized.inventory || [],
+          equippedGearByAvatar:
+            data.equippedGearByAvatar ||
+            data.account?.equippedGearByAvatar ||
+            sanitized.equippedGearByAvatar ||
+            {},
+          quickSlotsByAvatar:
+            data.quickSlotsByAvatar ||
+            data.account?.quickSlotsByAvatar ||
+            sanitized.quickSlotsByAvatar ||
+            {},
         },
         storage,
       );
@@ -403,6 +547,9 @@ export async function createCharacterAccount({
         skills: saved.skills,
         characters: saved.characters,
         loadouts: saved.loadouts,
+        inventory: saved.inventory,
+        equippedGearByAvatar: saved.equippedGearByAvatar,
+        quickSlotsByAvatar: saved.quickSlotsByAvatar,
       };
     } catch {
       if (attempt < 1) {
@@ -488,6 +635,13 @@ export async function restoreCharacterAccount({
           ? data.characters
           : data.account?.characters || [],
         loadouts: data.loadouts || data.account?.loadouts || undefined,
+        inventory: Array.isArray(data.inventory)
+          ? data.inventory
+          : data.account?.inventory || [],
+        equippedGearByAvatar:
+          data.equippedGearByAvatar || data.account?.equippedGearByAvatar || {},
+        quickSlotsByAvatar:
+          data.quickSlotsByAvatar || data.account?.quickSlotsByAvatar || {},
       },
       storage,
     );
@@ -496,7 +650,9 @@ export async function restoreCharacterAccount({
       account: saved.account,
       sessionToken: saved.sessionToken,
       restoreCode: saved.restoreCode,
-      inventory: data.inventory || [],
+      inventory: saved.inventory,
+      equippedGearByAvatar: saved.equippedGearByAvatar,
+      quickSlotsByAvatar: saved.quickSlotsByAvatar,
       skills: saved.skills,
       characters: saved.characters,
       loadouts: saved.loadouts,
@@ -553,13 +709,30 @@ export async function fetchCurrentAccount({
         ...(data.loadouts || data.account?.loadouts
           ? { loadouts: data.loadouts || data.account?.loadouts }
           : {}),
+        ...(Array.isArray(data.inventory) || Array.isArray(data.account?.inventory)
+          ? { inventory: data.inventory || data.account?.inventory }
+          : {}),
+        ...(data.equippedGearByAvatar || data.account?.equippedGearByAvatar
+          ? {
+              equippedGearByAvatar:
+                data.equippedGearByAvatar || data.account?.equippedGearByAvatar,
+            }
+          : {}),
+        ...(data.quickSlotsByAvatar || data.account?.quickSlotsByAvatar
+          ? {
+              quickSlotsByAvatar:
+                data.quickSlotsByAvatar || data.account?.quickSlotsByAvatar,
+            }
+          : {}),
       },
       storage,
     );
     return {
       ok: true,
       account: saved.account,
-      inventory: data.inventory || [],
+      inventory: saved.inventory,
+      equippedGearByAvatar: saved.equippedGearByAvatar,
+      quickSlotsByAvatar: saved.quickSlotsByAvatar,
       skills: saved.skills,
       characters: saved.characters,
       loadouts: saved.loadouts,
@@ -931,6 +1104,538 @@ export async function updateCharacterSkillLoadout({
       characters: saved.characters,
       loadouts: saved.loadouts,
       loadout: data.loadout || saved.loadouts?.[cleanId] || null,
+    };
+  } catch {
+    return commitLocal();
+  }
+}
+
+export async function buyShopItem({
+  npcId,
+  itemId,
+  qty = 1,
+  sessionToken,
+  fetchImpl = globalThis.fetch,
+  apiBaseUrl = getAccountApiBaseUrl(),
+  storage = globalThis.localStorage,
+} = {}) {
+  const npc = getNpcMerchant(npcId);
+  const def = getItemDefinition(itemId);
+  const cleanQty = Math.floor(Number(qty) || 0);
+  if (!npc) {
+    return { ok: false, error: "UNKNOWN_NPC", message: "Không tìm thấy NPC bán hàng này." };
+  }
+  if (!def || !canNpcSellItem(npc, def.id) || def.buyPrice <= 0) {
+    return { ok: false, error: "NOT_IN_STOCK", message: "Mặt hàng này không có tại quầy." };
+  }
+  if (cleanQty < 1 || cleanQty > 50) {
+    return { ok: false, error: "BAD_QTY", message: "Số lượng mua phải từ 1 đến 50." };
+  }
+
+  const commitLocal = () => {
+    const existing = loadStoredAccount(storage);
+    const baseAccount = existing?.account || {
+      name: "Khách Huế",
+      level: 1,
+      exp: 0,
+      coins: 0,
+      selectedAvatar: DEFAULT_AVATAR_ID,
+    };
+    const invMap = inventoryListToMap(existing?.inventory || baseAccount.inventory || []);
+    const currentQty = invMap[def.id] || 0;
+    if (currentQty + cleanQty > def.maxStack) {
+      return {
+        ok: false,
+        error: "STACK_FULL",
+        message: `Kho đồ chỉ chứa tối đa ${def.maxStack} ${def.shortName || def.name}.`,
+      };
+    }
+    const cost = def.buyPrice * cleanQty;
+    const curCoins = Math.max(0, Math.floor(Number(baseAccount.coins) || 0));
+    if (curCoins < cost) {
+      return {
+        ok: false,
+        error: "INSUFFICIENT_COINS",
+        message: `Chưa đủ Xu (${cost} Xu · thiếu ${cost - curCoins} Xu).`,
+      };
+    }
+    invMap[def.id] = currentQty + cleanQty;
+    const nextInv = inventoryMapToList(invMap, Date.now());
+    const nextAccount = {
+      ...baseAccount,
+      coins: curCoins - cost,
+      inventory: nextInv,
+    };
+    const saved = saveStoredAccount(
+      { account: nextAccount, inventory: nextInv },
+      storage,
+    );
+    return {
+      ok: true,
+      localOnly: true,
+      account: saved.account,
+      coins: saved.account?.coins ?? curCoins - cost,
+      inventory: saved.inventory,
+      equippedGearByAvatar: saved.equippedGearByAvatar,
+      quickSlotsByAvatar: saved.quickSlotsByAvatar,
+      characters: saved.characters,
+      npcId: npc.id,
+      item: def,
+      qty: cleanQty,
+      cost,
+    };
+  };
+
+  if (!sessionToken || typeof fetchImpl !== "function") {
+    return commitLocal();
+  }
+
+  try {
+    const res = await fetchImpl(`${apiBaseUrl}/api/account/shop/buy`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${sessionToken}`,
+      },
+      body: JSON.stringify({ npcId: npc.id, itemId: def.id, qty: cleanQty }),
+    });
+    const { isHtmlFallback, data } = await readJsonSafe(res);
+    if (isHtmlFallback || res.status === 404 || res.status === 405 || res.status >= 500) {
+      return commitLocal();
+    }
+    if (!res.ok || !data?.ok || !data.account) {
+      return {
+        ok: false,
+        error: data?.error || "SHOP_BUY_FAILED",
+        message: data?.message || "Không thể mua vật phẩm lúc này.",
+      };
+    }
+    const saved = saveStoredAccount(
+      {
+        account: data.account,
+        inventory: Array.isArray(data.inventory) ? data.inventory : data.account?.inventory,
+        equippedGearByAvatar: data.equippedGearByAvatar || data.account?.equippedGearByAvatar,
+        quickSlotsByAvatar: data.quickSlotsByAvatar || data.account?.quickSlotsByAvatar,
+        characters: Array.isArray(data.characters) ? data.characters : data.account?.characters,
+      },
+      storage,
+    );
+    return {
+      ok: true,
+      localOnly: false,
+      account: saved.account,
+      coins: saved.account?.coins ?? data.coins,
+      inventory: saved.inventory,
+      equippedGearByAvatar: saved.equippedGearByAvatar,
+      quickSlotsByAvatar: saved.quickSlotsByAvatar,
+      characters: saved.characters,
+      npcId: data.npcId || npc.id,
+      item: data.item || def,
+      qty: data.qty ?? cleanQty,
+      cost: data.cost ?? def.buyPrice * cleanQty,
+    };
+  } catch {
+    return commitLocal();
+  }
+}
+
+export async function sellShopItem({
+  npcId,
+  itemId = null,
+  qty = 1,
+  mode = "single",
+  sessionToken,
+  fetchImpl = globalThis.fetch,
+  apiBaseUrl = getAccountApiBaseUrl(),
+  storage = globalThis.localStorage,
+} = {}) {
+  const npc = getNpcMerchant(npcId);
+  if (!npc) {
+    return { ok: false, error: "UNKNOWN_NPC", message: "Không tìm thấy NPC thu mua này." };
+  }
+  const isQuickSell = mode === "quick-sell-loot";
+
+  const commitLocal = () => {
+    const existing = loadStoredAccount(storage);
+    const baseAccount = existing?.account || {
+      name: "Khách Huế",
+      level: 1,
+      exp: 0,
+      coins: 0,
+      selectedAvatar: DEFAULT_AVATAR_ID,
+    };
+    const invMap = inventoryListToMap(existing?.inventory || baseAccount.inventory || []);
+    const gearMap = existing?.equippedGearByAvatar || {};
+    let gainedCoins = 0;
+    const soldItems = [];
+
+    if (isQuickSell) {
+      for (const [id, curQty] of Object.entries(invMap)) {
+        const def = getItemDefinition(id);
+        if (!def || def.category !== "loot_material" || def.sellPrice <= 0 || curQty <= 0) {
+          continue;
+        }
+        const value = def.sellPrice * curQty;
+        gainedCoins += value;
+        soldItems.push({ itemId: def.id, name: def.name, qty: curQty, coins: value });
+        delete invMap[id];
+      }
+      if (soldItems.length === 0) {
+        return {
+          ok: false,
+          error: "NO_LOOT_TO_SELL",
+          message: "Không có chiến lợi phẩm nào trong balo để bán nhanh.",
+        };
+      }
+    } else {
+      const def = getItemDefinition(itemId);
+      const cleanQty = Math.floor(Number(qty) || 0);
+      if (!def || def.sellPrice <= 0 || cleanQty < 1 || cleanQty > 99) {
+        return {
+          ok: false,
+          error: "INVALID_SELL",
+          message: "Vật phẩm hoặc số lượng bán không hợp lệ.",
+        };
+      }
+      const owned = invMap[def.id] || 0;
+      if (owned < cleanQty) {
+        return {
+          ok: false,
+          error: "INSUFFICIENT_ITEMS",
+          message: `Bạn chỉ có ${owned} ${def.shortName || def.name}.`,
+        };
+      }
+      const equippedCopies = countEquippedCopies(gearMap, def.id);
+      if (owned - cleanQty < equippedCopies) {
+        return {
+          ok: false,
+          error: "ITEM_EQUIPPED",
+          message: `${def.name} đang được nhân vật trang bị. Hãy tháo ra trước khi bán.`,
+        };
+      }
+      gainedCoins = def.sellPrice * cleanQty;
+      const nextQty = owned - cleanQty;
+      if (nextQty > 0) invMap[def.id] = nextQty;
+      else delete invMap[def.id];
+      soldItems.push({ itemId: def.id, name: def.name, qty: cleanQty, coins: gainedCoins });
+    }
+
+    const nextInv = inventoryMapToList(invMap, Date.now());
+    const nextCoins = Math.max(0, Math.floor(Number(baseAccount.coins) || 0)) + gainedCoins;
+    const saved = saveStoredAccount(
+      {
+        account: { ...baseAccount, coins: nextCoins, inventory: nextInv },
+        inventory: nextInv,
+      },
+      storage,
+    );
+    return {
+      ok: true,
+      localOnly: true,
+      account: saved.account,
+      coins: saved.account?.coins ?? nextCoins,
+      inventory: saved.inventory,
+      equippedGearByAvatar: saved.equippedGearByAvatar,
+      quickSlotsByAvatar: saved.quickSlotsByAvatar,
+      characters: saved.characters,
+      npcId: npc.id,
+      gainedCoins,
+      soldItems,
+    };
+  };
+
+  if (!sessionToken || typeof fetchImpl !== "function") {
+    return commitLocal();
+  }
+
+  try {
+    const res = await fetchImpl(`${apiBaseUrl}/api/account/shop/sell`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${sessionToken}`,
+      },
+      body: JSON.stringify({
+        npcId: npc.id,
+        ...(isQuickSell ? { mode: "quick-sell-loot" } : { itemId, qty, mode: "single" }),
+      }),
+    });
+    const { isHtmlFallback, data } = await readJsonSafe(res);
+    if (isHtmlFallback || res.status === 404 || res.status === 405 || res.status >= 500) {
+      return commitLocal();
+    }
+    if (!res.ok || !data?.ok || !data.account) {
+      return {
+        ok: false,
+        error: data?.error || "SHOP_SELL_FAILED",
+        message: data?.message || "Không thể bán vật phẩm lúc này.",
+      };
+    }
+    const saved = saveStoredAccount(
+      {
+        account: data.account,
+        inventory: Array.isArray(data.inventory) ? data.inventory : data.account?.inventory,
+        equippedGearByAvatar: data.equippedGearByAvatar || data.account?.equippedGearByAvatar,
+        quickSlotsByAvatar: data.quickSlotsByAvatar || data.account?.quickSlotsByAvatar,
+        characters: Array.isArray(data.characters) ? data.characters : data.account?.characters,
+      },
+      storage,
+    );
+    return {
+      ok: true,
+      localOnly: false,
+      account: saved.account,
+      coins: saved.account?.coins ?? data.coins,
+      inventory: saved.inventory,
+      equippedGearByAvatar: saved.equippedGearByAvatar,
+      quickSlotsByAvatar: saved.quickSlotsByAvatar,
+      characters: saved.characters,
+      npcId: data.npcId || npc.id,
+      gainedCoins: data.gainedCoins || 0,
+      soldItems: data.soldItems || [],
+    };
+  } catch {
+    return commitLocal();
+  }
+}
+
+export async function equipCharacterGear({
+  avatarId,
+  slot,
+  itemId = null,
+  characterLevel = null,
+  sessionToken,
+  fetchImpl = globalThis.fetch,
+  apiBaseUrl = getAccountApiBaseUrl(),
+  storage = globalThis.localStorage,
+} = {}) {
+  const cleanId = cleanAvatarId(avatarId || DEFAULT_AVATAR_ID);
+  if (!GEAR_SLOTS.includes(slot)) {
+    return { ok: false, error: "INVALID_SLOT", message: "Ô trang bị không hợp lệ." };
+  }
+
+  const commitLocal = () => {
+    const existing = loadStoredAccount(storage);
+    const baseAccount = existing?.account || {
+      name: "Khách Huế",
+      level: 1,
+      exp: 0,
+      coins: 0,
+      selectedAvatar: cleanId,
+    };
+    const chars = existing?.characters || baseAccount.characters || [];
+    const charEntry = chars.find((c) => c.avatarId === cleanId);
+    const charLevel = Number.isFinite(Number(characterLevel))
+      ? Math.max(1, Math.floor(Number(characterLevel)))
+      : charEntry?.level || (cleanId === baseAccount.selectedAvatar ? baseAccount.level || 1 : 1);
+    const invMap = inventoryListToMap(existing?.inventory || baseAccount.inventory || []);
+    const classId = getClassArchetypeForAvatar(cleanId)?.id || null;
+
+    let nextItemId = null;
+    if (itemId !== null && itemId !== "") {
+      const def = getItemDefinition(itemId);
+      if (!def || def.category !== "equipment") {
+        return { ok: false, error: "INVALID_GEAR", message: "Trang bị không tồn tại." };
+      }
+      if (def.slot !== slot) {
+        return { ok: false, error: "WRONG_SLOT", message: "Vật phẩm không khớp ô trang bị này." };
+      }
+      if ((invMap[def.id] || 0) <= 0) {
+        return { ok: false, error: "NOT_OWNED", message: "Bạn chưa sở hữu trang bị này." };
+      }
+      if (charLevel < (def.minLevel || 1)) {
+        return {
+          ok: false,
+          error: "LEVEL_LOCKED",
+          requiredLevel: def.minLevel || 1,
+          message: `Nhân vật cần đạt Lv.${def.minLevel || 1} để mặc ${def.name}.`,
+        };
+      }
+      if (Array.isArray(def.allowedClasses) && !def.allowedClasses.includes(classId)) {
+        return {
+          ok: false,
+          error: "CLASS_LOCKED",
+          message: `${def.name} không phù hợp với lớp nhân vật này.`,
+        };
+      }
+      nextItemId = def.id;
+    }
+
+    const prevMap = existing?.equippedGearByAvatar || {};
+    const nextGear = sanitizeCharacterGear(
+      { ...(prevMap[cleanId] || {}), [slot]: nextItemId },
+      { inventoryMap: invMap, characterLevel: charLevel, classId },
+    );
+    const nextMap = { ...prevMap, [cleanId]: nextGear };
+    const saved = saveStoredAccount(
+      { equippedGearByAvatar: nextMap },
+      storage,
+    );
+    return {
+      ok: true,
+      localOnly: true,
+      account: saved.account,
+      avatarId: cleanId,
+      slot,
+      itemId: nextGear[slot],
+      equippedGear: saved.equippedGearByAvatar?.[cleanId] || nextGear,
+      equippedGearByAvatar: saved.equippedGearByAvatar,
+      quickSlotsByAvatar: saved.quickSlotsByAvatar,
+      inventory: saved.inventory,
+      characters: saved.characters,
+    };
+  };
+
+  if (!sessionToken || typeof fetchImpl !== "function") {
+    return commitLocal();
+  }
+
+  try {
+    const res = await fetchImpl(`${apiBaseUrl}/api/account/equipment/equip`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${sessionToken}`,
+      },
+      body: JSON.stringify({ avatarId: cleanId, slot, itemId: itemId ?? null }),
+    });
+    const { isHtmlFallback, data } = await readJsonSafe(res);
+    if (isHtmlFallback || res.status === 404 || res.status === 405 || res.status >= 500) {
+      return commitLocal();
+    }
+    if (!res.ok || !data?.ok || !data.account) {
+      return {
+        ok: false,
+        error: data?.error || "EQUIP_FAILED",
+        message: data?.message || "Không thể thay đổi trang bị lúc này.",
+        requiredLevel: data?.requiredLevel ?? null,
+      };
+    }
+    const saved = saveStoredAccount(
+      {
+        account: data.account,
+        inventory: Array.isArray(data.inventory) ? data.inventory : data.account?.inventory,
+        equippedGearByAvatar: data.equippedGearByAvatar || data.account?.equippedGearByAvatar,
+        quickSlotsByAvatar: data.quickSlotsByAvatar || data.account?.quickSlotsByAvatar,
+        characters: Array.isArray(data.characters) ? data.characters : data.account?.characters,
+      },
+      storage,
+    );
+    return {
+      ok: true,
+      localOnly: false,
+      account: saved.account,
+      avatarId: cleanId,
+      slot,
+      itemId: data.itemId ?? null,
+      equippedGear: data.equippedGear || saved.equippedGearByAvatar?.[cleanId] || null,
+      equippedGearByAvatar: saved.equippedGearByAvatar,
+      quickSlotsByAvatar: saved.quickSlotsByAvatar,
+      inventory: saved.inventory,
+      characters: saved.characters,
+    };
+  } catch {
+    return commitLocal();
+  }
+}
+
+export async function updateAccountQuickSlots({
+  avatarId,
+  slots,
+  sessionToken,
+  fetchImpl = globalThis.fetch,
+  apiBaseUrl = getAccountApiBaseUrl(),
+  storage = globalThis.localStorage,
+} = {}) {
+  const cleanId = cleanAvatarId(avatarId || DEFAULT_AVATAR_ID);
+  if (!Array.isArray(slots) || slots.length !== 4) {
+    return {
+      ok: false,
+      error: "BAD_SLOTS",
+      message: "Thanh dùng nhanh phải gồm đúng 4 ô.",
+    };
+  }
+  const seen = new Set();
+  for (const entry of slots) {
+    if (entry === null || entry === "") continue;
+    const def = getItemDefinition(entry);
+    if (!def || !isConsumableCharm(def)) {
+      return {
+        ok: false,
+        error: "INVALID_QUICK_ITEM",
+        message: "Chỉ có thể gắn Bùa Hồi Máu hoặc Bùa Tốc Độ vào phím 1–4.",
+      };
+    }
+    if (seen.has(def.id)) {
+      return {
+        ok: false,
+        error: "DUPLICATE_QUICK_ITEM",
+        message: "Không thể gắn cùng một loại bùa ở 2 phím khác nhau.",
+      };
+    }
+    seen.add(def.id);
+  }
+  const sanitizedSlots = sanitizeQuickSlots(slots);
+
+  const commitLocal = () => {
+    const existing = loadStoredAccount(storage);
+    const nextMap = {
+      ...(existing?.quickSlotsByAvatar || {}),
+      [cleanId]: sanitizedSlots,
+    };
+    const saved = saveStoredAccount(
+      { quickSlotsByAvatar: nextMap },
+      storage,
+    );
+    return {
+      ok: true,
+      localOnly: true,
+      account: saved.account,
+      avatarId: cleanId,
+      quickSlots: saved.quickSlotsByAvatar?.[cleanId] || sanitizedSlots,
+      quickSlotsByAvatar: saved.quickSlotsByAvatar,
+    };
+  };
+
+  if (!sessionToken || typeof fetchImpl !== "function") {
+    return commitLocal();
+  }
+
+  try {
+    const res = await fetchImpl(`${apiBaseUrl}/api/account/quick-slots`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${sessionToken}`,
+      },
+      body: JSON.stringify({ avatarId: cleanId, slots: sanitizedSlots }),
+    });
+    const { isHtmlFallback, data } = await readJsonSafe(res);
+    if (isHtmlFallback || res.status === 404 || res.status === 405 || res.status >= 500) {
+      return commitLocal();
+    }
+    if (!res.ok || !data?.ok || !data.account) {
+      return {
+        ok: false,
+        error: data?.error || "QUICK_SLOTS_FAILED",
+        message: data?.message || "Không thể lưu phím tắt dùng nhanh.",
+      };
+    }
+    const saved = saveStoredAccount(
+      {
+        account: data.account,
+        quickSlotsByAvatar: data.quickSlotsByAvatar || data.account?.quickSlotsByAvatar,
+        characters: Array.isArray(data.characters) ? data.characters : data.account?.characters,
+      },
+      storage,
+    );
+    return {
+      ok: true,
+      localOnly: false,
+      account: saved.account,
+      avatarId: cleanId,
+      quickSlots: data.quickSlots || saved.quickSlotsByAvatar?.[cleanId] || sanitizedSlots,
+      quickSlotsByAvatar: saved.quickSlotsByAvatar,
     };
   } catch {
     return commitLocal();

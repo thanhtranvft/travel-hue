@@ -318,6 +318,29 @@ export function renderAreaMap(ctx, state) {
     }
   }
 
+  // NPC Shopkeepers
+  for (const npc of state.npcs || []) {
+    const nx = proj.clampX(proj.toX(npc.x));
+    const ny = proj.clampY(proj.toY(npc.z));
+    ctx.save();
+    ctx.fillStyle = npc.nearby ? "#fff0a8" : "#ffd15c";
+    ctx.strokeStyle = "#102420";
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.rect(nx - 3.6, ny - 3.2, 7.2, 6.4);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = npc.accent || "#2e9d8f";
+    ctx.beginPath();
+    ctx.moveTo(nx - 4.4, ny - 3.0);
+    ctx.lineTo(nx, ny - 6.0);
+    ctx.lineTo(nx + 4.4, ny - 3.0);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+
   // Remote online players in the same area
   for (const remote of state.remotePlayers || []) {
     const rx = proj.clampX(proj.toX(remote.x));

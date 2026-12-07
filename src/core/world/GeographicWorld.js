@@ -2274,6 +2274,7 @@ export class GeographicWorld {
       charms: options.charms || [],
       expOrbs: options.expOrbs || [],
       monsters: options.monsters || [],
+      npcs: options.npcs || [],
       staticCache: this.staticMapCache,
     });
   }

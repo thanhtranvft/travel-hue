@@ -24,8 +24,15 @@ export const MONSTER_SPECIES = Object.freeze({
     attackCooldownMs: 1450,
     respawnMs: MONSTER_RESPAWN_MS,
     expReward: 28,
-    coinReward: 6,
+    coinReward: 4,
     rageGain: 10,
+    lootTable: Object.freeze([
+      Object.freeze({ itemId: "loot-cat-claw", chance: 0.4, minQty: 1, maxQty: 1 }),
+      Object.freeze({ itemId: "heal-lotus-s", chance: 0.18, minQty: 1, maxQty: 1 }),
+      Object.freeze({ itemId: "speed-10", chance: 0.12, minQty: 1, maxQty: 1 }),
+      Object.freeze({ itemId: "gear-head-straw", chance: 0.015, minQty: 1, maxQty: 1 }),
+      Object.freeze({ itemId: "gear-boots-cloth", chance: 0.015, minQty: 1, maxQty: 1 }),
+    ]),
     ringColor: "#ff9b42",
     attacks: Object.freeze([
       Object.freeze({
@@ -72,8 +79,16 @@ export const MONSTER_SPECIES = Object.freeze({
     attackCooldownMs: 1550,
     respawnMs: MONSTER_RESPAWN_MS,
     expReward: 42,
-    coinReward: 10,
+    coinReward: 7,
     rageGain: 12,
+    lootTable: Object.freeze([
+      Object.freeze({ itemId: "loot-dog-fang", chance: 0.45, minQty: 1, maxQty: 1 }),
+      Object.freeze({ itemId: "heal-lotus-s", chance: 0.22, minQty: 1, maxQty: 1 }),
+      Object.freeze({ itemId: "speed-10", chance: 0.1, minQty: 1, maxQty: 1 }),
+      Object.freeze({ itemId: "speed-20", chance: 0.04, minQty: 1, maxQty: 1 }),
+      Object.freeze({ itemId: "gear-weapon-bamboo", chance: 0.02, minQty: 1, maxQty: 1 }),
+      Object.freeze({ itemId: "gear-acc-bell", chance: 0.02, minQty: 1, maxQty: 1 }),
+    ]),
     ringColor: "#ff7a3d",
     attacks: Object.freeze([
       Object.freeze({
@@ -120,8 +135,15 @@ export const MONSTER_SPECIES = Object.freeze({
     attackCooldownMs: 1380,
     respawnMs: MONSTER_RESPAWN_MS,
     expReward: 34,
-    coinReward: 8,
+    coinReward: 5,
     rageGain: 11,
+    lootTable: Object.freeze([
+      Object.freeze({ itemId: "loot-cat-claw", chance: 0.42, minQty: 1, maxQty: 1 }),
+      Object.freeze({ itemId: "heal-lotus-s", chance: 0.19, minQty: 1, maxQty: 1 }),
+      Object.freeze({ itemId: "speed-10", chance: 0.13, minQty: 1, maxQty: 1 }),
+      Object.freeze({ itemId: "gear-armor-cloth", chance: 0.015, minQty: 1, maxQty: 1 }),
+      Object.freeze({ itemId: "gear-acc-bell", chance: 0.015, minQty: 1, maxQty: 1 }),
+    ]),
     ringColor: "#9c4dff",
     attacks: Object.freeze([
       Object.freeze({
@@ -168,8 +190,15 @@ export const MONSTER_SPECIES = Object.freeze({
     attackCooldownMs: 1500,
     respawnMs: MONSTER_RESPAWN_MS,
     expReward: 52,
-    coinReward: 13,
+    coinReward: 9,
     rageGain: 14,
+    lootTable: Object.freeze([
+      Object.freeze({ itemId: "loot-dog-fang", chance: 0.48, minQty: 1, maxQty: 1 }),
+      Object.freeze({ itemId: "heal-lotus-s", chance: 0.22, minQty: 1, maxQty: 1 }),
+      Object.freeze({ itemId: "speed-20", chance: 0.14, minQty: 1, maxQty: 1 }),
+      Object.freeze({ itemId: "gear-head-scholar", chance: 0.02, minQty: 1, maxQty: 1 }),
+      Object.freeze({ itemId: "gear-weapon-fan", chance: 0.02, minQty: 1, maxQty: 1 }),
+    ]),
     ringColor: "#ff4757",
     attacks: Object.freeze([
       Object.freeze({
@@ -216,8 +245,17 @@ export const MONSTER_SPECIES = Object.freeze({
     attackCooldownMs: 1420,
     respawnMs: MONSTER_RESPAWN_MS,
     expReward: 74,
-    coinReward: 18,
+    coinReward: 12,
     rageGain: 16,
+    lootTable: Object.freeze([
+      Object.freeze({ itemId: "loot-dog-fang", chance: 0.55, minQty: 1, maxQty: 1 }),
+      Object.freeze({ itemId: "heal-lotus-s", chance: 0.18, minQty: 1, maxQty: 1 }),
+      Object.freeze({ itemId: "heal-lotus-m", chance: 0.08, minQty: 1, maxQty: 1 }),
+      Object.freeze({ itemId: "speed-20", chance: 0.12, minQty: 1, maxQty: 1 }),
+      Object.freeze({ itemId: "speed-30", chance: 0.05, minQty: 1, maxQty: 1 }),
+      Object.freeze({ itemId: "gear-armor-silk", chance: 0.035, minQty: 1, maxQty: 1 }),
+      Object.freeze({ itemId: "gear-boots-wind", chance: 0.035, minQty: 1, maxQty: 1 }),
+    ]),
     ringColor: "#53b8ff",
     attacks: Object.freeze([
       Object.freeze({
@@ -264,8 +302,15 @@ export const MONSTER_SPECIES = Object.freeze({
     attackCooldownMs: 1680,
     respawnMs: MONSTER_RESPAWN_MS,
     expReward: 98,
-    coinReward: 24,
+    coinReward: 16,
     rageGain: 18,
+    lootTable: Object.freeze([
+      Object.freeze({ itemId: "loot-buffalo-horn", chance: 0.55, minQty: 1, maxQty: 1 }),
+      Object.freeze({ itemId: "heal-lotus-m", chance: 0.24, minQty: 1, maxQty: 1 }),
+      Object.freeze({ itemId: "speed-30", chance: 0.16, minQty: 1, maxQty: 1 }),
+      Object.freeze({ itemId: "gear-weapon-brush", chance: 0.035, minQty: 1, maxQty: 1 }),
+      Object.freeze({ itemId: "gear-acc-lotus", chance: 0.035, minQty: 1, maxQty: 1 }),
+    ]),
     ringColor: "#e67e22",
     attacks: Object.freeze([
       Object.freeze({
@@ -311,8 +356,17 @@ export const MONSTER_SPECIES = Object.freeze({
     attackCooldownMs: 1900,
     respawnMs: MONSTER_RESPAWN_MS,
     expReward: 620,
-    coinReward: 155,
+    coinReward: 95,
     rageGain: 32,
+    lootTable: Object.freeze([
+      Object.freeze({ itemId: "loot-cow-emblem", chance: 1.0, minQty: 1, maxQty: 2 }),
+      Object.freeze({ itemId: "heal-lotus-m", chance: 0.72, minQty: 1, maxQty: 2 }),
+      Object.freeze({ itemId: "heal-royal-l", chance: 0.35, minQty: 1, maxQty: 1 }),
+      Object.freeze({ itemId: "speed-30", chance: 0.65, minQty: 1, maxQty: 1 }),
+      Object.freeze({ itemId: "speed-100", chance: 0.2, minQty: 1, maxQty: 1 }),
+      Object.freeze({ itemId: "gear-head-bronze", chance: 0.25, minQty: 1, maxQty: 1 }),
+      Object.freeze({ itemId: "gear-armor-buffalo", chance: 0.18, minQty: 1, maxQty: 1 }),
+    ]),
     ringColor: "#ffd24a",
     auraColor: "#ffb830",
     auraAccent: "#ff5a2a",
@@ -366,8 +420,17 @@ export const MONSTER_SPECIES = Object.freeze({
     attackCooldownMs: 1800,
     respawnMs: MONSTER_RESPAWN_MS,
     expReward: 780,
-    coinReward: 195,
+    coinReward: 120,
     rageGain: 36,
+    lootTable: Object.freeze([
+      Object.freeze({ itemId: "loot-tiger-pelt", chance: 1.0, minQty: 1, maxQty: 2 }),
+      Object.freeze({ itemId: "heal-lotus-m", chance: 0.75, minQty: 1, maxQty: 2 }),
+      Object.freeze({ itemId: "heal-royal-l", chance: 0.45, minQty: 1, maxQty: 1 }),
+      Object.freeze({ itemId: "speed-30", chance: 0.65, minQty: 1, maxQty: 1 }),
+      Object.freeze({ itemId: "speed-100", chance: 0.24, minQty: 1, maxQty: 1 }),
+      Object.freeze({ itemId: "gear-boots-shadow", chance: 0.26, minQty: 1, maxQty: 1 }),
+      Object.freeze({ itemId: "gear-weapon-claw", chance: 0.16, minQty: 1, maxQty: 1 }),
+    ]),
     ringColor: "#ff7b1c",
     auraColor: "#ff6b1a",
     auraAccent: "#ffe066",
@@ -421,8 +484,16 @@ export const MONSTER_SPECIES = Object.freeze({
     attackCooldownMs: 2000,
     respawnMs: MONSTER_RESPAWN_MS,
     expReward: 860,
-    coinReward: 220,
+    coinReward: 140,
     rageGain: 38,
+    lootTable: Object.freeze([
+      Object.freeze({ itemId: "loot-iron-crest", chance: 1.0, minQty: 1, maxQty: 2 }),
+      Object.freeze({ itemId: "heal-royal-l", chance: 0.85, minQty: 1, maxQty: 2 }),
+      Object.freeze({ itemId: "speed-30", chance: 0.7, minQty: 1, maxQty: 1 }),
+      Object.freeze({ itemId: "speed-100", chance: 0.3, minQty: 1, maxQty: 1 }),
+      Object.freeze({ itemId: "gear-armor-guardian", chance: 0.34, minQty: 1, maxQty: 1 }),
+      Object.freeze({ itemId: "gear-head-elephant", chance: 0.2, minQty: 1, maxQty: 1 }),
+    ]),
     ringColor: "#ff4838",
     auraColor: "#ff3b2f",
     auraAccent: "#ffaa33",
@@ -476,8 +547,16 @@ export const MONSTER_SPECIES = Object.freeze({
     attackCooldownMs: 1850,
     respawnMs: MONSTER_RESPAWN_MS,
     expReward: 1050,
-    coinReward: 270,
+    coinReward: 170,
     rageGain: 42,
+    lootTable: Object.freeze([
+      Object.freeze({ itemId: "loot-lion-mane", chance: 1.0, minQty: 1, maxQty: 2 }),
+      Object.freeze({ itemId: "heal-royal-l", chance: 0.9, minQty: 1, maxQty: 2 }),
+      Object.freeze({ itemId: "heal-elixir-xl", chance: 0.22, minQty: 1, maxQty: 1 }),
+      Object.freeze({ itemId: "speed-100", chance: 0.36, minQty: 1, maxQty: 1 }),
+      Object.freeze({ itemId: "gear-weapon-horn", chance: 0.32, minQty: 1, maxQty: 1 }),
+      Object.freeze({ itemId: "gear-weapon-claw", chance: 0.24, minQty: 1, maxQty: 1 }),
+    ]),
     ringColor: "#ffbe2e",
     auraColor: "#ffd038",
     auraAccent: "#ff4500",
@@ -531,8 +610,16 @@ export const MONSTER_SPECIES = Object.freeze({
     attackCooldownMs: 2150,
     respawnMs: MONSTER_RESPAWN_MS,
     expReward: 1380,
-    coinReward: 340,
+    coinReward: 215,
     rageGain: 48,
+    lootTable: Object.freeze([
+      Object.freeze({ itemId: "loot-ancient-tusk", chance: 1.0, minQty: 2, maxQty: 2 }),
+      Object.freeze({ itemId: "heal-royal-l", chance: 1.0, minQty: 2, maxQty: 2 }),
+      Object.freeze({ itemId: "heal-elixir-xl", chance: 0.35, minQty: 1, maxQty: 1 }),
+      Object.freeze({ itemId: "speed-100", chance: 0.5, minQty: 1, maxQty: 1 }),
+      Object.freeze({ itemId: "gear-head-elephant", chance: 0.32, minQty: 1, maxQty: 1 }),
+      Object.freeze({ itemId: "gear-acc-tusk", chance: 0.35, minQty: 1, maxQty: 1 }),
+    ]),
     ringColor: "#38d9ff",
     auraColor: "#00c8ff",
     auraAccent: "#ffe259",
@@ -669,3 +756,27 @@ export function computeMonsterRewards(
     };
   });
 }
+
+export function rollMonsterLoot(specOrKind, rng = Math.random) {
+  const spec =
+    typeof specOrKind === "string" ? getMonsterSpec(specOrKind) : specOrKind;
+  const table = Array.isArray(spec?.lootTable) ? spec.lootTable : [];
+  if (table.length === 0) return [];
+  const nextRng = typeof rng === "function" ? rng : Math.random;
+  const drops = new Map();
+  for (const row of table) {
+    if (!row?.itemId) continue;
+    const chance = Math.max(0, Math.min(1, Number(row.chance) || 0));
+    if (chance <= 0) continue;
+    if (nextRng() >= chance) continue;
+    const minQ = Math.max(1, Math.floor(Number(row.minQty) || 1));
+    const maxQ = Math.max(minQ, Math.floor(Number(row.maxQty) || minQ));
+    const qty =
+      maxQ > minQ
+        ? minQ + Math.floor(nextRng() * (maxQ - minQ + 1))
+        : minQ;
+    drops.set(row.itemId, (drops.get(row.itemId) || 0) + qty);
+  }
+  return [...drops.entries()].map(([itemId, qty]) => ({ itemId, qty }));
+}
+

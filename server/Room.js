@@ -37,8 +37,28 @@ import {
 import {
   calculateCombatDamage,
   computeCharacterStats,
+  getClassArchetypeForAvatar,
   HP_RULES,
 } from "../src/core/progression/statsCatalog.js";
+import {
+  DEFAULT_QUICK_SLOTS,
+  PVP_HEAL_EFFICIENCY,
+  PVP_HEAL_MAX_USES,
+  deriveLegacyCharmInventory,
+  emptyGearLoadout,
+  getItemDefinition,
+  inventoryListToMap,
+  inventoryMapToList,
+  isConsumableCharm,
+  migrateLegacyCharmInventory,
+  sanitizeAccountInventory,
+  sanitizeAccountQuickSlotsMap,
+  sanitizeCharacterGear,
+  sanitizeQuickSlots,
+  speedItemIdForTier,
+  tierForSpeedItemId,
+} from "../src/core/progression/itemsCatalog.js";
+import { getMonsterSpec, rollMonsterLoot } from "../src/core/combat/monstersCatalog.js";
 import {
   generateRegionExpOrbs,
   ORB_TIERS,
@@ -436,6 +456,11 @@ export class Room {
         gameMode,
         roomKey: targetRoomKey,
         inventory: emptyCharmInventory(),
+        accountInventory: [],
+        accountGearByAvatar: {},
+        accountQuickSlotsByAvatar: {},
+        quickItemCooldowns: {},
+        pvpHealUses: 0,
         boostTier: null,
         boostMultiplier: 1,
         boostUntil: 0,
@@ -516,6 +541,11 @@ export class Room {
       p.gameMode = gameMode;
       p.roomKey = targetRoomKey;
       p.inventory ||= emptyCharmInventory();
+      p.accountInventory ||= [];
+      p.accountGearByAvatar ||= {};
+      p.accountQuickSlotsByAvatar ||= {};
+      p.quickItemCooldowns ||= {};
+      if (!Number.isFinite(p.pvpHealUses)) p.pvpHealUses = 0;
       p.skillCooldowns ||= { active1: 0, active2: 0 };
       p.skillCooldownsBySkill ||= {};
       p.accountLoadouts ||= {};
@@ -600,6 +630,7 @@ export class Room {
       type: "inventory",
       inventory: { ...p.inventory },
     });
+    this.sendInventorySync(p, "join");
     if (p.boostUntil > now && p.boostTier && (p.boostMultiplier || 1) > 1) {
       this.send(p, {
         type: "boost_ack",
@@ -978,13 +1009,29 @@ export class Room {
       });
     }
     entry.charms.splice(idx, 1);
+    const now = this.now();
     p.inventory ||= emptyCharmInventory();
     p.inventory[charm.tier] = Math.min(99, (p.inventory[charm.tier] || 0) + 1);
+    const speedItemId = speedItemIdForTier(charm.tier);
+    if (speedItemId) {
+      const invMap = inventoryListToMap(p.accountInventory || []);
+      invMap[speedItemId] = Math.min(
+        99,
+        Math.max((invMap[speedItemId] || 0) + 1, p.inventory[charm.tier] || 0),
+      );
+      p.accountInventory = inventoryMapToList(invMap, now);
+      if (p.accountId) {
+        p.profileDirty = true;
+        p.profileUpdatedAt = now;
+        this.scheduleFlushProfile(p, false);
+      }
+    }
     this.send(p, {
       type: "inventory",
       inventory: { ...p.inventory },
       picked: charm,
     });
+    this.sendInventorySync(p, "pickup", { picked: charm });
     this.addRage(p, RAGE_CONFIG.charmGains[charm.tier] || 6, "charm");
     this.publishRegionCharms(roomKey, entry, false);
   }
@@ -1234,22 +1281,92 @@ export class Room {
     this.addRage(p, RAGE_CONFIG.interactionGain, "youth_ride", { forceSync: true });
     return true;
   }
-  useCharm(p, tierInput) {
+  isPlayerInPvp(p, now = this.now()) {
+    return Boolean(
+      p &&
+        (p.pvpDuelId ||
+          p.inPvp ||
+          (p.koKind === "pvp" && (p.koUntil || 0) > now) ||
+          p.modeData?.inPvp),
+    );
+  }
+  sendInventorySync(p, reason = "sync", extra = {}) {
+    if (!p?.send) return;
+    const avatarId = cleanAvatarId(p.avatar);
+    const equippedGear = p.accountGearByAvatar?.[avatarId] || emptyGearLoadout();
+    const quickSlots = sanitizeQuickSlots(
+      p.accountQuickSlotsByAvatar?.[avatarId] || DEFAULT_QUICK_SLOTS,
+    );
+    this.send(p, {
+      type: "inventory_sync",
+      reason,
+      coins: Math.max(0, Math.floor(Number(p.accountCoins) || 0)),
+      inventory: Array.isArray(p.accountInventory)
+        ? structuredClone(p.accountInventory)
+        : [],
+      legacyCharmInventory: { ...(p.inventory || emptyCharmInventory()) },
+      equippedGear,
+      equippedGearByAvatar: p.accountGearByAvatar
+        ? structuredClone(p.accountGearByAvatar)
+        : {},
+      quickSlots,
+      quickSlotsByAvatar: p.accountQuickSlotsByAvatar
+        ? structuredClone(p.accountQuickSlotsByAvatar)
+        : {},
+      cooldowns: p.quickItemCooldowns ? { ...p.quickItemCooldowns } : {},
+      pvpHealUses: Math.max(0, Math.floor(Number(p.pvpHealUses) || 0)),
+      pvpHealMaxUses: PVP_HEAL_MAX_USES,
+      ...extra,
+    });
+  }
+  useCharm(p, tierInput, { slotIndex = null, sendQuickAck = false } = {}) {
     const tierId = cleanCharmTier(tierInput);
     p.inventory ||= emptyCharmInventory();
-    if (!tierId || (p.inventory[tierId] || 0) <= 0) {
-      return this.send(p, {
+    const speedItemId = tierId ? speedItemIdForTier(tierId) : null;
+    const invMap = inventoryListToMap(p.accountInventory || []);
+    const bagCount = speedItemId ? invMap[speedItemId] || 0 : 0;
+    const legacyCount = tierId ? p.inventory[tierId] || 0 : 0;
+    const available = Math.max(legacyCount, bagCount);
+    if (!tierId || available <= 0) {
+      this.send(p, {
         type: "boost_ack",
         rejected: true,
         inventory: { ...p.inventory },
       });
+      if (sendQuickAck) {
+        this.send(p, {
+          type: "quick_item_ack",
+          rejected: true,
+          reason: "EMPTY",
+          message: "Hết Bùa Tốc Độ trong kho đồ.",
+          slotIndex,
+          itemId: speedItemId,
+          category: "speed_charm",
+          qtyAfter: 0,
+          inventory: Array.isArray(p.accountInventory)
+            ? structuredClone(p.accountInventory)
+            : [],
+        });
+      }
+      return false;
     }
     const tier = CHARM_TIERS[tierId];
     const now = this.now();
     const passive = this.playerPassiveStats(p);
     const durationMult = 1 + Math.max(0, Number(passive?.charmBonusPct) || 0) / 100;
     const effectiveDurationMs = Math.round(tier.durationMs * durationMult);
-    p.inventory[tierId] -= 1;
+    const nextQty = Math.max(0, available - 1);
+    p.inventory[tierId] = nextQty;
+    if (speedItemId) {
+      if (nextQty > 0) invMap[speedItemId] = nextQty;
+      else delete invMap[speedItemId];
+      p.accountInventory = inventoryMapToList(invMap, now);
+      if (p.accountId) {
+        p.profileDirty = true;
+        p.profileUpdatedAt = now;
+        this.scheduleFlushProfile(p, false);
+      }
+    }
     if (p.boostTier === tier.id && p.boostUntil > now) {
       const remaining = Math.min(effectiveDurationMs * 2, p.boostUntil - now + effectiveDurationMs);
       p.boostUntil = now + remaining;
@@ -1263,18 +1380,223 @@ export class Room {
       p.boostUntil = now + effectiveDurationMs;
     }
     p.boostGraceUntil = p.boostUntil + 1200;
+    const remainingMs = Math.max(0, p.boostUntil - now);
     this.send(p, {
       type: "boost_ack",
       rejected: false,
       inventory: { ...p.inventory },
       boostTier: p.boostTier,
       boostMultiplier: p.boostMultiplier,
-      remainingMs: Math.max(0, p.boostUntil - now),
+      remainingMs,
     });
+    if (sendQuickAck) {
+      this.send(p, {
+        type: "quick_item_ack",
+        rejected: false,
+        slotIndex,
+        itemId: speedItemId,
+        category: "speed_charm",
+        qtyAfter: nextQty,
+        boostTier: p.boostTier,
+        boostMultiplier: p.boostMultiplier,
+        remainingMs,
+        inventory: Array.isArray(p.accountInventory)
+          ? structuredClone(p.accountInventory)
+          : [],
+      });
+    }
+    this.sendInventorySync(p, "use_charm");
     this.modeStates
       .get(this.roomKeyForPlayer(p))
       ?.state?.onCharmUsed?.(p, tier, this, now);
     this.snapshot();
+    return true;
+  }
+  useQuickItem(p, payload = {}) {
+    if (!p || p.evicted) return false;
+    const now = this.now();
+    const avatarId = cleanAvatarId(p.avatar);
+    const quickSlots = sanitizeQuickSlots(
+      p.accountQuickSlotsByAvatar?.[avatarId] || DEFAULT_QUICK_SLOTS,
+    );
+    const slotIndex =
+      Number.isInteger(payload.slotIndex) &&
+      payload.slotIndex >= 0 &&
+      payload.slotIndex < 4
+        ? payload.slotIndex
+        : null;
+    const rawItemId =
+      slotIndex !== null
+        ? quickSlots[slotIndex]
+        : typeof payload.itemId === "string" && payload.itemId
+          ? payload.itemId
+          : payload.tier
+            ? speedItemIdForTier(payload.tier)
+            : null;
+    const def = rawItemId ? getItemDefinition(rawItemId) : null;
+    if (!def || !isConsumableCharm(def)) {
+      this.send(p, {
+        type: "quick_item_ack",
+        rejected: true,
+        reason: "INVALID_ITEM",
+        message: "Ô phím tắt này chưa gắn bùa sử dụng.",
+        slotIndex,
+        itemId: rawItemId || null,
+      });
+      return false;
+    }
+
+    if (def.category === "speed_charm") {
+      return this.useCharm(p, def.tier || tierForSpeedItemId(def.id), {
+        slotIndex,
+        sendQuickAck: true,
+      });
+    }
+
+    if (now < (p.koUntil || 0)) {
+      this.send(p, {
+        type: "quick_item_ack",
+        rejected: true,
+        reason: "KO",
+        message: "Không thể dùng Bùa Hồi Máu khi đang bị choáng KO.",
+        slotIndex,
+        itemId: def.id,
+        category: def.category,
+      });
+      return false;
+    }
+
+    const invMap = inventoryListToMap(p.accountInventory || []);
+    const ownedQty = invMap[def.id] || 0;
+    if (ownedQty <= 0) {
+      this.send(p, {
+        type: "quick_item_ack",
+        rejected: true,
+        reason: "EMPTY",
+        message: `Đã hết ${def.shortName || def.name}.`,
+        slotIndex,
+        itemId: def.id,
+        category: def.category,
+        qtyAfter: 0,
+      });
+      return false;
+    }
+
+    p.quickItemCooldowns ||= {};
+    const cdUntil = p.quickItemCooldowns[def.id] || 0;
+    if (now < cdUntil) {
+      this.send(p, {
+        type: "quick_item_ack",
+        rejected: true,
+        reason: "COOLDOWN",
+        message: `${def.shortName || def.name} đang hồi chiêu.`,
+        slotIndex,
+        itemId: def.id,
+        category: def.category,
+        cooldownUntil: cdUntil,
+      });
+      return false;
+    }
+
+    const inPvp = this.isPlayerInPvp(p, now);
+    if (inPvp && (p.pvpHealUses || 0) >= PVP_HEAL_MAX_USES) {
+      this.send(p, {
+        type: "quick_item_ack",
+        rejected: true,
+        reason: "PVP_HEAL_LIMIT",
+        message: `Trong trận PvP chỉ được dùng tối đa ${PVP_HEAL_MAX_USES} Bùa Hồi Máu.`,
+        slotIndex,
+        itemId: def.id,
+        category: def.category,
+        pvpHealUses: p.pvpHealUses || 0,
+        pvpHealMaxUses: PVP_HEAL_MAX_USES,
+      });
+      return false;
+    }
+
+    const stats =
+      p.rpgStats ||
+      this.syncPlayerCombatStats(p, { resetHp: !Number.isFinite(p.hp) });
+    const maxHp = Math.max(50, Math.round(Number(p.maxHp ?? stats.maxHp) || 150));
+    const prevHp = Math.max(
+      0,
+      Math.min(maxHp, Math.round(Number(p.hp ?? maxHp) || 0)),
+    );
+    const hasSlowToCleanse = Boolean(def.cleanseSlow && now < (p.slowedUntil || 0));
+    if (prevHp >= maxHp && !hasSlowToCleanse) {
+      this.send(p, {
+        type: "quick_item_ack",
+        rejected: true,
+        reason: "FULL_HP",
+        message: "Máu đang đầy, chưa cần dùng Bùa Hồi Máu.",
+        slotIndex,
+        itemId: def.id,
+        category: def.category,
+        hp: prevHp,
+        maxHp,
+      });
+      return false;
+    }
+
+    const pctHeal = Math.round((maxHp * (def.healPct || 0)) / 100);
+    let rawHeal = Math.max(def.healMin || def.minHeal || 0, pctHeal);
+    if (inPvp) {
+      rawHeal = Math.round(rawHeal * PVP_HEAL_EFFICIENCY);
+      p.pvpHealUses = (p.pvpHealUses || 0) + 1;
+    }
+    const nextHp = Math.min(maxHp, prevHp + rawHeal);
+    const healAmount = Math.max(0, nextHp - prevHp);
+    p.hp = nextHp;
+    p.maxHp = maxHp;
+
+    if (def.cleanseSlow && (p.slowedUntil || 0) > now) {
+      p.slowedUntil = 0;
+    }
+    if ((def.rageGain || 0) > 0) {
+      this.addRage(p, def.rageGain, "item", { now, forceSync: true });
+    }
+
+    const nextQty = ownedQty - 1;
+    if (nextQty > 0) invMap[def.id] = nextQty;
+    else delete invMap[def.id];
+    p.accountInventory = inventoryMapToList(invMap, now);
+    const nextCdUntil = now + (def.cooldownMs || 10000);
+    p.quickItemCooldowns[def.id] = nextCdUntil;
+    if (p.accountId) {
+      p.profileDirty = true;
+      p.profileUpdatedAt = now;
+      this.scheduleFlushProfile(p, false);
+    }
+
+    this.send(p, {
+      type: "quick_item_ack",
+      rejected: false,
+      slotIndex,
+      itemId: def.id,
+      category: def.category,
+      qtyAfter: nextQty,
+      hp: p.hp,
+      maxHp,
+      healAmount,
+      rawHeal,
+      inPvp,
+      pvpHealUses: p.pvpHealUses || 0,
+      pvpHealMaxUses: PVP_HEAL_MAX_USES,
+      cooldownUntil: nextCdUntil,
+      cooldownMs: def.cooldownMs || 10000,
+      inventory: structuredClone(p.accountInventory),
+    });
+    this.publishToRoom(this.roomKeyForPlayer(p), {
+      type: "combat_heal",
+      playerId: p.id,
+      itemId: def.id,
+      healAmount,
+      hp: p.hp,
+      maxHp,
+    });
+    this.sendStatsSync(p, "item_heal");
+    this.sendInventorySync(p, "quick_item");
+    return true;
   }
   modeAction(p, message) {
     if (!p || !message || typeof message !== "object") return;
@@ -1924,30 +2246,45 @@ export class Room {
           maxLevel: getMaxCharacterLevel(syncedChars, p.accountLevel || 1),
           characters: structuredClone(syncedChars),
           characterLevels,
+          inventory: structuredClone(p.accountInventory || []),
+          equippedGearByAvatar: structuredClone(p.accountGearByAvatar || {}),
+          quickSlotsByAvatar: structuredClone(p.accountQuickSlotsByAvatar || {}),
         };
       }
     }
     return null;
   }
-  isPlayerInCombatOrBusy(accountId, now = this.now()) {
+  isPlayerInCombatOrBusy(accountId, nowOrOptions = this.now(), maybeOptions = {}) {
     if (!accountId) return null;
+    let now = this.now();
+    let actionLabel = "đổi bộ kỹ năng";
+    if (typeof nowOrOptions === "number") {
+      now = nowOrOptions;
+      if (maybeOptions?.actionLabel) actionLabel = maybeOptions.actionLabel;
+    } else if (nowOrOptions && typeof nowOrOptions === "object") {
+      if (Number.isFinite(nowOrOptions.now)) now = nowOrOptions.now;
+      if (nowOrOptions.actionLabel) actionLabel = nowOrOptions.actionLabel;
+    }
     for (const p of this.players.values()) {
       if (p.accountId !== accountId || p.evicted) continue;
+      if (p.pvpDuelId || p.inPvp) {
+        return { error: "IN_COMBAT", message: `Không thể ${actionLabel} khi đang trong trận PvP.` };
+      }
       if (now < (p.koUntil || 0)) {
-        return { error: "IN_COMBAT", message: "Không thể đổi bộ kỹ năng khi đang bị hạ gục." };
+        return { error: "IN_COMBAT", message: `Không thể ${actionLabel} khi đang bị hạ gục.` };
       }
       if (now < (p.stunnedUntil || 0)) {
-        return { error: "IN_COMBAT", message: "Không thể đổi bộ kỹ năng khi đang bị choáng." };
+        return { error: "IN_COMBAT", message: `Không thể ${actionLabel} khi đang bị choáng.` };
       }
       if (p.combatState?.action && now < p.combatState.action.endsAt) {
-        return { error: "IN_COMBAT", message: "Đang tung chiêu, hãy đợi kết thúc đòn đánh rồi đổi bộ kỹ năng." };
+        return { error: "IN_COMBAT", message: `Đang tung chiêu, hãy đợi kết thúc đòn đánh rồi ${actionLabel}.` };
       }
       if ((p.lastCombatAt || 0) > 0 && now - p.lastCombatAt < HP_RULES.regenDelayMs) {
-        return { error: "IN_COMBAT", message: "Vừa giao tranh xong, hãy đợi vài giây ngoài giao tranh để đổi bộ kỹ năng." };
+        return { error: "IN_COMBAT", message: `Vừa giao tranh xong, hãy đợi vài giây ngoài giao tranh để ${actionLabel}.` };
       }
       const stance = cleanStance(p.stance, p.speed);
       if (["cafe", "snack", "fish", "ride"].includes(stance)) {
-        return { error: "BUSY_STANCE", message: "Hãy kết thúc hoạt động hiện tại trước khi đổi bộ kỹ năng." };
+        return { error: "BUSY_STANCE", message: `Hãy kết thúc hoạt động hiện tại trước khi ${actionLabel}.` };
       }
     }
     return null;
@@ -2091,6 +2428,187 @@ export class Room {
       updated = true;
     }
     return updated;
+  }
+  applyInventoryShop(
+    accountId,
+    {
+      coins,
+      inventory,
+      equippedGearByAvatar,
+      quickSlotsByAvatar,
+      reason = "shop",
+      label = "",
+    } = {},
+  ) {
+    if (!accountId) return false;
+    let updated = false;
+    const now = this.now();
+    for (const p of this.players.values()) {
+      if (p.accountId !== accountId || p.evicted) continue;
+      if (Number.isFinite(coins)) {
+        p.accountCoins = Math.max(0, Math.floor(coins));
+      }
+      if (Array.isArray(inventory)) {
+        p.accountInventory = sanitizeAccountInventory(inventory, now);
+        p.inventory = deriveLegacyCharmInventory(p.accountInventory);
+      }
+      if (equippedGearByAvatar && typeof equippedGearByAvatar === "object") {
+        p.accountGearByAvatar = structuredClone(equippedGearByAvatar);
+      }
+      if (quickSlotsByAvatar && typeof quickSlotsByAvatar === "object") {
+        p.accountQuickSlotsByAvatar = sanitizeAccountQuickSlotsMap(
+          quickSlotsByAvatar,
+          p.accountCharacters || [],
+        );
+      }
+      p.profileUpdatedAt = now;
+      p.profileDirty = false;
+      this.send(p, {
+        type: "inventory",
+        inventory: { ...p.inventory },
+      });
+      this.send(p, {
+        type: "progression",
+        source: reason,
+        label,
+        gainedExp: 0,
+        gainedCoins: 0,
+        levelUp: false,
+        profile: this.publicProfile(p),
+      });
+      this.sendInventorySync(p, reason);
+      updated = true;
+    }
+    return updated;
+  }
+  applyEquipmentChange(
+    accountId,
+    {
+      avatarId,
+      equippedGearByAvatar,
+      inventory,
+      characters,
+    } = {},
+  ) {
+    if (!accountId) return false;
+    let updated = false;
+    const now = this.now();
+    for (const p of this.players.values()) {
+      if (p.accountId !== accountId || p.evicted) continue;
+      if (Array.isArray(inventory)) {
+        p.accountInventory = sanitizeAccountInventory(inventory, now);
+        p.inventory = deriveLegacyCharmInventory(p.accountInventory);
+      }
+      if (Array.isArray(characters) && characters.length > 0) {
+        p.accountCharacters = buildAccountCharacters({
+          selectedAvatar: cleanAvatarId(p.avatar),
+          legacyLevel: p.accountLevel || 1,
+          legacyExp: p.accountExp || 0,
+          existing: characters,
+        });
+      }
+      if (equippedGearByAvatar && typeof equippedGearByAvatar === "object") {
+        p.accountGearByAvatar = structuredClone(equippedGearByAvatar);
+      }
+      this.syncPlayerCombatStats(p, { resetHp: false });
+      p.profileUpdatedAt = now;
+      p.profileDirty = false;
+      this.send(p, {
+        type: "progression",
+        source: "equipment",
+        label: avatarId || "Cập nhật trang bị",
+        gainedExp: 0,
+        gainedCoins: 0,
+        levelUp: false,
+        profile: this.publicProfile(p),
+      });
+      this.sendStatsSync(p, "equipment");
+      this.sendInventorySync(p, "equipment");
+      updated = true;
+    }
+    return updated;
+  }
+  applyQuickSlotsChange(accountId, { avatarId, quickSlotsByAvatar } = {}) {
+    if (!accountId) return false;
+    let updated = false;
+    const now = this.now();
+    for (const p of this.players.values()) {
+      if (p.accountId !== accountId || p.evicted) continue;
+      if (quickSlotsByAvatar && typeof quickSlotsByAvatar === "object") {
+        p.accountQuickSlotsByAvatar = sanitizeAccountQuickSlotsMap(
+          quickSlotsByAvatar,
+          p.accountCharacters || [],
+        );
+      }
+      p.profileUpdatedAt = now;
+      p.profileDirty = false;
+      this.send(p, {
+        type: "progression",
+        source: "quick_slots",
+        label: avatarId || "Phím tắt dùng nhanh",
+        gainedExp: 0,
+        gainedCoins: 0,
+        levelUp: false,
+        profile: this.publicProfile(p),
+      });
+      this.sendInventorySync(p, "quick_slots");
+      updated = true;
+    }
+    return updated;
+  }
+  grantMonsterLoot(p, mob, preRolledDrops = null) {
+    if (!p || p.evicted) return [];
+    const now = this.now();
+    const spec = getMonsterSpec(mob?.kind);
+    const drops = Array.isArray(preRolledDrops)
+      ? preRolledDrops
+      : rollMonsterLoot(spec);
+    if (!Array.isArray(drops) || drops.length === 0) return [];
+    const invMap = inventoryListToMap(p.accountInventory || []);
+    const applied = [];
+    for (const d of drops) {
+      const def = getItemDefinition(d?.itemId);
+      const qty = Math.max(1, Math.floor(Number(d?.qty) || 1));
+      if (!def) continue;
+      const cur = invMap[def.id] || 0;
+      const next = Math.min(def.maxStack || 99, cur + qty);
+      const actualQty = next - cur;
+      if (actualQty <= 0) continue;
+      invMap[def.id] = next;
+      applied.push({
+        itemId: def.id,
+        name: def.name,
+        shortName: def.shortName || def.name,
+        rarity: def.rarity,
+        category: def.category,
+        qty: actualQty,
+      });
+    }
+    if (applied.length === 0) return [];
+    p.accountInventory = inventoryMapToList(invMap, now);
+    p.inventory = deriveLegacyCharmInventory(p.accountInventory);
+    if (p.accountId) {
+      p.profileDirty = true;
+      p.profileUpdatedAt = now;
+      this.scheduleFlushProfile(p, Boolean(mob?.isBoss));
+    }
+    this.send(p, {
+      type: "inventory",
+      inventory: { ...p.inventory },
+    });
+    this.send(p, {
+      type: "loot_drop",
+      monsterId: mob?.id || null,
+      monsterName: mob?.name || spec?.name || "Quái vật",
+      kind: mob?.kind || spec?.kind || null,
+      isBoss: Boolean(mob?.isBoss),
+      x: mob?.x ?? p.x,
+      y: mob?.y ?? p.y,
+      z: mob?.z ?? p.z,
+      drops: applied,
+    });
+    this.sendInventorySync(p, "loot_drop");
+    return applied;
   }
   state(p, m) {
     // Combat movement is integrated by the server; attacks hold their origin.
@@ -2460,10 +2978,12 @@ export class Room {
     if (!p) return null;
     const avatarId = cleanAvatarId(p.avatar);
     const level = Math.max(1, Math.floor(Number(p.accountLevel) || 1));
+    const equippedGear = p.accountGearByAvatar?.[avatarId] || emptyGearLoadout();
     const stats = computeCharacterStats({
       avatarId,
       level,
       skills: Array.isArray(p.accountSkills) ? p.accountSkills : [],
+      equippedGear,
     });
     const prevMaxHp =
       Number.isFinite(p.maxHp) && p.maxHp > 0 ? p.maxHp : stats.maxHp;
@@ -2848,9 +3368,32 @@ export class Room {
     p.visitedLandmarks = Array.isArray(acc.visitedLandmarks)
       ? [...acc.visitedLandmarks]
       : [];
-    p.accountInventory = Array.isArray(accountData.inventory)
-      ? structuredClone(accountData.inventory)
+    const baseInv = Array.isArray(accountData.inventory)
+      ? accountData.inventory
       : [];
+    p.accountInventory = migrateLegacyCharmInventory(
+      p.inventory || emptyCharmInventory(),
+      baseInv,
+    );
+    p.inventory = deriveLegacyCharmInventory(p.accountInventory);
+    const invMap = inventoryListToMap(p.accountInventory);
+    const rawGearByAvatar =
+      accountData.equippedGearByAvatar || acc.equippedGearByAvatar || {};
+    const gearByAvatar = {};
+    for (const c of p.accountCharacters) {
+      const avId = cleanAvatarId(c.avatarId);
+      const classId = getClassArchetypeForAvatar(avId).id;
+      gearByAvatar[avId] = sanitizeCharacterGear(rawGearByAvatar[avId], {
+        inventoryMap: invMap,
+        characterLevel: c.level || 1,
+        classId,
+      });
+    }
+    p.accountGearByAvatar = gearByAvatar;
+    p.accountQuickSlotsByAvatar = sanitizeAccountQuickSlotsMap(
+      accountData.quickSlotsByAvatar || acc.quickSlotsByAvatar || {},
+      p.accountCharacters,
+    );
     p.accountSkills = Array.isArray(accountData.skills)
       ? structuredClone(accountData.skills)
       : [];
@@ -2865,13 +3408,19 @@ export class Room {
   publicProfile(p) {
     if (!p?.accountId) return null;
     const characters = this.syncActiveAvatarToCharacters(p);
+    const avatarId = cleanAvatarId(p.avatar);
     const level = Math.max(1, Math.floor(Number(p.accountLevel) || 1));
+    const equippedGear = p.accountGearByAvatar?.[avatarId] || emptyGearLoadout();
+    const quickSlots = sanitizeQuickSlots(
+      p.accountQuickSlotsByAvatar?.[avatarId] || DEFAULT_QUICK_SLOTS,
+    );
     const stats =
       p.rpgStats ||
       computeCharacterStats({
-        avatarId: cleanAvatarId(p.avatar),
+        avatarId,
         level,
         skills: Array.isArray(p.accountSkills) ? p.accountSkills : [],
+        equippedGear,
       });
     const maxHp = Math.max(50, Math.round(Number(p.maxHp ?? stats.maxHp) || 150));
     const hp = Math.max(0, Math.min(maxHp, Math.round(Number(p.hp ?? maxHp) || 0)));
@@ -2888,8 +3437,16 @@ export class Room {
       nextLevelExp: expRequiredForLevel(level),
       coins: Math.max(0, Math.floor(Number(p.accountCoins) || 0)),
       title: getLevelTitle(level),
-      selectedAvatar: cleanAvatarId(p.avatar),
+      selectedAvatar: avatarId,
       equipped: p.accountEquipped || {},
+      equippedGear: structuredClone(equippedGear),
+      equippedGearByAvatar: p.accountGearByAvatar
+        ? structuredClone(p.accountGearByAvatar)
+        : {},
+      quickSlots,
+      quickSlotsByAvatar: p.accountQuickSlotsByAvatar
+        ? structuredClone(p.accountQuickSlotsByAvatar)
+        : {},
       visitedLandmarks: p.visitedLandmarks || [],
       inventory: p.accountInventory || [],
       skills: p.accountSkills || [],
@@ -2918,6 +3475,10 @@ export class Room {
       equipped: p.accountEquipped || {},
       visitedLandmarks: p.visitedLandmarks || [],
       characters: structuredClone(characters),
+      inventory: structuredClone(p.accountInventory || []),
+      legacyCharmInventory: { ...(p.inventory || emptyCharmInventory()) },
+      equippedGearByAvatar: structuredClone(p.accountGearByAvatar || {}),
+      quickSlotsByAvatar: structuredClone(p.accountQuickSlotsByAvatar || {}),
       ...(hasSafePose
         ? {
             lastPose: {

@@ -21,6 +21,7 @@ import { CombatStatsController } from "../core/world/CombatStatsController.js";
 import { CombatController } from '../core/world/CombatController.js';
 import { AutoCombatController } from '../core/world/AutoCombatController.js';
 import { MonsterController } from "../core/world/MonsterController.js";
+import { NpcMerchantController } from "../core/world/NpcMerchantController.js";
 import { SpeedAuraEffect } from "../core/world/CharmSceneFX.js";
 import { ChurchBellController } from "../core/audio/ChurchBellController.js";
 import { sourcePan } from "../core/audio/spatial.js";
@@ -186,10 +187,14 @@ export class GamePresenter {
     this.combat = new CombatController(this);
     this.autoCombat = new AutoCombatController(this);
     this.monsters = new MonsterController(this);
+    this.npcMerchants = new NpcMerchantController(this);
     this.visitedLandmarks = new Set();
     this.pendingLandmarks = new Set();
     this._lastYouthRewardAt = 0;
     this.onLocalProgression = null;
+    this.onLocalLootDrop = null;
+    this.onLocalInventoryChanged = null;
+    this.onOpenInventoryShop = null;
     this.speedAura = new SpeedAuraEffect();
     this.speedAura.attachTo(this.bike);
     this.riverActivities = new RiverActivities(this);
@@ -236,7 +241,7 @@ export class GamePresenter {
         e.metaKey ||
         e.altKey ||
         document.querySelector(
-          "#capture-modal:not([hidden]), #skill-panel-modal:not([hidden]), #stats-panel-modal:not([hidden]), #game-settings-modal:not([hidden]), #session-overlay:not([hidden])",
+          "#capture-modal:not([hidden]), #skill-panel-modal:not([hidden]), #stats-panel-modal:not([hidden]), #inventory-shop-modal:not([hidden]), #game-settings-modal:not([hidden]), #session-overlay:not([hidden])",
         ) ||
         e.target.closest?.('input,select,textarea,[contenteditable="true"]')
       )
@@ -270,8 +275,18 @@ export class GamePresenter {
       if (e.code === "KeyF" || key === "f") {
         if (this.useSkill("slot4")) e.preventDefault();
       }
+      if (key === "p" || e.code === "KeyP") {
+        if (this.openInventoryShop()) e.preventDefault();
+      }
+      if (key === "i" || e.code === "KeyI") {
+        if (this.autoCombat) {
+          this.autoCombat.toggle();
+          e.preventDefault();
+        }
+      }
       if (key === "g" || e.code === "KeyG") {
         if (
+          this.npcMerchants?.handleKeyG?.() ||
           this.youthRides?.handleKeyG?.() ||
           this.cafeLounge?.handleKeyG?.() ||
           this.snackStalls?.handleKeyAction?.() ||
@@ -296,10 +311,10 @@ export class GamePresenter {
           this.snackStalls?.handleEscape?.() ||
           this.riverActivities?.handleEscape?.();
       }
-      if (key === "1") this.useCharm("10");
-      if (key === "2") this.useCharm("20");
-      if (key === "3") this.useCharm("30");
-      if (key === "4") this.useCharm("100");
+      if (key === "1") this.useQuickSlot(0);
+      if (key === "2") this.useQuickSlot(1);
+      if (key === "3") this.useQuickSlot(2);
+      if (key === "4") this.useQuickSlot(3);
     });
   }
   createRenderer(canvas) {
@@ -490,6 +505,7 @@ export class GamePresenter {
     this.charms?.onRegionChanged?.();
     this.expOrbs?.onRegionChanged?.();
     this.monsters?.onRegionChanged?.();
+    this.npcMerchants?.onRegionChanged?.();
     this.audio?.setYouthParkMode?.(
       Boolean(this.world?.youthPlayground?.isPlayerInside?.(x, z)),
     );
@@ -502,6 +518,28 @@ export class GamePresenter {
     const used = this.charms?.useCharm?.(tier);
     if (used) this.updateHud();
     return Boolean(used);
+  }
+  useQuickSlot(slotIndex) {
+    if (this.sessionActive === false || this.isLoadingRegion) return false;
+    const used = this.charms?.useQuickSlot?.(slotIndex);
+    this.updateHud();
+    return Boolean(used);
+  }
+  useQuickItem(itemId, opts = {}) {
+    if (this.sessionActive === false || this.isLoadingRegion) return false;
+    const used = this.charms?.useQuickItem?.(itemId, opts);
+    this.updateHud();
+    return Boolean(used);
+  }
+  openInventoryShop(opts = {}) {
+    if (this.sessionActive === false || this.isLoadingRegion) return false;
+    this.input?.reset?.();
+    this.onOpenInventoryShop?.(opts);
+    return true;
+  }
+  handleLocalLootDrop(mob, drops) {
+    if (!Array.isArray(drops) || drops.length === 0) return;
+    this.onLocalLootDrop?.(mob, drops);
   }
   useSkill(slot) {
     if(this.combat?.state.action)return false;
@@ -878,6 +916,7 @@ export class GamePresenter {
     this.combatStats?.update?.(dt, this.elapsed);
     this.combat?.update(dt);
     this.monsters?.update?.(dt, this.elapsed);
+    this.npcMerchants?.update?.(dt, this.elapsed);
     this.gameMode?.update(dt, this.elapsed);
     this.riverActivities?.update?.(dt, this.elapsed);
     this.cafeLounge?.update?.(dt, this.elapsed);

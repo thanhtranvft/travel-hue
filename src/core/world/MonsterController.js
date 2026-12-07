@@ -21,7 +21,8 @@ import {
   getPointsOf,
 } from "../shared/geography/activeGeography.js";
 import { buildRegionMonsterSpawns } from "../combat/monsterSpawns.js";
-import { getMonsterSpec } from "../combat/monstersCatalog.js";
+import { getMonsterSpec, rollMonsterLoot } from "../combat/monstersCatalog.js";
+import { RARITY_META } from "../progression/itemsCatalog.js";
 import { MonsterWorldSim } from "../combat/monsterAI.js";
 import { COMBAT, sweepMove } from "../combat/rules.js";
 import { proximityGain, sourcePan } from "../audio/spatial.js";
@@ -173,6 +174,8 @@ export class MonsterController {
     this.lastBossDamagedAt = 0;
     this.lastBossId = null;
     this.bossHudEl = null;
+    this.lootToastEl = null;
+    this.lootToastUntil = 0;
     this._targetVec = new THREE.Vector3();
     this._prevServerTelegraphs = new Set();
   }
@@ -209,6 +212,44 @@ export class MonsterController {
     }
     this.bossHudEl = el;
     return el;
+  }
+
+  _ensureLootToastEl() {
+    if (this.lootToastEl || typeof document === "undefined") return this.lootToastEl;
+    const host =
+      document.querySelector("#hud-top-center") ||
+      document.querySelector("#app");
+    if (!host) return null;
+    let el = document.querySelector("#loot-toast");
+    if (!el) {
+      el = document.createElement("aside");
+      el.id = "loot-toast";
+      el.className = "loot-toast";
+      el.hidden = true;
+      el.setAttribute("role", "status");
+      host.append(el);
+    }
+    this.lootToastEl = el;
+    return el;
+  }
+
+  _showLootToast({ monsterName = "Quái vật", isBoss = false, drops = [] } = {}) {
+    if (!Array.isArray(drops) || drops.length === 0) return;
+    const el = this._ensureLootToastEl();
+    if (el) {
+      const topRarity = drops.reduce((best, item) => {
+        const order = RARITY_META[item.rarity]?.order || 1;
+        return order > best.order ? { id: item.rarity, order } : best;
+      }, { id: "common", order: 1 });
+      el.dataset.rarity = topRarity.id;
+      const summary = drops
+        .map((d) => `+${d.qty || 1} ${d.name || d.shortName || d.itemId}`)
+        .join(" · ");
+      el.textContent = `${isBoss ? "👑 Chiến lợi phẩm Boss" : "🎁 Nhặt vật phẩm"} (${monsterName}): ${summary}`;
+      el.hidden = false;
+      this.lootToastUntil = Date.now() + (isBoss ? 4600 : 3400);
+    }
+    this.game?.audio?.playCharmPickup?.(isBoss ? 100 : 20);
   }
 
   _buildLocalAreaDescriptor() {
@@ -340,6 +381,23 @@ export class MonsterController {
     }
   }
 
+  onServerLootDrop(msg) {
+    if (!msg || !Array.isArray(msg.drops) || msg.drops.length === 0) return;
+    this._showLootToast({
+      monsterName: msg.monsterName || "Quái vật",
+      isBoss: Boolean(msg.isBoss),
+      drops: msg.drops,
+    });
+    const first = msg.drops[0];
+    if (first && Number.isFinite(msg.x) && Number.isFinite(msg.z)) {
+      this.game?.combat?.fx?.show?.(
+        `🎁 +${first.qty || 1} ${first.shortName || first.name}`,
+        { x: msg.x, y: (msg.y || 0.25) + 1.5, z: msg.z },
+        RARITY_META[first.rarity]?.color || "#ffd56a",
+      );
+    }
+  }
+
   applyPlayerAttack(attackerPose, action, attackerStats, buff, now, canStand) {
     if (!this.sim || this.game?.online) return [];
     const g = this.game;
@@ -396,6 +454,15 @@ export class MonsterController {
             { x: mob.x, y: mob.y + 1.1, z: mob.z },
             "#7cffb2",
           );
+          const drops = rollMonsterLoot(spec);
+          if (drops.length > 0) {
+            g.handleLocalLootDrop?.(mob, drops);
+            this._showLootToast({
+              monsterName: mob.name,
+              isBoss: Boolean(mob.isBoss),
+              drops,
+            });
+          }
         },
       },
     );
@@ -877,6 +944,9 @@ export class MonsterController {
     }
 
     this._updateBossHud(list);
+    if (this.lootToastEl && !this.lootToastEl.hidden && Date.now() >= this.lootToastUntil) {
+      this.lootToastEl.hidden = true;
+    }
   }
 
   dispose() {
@@ -884,5 +954,7 @@ export class MonsterController {
     this.root.removeFromParent();
     this.bossHudEl?.remove?.();
     this.bossHudEl = null;
+    this.lootToastEl?.remove?.();
+    this.lootToastEl = null;
   }
 }

@@ -256,9 +256,9 @@ test("Stage 9 per-character level isolation keeps boy Lv.45 separate from unlock
     assert.equal(catLoadoutFail.error, "SKILL_LOCKED");
     assert.equal(catLoadoutFail.requiredLevel, 10);
 
-    // Coins only deducted for boy's 4 upgrades (30 + 65 + 115 + 185 = 395)
+    // Coins only deducted for boy's 4 core upgrades (80 + 180 + 320 + 520 = 1100)
     const after = await store.getBySessionToken({ sessionToken: token });
-    assert.equal(after.account.coins, 2000 - 395);
+    assert.equal(after.account.coins, 2000 - 1100);
   } finally {
     db.close();
   }
@@ -305,8 +305,8 @@ test("Stage 9 upgrade rejections (low level, low coins, max rank, unknown skill)
     });
     assert.equal(badSkill.error, "INVALID_SKILL");
 
-    // Case 4: Max rank rejected cleanly without charging coins
-    await store.saveProgressionBatch([{ id: accountId, level: 99, exp: 0, coins: 1000 }]);
+    // Case 4: Max rank rejected cleanly without charging coins (core 1->5 costs 1100 Xu)
+    await store.saveProgressionBatch([{ id: accountId, level: 99, exp: 0, coins: 1200 }]);
     for (let i = 0; i < 4; i++) {
       const okRes = await store.upgradeSkill({
         sessionToken: token,
@@ -459,7 +459,7 @@ test("Stage 9 parallel upgrade requests are serialized safely without double-spe
     const created = await store.createGuestAccount({ name: "Song Song", selectedAvatar: "boy" });
     const token = created.sessionToken;
     await store.saveProgressionBatch([
-      { id: created.account.id, level: 45, exp: 0, coins: 200 },
+      { id: created.account.id, level: 45, exp: 0, coins: 400 },
     ]);
 
     const requests = Array.from({ length: 5 }, () =>
@@ -475,10 +475,10 @@ test("Stage 9 parallel upgrade requests are serialized safely without double-spe
     const parsed = responses.map((r) => ({ status: r.status, data: JSON.parse(r.body) }));
     const successes = parsed.filter((x) => x.status === 200 && x.data.ok);
 
-    // 200 Xu pays for Rank 1->2 (30 Xu) and Rank 2->3 (65 Xu) = 95 Xu, remaining 105 Xu < Rank 3->4 (115 Xu)
+    // 400 Xu pays for Rank 1->2 (80 Xu) and Rank 2->3 (180 Xu) = 260 Xu, remaining 140 Xu < Rank 3->4 (320 Xu)
     assert.equal(successes.length, 2);
     const final = await store.getBySessionToken({ sessionToken: token });
-    assert.equal(final.account.coins, 105);
+    assert.equal(final.account.coins, 140);
     const skill = final.skills.find((s) => s.skillId === "boy-active1");
     assert.equal(skill.skillLevel, 3);
   } finally {

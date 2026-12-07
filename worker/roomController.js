@@ -441,6 +441,8 @@ export class HueOnlineRoomController {
         this.room.youthRideReward(player, m.rideId);
       } else if (m.type === "use_charm") {
         this.room.useCharm(player, m.tier);
+      } else if (m.type === "use_quick_item") {
+        this.room.useQuickItem?.(player, m);
       } else if (m.type === "use_skill") {
         this.room.useSkill?.(player, m.slot, m);
       } else if (m.type === "combat") {
@@ -489,8 +491,8 @@ export class HueOnlineRoomController {
             this.flushAccountProfile(accountId),
           getLiveAccountSnapshot: (accountId) =>
             this.room.getLiveAccountSnapshot?.(accountId) || null,
-          isPlayerInCombatOrBusy: (accountId) =>
-            this.room.isPlayerInCombatOrBusy?.(accountId) || null,
+          isPlayerInCombatOrBusy: (accountId, opts) =>
+            this.room.isPlayerInCombatOrBusy?.(accountId, opts) || null,
           applyCharacterSelectionToRoom: async (accountId, payload) => {
             this.room.applyCharacterSelection?.(accountId, payload);
           },
@@ -502,6 +504,15 @@ export class HueOnlineRoomController {
           },
           applyAvatarUnlockToRoom: async (accountId, payload) => {
             this.room.applyAvatarUnlock?.(accountId, payload);
+          },
+          applyInventoryShopToRoom: async (accountId, payload) => {
+            this.room.applyInventoryShop?.(accountId, payload);
+          },
+          applyEquipmentToRoom: async (accountId, payload) => {
+            this.room.applyEquipmentChange?.(accountId, payload);
+          },
+          applyQuickSlotsToRoom: async (accountId, payload) => {
+            this.room.applyQuickSlotsChange?.(accountId, payload);
           },
         },
         config: this.config,

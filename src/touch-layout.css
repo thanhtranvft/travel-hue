@@ -34,4 +34,8 @@
 @media(pointer:coarse),(max-width:760px),(max-height:500px){
   /* Reserve the bottom-right corner for the three combat actions. */
   .charm-bar{bottom:max(200px,calc(env(safe-area-inset-bottom) + 180px))}
+  #quick-feedback-pill{right:max(14px,env(safe-area-inset-right));bottom:max(310px,calc(env(safe-area-inset-bottom) + 290px));font-size:10px;padding:5px 11px}
+}
+@media(orientation:landscape) and (max-height:500px){
+  #quick-feedback-pill{right:max(16px,env(safe-area-inset-right));bottom:max(254px,calc(env(safe-area-inset-bottom) + 234px))}
 }

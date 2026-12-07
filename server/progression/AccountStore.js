@@ -29,6 +29,26 @@ import {
   SKILL_MIN_RANK,
   validateSkillLoadoutUpdate,
 } from "../../src/core/progression/skillsCatalog.js";
+import {
+  countEquippedCopies,
+  emptyGearLoadout,
+  GEAR_SLOTS,
+  getItemDefinition,
+  inventoryListToMap,
+  inventoryMapToList,
+  isConsumableCharm,
+  migrateLegacyCharmInventory,
+  sanitizeAccountInventory,
+  sanitizeAccountQuickSlotsMap,
+  sanitizeCharacterGear,
+} from "../../src/core/progression/itemsCatalog.js";
+import {
+  canNpcSellItem,
+  getNpcMerchant,
+} from "../../src/core/progression/npcShopCatalog.js";
+import {
+  getClassArchetypeForAvatar,
+} from "../../src/core/progression/statsCatalog.js";
 
 const VALID_AVATAR_IDS = new Set(AVATAR_CATALOG.map((a) => a.id));
 
@@ -294,6 +314,8 @@ export class MemoryAccountStore {
     this.skillsByAccountId = new Map();
     this.charactersByAccountId = new Map();
     this.loadoutsByAccountId = new Map();
+    this.gearByAccountId = new Map();
+    this.quickSlotsByAccountId = new Map();
     this._accountLocks = new Map();
   }
 
@@ -309,6 +331,31 @@ export class MemoryAccountStore {
     const unlockedAvatars = characters.filter((c) => c.unlocked).map((c) => c.avatarId);
     const sanitized = sanitizeAccountLoadouts(raw, { characters, unlockedAvatars });
     this.loadoutsByAccountId.set(accountId, sanitized);
+    return structuredClone(sanitized);
+  }
+
+  _ensureGearByAvatar(accountId, characters, inventoryList = null) {
+    const inv = inventoryList ?? (this.inventoryByAccountId.get(accountId) || []);
+    const inventoryMap = inventoryListToMap(inv);
+    const rawMap = this.gearByAccountId.get(accountId) || {};
+    const out = {};
+    for (const c of characters) {
+      const avId = cleanAvatarId(c.avatarId);
+      const classId = getClassArchetypeForAvatar(avId).id;
+      out[avId] = sanitizeCharacterGear(rawMap[avId], {
+        inventoryMap,
+        characterLevel: c.level || 1,
+        classId,
+      });
+    }
+    this.gearByAccountId.set(accountId, out);
+    return structuredClone(out);
+  }
+
+  _ensureQuickSlotsByAvatar(accountId, characters) {
+    const rawMap = this.quickSlotsByAccountId.get(accountId) || {};
+    const sanitized = sanitizeAccountQuickSlotsMap(rawMap, characters);
+    this.quickSlotsByAccountId.set(accountId, sanitized);
     return structuredClone(sanitized);
   }
 
@@ -389,6 +436,8 @@ export class MemoryAccountStore {
     this.skillsByAccountId.set(id, []);
     this.charactersByAccountId.set(id, characters);
     const loadouts = this._ensureLoadouts(id, characters);
+    const equippedGearByAvatar = this._ensureGearByAvatar(id, characters, []);
+    const quickSlotsByAvatar = this._ensureQuickSlotsByAvatar(id, characters);
 
     return {
       account: toPublicAccount(record, characters),
@@ -398,6 +447,8 @@ export class MemoryAccountStore {
       skills: [],
       characters: structuredClone(characters),
       loadouts,
+      equippedGearByAvatar,
+      quickSlotsByAvatar,
     };
   }
 
@@ -458,13 +509,18 @@ export class MemoryAccountStore {
 
     const characters = this._ensureCharacters(record);
     const loadouts = this._ensureLoadouts(record.id, characters);
+    const inventory = sanitizeAccountInventory(this.inventoryByAccountId.get(record.id) || []);
+    const equippedGearByAvatar = this._ensureGearByAvatar(record.id, characters, inventory);
+    const quickSlotsByAvatar = this._ensureQuickSlotsByAvatar(record.id, characters);
     return {
       account: toPublicAccount(record, characters),
       sessionToken: nextToken,
-      inventory: structuredClone(this.inventoryByAccountId.get(record.id) || []),
+      inventory,
       skills: structuredClone(this.skillsByAccountId.get(record.id) || []),
       characters,
       loadouts,
+      equippedGearByAvatar,
+      quickSlotsByAvatar,
     };
   }
 
@@ -476,12 +532,17 @@ export class MemoryAccountStore {
     if (!record) return null;
     const characters = this._ensureCharacters(record);
     const loadouts = this._ensureLoadouts(record.id, characters);
+    const inventory = sanitizeAccountInventory(this.inventoryByAccountId.get(record.id) || []);
+    const equippedGearByAvatar = this._ensureGearByAvatar(record.id, characters, inventory);
+    const quickSlotsByAvatar = this._ensureQuickSlotsByAvatar(record.id, characters);
     return {
       account: toPublicAccount(record, characters),
-      inventory: structuredClone(this.inventoryByAccountId.get(record.id) || []),
+      inventory,
       skills: structuredClone(this.skillsByAccountId.get(record.id) || []),
       characters,
       loadouts,
+      equippedGearByAvatar,
+      quickSlotsByAvatar,
     };
   }
 
@@ -848,6 +909,362 @@ export class MemoryAccountStore {
     });
   }
 
+  async buyItem({
+    sessionToken,
+    npcId,
+    itemId,
+    qty = 1,
+    coinsOverride = null,
+    now = this.now(),
+  } = {}) {
+    if (!isValidSessionToken(sessionToken)) {
+      return { error: "UNAUTHORIZED", status: 401, message: "Phiên đăng nhập không hợp lệ." };
+    }
+    const tokenHash = await computeSessionTokenHash(sessionToken);
+    const id = this.accountIdBySessionHash.get(tokenHash);
+    const initialRecord = id ? this.accountsById.get(id) : null;
+    if (!initialRecord) {
+      return { error: "UNAUTHORIZED", status: 401, message: "Phiên đăng nhập không hợp lệ." };
+    }
+    const npc = getNpcMerchant(npcId);
+    if (!npc) {
+      return { error: "INVALID_NPC", status: 400, message: "Cửa hàng NPC không tồn tại." };
+    }
+    const def = getItemDefinition(itemId);
+    if (!def) {
+      return { error: "INVALID_ITEM", status: 400, message: "Mã vật phẩm không hợp lệ." };
+    }
+    if (!canNpcSellItem(npc, def.id) || def.buyPrice <= 0) {
+      return { error: "NOT_SOLD_BY_NPC", status: 400, message: "Cửa hàng này không bán vật phẩm đã chọn." };
+    }
+    const cleanQty = Math.floor(Number(qty));
+    if (!Number.isFinite(cleanQty) || cleanQty < 1 || cleanQty > 50) {
+      return { error: "INVALID_QTY", status: 400, message: "Số lượng mua phải từ 1 đến 50." };
+    }
+    return this._withAccountLock(initialRecord.id, async () => {
+      const record = this.accountsById.get(initialRecord.id);
+      if (!record) {
+        return { error: "UNAUTHORIZED", status: 401, message: "Phiên đăng nhập không hợp lệ." };
+      }
+      const effectiveCoins = Number.isFinite(coinsOverride)
+        ? Math.max(0, Math.floor(coinsOverride))
+        : Math.max(0, Math.floor(Number(record.coins) || 0));
+      const invMap = inventoryListToMap(this.inventoryByAccountId.get(record.id) || []);
+      const currentQty = invMap[def.id] || 0;
+      if (currentQty + cleanQty > def.maxStack) {
+        return {
+          error: "STACK_LIMIT",
+          status: 400,
+          message: `Kho đồ chỉ chứa tối đa ${def.maxStack} ${def.shortName || def.name}.`,
+        };
+      }
+      const totalCost = def.buyPrice * cleanQty;
+      if (effectiveCoins < totalCost) {
+        return {
+          error: "INSUFFICIENT_COINS",
+          status: 400,
+          message: `Cần ${totalCost} Xu để mua (bạn hiện có ${effectiveCoins} Xu).`,
+        };
+      }
+      record.coins = effectiveCoins - totalCost;
+      record.updatedAt = now;
+      invMap[def.id] = currentQty + cleanQty;
+      const nextInventory = inventoryMapToList(invMap, now);
+      this.inventoryByAccountId.set(record.id, nextInventory);
+      const characters = this._ensureCharacters(record);
+      const equippedGearByAvatar = this._ensureGearByAvatar(record.id, characters, nextInventory);
+      const quickSlotsByAvatar = this._ensureQuickSlotsByAvatar(record.id, characters);
+      return {
+        account: toPublicAccount(record, characters),
+        inventory: structuredClone(nextInventory),
+        equippedGearByAvatar,
+        quickSlotsByAvatar,
+        characters,
+        npcId: npc.id,
+        item: { ...def },
+        qty: cleanQty,
+        cost: totalCost,
+      };
+    });
+  }
+
+  async sellItem({
+    sessionToken,
+    npcId,
+    itemId = null,
+    qty = 1,
+    mode = "single",
+    coinsOverride = null,
+    now = this.now(),
+  } = {}) {
+    if (!isValidSessionToken(sessionToken)) {
+      return { error: "UNAUTHORIZED", status: 401, message: "Phiên đăng nhập không hợp lệ." };
+    }
+    const tokenHash = await computeSessionTokenHash(sessionToken);
+    const id = this.accountIdBySessionHash.get(tokenHash);
+    const initialRecord = id ? this.accountsById.get(id) : null;
+    if (!initialRecord) {
+      return { error: "UNAUTHORIZED", status: 401, message: "Phiên đăng nhập không hợp lệ." };
+    }
+    const npc = getNpcMerchant(npcId);
+    if (!npc) {
+      return { error: "INVALID_NPC", status: 400, message: "Cửa hàng NPC không tồn tại." };
+    }
+    return this._withAccountLock(initialRecord.id, async () => {
+      const record = this.accountsById.get(initialRecord.id);
+      if (!record) {
+        return { error: "UNAUTHORIZED", status: 401, message: "Phiên đăng nhập không hợp lệ." };
+      }
+      const effectiveCoins = Number.isFinite(coinsOverride)
+        ? Math.max(0, Math.floor(coinsOverride))
+        : Math.max(0, Math.floor(Number(record.coins) || 0));
+      const characters = this._ensureCharacters(record);
+      const invList = sanitizeAccountInventory(this.inventoryByAccountId.get(record.id) || []);
+      const invMap = inventoryListToMap(invList);
+      const equippedGearByAvatar = this._ensureGearByAvatar(record.id, characters, invList);
+      const soldItems = [];
+      let gainedCoins = 0;
+
+      if (mode === "quick-sell-loot") {
+        for (const [entryId, entryQty] of Object.entries(invMap)) {
+          const def = getItemDefinition(entryId);
+          if (!def || def.category !== "loot_material" || def.sellPrice <= 0 || entryQty <= 0) {
+            continue;
+          }
+          gainedCoins += def.sellPrice * entryQty;
+          soldItems.push({ itemId: def.id, name: def.name, qty: entryQty, coins: def.sellPrice * entryQty });
+          delete invMap[def.id];
+        }
+        if (soldItems.length === 0) {
+          return {
+            error: "NOTHING_TO_SELL",
+            status: 400,
+            message: "Không có chiến lợi phẩm nào trong balo để bán nhanh.",
+          };
+        }
+      } else {
+        const def = getItemDefinition(itemId);
+        if (!def) {
+          return { error: "INVALID_ITEM", status: 400, message: "Mã vật phẩm không hợp lệ." };
+        }
+        if (def.sellPrice <= 0) {
+          return { error: "CANNOT_SELL", status: 400, message: "Vật phẩm này không thể bán." };
+        }
+        const cleanQty = Math.floor(Number(qty));
+        if (!Number.isFinite(cleanQty) || cleanQty < 1 || cleanQty > 99) {
+          return { error: "INVALID_QTY", status: 400, message: "Số lượng bán không hợp lệ." };
+        }
+        const ownedQty = invMap[def.id] || 0;
+        if (ownedQty < cleanQty) {
+          return {
+            error: "INSUFFICIENT_ITEM",
+            status: 400,
+            message: `Bạn chỉ có ${ownedQty} ${def.shortName || def.name}.`,
+          };
+        }
+        const equippedCopies = countEquippedCopies(equippedGearByAvatar, def.id);
+        if (ownedQty - cleanQty < equippedCopies) {
+          return {
+            error: "ITEM_EQUIPPED",
+            status: 400,
+            message: "Vật phẩm đang được trang bị trên nhân vật, hãy tháo ra trước khi bán.",
+          };
+        }
+        gainedCoins = def.sellPrice * cleanQty;
+        const nextQty = ownedQty - cleanQty;
+        if (nextQty > 0) invMap[def.id] = nextQty;
+        else delete invMap[def.id];
+        soldItems.push({ itemId: def.id, name: def.name, qty: cleanQty, coins: gainedCoins });
+      }
+
+      record.coins = effectiveCoins + gainedCoins;
+      record.updatedAt = now;
+      const nextInventory = inventoryMapToList(invMap, now);
+      this.inventoryByAccountId.set(record.id, nextInventory);
+      const quickSlotsByAvatar = this._ensureQuickSlotsByAvatar(record.id, characters);
+      return {
+        account: toPublicAccount(record, characters),
+        inventory: structuredClone(nextInventory),
+        equippedGearByAvatar,
+        quickSlotsByAvatar,
+        characters,
+        npcId: npc.id,
+        gainedCoins,
+        soldItems,
+      };
+    });
+  }
+
+  async equipGear({
+    sessionToken,
+    avatarId,
+    slot,
+    itemId = null,
+    characterLevelsOverride = null,
+    maxLevelOverride = null,
+    now = this.now(),
+  } = {}) {
+    if (!isValidSessionToken(sessionToken)) {
+      return { error: "UNAUTHORIZED", status: 401, message: "Phiên đăng nhập không hợp lệ." };
+    }
+    const tokenHash = await computeSessionTokenHash(sessionToken);
+    const id = this.accountIdBySessionHash.get(tokenHash);
+    const initialRecord = id ? this.accountsById.get(id) : null;
+    if (!initialRecord) {
+      return { error: "UNAUTHORIZED", status: 401, message: "Phiên đăng nhập không hợp lệ." };
+    }
+    if (typeof avatarId !== "string" || !VALID_AVATAR_IDS.has(avatarId)) {
+      return { error: "INVALID_AVATAR", status: 400, message: "Mã nhân vật không hợp lệ." };
+    }
+    if (typeof slot !== "string" || !GEAR_SLOTS.includes(slot)) {
+      return { error: "INVALID_SLOT", status: 400, message: "Ô trang bị không hợp lệ." };
+    }
+    return this._withAccountLock(initialRecord.id, async () => {
+      const record = this.accountsById.get(initialRecord.id);
+      if (!record) {
+        return { error: "UNAUTHORIZED", status: 401, message: "Phiên đăng nhập không hợp lệ." };
+      }
+      let characters = this._ensureCharacters(record);
+      const activeId = cleanAvatarId(record.selectedAvatar);
+      if (characterLevelsOverride && typeof characterLevelsOverride === "object") {
+        characters = characters.map((c) => {
+          const ov = Number(characterLevelsOverride[c.avatarId]);
+          return Number.isFinite(ov) && ov > c.level ? { ...c, level: Math.floor(ov) } : c;
+        });
+        characters = buildAccountCharacters({ selectedAvatar: activeId, existing: characters });
+        this.charactersByAccountId.set(record.id, characters);
+      }
+      const targetChar = characters.find((c) => c.avatarId === avatarId);
+      const charLevel = targetChar ? Math.max(1, Math.floor(Number(targetChar.level) || 1)) : 1;
+      const unlockCheckLevel = Math.max(
+        characters.reduce((m, c) => Math.max(m, Number(c.level) || 1), 1),
+        Number.isFinite(maxLevelOverride) ? Math.floor(maxLevelOverride) : 1,
+        record.level || 1,
+      );
+      if (!isAvatarUnlockedForAccount(avatarId, { characters, level: unlockCheckLevel })) {
+        return {
+          error: "AVATAR_LOCKED",
+          status: 400,
+          message: "Cần mở khóa nhân vật trước khi mặc trang bị.",
+        };
+      }
+      const invList = sanitizeAccountInventory(this.inventoryByAccountId.get(record.id) || []);
+      const invMap = inventoryListToMap(invList);
+      const equippedGearByAvatar = this._ensureGearByAvatar(record.id, characters, invList);
+      const nextGearForAvatar = { ...(equippedGearByAvatar[avatarId] || emptyGearLoadout()) };
+      let equippedItemId = null;
+
+      if (itemId !== null && itemId !== "") {
+        const def = getItemDefinition(itemId);
+        if (!def || def.category !== "equipment") {
+          return { error: "INVALID_ITEM", status: 400, message: "Trang bị không tồn tại." };
+        }
+        if (def.slot !== slot) {
+          return { error: "WRONG_SLOT", status: 400, message: "Trang bị không đúng loại ô." };
+        }
+        if ((invMap[def.id] || 0) <= 0) {
+          return { error: "NOT_OWNED", status: 400, message: "Bạn chưa sở hữu trang bị này." };
+        }
+        if (charLevel < (def.minLevel || 1)) {
+          return {
+            error: "LEVEL_LOCKED",
+            status: 400,
+            requiredLevel: def.minLevel || 1,
+            message: `Nhân vật cần đạt Lv.${def.minLevel || 1} để mặc ${def.name}.`,
+          };
+        }
+        const classId = getClassArchetypeForAvatar(avatarId).id;
+        if (Array.isArray(def.allowedClasses) && !def.allowedClasses.includes(classId)) {
+          return {
+            error: "CLASS_MISMATCH",
+            status: 400,
+            message: `${def.name} không phù hợp với lớp nhân vật này.`,
+          };
+        }
+        equippedItemId = def.id;
+      }
+
+      nextGearForAvatar[slot] = equippedItemId;
+      equippedGearByAvatar[avatarId] = nextGearForAvatar;
+      this.gearByAccountId.set(record.id, equippedGearByAvatar);
+      record.updatedAt = now;
+      const quickSlotsByAvatar = this._ensureQuickSlotsByAvatar(record.id, characters);
+
+      return {
+        account: toPublicAccount(record, characters),
+        avatarId,
+        slot,
+        itemId: equippedItemId,
+        equippedGear: structuredClone(nextGearForAvatar),
+        equippedGearByAvatar: structuredClone(equippedGearByAvatar),
+        quickSlotsByAvatar,
+        inventory: structuredClone(invList),
+        characters: structuredClone(characters),
+      };
+    });
+  }
+
+  async updateQuickSlots({
+    sessionToken,
+    avatarId,
+    slots,
+    now = this.now(),
+  } = {}) {
+    if (!isValidSessionToken(sessionToken)) {
+      return { error: "UNAUTHORIZED", status: 401, message: "Phiên đăng nhập không hợp lệ." };
+    }
+    const tokenHash = await computeSessionTokenHash(sessionToken);
+    const id = this.accountIdBySessionHash.get(tokenHash);
+    const initialRecord = id ? this.accountsById.get(id) : null;
+    if (!initialRecord) {
+      return { error: "UNAUTHORIZED", status: 401, message: "Phiên đăng nhập không hợp lệ." };
+    }
+    if (typeof avatarId !== "string" || !VALID_AVATAR_IDS.has(avatarId)) {
+      return { error: "INVALID_AVATAR", status: 400, message: "Mã nhân vật không hợp lệ." };
+    }
+    if (!Array.isArray(slots) || slots.length !== 4) {
+      return { error: "INVALID_QUICK_SLOTS", status: 400, message: "Thanh dùng nhanh phải gồm đúng 4 ô." };
+    }
+    const normalized = [];
+    const seen = new Set();
+    for (const raw of slots) {
+      if (raw === null || raw === "") {
+        normalized.push(null);
+        continue;
+      }
+      if (typeof raw !== "string") {
+        return { error: "INVALID_ITEM", status: 400, message: "Mã vật phẩm ô dùng nhanh không hợp lệ." };
+      }
+      const def = getItemDefinition(raw.trim());
+      if (!def || !isConsumableCharm(def)) {
+        return { error: "NOT_CONSUMABLE", status: 400, message: "Chỉ có thể gắn Bùa Hồi Máu hoặc Bùa Tốc Độ vào phím 1–4." };
+      }
+      if (seen.has(def.id)) {
+        return { error: "DUPLICATE_QUICK_SLOT", status: 400, message: "Không thể gắn trùng vật phẩm ở hai ô phím tắt." };
+      }
+      seen.add(def.id);
+      normalized.push(def.id);
+    }
+    return this._withAccountLock(initialRecord.id, async () => {
+      const record = this.accountsById.get(initialRecord.id);
+      if (!record) {
+        return { error: "UNAUTHORIZED", status: 401, message: "Phiên đăng nhập không hợp lệ." };
+      }
+      const characters = this._ensureCharacters(record);
+      const quickSlotsByAvatar = this._ensureQuickSlotsByAvatar(record.id, characters);
+      quickSlotsByAvatar[avatarId] = normalized;
+      this.quickSlotsByAccountId.set(record.id, quickSlotsByAvatar);
+      record.updatedAt = now;
+      return {
+        account: toPublicAccount(record, characters),
+        avatarId,
+        quickSlots: [...normalized],
+        quickSlotsByAvatar: structuredClone(quickSlotsByAvatar),
+        characters: structuredClone(characters),
+      };
+    });
+  }
+
   async saveProgressionBatch(entries = []) {
     if (!Array.isArray(entries) || entries.length === 0) return 0;
     let saved = 0;
@@ -896,9 +1313,29 @@ export class MemoryAccountStore {
           const cleanPose = sanitizeLastPose(item.lastPose);
           if (cleanPose) record.lastPose = cleanPose;
         }
-        record.updatedAt = Number.isFinite(item.updatedAt)
+        const updatedAt = Number.isFinite(item.updatedAt)
           ? item.updatedAt
           : currentNow;
+        if (Array.isArray(item.inventory) || (item.legacyCharmInventory && typeof item.legacyCharmInventory === "object")) {
+          const baseInv = Array.isArray(item.inventory)
+            ? item.inventory
+            : this.inventoryByAccountId.get(record.id) || [];
+          const migrated = item.legacyCharmInventory
+            ? migrateLegacyCharmInventory(item.legacyCharmInventory, baseInv)
+            : sanitizeAccountInventory(baseInv, updatedAt);
+          this.inventoryByAccountId.set(record.id, migrated.map((row) => ({ ...row, updatedAt })));
+        }
+        if (item.equippedGearByAvatar && typeof item.equippedGearByAvatar === "object") {
+          this.gearByAccountId.set(record.id, structuredClone(item.equippedGearByAvatar));
+          this._ensureGearByAvatar(record.id, mergedChars);
+        }
+        if (item.quickSlotsByAvatar && typeof item.quickSlotsByAvatar === "object") {
+          this.quickSlotsByAccountId.set(
+            record.id,
+            sanitizeAccountQuickSlotsMap(item.quickSlotsByAvatar, mergedChars),
+          );
+        }
+        record.updatedAt = updatedAt;
         return true;
       });
       if (didSave) saved++;
@@ -978,6 +1415,14 @@ export class SqliteAccountStore {
         updated_at INTEGER NOT NULL,
         PRIMARY KEY (account_id, avatar_id)
       );
+      CREATE TABLE IF NOT EXISTS account_character_gear (
+        account_id TEXT NOT NULL,
+        avatar_id TEXT NOT NULL,
+        slot TEXT NOT NULL,
+        item_id TEXT NOT NULL,
+        updated_at INTEGER NOT NULL,
+        PRIMARY KEY (account_id, avatar_id, slot)
+      );
     `);
     try {
       const cols = this._allRows(this.sql.exec("PRAGMA table_info(accounts)"));
@@ -987,7 +1432,37 @@ export class SqliteAccountStore {
         );
       }
     } catch {}
+    try {
+      const charCols = this._allRows(this.sql.exec("PRAGMA table_info(account_characters)"));
+      if (charCols.length > 0 && !charCols.some((c) => c?.name === "quick_slots_json")) {
+        this.sql.exec(
+          "ALTER TABLE account_characters ADD COLUMN quick_slots_json TEXT NOT NULL DEFAULT '[]'",
+        );
+      }
+    } catch {}
     this.schemaReady = true;
+  }
+
+  _runAtomic(fn) {
+    let started = false;
+    try {
+      this.sql.exec("BEGIN");
+      started = true;
+    } catch {
+      started = false;
+    }
+    try {
+      const result = fn();
+      if (started) this.sql.exec("COMMIT");
+      return result;
+    } catch (err) {
+      if (started) {
+        try {
+          this.sql.exec("ROLLBACK");
+        } catch {}
+      }
+      throw err;
+    }
   }
 
   _firstRow(cursor) {
@@ -1129,6 +1604,8 @@ export class SqliteAccountStore {
     });
     this._upsertCharacters(id, characters, now);
     const loadouts = this._ensureAccountLoadouts(id, characters, now);
+    const equippedGearByAvatar = this._ensureAccountGear(id, characters, []);
+    const quickSlotsByAvatar = this._ensureAccountQuickSlots(id, characters);
 
     const created = this._firstRow(
       this.sql.exec("SELECT * FROM accounts WHERE id = ? LIMIT 1", id),
@@ -1142,6 +1619,8 @@ export class SqliteAccountStore {
       skills: [],
       characters,
       loadouts,
+      equippedGearByAvatar,
+      quickSlotsByAvatar,
     };
   }
 
@@ -1186,6 +1665,95 @@ export class SqliteAccountStore {
     return sanitized;
   }
 
+  _saveAccountInventory(accountId, inventoryList, now = this.now()) {
+    const clean = sanitizeAccountInventory(inventoryList, now);
+    this.sql.exec("DELETE FROM account_inventory WHERE account_id = ?", accountId);
+    for (const row of clean) {
+      if (row.qty <= 0) continue;
+      this.sql.exec(
+        `INSERT INTO account_inventory (account_id, item_id, qty, unlocked, updated_at)
+         VALUES (?, ?, ?, ?, ?)`,
+        accountId,
+        row.itemId,
+        row.qty,
+        row.unlocked ? 1 : 0,
+        now,
+      );
+    }
+    return clean;
+  }
+
+  _saveCharacterGearSlot(accountId, avatarId, slot, itemId, now = this.now()) {
+    if (!itemId) {
+      this.sql.exec(
+        "DELETE FROM account_character_gear WHERE account_id = ? AND avatar_id = ? AND slot = ?",
+        accountId,
+        avatarId,
+        slot,
+      );
+      return;
+    }
+    this.sql.exec(
+      `INSERT INTO account_character_gear (account_id, avatar_id, slot, item_id, updated_at)
+       VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT(account_id, avatar_id, slot) DO UPDATE SET
+         item_id = excluded.item_id,
+         updated_at = excluded.updated_at`,
+      accountId,
+      avatarId,
+      slot,
+      itemId,
+      now,
+    );
+  }
+
+  _ensureAccountGear(accountId, characters, inventoryList = []) {
+    const rows = this._allRows(
+      this.sql.exec(
+        "SELECT avatar_id, slot, item_id FROM account_character_gear WHERE account_id = ?",
+        accountId,
+      ),
+    );
+    const rawByAvatar = {};
+    for (const r of rows) {
+      if (!r?.avatar_id || !r?.slot) continue;
+      rawByAvatar[r.avatar_id] ||= {};
+      rawByAvatar[r.avatar_id][r.slot] = r.item_id;
+    }
+    const inventoryMap = inventoryListToMap(inventoryList);
+    const out = {};
+    for (const c of characters) {
+      const avId = cleanAvatarId(c.avatarId);
+      const classId = getClassArchetypeForAvatar(avId).id;
+      out[avId] = sanitizeCharacterGear(rawByAvatar[avId], {
+        inventoryMap,
+        characterLevel: c.level || 1,
+        classId,
+      });
+    }
+    return out;
+  }
+
+  _ensureAccountQuickSlots(accountId, characters) {
+    const rows = this._allRows(
+      this.sql.exec(
+        "SELECT avatar_id, quick_slots_json FROM account_characters WHERE account_id = ?",
+        accountId,
+      ),
+    );
+    const rawMap = {};
+    for (const r of rows) {
+      if (!r?.avatar_id) continue;
+      try {
+        const parsed = JSON.parse(r.quick_slots_json || "[]");
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          rawMap[r.avatar_id] = parsed;
+        }
+      } catch {}
+    }
+    return sanitizeAccountQuickSlotsMap(rawMap, characters);
+  }
+
   async _loadRelations(accountRow) {
     const accountId = typeof accountRow === "string" ? accountRow : accountRow.id;
     const inventoryRows = this._allRows(
@@ -1205,12 +1773,18 @@ export class SqliteAccountStore {
         ? this._ensureAccountCharacters(accountRow)
         : [];
     const loadouts = this._ensureAccountLoadouts(accountId, characters);
-    return {
-      inventory: inventoryRows.map((r) => ({
+    const inventory = sanitizeAccountInventory(
+      inventoryRows.map((r) => ({
         itemId: r.item_id,
         qty: Number(r.qty) || 0,
         unlocked: Boolean(r.unlocked),
+        updatedAt: Number(r.updated_at) || 0,
       })),
+    );
+    const equippedGearByAvatar = this._ensureAccountGear(accountId, characters, inventory);
+    const quickSlotsByAvatar = this._ensureAccountQuickSlots(accountId, characters);
+    return {
+      inventory,
       skills: skillRows.map((r) => ({
         skillId: r.skill_id,
         skillLevel: Number(r.skill_level) || 1,
@@ -1218,6 +1792,8 @@ export class SqliteAccountStore {
       })),
       characters,
       loadouts,
+      equippedGearByAvatar,
+      quickSlotsByAvatar,
     };
   }
 
@@ -1291,6 +1867,8 @@ export class SqliteAccountStore {
       skills: rel.skills,
       characters: rel.characters,
       loadouts: rel.loadouts,
+      equippedGearByAvatar: rel.equippedGearByAvatar,
+      quickSlotsByAvatar: rel.quickSlotsByAvatar,
     };
   }
 
@@ -1312,6 +1890,8 @@ export class SqliteAccountStore {
       skills: rel.skills,
       characters: rel.characters,
       loadouts: rel.loadouts,
+      equippedGearByAvatar: rel.equippedGearByAvatar,
+      quickSlotsByAvatar: rel.quickSlotsByAvatar,
     };
   }
 
@@ -1796,6 +2376,390 @@ export class SqliteAccountStore {
     });
   }
 
+  async buyItem({
+    sessionToken,
+    npcId,
+    itemId,
+    qty = 1,
+    coinsOverride = null,
+    now = this.now(),
+  } = {}) {
+    await this.ensureSchema();
+    if (!isValidSessionToken(sessionToken)) {
+      return { error: "UNAUTHORIZED", status: 401, message: "Phiên đăng nhập không hợp lệ." };
+    }
+    const tokenHash = await computeSessionTokenHash(sessionToken);
+    const initialRow = this._firstRow(
+      this.sql.exec("SELECT * FROM accounts WHERE session_token_hash = ? LIMIT 1", tokenHash),
+    );
+    if (!initialRow) {
+      return { error: "UNAUTHORIZED", status: 401, message: "Phiên đăng nhập không hợp lệ." };
+    }
+    const npc = getNpcMerchant(npcId);
+    if (!npc) {
+      return { error: "INVALID_NPC", status: 400, message: "Cửa hàng NPC không tồn tại." };
+    }
+    const def = getItemDefinition(itemId);
+    if (!def) {
+      return { error: "INVALID_ITEM", status: 400, message: "Mã vật phẩm không hợp lệ." };
+    }
+    if (!canNpcSellItem(npc, def.id) || def.buyPrice <= 0) {
+      return { error: "NOT_SOLD_BY_NPC", status: 400, message: "Cửa hàng này không bán vật phẩm đã chọn." };
+    }
+    const cleanQty = Math.floor(Number(qty));
+    if (!Number.isFinite(cleanQty) || cleanQty < 1 || cleanQty > 50) {
+      return { error: "INVALID_QTY", status: 400, message: "Số lượng mua phải từ 1 đến 50." };
+    }
+    return this._withAccountLock(initialRow.id, async () => {
+      return this._runAtomic(() => {
+        const row =
+          this._firstRow(this.sql.exec("SELECT * FROM accounts WHERE id = ? LIMIT 1", initialRow.id)) ||
+          initialRow;
+        const effectiveCoins = Number.isFinite(coinsOverride)
+          ? Math.max(0, Math.floor(coinsOverride))
+          : Math.max(0, Math.floor(Number(row.coins) || 0));
+        const invRows = this._allRows(
+          this.sql.exec("SELECT item_id, qty FROM account_inventory WHERE account_id = ?", row.id),
+        );
+        const invMap = inventoryListToMap(invRows.map((r) => ({ itemId: r.item_id, qty: r.qty })));
+        const currentQty = invMap[def.id] || 0;
+        if (currentQty + cleanQty > def.maxStack) {
+          return {
+            error: "STACK_LIMIT",
+            status: 400,
+            message: `Kho đồ chỉ chứa tối đa ${def.maxStack} ${def.shortName || def.name}.`,
+          };
+        }
+        const totalCost = def.buyPrice * cleanQty;
+        if (effectiveCoins < totalCost) {
+          return {
+            error: "INSUFFICIENT_COINS",
+            status: 400,
+            message: `Cần ${totalCost} Xu để mua (bạn hiện có ${effectiveCoins} Xu).`,
+          };
+        }
+        const nextCoins = effectiveCoins - totalCost;
+        invMap[def.id] = currentQty + cleanQty;
+        const nextInventory = this._saveAccountInventory(row.id, inventoryMapToList(invMap, now), now);
+        this.sql.exec("UPDATE accounts SET coins = ?, updated_at = ? WHERE id = ?", nextCoins, now, row.id);
+        const updatedRow = { ...row, coins: nextCoins, updated_at: now };
+        const characters = this._ensureAccountCharacters(updatedRow, now);
+        const equippedGearByAvatar = this._ensureAccountGear(row.id, characters, nextInventory);
+        const quickSlotsByAvatar = this._ensureAccountQuickSlots(row.id, characters);
+        return {
+          account: toPublicAccount(updatedRow, characters),
+          inventory: nextInventory,
+          equippedGearByAvatar,
+          quickSlotsByAvatar,
+          characters,
+          npcId: npc.id,
+          item: { ...def },
+          qty: cleanQty,
+          cost: totalCost,
+        };
+      });
+    });
+  }
+
+  async sellItem({
+    sessionToken,
+    npcId,
+    itemId = null,
+    qty = 1,
+    mode = "single",
+    coinsOverride = null,
+    now = this.now(),
+  } = {}) {
+    await this.ensureSchema();
+    if (!isValidSessionToken(sessionToken)) {
+      return { error: "UNAUTHORIZED", status: 401, message: "Phiên đăng nhập không hợp lệ." };
+    }
+    const tokenHash = await computeSessionTokenHash(sessionToken);
+    const initialRow = this._firstRow(
+      this.sql.exec("SELECT * FROM accounts WHERE session_token_hash = ? LIMIT 1", tokenHash),
+    );
+    if (!initialRow) {
+      return { error: "UNAUTHORIZED", status: 401, message: "Phiên đăng nhập không hợp lệ." };
+    }
+    const npc = getNpcMerchant(npcId);
+    if (!npc) {
+      return { error: "INVALID_NPC", status: 400, message: "Cửa hàng NPC không tồn tại." };
+    }
+    return this._withAccountLock(initialRow.id, async () => {
+      return this._runAtomic(() => {
+        const row =
+          this._firstRow(this.sql.exec("SELECT * FROM accounts WHERE id = ? LIMIT 1", initialRow.id)) ||
+          initialRow;
+        const effectiveCoins = Number.isFinite(coinsOverride)
+          ? Math.max(0, Math.floor(coinsOverride))
+          : Math.max(0, Math.floor(Number(row.coins) || 0));
+        const characters = this._ensureAccountCharacters(row, now);
+        const invRows = this._allRows(
+          this.sql.exec("SELECT item_id, qty FROM account_inventory WHERE account_id = ?", row.id),
+        );
+        const invList = sanitizeAccountInventory(invRows.map((r) => ({ itemId: r.item_id, qty: r.qty })));
+        const invMap = inventoryListToMap(invList);
+        const equippedGearByAvatar = this._ensureAccountGear(row.id, characters, invList);
+        const soldItems = [];
+        let gainedCoins = 0;
+
+        if (mode === "quick-sell-loot") {
+          for (const [entryId, entryQty] of Object.entries(invMap)) {
+            const def = getItemDefinition(entryId);
+            if (!def || def.category !== "loot_material" || def.sellPrice <= 0 || entryQty <= 0) {
+              continue;
+            }
+            gainedCoins += def.sellPrice * entryQty;
+            soldItems.push({ itemId: def.id, name: def.name, qty: entryQty, coins: def.sellPrice * entryQty });
+            delete invMap[def.id];
+          }
+          if (soldItems.length === 0) {
+            return {
+              error: "NOTHING_TO_SELL",
+              status: 400,
+              message: "Không có chiến lợi phẩm nào trong balo để bán nhanh.",
+            };
+          }
+        } else {
+          const def = getItemDefinition(itemId);
+          if (!def) {
+            return { error: "INVALID_ITEM", status: 400, message: "Mã vật phẩm không hợp lệ." };
+          }
+          if (def.sellPrice <= 0) {
+            return { error: "CANNOT_SELL", status: 400, message: "Vật phẩm này không thể bán." };
+          }
+          const cleanQty = Math.floor(Number(qty));
+          if (!Number.isFinite(cleanQty) || cleanQty < 1 || cleanQty > 99) {
+            return { error: "INVALID_QTY", status: 400, message: "Số lượng bán không hợp lệ." };
+          }
+          const ownedQty = invMap[def.id] || 0;
+          if (ownedQty < cleanQty) {
+            return {
+              error: "INSUFFICIENT_ITEM",
+              status: 400,
+              message: `Bạn chỉ có ${ownedQty} ${def.shortName || def.name}.`,
+            };
+          }
+          const equippedCopies = countEquippedCopies(equippedGearByAvatar, def.id);
+          if (ownedQty - cleanQty < equippedCopies) {
+            return {
+              error: "ITEM_EQUIPPED",
+              status: 400,
+              message: "Vật phẩm đang được trang bị trên nhân vật, hãy tháo ra trước khi bán.",
+            };
+          }
+          gainedCoins = def.sellPrice * cleanQty;
+          const nextQty = ownedQty - cleanQty;
+          if (nextQty > 0) invMap[def.id] = nextQty;
+          else delete invMap[def.id];
+          soldItems.push({ itemId: def.id, name: def.name, qty: cleanQty, coins: gainedCoins });
+        }
+
+        const nextCoins = effectiveCoins + gainedCoins;
+        const nextInventory = this._saveAccountInventory(row.id, inventoryMapToList(invMap, now), now);
+        this.sql.exec("UPDATE accounts SET coins = ?, updated_at = ? WHERE id = ?", nextCoins, now, row.id);
+        const updatedRow = { ...row, coins: nextCoins, updated_at: now };
+        const quickSlotsByAvatar = this._ensureAccountQuickSlots(row.id, characters);
+        return {
+          account: toPublicAccount(updatedRow, characters),
+          inventory: nextInventory,
+          equippedGearByAvatar,
+          quickSlotsByAvatar,
+          characters,
+          npcId: npc.id,
+          gainedCoins,
+          soldItems,
+        };
+      });
+    });
+  }
+
+  async equipGear({
+    sessionToken,
+    avatarId,
+    slot,
+    itemId = null,
+    characterLevelsOverride = null,
+    maxLevelOverride = null,
+    now = this.now(),
+  } = {}) {
+    await this.ensureSchema();
+    if (!isValidSessionToken(sessionToken)) {
+      return { error: "UNAUTHORIZED", status: 401, message: "Phiên đăng nhập không hợp lệ." };
+    }
+    const tokenHash = await computeSessionTokenHash(sessionToken);
+    const initialRow = this._firstRow(
+      this.sql.exec("SELECT * FROM accounts WHERE session_token_hash = ? LIMIT 1", tokenHash),
+    );
+    if (!initialRow) {
+      return { error: "UNAUTHORIZED", status: 401, message: "Phiên đăng nhập không hợp lệ." };
+    }
+    if (typeof avatarId !== "string" || !VALID_AVATAR_IDS.has(avatarId)) {
+      return { error: "INVALID_AVATAR", status: 400, message: "Mã nhân vật không hợp lệ." };
+    }
+    if (typeof slot !== "string" || !GEAR_SLOTS.includes(slot)) {
+      return { error: "INVALID_SLOT", status: 400, message: "Ô trang bị không hợp lệ." };
+    }
+    return this._withAccountLock(initialRow.id, async () => {
+      return this._runAtomic(() => {
+        const row =
+          this._firstRow(this.sql.exec("SELECT * FROM accounts WHERE id = ? LIMIT 1", initialRow.id)) ||
+          initialRow;
+        let characters = this._ensureAccountCharacters(row, now);
+        const activeId = cleanAvatarId(row.selected_avatar);
+        if (characterLevelsOverride && typeof characterLevelsOverride === "object") {
+          const nextChars = characters.map((c) => {
+            const ov = Number(characterLevelsOverride[c.avatarId]);
+            return Number.isFinite(ov) && ov > c.level ? { ...c, level: Math.floor(ov) } : c;
+          });
+          characters = buildAccountCharacters({ selectedAvatar: activeId, existing: nextChars });
+          this._upsertCharacters(row.id, characters, now);
+        }
+        const targetChar = characters.find((c) => c.avatarId === avatarId);
+        const charLevel = targetChar ? Math.max(1, Math.floor(Number(targetChar.level) || 1)) : 1;
+        const unlockCheckLevel = Math.max(
+          characters.reduce((m, c) => Math.max(m, Number(c.level) || 1), 1),
+          Number.isFinite(maxLevelOverride) ? Math.floor(maxLevelOverride) : 1,
+          Number(row.level) || 1,
+        );
+        if (!isAvatarUnlockedForAccount(avatarId, { characters, level: unlockCheckLevel })) {
+          return {
+            error: "AVATAR_LOCKED",
+            status: 400,
+            message: "Cần mở khóa nhân vật trước khi mặc trang bị.",
+          };
+        }
+        const invRows = this._allRows(
+          this.sql.exec("SELECT item_id, qty FROM account_inventory WHERE account_id = ?", row.id),
+        );
+        const invList = sanitizeAccountInventory(invRows.map((r) => ({ itemId: r.item_id, qty: r.qty })));
+        const invMap = inventoryListToMap(invList);
+        const equippedGearByAvatar = this._ensureAccountGear(row.id, characters, invList);
+        const nextGearForAvatar = { ...(equippedGearByAvatar[avatarId] || emptyGearLoadout()) };
+        let equippedItemId = null;
+
+        if (itemId !== null && itemId !== "") {
+          const def = getItemDefinition(itemId);
+          if (!def || def.category !== "equipment") {
+            return { error: "INVALID_ITEM", status: 400, message: "Trang bị không tồn tại." };
+          }
+          if (def.slot !== slot) {
+            return { error: "WRONG_SLOT", status: 400, message: "Trang bị không đúng loại ô." };
+          }
+          if ((invMap[def.id] || 0) <= 0) {
+            return { error: "NOT_OWNED", status: 400, message: "Bạn chưa sở hữu trang bị này." };
+          }
+          if (charLevel < (def.minLevel || 1)) {
+            return {
+              error: "LEVEL_LOCKED",
+              status: 400,
+              requiredLevel: def.minLevel || 1,
+              message: `Nhân vật cần đạt Lv.${def.minLevel || 1} để mặc ${def.name}.`,
+            };
+          }
+          const classId = getClassArchetypeForAvatar(avatarId).id;
+          if (Array.isArray(def.allowedClasses) && !def.allowedClasses.includes(classId)) {
+            return {
+              error: "CLASS_MISMATCH",
+              status: 400,
+              message: `${def.name} không phù hợp với lớp nhân vật này.`,
+            };
+          }
+          equippedItemId = def.id;
+        }
+
+        this._saveCharacterGearSlot(row.id, avatarId, slot, equippedItemId, now);
+        this.sql.exec("UPDATE accounts SET updated_at = ? WHERE id = ?", now, row.id);
+        nextGearForAvatar[slot] = equippedItemId;
+        equippedGearByAvatar[avatarId] = nextGearForAvatar;
+        const updatedRow = { ...row, updated_at: now };
+        const quickSlotsByAvatar = this._ensureAccountQuickSlots(row.id, characters);
+        return {
+          account: toPublicAccount(updatedRow, characters),
+          avatarId,
+          slot,
+          itemId: equippedItemId,
+          equippedGear: nextGearForAvatar,
+          equippedGearByAvatar,
+          quickSlotsByAvatar,
+          inventory: invList,
+          characters,
+        };
+      });
+    });
+  }
+
+  async updateQuickSlots({
+    sessionToken,
+    avatarId,
+    slots,
+    now = this.now(),
+  } = {}) {
+    await this.ensureSchema();
+    if (!isValidSessionToken(sessionToken)) {
+      return { error: "UNAUTHORIZED", status: 401, message: "Phiên đăng nhập không hợp lệ." };
+    }
+    const tokenHash = await computeSessionTokenHash(sessionToken);
+    const initialRow = this._firstRow(
+      this.sql.exec("SELECT * FROM accounts WHERE session_token_hash = ? LIMIT 1", tokenHash),
+    );
+    if (!initialRow) {
+      return { error: "UNAUTHORIZED", status: 401, message: "Phiên đăng nhập không hợp lệ." };
+    }
+    if (typeof avatarId !== "string" || !VALID_AVATAR_IDS.has(avatarId)) {
+      return { error: "INVALID_AVATAR", status: 400, message: "Mã nhân vật không hợp lệ." };
+    }
+    if (!Array.isArray(slots) || slots.length !== 4) {
+      return { error: "INVALID_QUICK_SLOTS", status: 400, message: "Thanh dùng nhanh phải gồm đúng 4 ô." };
+    }
+    const normalized = [];
+    const seen = new Set();
+    for (const raw of slots) {
+      if (raw === null || raw === "") {
+        normalized.push(null);
+        continue;
+      }
+      if (typeof raw !== "string") {
+        return { error: "INVALID_ITEM", status: 400, message: "Mã vật phẩm ô dùng nhanh không hợp lệ." };
+      }
+      const def = getItemDefinition(raw.trim());
+      if (!def || !isConsumableCharm(def)) {
+        return { error: "NOT_CONSUMABLE", status: 400, message: "Chỉ có thể gắn Bùa Hồi Máu hoặc Bùa Tốc Độ vào phím 1–4." };
+      }
+      if (seen.has(def.id)) {
+        return { error: "DUPLICATE_QUICK_SLOT", status: 400, message: "Không thể gắn trùng vật phẩm ở hai ô phím tắt." };
+      }
+      seen.add(def.id);
+      normalized.push(def.id);
+    }
+    return this._withAccountLock(initialRow.id, async () => {
+      return this._runAtomic(() => {
+        const row =
+          this._firstRow(this.sql.exec("SELECT * FROM accounts WHERE id = ? LIMIT 1", initialRow.id)) ||
+          initialRow;
+        const characters = this._ensureAccountCharacters(row, now);
+        this.sql.exec(
+          "UPDATE account_characters SET quick_slots_json = ?, updated_at = ? WHERE account_id = ? AND avatar_id = ?",
+          JSON.stringify(normalized),
+          now,
+          row.id,
+          avatarId,
+        );
+        this.sql.exec("UPDATE accounts SET updated_at = ? WHERE id = ?", now, row.id);
+        const updatedRow = { ...row, updated_at: now };
+        const quickSlotsByAvatar = this._ensureAccountQuickSlots(row.id, characters);
+        quickSlotsByAvatar[avatarId] = [...normalized];
+        return {
+          account: toPublicAccount(updatedRow, characters),
+          avatarId,
+          quickSlots: [...normalized],
+          quickSlotsByAvatar,
+          characters,
+        };
+      });
+    });
+  }
+
   async saveProgressionBatch(entries = []) {
     await this.ensureSchema();
     if (!Array.isArray(entries) || entries.length === 0) return 0;
@@ -1804,76 +2768,126 @@ export class SqliteAccountStore {
     for (const item of entries) {
       if (!item?.id) continue;
       const didSave = await this._withAccountLock(item.id, async () => {
-        const existing = this._firstRow(
-          this.sql.exec("SELECT * FROM accounts WHERE id = ? LIMIT 1", item.id),
-        );
-        if (!existing) return false;
-        const existingChars = this._ensureAccountCharacters(existing, currentNow);
-        const name =
-          typeof item.name === "string" && cleanPlayerName(item.name)
-            ? cleanPlayerName(item.name)
-            : existing.name;
-        const coins = Number.isFinite(item.coins)
-          ? Math.max(0, Math.floor(item.coins))
-          : Number(existing.coins) || 0;
-        const selectedAvatar =
-          typeof item.selectedAvatar === "string"
-            ? cleanAvatarId(item.selectedAvatar)
-            : cleanAvatarId(existing.selected_avatar);
+        return this._runAtomic(() => {
+          const existing = this._firstRow(
+            this.sql.exec("SELECT * FROM accounts WHERE id = ? LIMIT 1", item.id),
+          );
+          if (!existing) return false;
+          const existingChars = this._ensureAccountCharacters(existing, currentNow);
+          const name =
+            typeof item.name === "string" && cleanPlayerName(item.name)
+              ? cleanPlayerName(item.name)
+              : existing.name;
+          const coins = Number.isFinite(item.coins)
+            ? Math.max(0, Math.floor(item.coins))
+            : Number(existing.coins) || 0;
+          const selectedAvatar =
+            typeof item.selectedAvatar === "string"
+              ? cleanAvatarId(item.selectedAvatar)
+              : cleanAvatarId(existing.selected_avatar);
 
-        const mergedChars = mergeCharactersForSave({
-          existingChars,
-          incomingChars: item.characters,
-          selectedAvatar,
-          incomingLevel: item.level,
-          incomingExp: item.exp,
+          const mergedChars = mergeCharactersForSave({
+            existingChars,
+            incomingChars: item.characters,
+            selectedAvatar,
+            incomingLevel: item.level,
+            incomingExp: item.exp,
+          });
+          const activeChar = mergedChars.find((c) => c.avatarId === selectedAvatar);
+          const level = activeChar
+            ? activeChar.level
+            : Number.isFinite(item.level)
+              ? Math.max(1, Math.floor(item.level))
+              : Number(existing.level) || 1;
+          const exp = activeChar
+            ? activeChar.exp
+            : Number.isFinite(item.exp)
+              ? Math.max(0, Math.floor(item.exp))
+              : Number(existing.exp) || 0;
+
+          const equippedJson =
+            item.equipped && typeof item.equipped === "object"
+              ? JSON.stringify(sanitizeEquipped(item.equipped))
+              : existing.equipped_json || "{}";
+          const visitedJson = Array.isArray(item.visitedLandmarks)
+            ? JSON.stringify(sanitizeVisitedLandmarks(item.visitedLandmarks))
+            : existing.visited_landmarks_json || "[]";
+          const cleanPose = item.lastPose !== undefined ? sanitizeLastPose(item.lastPose) : null;
+          const lastPoseJson = cleanPose
+            ? JSON.stringify(cleanPose)
+            : existing.last_pose_json || "null";
+          const updatedAt = Number.isFinite(item.updatedAt)
+            ? item.updatedAt
+            : currentNow;
+
+          this._upsertCharacters(item.id, mergedChars, updatedAt);
+
+          if (Array.isArray(item.inventory) || (item.legacyCharmInventory && typeof item.legacyCharmInventory === "object")) {
+            let baseInv = Array.isArray(item.inventory) ? item.inventory : null;
+            if (!baseInv) {
+              const rows = this._allRows(
+                this.sql.exec("SELECT item_id, qty FROM account_inventory WHERE account_id = ?", item.id),
+              );
+              baseInv = rows.map((r) => ({ itemId: r.item_id, qty: r.qty }));
+            }
+            const migrated = item.legacyCharmInventory
+              ? migrateLegacyCharmInventory(item.legacyCharmInventory, baseInv)
+              : sanitizeAccountInventory(baseInv, updatedAt);
+            this._saveAccountInventory(item.id, migrated, updatedAt);
+          }
+
+          if (item.equippedGearByAvatar && typeof item.equippedGearByAvatar === "object") {
+            const invRows = this._allRows(
+              this.sql.exec("SELECT item_id, qty FROM account_inventory WHERE account_id = ?", item.id),
+            );
+            const invMap = inventoryListToMap(invRows.map((r) => ({ itemId: r.item_id, qty: r.qty })));
+            for (const c of mergedChars) {
+              const avId = cleanAvatarId(c.avatarId);
+              if (!item.equippedGearByAvatar[avId]) continue;
+              const classId = getClassArchetypeForAvatar(avId).id;
+              const cleanGear = sanitizeCharacterGear(item.equippedGearByAvatar[avId], {
+                inventoryMap: invMap,
+                characterLevel: c.level || 1,
+                classId,
+              });
+              for (const slot of GEAR_SLOTS) {
+                this._saveCharacterGearSlot(item.id, avId, slot, cleanGear[slot], updatedAt);
+              }
+            }
+          }
+
+          if (item.quickSlotsByAvatar && typeof item.quickSlotsByAvatar === "object") {
+            const sanitizedMap = sanitizeAccountQuickSlotsMap(item.quickSlotsByAvatar, mergedChars);
+            for (const [avId, slots] of Object.entries(sanitizedMap)) {
+              this.sql.exec(
+                "UPDATE account_characters SET quick_slots_json = ?, updated_at = ? WHERE account_id = ? AND avatar_id = ?",
+                JSON.stringify(slots),
+                updatedAt,
+                item.id,
+                avId,
+              );
+            }
+          }
+
+          this.sql.exec(
+            `UPDATE accounts
+             SET name = ?, level = ?, exp = ?, coins = ?,
+                 selected_avatar = ?, equipped_json = ?,
+                 visited_landmarks_json = ?, last_pose_json = ?, updated_at = ?
+             WHERE id = ?`,
+            name,
+            level,
+            exp,
+            coins,
+            selectedAvatar,
+            equippedJson,
+            visitedJson,
+            lastPoseJson,
+            updatedAt,
+            item.id,
+          );
+          return true;
         });
-        const activeChar = mergedChars.find((c) => c.avatarId === selectedAvatar);
-        const level = activeChar
-          ? activeChar.level
-          : Number.isFinite(item.level)
-            ? Math.max(1, Math.floor(item.level))
-            : Number(existing.level) || 1;
-        const exp = activeChar
-          ? activeChar.exp
-          : Number.isFinite(item.exp)
-            ? Math.max(0, Math.floor(item.exp))
-            : Number(existing.exp) || 0;
-
-        const equippedJson =
-          item.equipped && typeof item.equipped === "object"
-            ? JSON.stringify(sanitizeEquipped(item.equipped))
-            : existing.equipped_json || "{}";
-        const visitedJson = Array.isArray(item.visitedLandmarks)
-          ? JSON.stringify(sanitizeVisitedLandmarks(item.visitedLandmarks))
-          : existing.visited_landmarks_json || "[]";
-        const cleanPose = item.lastPose !== undefined ? sanitizeLastPose(item.lastPose) : null;
-        const lastPoseJson = cleanPose
-          ? JSON.stringify(cleanPose)
-          : existing.last_pose_json || "null";
-        const updatedAt = Number.isFinite(item.updatedAt)
-          ? item.updatedAt
-          : currentNow;
-
-        this._upsertCharacters(item.id, mergedChars, updatedAt);
-        this.sql.exec(
-          `UPDATE accounts
-           SET name = ?, level = ?, exp = ?, coins = ?,
-               selected_avatar = ?, equipped_json = ?,
-               visited_landmarks_json = ?, last_pose_json = ?, updated_at = ?
-           WHERE id = ?`,
-          name,
-          level,
-          exp,
-          coins,
-          selectedAvatar,
-          equippedJson,
-          visitedJson,
-          lastPoseJson,
-          updatedAt,
-          item.id,
-        );
-        return true;
       });
       if (didSave) saved++;
     }

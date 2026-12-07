@@ -13,10 +13,13 @@ export class CombatStatsController {
     this.now = now;
     this.level = 1;
     this.accountSkills = [];
+    this.equippedGearByAvatar = {};
+    this.equippedGear = null;
     this.stats = computeCharacterStats({
       avatarId: cleanAvatarId(game?.bike?.avatarId || DEFAULT_AVATAR_ID),
       level: 1,
       skills: [],
+      equippedGear: null,
     });
     this.maxHp = this.stats.maxHp;
     this.hp = this.stats.maxHp;
@@ -55,10 +58,13 @@ export class CombatStatsController {
   }
 
   recomputeStats({ resetHp = false, healDiff = false } = {}) {
+    const resolvedGear =
+      this.equippedGearByAvatar?.[this.avatarId] || this.equippedGear || null;
     const nextStats = computeCharacterStats({
       avatarId: this.avatarId,
       level: this.level,
       skills: this.accountSkills,
+      equippedGear: resolvedGear,
     });
     const prevMaxHp = this.maxHp || nextStats.maxHp;
     this.stats = nextStats;
@@ -74,6 +80,25 @@ export class CombatStatsController {
     return this.stats;
   }
 
+  syncGear(equippedGearOrMap = null) {
+    if (
+      equippedGearOrMap &&
+      typeof equippedGearOrMap === "object" &&
+      ("head" in equippedGearOrMap ||
+        "armor" in equippedGearOrMap ||
+        "weapon" in equippedGearOrMap ||
+        "boots" in equippedGearOrMap ||
+        "accessory" in equippedGearOrMap)
+    ) {
+      this.equippedGear = { ...equippedGearOrMap };
+      this.equippedGearByAvatar[this.avatarId] = { ...equippedGearOrMap };
+    } else if (equippedGearOrMap && typeof equippedGearOrMap === "object") {
+      this.equippedGearByAvatar = { ...equippedGearOrMap };
+      this.equippedGear = this.equippedGearByAvatar[this.avatarId] || null;
+    }
+    return this.recomputeStats({ resetHp: false });
+  }
+
   syncProfile(profile = null) {
     if (!profile) {
       this.recomputeStats({ resetHp: false });
@@ -84,6 +109,13 @@ export class CombatStatsController {
     this.level = nextLevel;
     if (Array.isArray(profile.skills)) {
       this.accountSkills = [...profile.skills];
+    }
+    if (profile.equippedGearByAvatar && typeof profile.equippedGearByAvatar === "object") {
+      this.equippedGearByAvatar = { ...profile.equippedGearByAvatar };
+      this.equippedGear = this.equippedGearByAvatar[this.avatarId] || null;
+    } else if (profile.equippedGear && typeof profile.equippedGear === "object") {
+      this.equippedGear = { ...profile.equippedGear };
+      this.equippedGearByAvatar[this.avatarId] = { ...profile.equippedGear };
     }
     if (profile.stats && typeof profile.stats === "object") {
       this.stats = { ...profile.stats };
@@ -108,11 +140,9 @@ export class CombatStatsController {
   }
 
   setAvatar(avatarId = null) {
-    if (avatarId && this.stats?.avatarId !== cleanAvatarId(avatarId)) {
-      this.recomputeStats({ resetHp: false });
-    } else {
-      this.recomputeStats({ resetHp: false });
-    }
+    const cleanId = avatarId ? cleanAvatarId(avatarId) : this.avatarId;
+    this.equippedGear = this.equippedGearByAvatar?.[cleanId] || null;
+    this.recomputeStats({ resetHp: false });
   }
 
   applyServerStatsSync(msg) {
@@ -231,6 +261,40 @@ export class CombatStatsController {
 
   getKoRemainingMs(now = this.now()) {
     return Math.max(0, (this.koUntil || 0) - now);
+  }
+
+  applyLocalHeal({ healPct = 0, healMin = 0, minHeal = 0, cleanseSlow = false } = {}) {
+    const now = this.now();
+    if (this.isKoActive(now)) {
+      return {
+        ok: false,
+        reason: "KO",
+        message: "Không thể dùng Bùa Hồi Máu khi đang bị choáng KO.",
+      };
+    }
+    const maxHp = Math.max(50, Math.round(Number(this.maxHp) || 150));
+    const curHp = Math.max(0, Math.min(maxHp, Math.round(Number(this.hp) || 0)));
+    if (curHp >= maxHp && !cleanseSlow) {
+      return {
+        ok: false,
+        reason: "FULL_HP",
+        message: "Máu đang đầy, chưa cần dùng Bùa Hồi Máu.",
+      };
+    }
+    const pctHeal = Math.round((maxHp * (Number(healPct) || 0)) / 100);
+    const rawHeal = Math.max(Number(healMin) || Number(minHeal) || 0, pctHeal);
+    const nextHp = Math.min(maxHp, curHp + rawHeal);
+    const healAmount = Math.max(0, nextHp - curHp);
+    this.hp = nextHp;
+    this.maxHp = maxHp;
+    this._syncOverhead();
+    return {
+      ok: true,
+      hp: this.hp,
+      maxHp: this.maxHp,
+      healAmount,
+      rawHeal,
+    };
   }
 
   getMoveSpeedMultiplier() {
@@ -435,7 +499,8 @@ export class CombatStatsController {
       hpPct,
       ko: this.isKoActive(),
       koRemainingMs: this.getKoRemainingMs(),
-      stats: effectiveCombatStats(this.stats,this.game.combat?.buff,this.now()),
+      stats: effectiveCombatStats(this.stats, this.game.combat?.buff, this.now()),
+      gearBonus: this.stats?.gearBonus || null,
       level: this.level,
     };
   }

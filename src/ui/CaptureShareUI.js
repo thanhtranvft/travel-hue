@@ -23,7 +23,7 @@ export function initializeCaptureShareUI(game, audio) {
   const autoCombatButton = document.createElement("button");
   autoCombatButton.type = "button";
   autoCombatButton.id = "auto-combat-toggle";
-  autoCombatButton.setAttribute("aria-label", "Bật hoặc tắt tự động đánh quái gần đây");
+  autoCombatButton.setAttribute("aria-label", "Bật hoặc tắt tự động đánh quái gần đây [I]");
   menuButton.after(autoCombatButton);
   game.autoCombat?.bindButton(autoCombatButton);
   autoCombatButton.addEventListener("click", () => game.autoCombat?.toggle());

@@ -1,5 +1,6 @@
 import { AVATAR_CATALOG, cleanAvatarId, DEFAULT_AVATAR_ID } from "../network/protocol.js";
 import { getSkillByAvatarAndSlot, getSkillRankFromList, getSkillRankStats } from "./skillsCatalog.js";
+import { aggregateEquipmentModifiers } from "./itemsCatalog.js";
 
 export const HP_RULES = Object.freeze({
   regenDelayMs: 4500,
@@ -101,6 +102,7 @@ export function computeCharacterStats({
   avatarId = DEFAULT_AVATAR_ID,
   level = 1,
   skills = [],
+  equippedGear = null,
   activeBuffs = null,
 } = {}) {
   const cleaned = cleanAvatarId(avatarId);
@@ -125,12 +127,12 @@ export function computeCharacterStats({
     const rank = getSkillRankFromList(skills, passiveDef.id);
     const passiveStats = getSkillRankStats(passiveDef, rank, "free-roam") || {};
     const rankSteps = Math.max(0, rank - 1);
-    maxHp *= 1+(passiveStats.hpPct||0)/100;
-    atk *= 1+(passiveStats.atkPct||0)/100;
-    def *= 1+(passiveStats.defPct||0)/100;
-    critRate += passiveStats.critRatePct||0;
-    critDmg += passiveStats.critDmgPct||0;
-    skillPowerPct += passiveStats.skillPowerPct||0;
+    maxHp *= 1 + (passiveStats.hpPct || 0) / 100;
+    atk *= 1 + (passiveStats.atkPct || 0) / 100;
+    def *= 1 + (passiveStats.defPct || 0) / 100;
+    critRate += passiveStats.critRatePct || 0;
+    critDmg += passiveStats.critDmgPct || 0;
+    skillPowerPct += passiveStats.skillPowerPct || 0;
     if (profile.classId === "heavy") {
       maxHp += rankSteps * 18;
       atk += rankSteps * 2;
@@ -148,6 +150,16 @@ export function computeCharacterStats({
       agi += Math.round(passiveStats.speedBonusPct * 0.15);
     }
   }
+
+  // Group-summed equipment % bonuses first, then flat gear bonuses (per RPG_BALANCE_RULES.md)
+  const gearBonus = aggregateEquipmentModifiers(equippedGear);
+  maxHp = maxHp * (1 + (gearBonus.pct.hpPct || 0) / 100) + (gearBonus.flat.hp || 0);
+  atk = atk * (1 + (gearBonus.pct.atkPct || 0) / 100) + (gearBonus.flat.atk || 0);
+  def = def * (1 + (gearBonus.pct.defPct || 0) / 100) + (gearBonus.flat.def || 0);
+  agi = agi * (1 + (gearBonus.pct.agiPct || 0) / 100) + (gearBonus.flat.agi || 0);
+  critRate += gearBonus.flat.critRate || 0;
+  critDmg += gearBonus.flat.critDmg || 0;
+  skillPowerPct += gearBonus.flat.skillPowerPct || 0;
 
   if (activeBuffs && typeof activeBuffs === "object") {
     if (Number.isFinite(activeBuffs.atkPct)) atk *= 1 + activeBuffs.atkPct / 100;
@@ -191,6 +203,7 @@ export function computeCharacterStats({
     moveSpeedBonusPct,
     attackCooldownMs,
     dodgeCooldownMs,
+    gearBonus,
   };
 }
 

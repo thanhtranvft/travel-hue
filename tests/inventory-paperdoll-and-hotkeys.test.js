@@ -1,0 +1,109 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import {
+  computeCombatPower,
+  getCharacterRankLetter,
+  selectBestEquipmentPlan,
+} from "../src/ui/InventoryShopUI.js";
+import { computeCharacterStats } from "../src/core/progression/statsCatalog.js";
+
+const ROOT = process.cwd();
+
+test("computeCombatPower and getCharacterRankLetter scale with level and gear", () => {
+  assert.equal(getCharacterRankLetter(1), "B");
+  assert.equal(getCharacterRankLetter(10), "A");
+  assert.equal(getCharacterRankLetter(25), "S");
+  assert.equal(getCharacterRankLetter(40), "SS");
+
+  const bare = computeCharacterStats({ avatarId: "boy", level: 10 });
+  const geared = computeCharacterStats({
+    avatarId: "boy",
+    level: 10,
+    equippedGear: {
+      head: "gear-head-bronze",
+      armor: "gear-armor-silk",
+      weapon: "gear-weapon-bamboo",
+    },
+  });
+
+  const barePower = computeCombatPower(bare);
+  const gearedPower = computeCombatPower(geared);
+  assert.ok(barePower > 0);
+  assert.ok(gearedPower > barePower, "Equipped gear should increase Lực Chiến");
+});
+
+test("selectBestEquipmentPlan picks strongest eligible gear per slot for active character only", () => {
+  const inventory = [
+    { itemId: "gear-head-straw", qty: 1 }, // Lv.1
+    { itemId: "gear-head-bronze", qty: 1 }, // Lv.10
+    { itemId: "gear-head-elephant", qty: 1 }, // Lv.15 (ineligible at Lv.10)
+    { itemId: "gear-weapon-bamboo", qty: 1 }, // Lv.1
+    { itemId: "gear-boots-cloth", qty: 1 }, // Lv.1
+    { itemId: "gear-boots-wind", qty: 1 }, // Lv.6
+  ];
+
+  const planLv10 = selectBestEquipmentPlan({
+    avatarId: "boy",
+    level: 10,
+    inventory,
+    equippedGear: { head: "gear-head-straw" },
+  });
+
+  const headUpgrade = planLv10.changes.find((c) => c.slot === "head");
+  assert.ok(headUpgrade, "Should upgrade Lv.1 hat to Lv.10 bronze helmet");
+  assert.equal(headUpgrade.toItemId, "gear-head-bronze");
+  assert.ok(planLv10.changes.some((c) => c.slot === "weapon" && c.toItemId === "gear-weapon-bamboo"));
+  assert.ok(planLv10.changes.some((c) => c.slot === "boots" && c.toItemId === "gear-boots-wind"));
+  assert.equal(
+    planLv10.changes.some((c) => c.toItemId === "gear-head-elephant"),
+    false,
+    "Should respect character level requirement",
+  );
+
+  const planAlreadyOptimal = selectBestEquipmentPlan({
+    avatarId: "boy",
+    level: 10,
+    inventory,
+    equippedGear: planLv10.nextGear,
+  });
+  assert.equal(planAlreadyOptimal.changes.length, 0);
+});
+
+test("Equipment UI layout matches paper-doll left / bag right and active-character isolation", () => {
+  const uiCode = fs.readFileSync(path.join(ROOT, "src/ui/InventoryShopUI.js"), "utf8");
+  const cssCode = fs.readFileSync(path.join(ROOT, "src/ui/inventory-shop.css"), "utf8");
+
+  assert.equal(uiCode.includes("data-gear-avatar"), false, "Should not expose multi-avatar switcher");
+  assert.equal(uiCode.includes("inv-avatar-strip"), false);
+  assert.ok(uiCode.includes("inv-rpg-split"));
+  assert.ok(uiCode.includes("inv-paperdoll-pane"));
+  assert.ok(uiCode.includes("inv-gear-bag-pane"));
+  assert.ok(uiCode.includes("Lực Chiến"));
+  assert.ok(uiCode.includes("Chi Tiết"));
+  assert.ok(uiCode.includes("Gỡ Nhanh"));
+  assert.ok(uiCode.includes("Đổi T.Bị Nhanh"));
+  assert.ok(uiCode.includes("KeyP"), "Modal should toggle close on P key");
+
+  assert.ok(cssCode.includes(".inv-rpg-split"));
+  assert.ok(cssCode.includes(".inv-paperdoll-pane"));
+  assert.ok(cssCode.includes(".inv-gear-bag-pane"));
+  assert.ok(cssCode.includes(".inv-doll-pedestal"));
+});
+
+test("Keyboard shortcuts use P for bag and I for auto-combat across HUD and GamePresenter", () => {
+  const presenterCode = fs.readFileSync(path.join(ROOT, "src/app/GamePresenter.js"), "utf8");
+  const mainCode = fs.readFileSync(path.join(ROOT, "src/main.js"), "utf8");
+  const autoCombatCode = fs.readFileSync(path.join(ROOT, "src/core/world/AutoCombatController.js"), "utf8");
+
+  assert.equal(presenterCode.includes('e.code === "KeyB"'), false, "Legacy KeyB should be removed");
+  assert.ok(presenterCode.includes('e.code === "KeyP"'), "Bag shortcut should use KeyP");
+  assert.ok(presenterCode.includes('e.code === "KeyI"'), "Auto-combat shortcut should use KeyI");
+  assert.ok(presenterCode.includes("this.autoCombat.toggle()"));
+
+  assert.ok(mainCode.includes("[P]"));
+  assert.ok(mainCode.includes("<b>P</b> balo"));
+  assert.ok(mainCode.includes("<b>I</b> tự đánh"));
+  assert.ok(autoCombatCode.includes("Tự đánh [I]"));
+});

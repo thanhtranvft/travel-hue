@@ -44,6 +44,7 @@ export class GameView {
       mapLocalCoords: document.querySelector("#map-local-coords"),
       osmLink: document.querySelector("#open-osm"),
       charmBar: document.querySelector("#charm-bar"),
+      quickFeedback: document.querySelector("#quick-feedback-pill"),
       boostBanner: document.querySelector("#boost-banner"),
       charmToast: document.querySelector("#charm-toast"),
       speedVignette: document.querySelector("#speed-vignette"),
@@ -347,28 +348,117 @@ export class GameView {
   updateCharmHud(game) {
     const summary = game.charms?.getSummary?.();
     if (!summary) return;
-    const { inventory, activeBoost, refreshNoticeActive } = summary;
+    const { inventory, quickSlotEntries, activeBoost, refreshNoticeActive, quickFeedback } = summary;
     const bar = game.hud.charmBar;
     if (bar) {
-      bar.querySelectorAll("[data-tier]").forEach((btn) => {
-        const tier = btn.dataset.tier;
-        const count = inventory[tier] || 0;
-        const isActive =
-          activeBoost?.tier === tier && activeBoost.remainingMs > 0;
-        btn.classList.toggle("has-item", count > 0);
-        btn.classList.toggle("active", isActive);
-        btn.disabled = count <= 0;
-        btn.setAttribute("aria-disabled", String(count <= 0));
-        const countEl = btn.querySelector(".charm-count");
-        if (countEl) countEl.textContent = count > 0 ? String(count) : "0";
-        const arc = btn.querySelector(".charm-arc");
-        if (arc) {
-          const circumference = 125.66;
-          arc.style.strokeDashoffset = isActive
-            ? String(circumference * (1 - activeBoost.progress))
-            : String(circumference);
+      const quickBtns = bar.querySelectorAll("[data-quick-slot]");
+      if (quickBtns.length > 0 && Array.isArray(quickSlotEntries)) {
+        quickBtns.forEach((btn) => {
+          const idx = Math.floor(Number(btn.dataset.quickSlot));
+          const entry = quickSlotEntries[idx];
+          if (!entry) return;
+          const def = entry.def;
+          const nextItemId = entry.itemId || "";
+          const nextCat = entry.category || "";
+          const nextTier = entry.tier || "";
+          if (btn.dataset.itemId !== nextItemId) btn.dataset.itemId = nextItemId;
+          if (btn.dataset.category !== nextCat) btn.dataset.category = nextCat;
+          if (btn.dataset.tier !== nextTier) btn.dataset.tier = nextTier;
+
+          btn.classList.toggle("is-empty", !def);
+          btn.classList.toggle("has-item", Boolean(def && entry.qty > 0));
+          btn.classList.toggle("active", Boolean(entry.isActiveBoost));
+          btn.classList.toggle(
+            "is-cooling",
+            Boolean(entry.isHeal && entry.cooldownRemainingMs > 0),
+          );
+          const isDisabled = !def || entry.qty <= 0 || entry.cooldownRemainingMs > 0;
+          btn.disabled = isDisabled;
+          btn.setAttribute("aria-disabled", String(isDisabled));
+          btn.title = def
+            ? `${def.name} [${entry.keyLabel}]`
+            : `Ô dùng nhanh [${entry.keyLabel}] trống · Mở Balo [B] để gắn`;
+
+          const iconEl = btn.querySelector(".charm-icon");
+          const iconKey = def ? `${def.id}:${def.icon}` : "empty";
+          if (iconEl && btn.dataset.iconKey !== iconKey) {
+            btn.dataset.iconKey = iconKey;
+            iconEl.textContent = def ? def.icon || "✨" : "＋";
+          }
+
+          const pctEl = btn.querySelector(".charm-pct");
+          if (pctEl) {
+            const label = !def
+              ? "Trống"
+              : entry.isHeal
+                ? `+${def.healPct}% HP`
+                : `+${def.boostPercent || entry.tier || 10}%`;
+            this._setText(pctEl, label);
+          }
+
+          const countEl = btn.querySelector(".charm-count");
+          if (countEl) {
+            this._setText(countEl, def ? String(entry.qty) : "0");
+          }
+
+          const cdEl = btn.querySelector(".charm-cd");
+          if (cdEl) {
+            if (entry.isHeal && entry.cooldownRemainingMs > 0) {
+              cdEl.hidden = false;
+              this._setText(cdEl, `${Math.ceil(entry.cooldownRemainingMs / 1000)}s`);
+            } else {
+              cdEl.hidden = true;
+              this._setText(cdEl, "");
+            }
+          }
+
+          const arc = btn.querySelector(".charm-arc");
+          if (arc) {
+            const circumference = 125.66;
+            const showRing =
+              entry.isActiveBoost || (entry.isHeal && entry.cooldownRemainingMs > 0);
+            const nextOffset = showRing
+              ? String(Number((circumference * (1 - entry.ringProgress)).toFixed(2)))
+              : String(circumference);
+            if (arc.style.strokeDashoffset !== nextOffset) {
+              arc.style.strokeDashoffset = nextOffset;
+            }
+          }
+        });
+      } else {
+        bar.querySelectorAll("[data-tier]").forEach((btn) => {
+          const tier = btn.dataset.tier;
+          const count = inventory[tier] || 0;
+          const isActive =
+            activeBoost?.tier === tier && activeBoost.remainingMs > 0;
+          btn.classList.toggle("has-item", count > 0);
+          btn.classList.toggle("active", isActive);
+          btn.disabled = count <= 0;
+          btn.setAttribute("aria-disabled", String(count <= 0));
+          const countEl = btn.querySelector(".charm-count");
+          if (countEl) countEl.textContent = count > 0 ? String(count) : "0";
+          const arc = btn.querySelector(".charm-arc");
+          if (arc) {
+            const circumference = 125.66;
+            arc.style.strokeDashoffset = isActive
+              ? String(circumference * (1 - activeBoost.progress))
+              : String(circumference);
+          }
+        });
+      }
+    }
+    const quickFeedbackEl =
+      game.hud.quickFeedback || document.querySelector("#quick-feedback-pill");
+    if (quickFeedbackEl) {
+      if (quickFeedback?.text) {
+        quickFeedbackEl.hidden = false;
+        if (quickFeedbackEl.dataset) {
+          quickFeedbackEl.dataset.tone = quickFeedback.tone || "info";
         }
-      });
+        this._setText(quickFeedbackEl, quickFeedback.text);
+      } else {
+        quickFeedbackEl.hidden = true;
+      }
     }
     const banner = game.hud.boostBanner;
     if (banner) {
@@ -443,6 +533,7 @@ export class GameView {
           charms: game.charms?.charms || [],
           expOrbs: game.expOrbs?.orbs || [],
           monsters: game.monsters?.getMinimapEntities?.() || [],
+          npcs: game.npcMerchants?.getMinimapEntities?.() || [],
         },
       );
       return;
