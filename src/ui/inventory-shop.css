@@ -14,17 +14,17 @@
 }
 
 .inv-shop-dialog {
-  width: min(1040px, 100%);
-  max-height: min(92dvh, 880px);
+  width: min(1160px, 100%);
+  max-height: min(94dvh, 840px);
   overflow-y: auto;
   border-radius: 20px;
   background: linear-gradient(180deg, rgba(19, 43, 38, 0.98), rgba(11, 26, 23, 0.99));
   border: 1px solid rgba(246, 213, 155, 0.42);
   box-shadow: 0 24px 64px rgba(0, 0, 0, 0.66);
   color: #fff6e5;
-  padding: 18px;
+  padding: 14px 16px;
   display: grid;
-  gap: 12px;
+  gap: 10px;
 }
 
 .inv-shop-header {
@@ -1265,4 +1265,194 @@
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+}
+
+/* Single-screen NPC Shop 2-column desktop workspace */
+.inv-shop-topbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 9px 12px;
+  border-radius: 13px;
+  background: linear-gradient(135deg, rgba(18, 44, 38, 0.94), rgba(10, 24, 21, 0.96));
+  border: 1px solid rgba(246, 213, 155, 0.34);
+}
+
+.inv-shop-topbar-left {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  flex: 1 1 520px;
+}
+
+.inv-shop-npc-line {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: #d6ebe0;
+}
+
+.inv-shop-npc-line strong {
+  color: #ffe3a3;
+}
+
+.inv-shop-npc-loc {
+  color: #f6d59b;
+  font-weight: 600;
+}
+
+.inv-shop-npc-loc.is-ready {
+  color: #86efac;
+}
+
+.inv-shop-quicksell {
+  min-height: 38px;
+  padding: 7px 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.inv-shop-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1.48fr) minmax(300px, 1fr);
+  gap: 12px;
+  align-items: stretch;
+}
+
+.inv-shop-catalog-pane {
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: rgba(10, 24, 21, 0.88);
+  border: 1px solid rgba(246, 213, 155, 0.26);
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 9px;
+  align-content: start;
+}
+
+.inv-shop-subtabs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+}
+
+.inv-shop-subtab {
+  min-height: 36px;
+  padding: 6px 12px;
+  border-radius: 9px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(13, 32, 28, 0.9);
+  color: #c5dbd0;
+  font-size: 12.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.inv-shop-subtab[aria-selected="true"] {
+  border-color: #ffd36a;
+  background: #235045;
+  color: #fff6dc;
+  box-shadow: 0 0 10px rgba(255, 211, 106, 0.16);
+}
+
+.inv-shop-gallery-scroll {
+  max-height: 415px;
+  overflow-y: auto;
+  padding-right: 3px;
+}
+
+.inv-shop-gallery.is-compact {
+  grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
+  gap: 7px;
+}
+
+.inv-shop-tile.is-compact {
+  padding: 8px 7px;
+  min-height: 100px;
+  gap: 5px;
+  border-radius: 12px;
+}
+
+.inv-shop-tile.is-compact .inv-shop-tile-icon {
+  width: 44px;
+  height: 44px;
+  font-size: 25px;
+  border-radius: 11px;
+}
+
+.inv-shop-tile.is-compact .inv-shop-tile-name {
+  font-size: 11.5px;
+  line-height: 1.2;
+}
+
+.inv-shop-detail-pane {
+  display: grid;
+  align-content: start;
+}
+
+.inv-shop-detail-pane .inv-shop-detail {
+  min-height: 100%;
+  align-content: start;
+}
+
+.inv-shop-side-empty {
+  padding: 14px;
+  border-radius: 14px;
+  border: 1px dashed rgba(246, 213, 155, 0.34);
+  background: rgba(9, 23, 20, 0.78);
+  display: grid;
+  gap: 8px;
+  align-content: start;
+}
+
+.inv-shop-side-empty h4 {
+  margin: 0;
+  font-size: 14px;
+  color: #ffe3a3;
+}
+
+.inv-shop-side-quote {
+  margin: 0;
+  font-size: 12px;
+  font-style: italic;
+  color: #d7ebe1;
+  line-height: 1.45;
+}
+
+.inv-shop-side-tips {
+  margin: 2px 0 0;
+  padding-left: 16px;
+  display: grid;
+  gap: 6px;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: #b7d2c5;
+}
+
+.inv-shop-side-tips strong {
+  color: #fde68a;
+}
+
+@media (max-width: 880px) {
+  .inv-shop-split {
+    grid-template-columns: 1fr;
+  }
+  .inv-shop-gallery-scroll {
+    max-height: none;
+  }
+  .inv-shop-subtab,
+  .inv-shop-quicksell {
+    min-height: 42px;
+  }
+}
+
+@media (max-width: 640px) {
+  .inv-shop-gallery.is-compact {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }

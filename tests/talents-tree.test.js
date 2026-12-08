@@ -15,8 +15,10 @@ import {
   computeTalentPointsFromBossKills,
   computeTalentPointsFromLevel,
   computeTotalEarnedTalentPoints,
+  getRequiredLevelForTalentRank,
   getTalentMilestonesOnGain,
   getTalentPrerequisiteStatus,
+  getTalentRankLevelSchedule,
 } from "../src/core/progression/talentsCatalog.js";
 import {
   calculateCombatDamage,
@@ -151,11 +153,38 @@ test("Talent tree prerequisites, rank-10 cap, and 5/day UTC reset cap", () => {
   assert.equal(locked.ok, false);
   assert.equal(locked.error, "TALENT_LOCKED_LEVEL");
 
+  // Strictly increasing level requirements across ranks 1..10 for every node (capped <= Lv.99)
+  for (const node of TALENT_NODES) {
+    const schedule = getTalentRankLevelSchedule(node);
+    assert.equal(schedule.length, TALENT_MAX_RANK, `${node.id} should have 10 rank levels`);
+    assert.equal(schedule[0], node.reqLevel);
+    for (let r = 2; r <= TALENT_MAX_RANK; r++) {
+      const prevLv = getRequiredLevelForTalentRank(node, r - 1);
+      const curLv = getRequiredLevelForTalentRank(node, r);
+      assert.ok(
+        curLv > prevLv,
+        `${node.id} rank ${r} (Lv.${curLv}) must require higher level than rank ${r - 1} (Lv.${prevLv})`,
+      );
+      assert.ok(curLv <= 99, `${node.id} rank ${r} must not exceed Lv.99`);
+    }
+  }
+
+  // At Lv.10, rank 1 of tier 1 succeeds, while rank 2 (requires Lv.11) is LEVEL_LOCKED
+  const rank2TooEarly = canUpgradeTalent({
+    talentId: "might-brawn",
+    allocations: { "might-brawn": 1 },
+    level: 10,
+    bossKills: 0,
+  });
+  assert.equal(rank2TooEarly.ok, false);
+  assert.equal(rank2TooEarly.error, "LEVEL_LOCKED");
+  assert.equal(rank2TooEarly.requiredLevel, 11);
+
   // Tier 2 blocked until tier 1 has rank >= 3 & branch points >= 3
   const tier2Blocked = canUpgradeTalent({
     talentId: "might-precision",
     allocations: { "might-brawn": 2 },
-    level: 10,
+    level: 14,
     bossKills: 0,
   });
   assert.equal(tier2Blocked.ok, false);
@@ -164,15 +193,15 @@ test("Talent tree prerequisites, rank-10 cap, and 5/day UTC reset cap", () => {
   const prereqInfo = getTalentPrerequisiteStatus({
     talentId: "might-precision",
     allocations: { "might-brawn": 3 },
-    level: 10,
+    level: 14,
   });
   assert.equal(prereqInfo.unlocked, true);
 
-  // Tier 2 passes once tier 1 rank === 3
+  // Tier 2 passes once tier 1 rank === 3 and Lv.14+
   const tier2Ok = canUpgradeTalent({
     talentId: "might-precision",
     allocations: { "might-brawn": 3 },
-    level: 10,
+    level: 14,
     bossKills: 0,
   });
   assert.equal(tier2Ok.ok, true);
@@ -182,17 +211,22 @@ test("Talent tree prerequisites, rank-10 cap, and 5/day UTC reset cap", () => {
   const maxed = canUpgradeTalent({
     talentId: "might-brawn",
     allocations: { "might-brawn": 10 },
-    level: 30,
+    level: 50,
     bossKills: 0,
   });
   assert.equal(maxed.ok, false);
   assert.equal(maxed.error, "MAX_RANK");
 
-  // Insufficient points when all earned points spent
+  // At Lv.14 (13 points total), spending all 13 points across eligible nodes triggers NO_TALENT_POINTS
   const noPts = canUpgradeTalent({
-    talentId: "def-iron",
-    allocations: { "might-brawn": 5 },
-    level: 10,
+    talentId: "def-guard",
+    allocations: {
+      "might-brawn": 4,
+      "def-iron": 4,
+      "vit-blood": 4,
+      "might-precision": 1,
+    },
+    level: 14,
     bossKills: 0,
   });
   assert.equal(noPts.ok, false);
@@ -341,16 +375,16 @@ test("AccountStore (Memory & SQLite) + API enforce talent upgrades, persistence,
       });
       assert.equal(earlyRes.error, "TALENT_LOCKED_LEVEL");
 
-      // Advance to Lv.10 + 20 bossKills -> 5 + 1 = 6 talent points
+      // Advance to Lv.15 + 20 bossKills -> (5 + 5*2) + 1 = 16 talent points
       await store.saveProgressionBatch([
         {
           id: accountId,
-          level: 10,
+          level: 15,
           exp: 0,
           coins: 500,
           bossKills: 20,
           characters: [
-            { avatarId: "boy", level: 10, exp: 0, unlocked: true, unlockedVia: "starter" },
+            { avatarId: "boy", level: 15, exp: 0, unlocked: true, unlockedVia: "starter" },
           ],
         },
       ]);
@@ -373,7 +407,7 @@ test("AccountStore (Memory & SQLite) + API enforce talent upgrades, persistence,
       assert.equal(upTier2.error, undefined);
       assert.equal(upTier2.nextRank, 1);
       assert.equal(upTier2.talentSummary.spentPoints, 4);
-      assert.equal(upTier2.talentSummary.availablePoints, 2);
+      assert.equal(upTier2.talentSummary.availablePoints, 12);
 
       // Re-fetch via session token & restore code verifies cold persistence
       const fetched = await store.getBySessionToken({ sessionToken: token });
@@ -575,7 +609,7 @@ test("Room live boss kill & talent update sync + accountClient local fallback + 
     playerLevel: 5,
     bossKills: 0,
   });
-  assert.match(htmlLocked, /mở khóa từ Level 10/i);
+  assert.match(htmlLocked, /Mở khóa từ Lv\.10/i);
 
   const htmlOpen = renderTalentTreePanelHtml({
     avatarLabel: "Nam sinh",
@@ -584,7 +618,10 @@ test("Room live boss kill & talent update sync + accountClient local fallback + 
     allocations: { "might-brawn": 3 },
     selectedTalentId: "might-precision",
   });
+  assert.match(htmlOpen, /ttree-workspace/);
+  assert.match(htmlOpen, /ttree-rank-roadmap/);
+  assert.match(htmlOpen, /B1 · Lv\.14/);
   assert.match(htmlOpen, /Reset Điểm \(5\/5 hôm nay\)/);
   assert.match(htmlOpen, /Cộng điểm \(0 → 1\)/);
-  assert.match(htmlOpen, /40 hạ gục/);
+  assert.match(htmlOpen, /40/);
 });

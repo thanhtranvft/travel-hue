@@ -5,6 +5,16 @@ export const TALENT_MAX_RANK = 10;
 export const TALENT_DAILY_RESET_LIMIT = 5;
 export const BOSS_KILLS_PER_TALENT_POINT = 20;
 
+// Strictly increasing level requirements per rank (Bậc 1..10) for each tier (Tầng 1..5).
+// Balanced across Lv.10..99 so each rank requires a higher character level than the previous rank.
+export const TALENT_RANK_LEVEL_TABLES = Object.freeze({
+  1: Object.freeze([10, 11, 12, 14, 16, 19, 22, 25, 29, 33]),
+  2: Object.freeze([14, 16, 18, 20, 23, 26, 30, 34, 38, 43]),
+  3: Object.freeze([22, 25, 28, 31, 35, 39, 43, 48, 53, 58]),
+  4: Object.freeze([32, 35, 38, 41, 45, 49, 54, 59, 64, 70]),
+  5: Object.freeze([46, 50, 54, 58, 63, 68, 73, 78, 84, 90]),
+});
+
 export const TALENT_BRANCHES = Object.freeze([
   Object.freeze({
     id: "might",
@@ -46,6 +56,7 @@ export const TALENT_NODES = Object.freeze([
     icon: "💪",
     name: "Cường Lực",
     reqLevel: 10,
+    rankLevels: TALENT_RANK_LEVEL_TABLES[1],
     prereqNodeId: null,
     prereqRank: 0,
     reqBranchPoints: 0,
@@ -62,7 +73,8 @@ export const TALENT_NODES = Object.freeze([
     tier: 2,
     icon: "🎯",
     name: "Chuẩn Xác",
-    reqLevel: 10,
+    reqLevel: 14,
+    rankLevels: TALENT_RANK_LEVEL_TABLES[2],
     prereqNodeId: "might-brawn",
     prereqRank: 3,
     reqBranchPoints: 3,
@@ -79,7 +91,8 @@ export const TALENT_NODES = Object.freeze([
     tier: 3,
     icon: "⚡",
     name: "Kỹ Chiến",
-    reqLevel: 20,
+    reqLevel: 22,
+    rankLevels: TALENT_RANK_LEVEL_TABLES[3],
     prereqNodeId: "might-precision",
     prereqRank: 4,
     reqBranchPoints: 8,
@@ -96,7 +109,8 @@ export const TALENT_NODES = Object.freeze([
     tier: 4,
     icon: "👑",
     name: "Săn Boss",
-    reqLevel: 30,
+    reqLevel: 32,
+    rankLevels: TALENT_RANK_LEVEL_TABLES[4],
     prereqNodeId: "might-skill",
     prereqRank: 4,
     reqBranchPoints: 15,
@@ -113,7 +127,8 @@ export const TALENT_NODES = Object.freeze([
     tier: 5,
     icon: "🔥",
     name: "Bá Khí",
-    reqLevel: 40,
+    reqLevel: 46,
+    rankLevels: TALENT_RANK_LEVEL_TABLES[5],
     prereqNodeId: "might-slayer",
     prereqRank: 5,
     reqBranchPoints: 24,
@@ -133,6 +148,7 @@ export const TALENT_NODES = Object.freeze([
     icon: "🛡",
     name: "Thiết Giáp",
     reqLevel: 10,
+    rankLevels: TALENT_RANK_LEVEL_TABLES[1],
     prereqNodeId: null,
     prereqRank: 0,
     reqBranchPoints: 0,
@@ -149,7 +165,8 @@ export const TALENT_NODES = Object.freeze([
     tier: 2,
     icon: "🔰",
     name: "Hộ Thân",
-    reqLevel: 10,
+    reqLevel: 14,
+    rankLevels: TALENT_RANK_LEVEL_TABLES[2],
     prereqNodeId: "def-iron",
     prereqRank: 3,
     reqBranchPoints: 3,
@@ -166,7 +183,8 @@ export const TALENT_NODES = Object.freeze([
     tier: 3,
     icon: "🧭",
     name: "Kiên Định",
-    reqLevel: 20,
+    reqLevel: 22,
+    rankLevels: TALENT_RANK_LEVEL_TABLES[3],
     prereqNodeId: "def-guard",
     prereqRank: 4,
     reqBranchPoints: 8,
@@ -183,7 +201,8 @@ export const TALENT_NODES = Object.freeze([
     tier: 4,
     icon: "🪨",
     name: "Bất Hoại",
-    reqLevel: 30,
+    reqLevel: 32,
+    rankLevels: TALENT_RANK_LEVEL_TABLES[4],
     prereqNodeId: "def-poise",
     prereqRank: 4,
     reqBranchPoints: 15,
@@ -200,7 +219,8 @@ export const TALENT_NODES = Object.freeze([
     tier: 5,
     icon: "🏰",
     name: "Thành Lũy",
-    reqLevel: 40,
+    reqLevel: 46,
+    rankLevels: TALENT_RANK_LEVEL_TABLES[5],
     prereqNodeId: "def-thorns",
     prereqRank: 5,
     reqBranchPoints: 24,
@@ -220,6 +240,7 @@ export const TALENT_NODES = Object.freeze([
     icon: "❤",
     name: "Sinh Huyết",
     reqLevel: 10,
+    rankLevels: TALENT_RANK_LEVEL_TABLES[1],
     prereqNodeId: null,
     prereqRank: 0,
     reqBranchPoints: 0,
@@ -236,7 +257,8 @@ export const TALENT_NODES = Object.freeze([
     tier: 2,
     icon: "🧿",
     name: "Kháng Chiêu",
-    reqLevel: 10,
+    reqLevel: 14,
+    rankLevels: TALENT_RANK_LEVEL_TABLES[2],
     prereqNodeId: "vit-blood",
     prereqRank: 3,
     reqBranchPoints: 3,
@@ -253,7 +275,8 @@ export const TALENT_NODES = Object.freeze([
     tier: 3,
     icon: "🌿",
     name: "Hồi Sinh",
-    reqLevel: 20,
+    reqLevel: 22,
+    rankLevels: TALENT_RANK_LEVEL_TABLES[3],
     prereqNodeId: "vit-ward",
     prereqRank: 4,
     reqBranchPoints: 8,
@@ -270,7 +293,8 @@ export const TALENT_NODES = Object.freeze([
     tier: 4,
     icon: "⛩",
     name: "Kháng Boss",
-    reqLevel: 30,
+    reqLevel: 32,
+    rankLevels: TALENT_RANK_LEVEL_TABLES[4],
     prereqNodeId: "vit-regen",
     prereqRank: 4,
     reqBranchPoints: 15,
@@ -287,7 +311,8 @@ export const TALENT_NODES = Object.freeze([
     tier: 5,
     icon: "✨",
     name: "Bất Tử",
-    reqLevel: 40,
+    reqLevel: 46,
+    rankLevels: TALENT_RANK_LEVEL_TABLES[5],
     prereqNodeId: "vit-bossward",
     prereqRank: 5,
     reqBranchPoints: 24,
@@ -313,6 +338,25 @@ export function getTalentDefinition(talentId) {
 
 export function getTalentBranch(branchId) {
   return typeof branchId === "string" ? BRANCH_BY_ID.get(branchId) || null : null;
+}
+
+export function getTalentRankLevelSchedule(nodeOrId) {
+  const node =
+    typeof nodeOrId === "string" ? getTalentDefinition(nodeOrId) : nodeOrId;
+  if (!node) return TALENT_RANK_LEVEL_TABLES[1];
+  if (Array.isArray(node.rankLevels) && node.rankLevels.length >= TALENT_MAX_RANK) {
+    return node.rankLevels;
+  }
+  return TALENT_RANK_LEVEL_TABLES[node.tier] || TALENT_RANK_LEVEL_TABLES[1];
+}
+
+export function getRequiredLevelForTalentRank(nodeOrId, targetRank = 1) {
+  const node =
+    typeof nodeOrId === "string" ? getTalentDefinition(nodeOrId) : nodeOrId;
+  const maxRank = node?.maxRank || TALENT_MAX_RANK;
+  const clampedRank = Math.max(1, Math.min(maxRank, Math.floor(Number(targetRank) || 1)));
+  const schedule = getTalentRankLevelSchedule(node);
+  return Math.max(TALENT_UNLOCK_LEVEL, Math.min(99, Number(schedule[clampedRank - 1]) || node?.reqLevel || TALENT_UNLOCK_LEVEL));
 }
 
 export function getTalentDayKey(now = Date.now()) {
@@ -542,23 +586,38 @@ export function canUpgradeTalent({
       message: `"${node.name}" đã đạt bậc tối đa (${maxRank}/${maxRank}).`,
     };
   }
+  const nextRank = currentRank + 1;
+  const requiredLevel = getRequiredLevelForTalentRank(node, nextRank);
   const prereq = getTalentPrerequisiteStatus({
     talentId: node.id,
     allocations: summary.allocations,
     level: summary.level,
   });
-  if (!prereq.unlocked) {
+  if (!prereq.prereqOk || !prereq.branchOk) {
     return {
       ok: false,
       error: "PREREQ_NOT_MET",
+      requiredLevel,
       reasons: prereq.reasons,
       message: prereq.reasons[0] || "Chưa đủ điều kiện mở mốc thiên phú này.",
+    };
+  }
+  if (summary.level < requiredLevel) {
+    return {
+      ok: false,
+      error: "LEVEL_LOCKED",
+      requiredLevel,
+      currentRank,
+      nextRank,
+      maxRank,
+      message: `Cần đạt Lv.${requiredLevel} để nâng "${node.name}" lên Bậc ${nextRank}/${maxRank}.`,
     };
   }
   if (summary.availablePoints < 1) {
     return {
       ok: false,
       error: "NO_TALENT_POINTS",
+      requiredLevel,
       availablePoints: summary.availablePoints,
       message: "Bạn chưa đủ điểm thiên phú. Hãy lên cấp hoặc hạ gục thêm Boss!",
     };
@@ -567,8 +626,9 @@ export function canUpgradeTalent({
     ok: true,
     node,
     currentRank,
-    nextRank: currentRank + 1,
+    nextRank,
     maxRank,
+    requiredLevel,
     costPoints: 1,
     availablePointsAfter: summary.availablePoints - 1,
   };

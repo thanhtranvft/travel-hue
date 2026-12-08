@@ -6,9 +6,11 @@ import {
   computeTalentPointSummary,
   formatTalentBonusSummaryLines,
   formatTalentRankEffectLines,
+  getRequiredLevelForTalentRank,
   getTalentBranch,
   getTalentDefinition,
   getTalentPrerequisiteStatus,
+  getTalentRankLevelSchedule,
   TALENT_BRANCHES,
   TALENT_DAILY_RESET_LIMIT,
   TALENT_EDGES,
@@ -85,10 +87,8 @@ export function renderTalentTreePanelHtml({
   const lockBannerHtml = !summary.unlocked
     ? `
       <div class="ttree-lock-banner" role="note">
-        <div>
-          <strong>🔒 Cây Thiên Phú mở khóa từ Level ${TALENT_UNLOCK_LEVEL}</strong>
-          <p>Bạn đang ở Lv.${summary.level}. Đạt Lv.${TALENT_UNLOCK_LEVEL} để nhận ngay <strong>5 điểm Thiên Phú đầu tiên</strong>; từ Lv.11+ nhận <strong>+2 điểm/cấp</strong>, mốc Lv.20/30/40… nhận <strong>+5 điểm</strong> và cứ mỗi <strong>${BOSS_KILLS_PER_TALENT_POINT} Boss</strong> hạ gục thưởng thêm <strong>+1 điểm</strong>.</p>
-        </div>
+        <strong>🔒 Mở khóa từ Lv.${TALENT_UNLOCK_LEVEL}:</strong>
+        <span>Đạt Lv.${TALENT_UNLOCK_LEVEL} nhận ngay <strong>5 điểm</strong> · Lv.11+ nhận <strong>+2đ/cấp</strong> (+5đ mỗi Lv.20/30/40…) · Mỗi <strong>${BOSS_KILLS_PER_TALENT_POINT} Boss</strong> thưởng <strong>+1đ</strong>.</span>
       </div>
     `
     : "";
@@ -116,7 +116,7 @@ export function renderTalentTreePanelHtml({
     return `
       <div class="ttree-branch-pill" style="--branch-accent:${escapeHtml(b.accent)}">
         <span class="ttree-branch-dot" aria-hidden="true">${b.icon}</span>
-        <div>
+        <div class="ttree-branch-copy">
           <strong>${escapeHtml(b.name)} <em>(${pts} đ)</em></strong>
           <small>${escapeHtml(b.subtitle)}</small>
         </div>
@@ -140,6 +140,8 @@ export function renderTalentTreePanelHtml({
       bossKills: summary.bossKills,
       avatarUnlocked,
     });
+    const nextReqLv =
+      rank < maxRank ? getRequiredLevelForTalentRank(node, rank + 1) : 99;
     const isUnlocked = summary.unlocked && avatarUnlocked && prereq.unlocked;
     const isMax = rank >= maxRank;
     const isSelected = selectedNode?.id === node.id;
@@ -157,6 +159,9 @@ export function renderTalentTreePanelHtml({
     } else if (isMax) {
       badgeText = "MAX 10/10";
       badgeTone = "max";
+    } else if (summary.level < nextReqLv) {
+      badgeText = `${rank}/${maxRank} · Lv.${nextReqLv}`;
+      badgeTone = rank > 0 ? "gated" : "locked";
     } else if (canUpgradeNow) {
       badgeTone = "ready";
     }
@@ -171,7 +176,7 @@ export function renderTalentTreePanelHtml({
           class="ttree-node${!isUnlocked ? " is-locked" : ""}${rank > 0 ? " is-invested" : ""}${isMax ? " is-max" : ""}${isSelected ? " is-selected" : ""}${canUpgradeNow ? " is-upgradeable" : ""}"
           data-select-talent-node="${escapeHtml(node.id)}"
           aria-pressed="${isSelected ? "true" : "false"}"
-          title="${escapeHtml(`${node.name} (${branch?.name || ""}) · Bậc ${rank}/${maxRank} · ${node.shortEffect}`)}"
+          title="${escapeHtml(`${node.name} (${branch?.name || ""}) · Bậc ${rank}/${maxRank}${!isMax ? ` · Bậc ${rank + 1} cần Lv.${nextReqLv}` : ""} · ${node.shortEffect}`)}"
         >
           <span class="ttree-node-frame">
             <span class="ttree-node-tier">${escapeHtml(branch?.icon || "✦")} B${node.tier}</span>
@@ -188,16 +193,55 @@ export function renderTalentTreePanelHtml({
     `;
   }).join("");
 
-  let inspectorHtml = "";
+  let sidePaneHtml = "";
   if (!selectedNode) {
-    inspectorHtml = `
-      <div class="stree-bottom-prompt ttree-bottom-prompt">
-        <div class="ttree-points-pill">
-          <span aria-hidden="true">🌟</span>
-          <strong>${summary.availablePoints} điểm khả dụng</strong>
+    const starterIds = ["might-brawn", "def-iron", "vit-blood"];
+    const starterButtonsHtml = starterIds
+      .map((id) => {
+        const n = getTalentDefinition(id);
+        const b = n ? getTalentBranch(n.branch) : null;
+        if (!n) return "";
+        const rank = summary.allocations[n.id] || 0;
+        const maxRank = n.maxRank || TALENT_MAX_RANK;
+        return `
+          <button
+            type="button"
+            class="ttree-quick-node-btn"
+            style="--branch-accent:${escapeHtml(b?.accent || "#38bdf8")}"
+            data-select-talent-node="${escapeHtml(n.id)}"
+          >
+            <span class="ttree-quick-node-icon" aria-hidden="true">${escapeHtml(n.icon)}</span>
+            <span class="ttree-quick-node-text">
+              <strong>${escapeHtml(n.name)} · ${escapeHtml(b?.shortName || "")}</strong>
+              <small>${escapeHtml(n.shortEffect)}</small>
+            </span>
+            <span class="ttree-quick-node-rank">${rank}/${maxRank}</span>
+          </button>
+        `;
+      })
+      .join("");
+
+    sidePaneHtml = `
+      <aside class="ttree-side-card ttree-overview-card" aria-label="Tổng quan và chọn nhanh thiên phú">
+        <div class="ttree-side-head">
+          <div>
+            <span class="ttree-side-kicker">Chi tiết &amp; Nâng bậc</span>
+            <h4>Chọn mốc Thiên Phú</h4>
+          </div>
+          <strong class="ttree-side-pts">${summary.availablePoints} điểm</strong>
         </div>
-        <p class="stree-prompt-hint">👆 Nhấn hoặc chạm vào bất kỳ mốc thiên phú nào trên 3 nhánh (<strong>Sức mạnh</strong>, <strong>Phòng thủ</strong>, <strong>Kháng &amp; Máu</strong>) để xem chi tiết hiệu ứng và cộng điểm.</p>
-      </div>
+        <p class="ttree-overview-copy">
+          Nhấn trực tiếp vào bất kỳ mốc nào trên cây bên trái để xem lộ trình cấp độ 10 bậc và cộng điểm. Mỗi bậc cao hơn yêu cầu cấp nhân vật cao hơn để cân bằng tiến trình Lv.10–99.
+        </p>
+        <div class="ttree-quick-picks">
+          <span class="ttree-quick-label">Mốc khởi đầu 3 nhánh:</span>
+          ${starterButtonsHtml}
+        </div>
+        <div class="ttree-side-rules">
+          <span>• Mốc Lv.10/20/30… nhận <strong>+5 điểm</strong> · Cấp thường nhận <strong>+2 điểm</strong></span>
+          <span>• Mỗi <strong>${BOSS_KILLS_PER_TALENT_POINT} Boss</strong> hạ gục thưởng thêm <strong>+1 điểm</strong></span>
+        </div>
+      </aside>
     `;
   } else {
     const branch = getTalentBranch(selectedNode.branch);
@@ -220,11 +264,15 @@ export function renderTalentTreePanelHtml({
       rank > 0 ? formatTalentRankEffectLines(selectedNode, rank) : [];
     const nextRank = Math.min(maxRank, rank + 1);
     const nextLines = !isMax ? formatTalentRankEffectLines(selectedNode, nextRank) : [];
+    const nextRankReqLevel = getRequiredLevelForTalentRank(selectedNode, nextRank);
+    const rankSchedule = getTalentRankLevelSchedule(selectedNode);
 
-    const reqChips = [
+    const reqRows = [
       {
-        ok: summary.level >= selectedNode.reqLevel,
-        text: `Cấp độ ≥ Lv.${selectedNode.reqLevel} (hiện Lv.${summary.level})`,
+        ok: summary.level >= (isMax ? rankSchedule[maxRank - 1] : nextRankReqLevel),
+        text: isMax
+          ? `Đã đạt tối đa Bậc ${maxRank}/${maxRank} (Lv.${rankSchedule[maxRank - 1]})`
+          : `Cấp độ Bậc ${nextRank}: ≥ Lv.${nextRankReqLevel} (hiện Lv.${summary.level})`,
       },
       ...(prereq.prereqNode
         ? [
@@ -244,6 +292,24 @@ export function renderTalentTreePanelHtml({
         : []),
     ];
 
+    const roadmapHtml = rankSchedule
+      .slice(0, maxRank)
+      .map((reqLv, idx) => {
+        const rNum = idx + 1;
+        const done = rank >= rNum;
+        const isNext = !isMax && rNum === nextRank;
+        const lvMet = summary.level >= reqLv;
+        const cls = done
+          ? "is-done"
+          : isNext && lvMet && prereq.prereqOk && prereq.branchOk
+            ? "is-ready"
+            : isNext
+              ? "is-next"
+              : "";
+        return `<span class="ttree-rank-step ${cls}" title="Bậc ${rNum}: yêu cầu Lv.${reqLv}">${done ? "✓ " : ""}B${rNum} · Lv.${reqLv}</span>`;
+      })
+      .join("");
+
     let btnLabel = `Cộng điểm (${rank} → ${nextRank}) · 1 Điểm`;
     let btnDisabled = false;
     if (busyTalentId === selectedNode.id) {
@@ -259,12 +325,15 @@ export function renderTalentTreePanelHtml({
       btnLabel = `Đã đạt tối đa (${maxRank}/${maxRank})`;
       btnDisabled = true;
     } else if (!upgradeCheck.ok) {
-      btnLabel = upgradeCheck.message || "Chưa đủ điều kiện";
+      btnLabel =
+        upgradeCheck.error === "LEVEL_LOCKED"
+          ? `Cần Lv.${upgradeCheck.requiredLevel} cho Bậc ${nextRank}`
+          : upgradeCheck.message || "Chưa đủ điều kiện";
       btnDisabled = true;
     }
 
-    inspectorHtml = `
-      <section class="stree-inspector ttree-inspector" style="--branch-accent:${escapeHtml(branch?.accent || "#38bdf8")}" aria-label="Chi tiết thiên phú đang chọn">
+    sidePaneHtml = `
+      <aside class="stree-inspector ttree-inspector ttree-side-card" style="--branch-accent:${escapeHtml(branch?.accent || "#38bdf8")}" aria-label="Chi tiết thiên phú đang chọn">
         <div class="stree-inspector-head">
           <div class="stree-inspector-title-wrap">
             <span class="stree-inspector-glyph ttree-inspector-glyph" aria-hidden="true">${escapeHtml(selectedNode.icon)}</span>
@@ -285,7 +354,7 @@ export function renderTalentTreePanelHtml({
         <p class="stree-inspector-desc">${escapeHtml(selectedNode.description)}</p>
 
         <div class="ttree-req-row">
-          ${reqChips
+          ${reqRows
             .map(
               (c) =>
                 `<span class="ttree-req-chip ${c.ok ? "is-met" : "is-unmet"}">${c.ok ? "✓" : "✕"} ${escapeHtml(c.text)}</span>`,
@@ -295,7 +364,7 @@ export function renderTalentTreePanelHtml({
 
         <div class="stree-inspector-stats">
           <div>
-            <strong>${rank > 0 ? `Hiệu ứng hiện tại (Bậc ${rank}):` : "Mỗi bậc cộng thêm:"}</strong>
+            <strong>${rank > 0 ? `Hiện tại (Bậc ${rank}):` : "Mỗi bậc tăng:"}</strong>
             ${
               currentLines.length > 0
                 ? escapeHtml(currentLines.join(" · "))
@@ -304,15 +373,19 @@ export function renderTalentTreePanelHtml({
           </div>
           ${
             !isMax
-              ? `<div class="stree-next-preview"><strong>Bậc ${nextRank} (${rank === 0 ? "Mở mốc" : "Kế tiếp"}):</strong> ${escapeHtml(nextLines.join(" · "))}</div>`
+              ? `<div class="stree-next-preview"><strong>Bậc ${nextRank} (Lv.${nextRankReqLevel}+):</strong> ${escapeHtml(nextLines.join(" · "))}</div>`
               : ""
           }
         </div>
 
+        <div class="ttree-roadmap-wrap">
+          <span class="ttree-roadmap-label">Yêu cầu cấp độ từng bậc (Bậc 1–${maxRank}):</span>
+          <div class="ttree-rank-roadmap">${roadmapHtml}</div>
+        </div>
+
         <div class="stree-inspector-footer">
-          <div class="ttree-points-pill">
-            <span aria-hidden="true">🌟</span>
-            <strong>Còn ${summary.availablePoints} điểm</strong>
+          <div class="ttree-points-inline">
+            Còn <strong>${summary.availablePoints} điểm</strong>
           </div>
           <div class="stree-inspector-actions">
             <button
@@ -323,17 +396,18 @@ export function renderTalentTreePanelHtml({
             >${escapeHtml(btnLabel)}</button>
           </div>
         </div>
-      </section>
+      </aside>
     `;
   }
 
   return `
     <div class="stree-shell ttree-shell">
-      <div class="stree-header-card ttree-header-card">
-        <div class="stree-header-info">
-          <span class="stree-class-chip">Cây Thiên Phú Bị Động · Mở Lv.${TALENT_UNLOCK_LEVEL}</span>
-          <h3>${escapeHtml(displayTitle)} <small>Lv.${summary.level}</small></h3>
-          <p>Mỗi nhánh gồm 5 tầng, tối đa <strong>${TALENT_MAX_RANK} bậc/mốc</strong>. Các chỉ số cộng trực tiếp vào chiến đấu cho nhân vật đang chọn.</p>
+      <div class="ttree-topbar">
+        <div class="ttree-topbar-left">
+          <div class="ttree-topbar-title">
+            <h3>${escapeHtml(displayTitle)} <small>Lv.${summary.level}</small></h3>
+            <span class="ttree-topbar-sub">Thiên phú bị động · Điểm khả dụng: <strong>${summary.availablePoints}/${summary.totalPoints}</strong> · Cấp +${summary.levelPoints} · Săn Boss (${summary.bossKills} hạ gục, còn ${remainingBossKills} → +1đ)</span>
+          </div>
         </div>
         <div class="ttree-header-actions">
           <button
@@ -349,50 +423,41 @@ export function renderTalentTreePanelHtml({
                   : "Hoàn lại toàn bộ điểm đã cộng trong cây này",
             )}"
           >${busyReset ? "Đang đặt lại…" : `🔄 Reset Điểm (${summary.resetsRemainingToday}/${summary.dailyResetLimit} hôm nay)`}</button>
-          <span class="ttree-reset-sub">Tối đa ${TALENT_DAILY_RESET_LIMIT} lượt Reset/ngày · ${inCombat ? "⚠️ Đang giao tranh" : `Đã dùng ${summary.spentPoints} điểm`}</span>
+          <span class="ttree-reset-sub">${inCombat ? "⚠️ Đang giao tranh" : `Đã dùng ${summary.spentPoints} đ · Tối đa ${TALENT_DAILY_RESET_LIMIT} lần/ngày`}</span>
         </div>
       </div>
 
       ${lockBannerHtml}
 
-      <div class="ttree-metrics-bar">
-        <div class="ttree-metric is-primary">
-          <span>Điểm khả dụng</span>
-          <strong>${summary.availablePoints} <small>/ ${summary.totalPoints} tổng</small></strong>
-        </div>
-        <div class="ttree-metric">
-          <span>Điểm từ Cấp độ</span>
-          <strong>+${summary.levelPoints} <small>(+5 mỗi Lv.10/20/30…)</small></strong>
-        </div>
-        <div class="ttree-metric">
-          <span>Săn Boss (${summary.bossKills} hạ gục)</span>
-          <strong>+${summary.bossPoints} <small>(còn ${remainingBossKills} Boss → +1)</small></strong>
-        </div>
-      </div>
+      <div class="ttree-workspace">
+        <div class="ttree-board-pane">
+          <div class="ttree-branch-legend">${branchLegendHtml}</div>
 
-      <div class="ttree-branch-legend">${branchLegendHtml}</div>
+          <div class="stree-board-scroll ttree-board-scroll">
+            <div class="stree-board ttree-board" role="region" aria-label="Cây Thiên Phú 3 nhánh bị động">
+              <svg class="stree-wires ttree-wires" viewBox="0 0 1000 300" preserveAspectRatio="none" aria-hidden="true">
+                ${wiresSvgHtml}
+              </svg>
+              <div class="stree-grid ttree-grid">
+                ${nodesHtml}
+              </div>
+            </div>
+          </div>
 
-      <div class="ttree-bonus-strip">
-        <strong>Tổng hiệu ứng Thiên Phú đang kích hoạt:</strong>
-        <span>${
-          bonusLines.length > 0
-            ? escapeHtml(bonusLines.join(" · "))
-            : "Chưa cộng điểm nào — hãy chọn một mốc đầu nhánh (Lv.10+) để khởi động."
-        }</span>
-      </div>
-
-      <div class="stree-board-scroll ttree-board-scroll">
-        <div class="stree-board ttree-board" role="region" aria-label="Cây Thiên Phú 3 nhánh bị động">
-          <svg class="stree-wires ttree-wires" viewBox="0 0 1000 300" preserveAspectRatio="none" aria-hidden="true">
-            ${wiresSvgHtml}
-          </svg>
-          <div class="stree-grid ttree-grid">
-            ${nodesHtml}
+          <div class="ttree-bonus-strip">
+            <strong>Hiệu ứng đang kích hoạt:</strong>
+            <span>${
+              bonusLines.length > 0
+                ? escapeHtml(bonusLines.join(" · "))
+                : "Chưa cộng điểm nào — chọn mốc đầu nhánh để khởi động."
+            }</span>
           </div>
         </div>
-      </div>
 
-      ${inspectorHtml}
+        <div class="ttree-side-pane">
+          ${sidePaneHtml}
+        </div>
+      </div>
     </div>
   `;
 }

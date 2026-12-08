@@ -557,6 +557,7 @@ export function initializeInventoryShopUI({
   let bagFilter = "all";
   let selectedQuickSlot = 0;
   let selectedNpcId = NPC_MERCHANTS[0].id;
+  let shopSubTab = "buy";
   let selectedGearItemId = null;
   let selectedBagItemId = null;
   let selectedShopItem = null;
@@ -1311,52 +1312,12 @@ export function initializeInventoryShopUI({
       const selected = npc.id === selectedNpc.id;
       const nearby = nearNpc?.id === npc.id;
       const inRegion = npc.region === viewState.regionId;
-      return `<button type="button" class="inv-chip-btn${nearby ? " is-nearby" : ""}" data-select-npc="${escapeHtml(npc.id)}" aria-pressed="${String(selected)}">${nearby ? "🟢 " : inRegion ? "📍 " : ""}${escapeHtml(npc.name)} · ${escapeHtml(REGION_LABELS[npc.region]?.split("·")[0]?.trim() || npc.region)}</button>`;
+      const areaLabel = REGION_LABELS[npc.region]?.split("·")[0]?.trim() || npc.region;
+      const prefix = nearby ? "Tại quầy · " : inRegion ? "Khu này · " : "";
+      return `<button type="button" class="inv-chip-btn${nearby ? " is-nearby" : ""}" data-select-npc="${escapeHtml(npc.id)}" aria-pressed="${String(selected)}">${escapeHtml(`${prefix}${npc.name} (${areaLabel})`)}</button>`;
     }).join("");
 
     const stockItems = getNpcStockItems(selectedNpc);
-    const selectedBuyDef =
-      selectedShopItem?.kind === "buy"
-        ? stockItems.find((d) => d.id === selectedShopItem.itemId) || null
-        : null;
-
-    const stockHtml = stockItems
-      .map((def) => {
-        const rMeta = rarityMeta(def.rarity);
-        const owned = invMap[def.id] || 0;
-        const selected = selectedBuyDef?.id === def.id;
-        return `
-          <button
-            type="button"
-            class="inv-shop-tile${selected ? " is-selected" : ""}"
-            style="--rarity-color:${escapeHtml(rMeta.color)}"
-            data-inspect-shop-item="${escapeHtml(def.id)}"
-            data-inspect-shop-mode="buy"
-            aria-pressed="${String(selected)}"
-          >
-            <span class="inv-shop-tile-top">
-              <span class="inv-shop-tile-price">${def.buyPrice} Xu</span>
-              ${owned > 0 ? `<span class="inv-shop-tile-owned">Có ${owned}</span>` : ""}
-            </span>
-            <span class="inv-shop-tile-icon" aria-hidden="true">${escapeHtml(def.icon)}</span>
-            <strong class="inv-shop-tile-name">${escapeHtml(def.name)}</strong>
-          </button>
-        `;
-      })
-      .join("");
-
-    const buyDetailHtml = selectedBuyDef
-      ? renderShopDetailPanel("buy", selectedBuyDef, {
-          owned: invMap[selectedBuyDef.id] || 0,
-          equippedCopies: countEquippedCopies(viewState.equippedGearByAvatar, selectedBuyDef.id),
-          spareQty: Math.max(
-            0,
-            (invMap[selectedBuyDef.id] || 0) -
-              countEquippedCopies(viewState.equippedGearByAvatar, selectedBuyDef.id),
-          ),
-        })
-      : `<div class="inv-shop-tap-hint">👆 Nhấn hoặc chạm vào một món đồ ở trên để xem chi tiết chỉ số và mua.</div>`;
-
     const sellableEntries = Object.entries(invMap)
       .map(([id, qty]) => ({ def: getItemDefinition(id), qty }))
       .filter((entry) => entry.def && entry.def.sellPrice > 0 && entry.qty > 0)
@@ -1366,99 +1327,164 @@ export function initializeInventoryShopUI({
         return rarityMeta(b.def.rarity).order - rarityMeta(a.def.rarity).order;
       });
 
+    const activeMode = shopSubTab === "sell" ? "sell" : "buy";
+
+    const selectedBuyDef =
+      selectedShopItem?.kind === "buy"
+        ? stockItems.find((d) => d.id === selectedShopItem.itemId) || null
+        : null;
     const selectedSellEntry =
       selectedShopItem?.kind === "sell"
         ? sellableEntries.find((e) => e.def.id === selectedShopItem.itemId) || null
         : null;
 
-    const sellCardsHtml =
-      sellableEntries.length === 0
-        ? `<div class="inv-empty-state">Balo hiện chưa có vật phẩm nào để bán.</div>`
-        : sellableEntries
-            .map(({ def, qty }) => {
+    const catalogGridHtml =
+      activeMode === "buy"
+        ? stockItems
+            .map((def) => {
               const rMeta = rarityMeta(def.rarity);
-              const selected = selectedSellEntry?.def.id === def.id;
+              const owned = invMap[def.id] || 0;
+              const selected = selectedBuyDef?.id === def.id;
               return `
                 <button
                   type="button"
-                  class="inv-shop-tile is-sell-tile${selected ? " is-selected" : ""}"
+                  class="inv-shop-tile is-compact${selected ? " is-selected" : ""}"
                   style="--rarity-color:${escapeHtml(rMeta.color)}"
                   data-inspect-shop-item="${escapeHtml(def.id)}"
-                  data-inspect-shop-mode="sell"
+                  data-inspect-shop-mode="buy"
                   aria-pressed="${String(selected)}"
                 >
                   <span class="inv-shop-tile-top">
-                    <span class="inv-shop-tile-price">+${def.sellPrice} Xu</span>
-                    <span class="inv-shop-tile-owned">×${qty}</span>
+                    <span class="inv-shop-tile-price">${def.buyPrice} Xu</span>
+                    ${owned > 0 ? `<span class="inv-shop-tile-owned">Có ${owned}</span>` : ""}
                   </span>
                   <span class="inv-shop-tile-icon" aria-hidden="true">${escapeHtml(def.icon)}</span>
                   <strong class="inv-shop-tile-name">${escapeHtml(def.name)}</strong>
                 </button>
               `;
             })
-            .join("");
+            .join("")
+        : sellableEntries.length === 0
+          ? `<div class="inv-empty-state">Balo hiện chưa có vật phẩm nào để bán.</div>`
+          : sellableEntries
+              .map(({ def, qty }) => {
+                const rMeta = rarityMeta(def.rarity);
+                const selected = selectedSellEntry?.def.id === def.id;
+                return `
+                  <button
+                    type="button"
+                    class="inv-shop-tile is-compact is-sell-tile${selected ? " is-selected" : ""}"
+                    style="--rarity-color:${escapeHtml(rMeta.color)}"
+                    data-inspect-shop-item="${escapeHtml(def.id)}"
+                    data-inspect-shop-mode="sell"
+                    aria-pressed="${String(selected)}"
+                  >
+                    <span class="inv-shop-tile-top">
+                      <span class="inv-shop-tile-price">+${def.sellPrice} Xu</span>
+                      <span class="inv-shop-tile-owned">×${qty}</span>
+                    </span>
+                    <span class="inv-shop-tile-icon" aria-hidden="true">${escapeHtml(def.icon)}</span>
+                    <strong class="inv-shop-tile-name">${escapeHtml(def.name)}</strong>
+                  </button>
+                `;
+              })
+              .join("");
 
-    const sellDetailHtml = selectedSellEntry
-      ? renderShopDetailPanel("sell", selectedSellEntry.def, {
-          owned: selectedSellEntry.qty,
-          equippedCopies: countEquippedCopies(
-            viewState.equippedGearByAvatar,
-            selectedSellEntry.def.id,
-          ),
-          spareQty: Math.max(
-            0,
-            selectedSellEntry.qty -
-              countEquippedCopies(
-                viewState.equippedGearByAvatar,
-                selectedSellEntry.def.id,
-              ),
-          ),
-        })
-      : sellableEntries.length > 0
-        ? `<div class="inv-shop-tap-hint">👆 Chạm vào vật phẩm trong danh sách để xem chi tiết hoặc bán.</div>`
-        : "";
+    let sideDetailHtml = "";
+    if (activeMode === "buy" && selectedBuyDef) {
+      sideDetailHtml = renderShopDetailPanel("buy", selectedBuyDef, {
+        owned: invMap[selectedBuyDef.id] || 0,
+        equippedCopies: countEquippedCopies(viewState.equippedGearByAvatar, selectedBuyDef.id),
+        spareQty: Math.max(
+          0,
+          (invMap[selectedBuyDef.id] || 0) -
+            countEquippedCopies(viewState.equippedGearByAvatar, selectedBuyDef.id),
+        ),
+      });
+    } else if (activeMode === "sell" && selectedSellEntry) {
+      sideDetailHtml = renderShopDetailPanel("sell", selectedSellEntry.def, {
+        owned: selectedSellEntry.qty,
+        equippedCopies: countEquippedCopies(
+          viewState.equippedGearByAvatar,
+          selectedSellEntry.def.id,
+        ),
+        spareQty: Math.max(
+          0,
+          selectedSellEntry.qty -
+            countEquippedCopies(
+              viewState.equippedGearByAvatar,
+              selectedSellEntry.def.id,
+            ),
+        ),
+      });
+    } else {
+      const npcRegionText = REGION_LABELS[selectedNpc.region] || selectedNpc.region;
+      sideDetailHtml = `
+        <aside class="inv-shop-side-empty" aria-label="Hướng dẫn giao dịch">
+          <h4>${activeMode === "buy" ? "Chọn vật phẩm để mua" : "Chọn đồ trong balo để bán"}</h4>
+          <p class="inv-shop-side-quote">“${escapeHtml(selectedNpc.greeting)}”</p>
+          <ul class="inv-shop-side-tips">
+            <li>${
+              activeMode === "buy"
+                ? `Quầy đang có <strong>${stockItems.length}</strong> mặt hàng · Mua ×1 hoặc ×5 với bùa.`
+                : `Đang có <strong>${sellableEntries.length}</strong> loại đồ bán được từ balo.`
+            }</li>
+            <li>Trang bị đang mặc trên người luôn được bảo vệ, không bị bán nhầm.</li>
+            <li>Vị trí quầy: <strong>${escapeHtml(npcRegionText)}</strong> — vẫn có thể giao dịch trực tiếp từ Balo.</li>
+          </ul>
+        </aside>
+      `;
+    }
+
+    const proximityLabel = isAtCounter
+      ? "Đang đứng tại quầy · Sẵn sàng giao dịch"
+      : `Giao dịch từ xa · Quầy tại ${REGION_LABELS[selectedNpc.region] || selectedNpc.region}`;
 
     return `
-      <div class="inv-npc-strip" role="group" aria-label="Danh sách cửa hàng NPC tại Huế">${npcStripHtml}</div>
-      <div class="inv-npc-banner">
-        <div>
-          <h3>🏪 ${escapeHtml(selectedNpc.name)} · ${escapeHtml(selectedNpc.shopTitle)}</h3>
-          <p>“${escapeHtml(selectedNpc.greeting)}”</p>
+      <div class="inv-shop-topbar">
+        <div class="inv-shop-topbar-left">
+          <div class="inv-npc-strip" role="group" aria-label="Danh sách cửa hàng NPC tại Huế">${npcStripHtml}</div>
+          <p class="inv-shop-npc-line">
+            <strong>🏪 ${escapeHtml(selectedNpc.name)} · ${escapeHtml(selectedNpc.shopTitle)}</strong>
+            <span aria-hidden="true">·</span>
+            <span class="inv-shop-npc-loc${isAtCounter ? " is-ready" : ""}">${escapeHtml(proximityLabel)}</span>
+          </p>
         </div>
-        <div class="inv-npc-banner-actions">
-          <span class="inv-proximity-badge is-ready">
-            ${
-              isAtCounter
-                ? "🟢 Đang đứng tại quầy — Sẵn sàng giao dịch"
-                : `🛒 Giao dịch trực tiếp ngay trong Balo · Quầy tại ${escapeHtml(REGION_LABELS[selectedNpc.region] || selectedNpc.region)}`
-            }
-          </span>
-          <button
-            type="button"
-            class="inv-btn is-gold"
-            data-quick-sell-loot="1"
-            ${busy || totalLootCoins <= 0 ? "disabled" : ""}
-          >💰 Bán hết Chiến lợi phẩm (+${totalLootCoins} Xu)</button>
-        </div>
+        <button
+          type="button"
+          class="inv-btn is-gold inv-shop-quicksell"
+          data-quick-sell-loot="1"
+          ${busy || totalLootCoins <= 0 ? "disabled" : ""}
+        >💰 Bán hết Chiến lợi phẩm (+${totalLootCoins} Xu)</button>
       </div>
 
-      <section class="inv-section-box">
-        <div class="inv-section-head">
-          <h3>Quầy Hàng Đang Bán (${stockItems.length} mặt hàng)</h3>
-          <span class="inv-section-sub">Chạm vào đồ vật để xem chi tiết &amp; mua ngay</span>
-        </div>
-        <div class="inv-shop-gallery">${stockHtml}</div>
-        ${buyDetailHtml}
-      </section>
+      <div class="inv-shop-split">
+        <section class="inv-shop-catalog-pane" aria-label="Danh sách hàng hóa">
+          <div class="inv-shop-subtabs" role="tablist" aria-label="Chế độ mua bán">
+            <button
+              type="button"
+              class="inv-shop-subtab"
+              role="tab"
+              data-shop-subtab="buy"
+              aria-selected="${String(activeMode === "buy")}"
+            >🛒 Quầy Hàng (${stockItems.length})</button>
+            <button
+              type="button"
+              class="inv-shop-subtab"
+              role="tab"
+              data-shop-subtab="sell"
+              aria-selected="${String(activeMode === "sell")}"
+            >💰 Bán Đồ Balo (${sellableEntries.length})</button>
+          </div>
+          <div class="inv-shop-gallery-scroll">
+            <div class="inv-shop-gallery is-compact">${catalogGridHtml}</div>
+          </div>
+        </section>
 
-      <section class="inv-section-box">
-        <div class="inv-section-head">
-          <h3>Bán Vật Phẩm &amp; Chiến Lợi Phẩm</h3>
-          <span class="inv-section-sub">Trang bị đang mặc sẽ được bảo vệ khỏi bán nhầm</span>
+        <div class="inv-shop-detail-pane">
+          ${sideDetailHtml}
         </div>
-        <div class="inv-shop-gallery">${sellCardsHtml}</div>
-        ${sellDetailHtml}
-      </section>
+      </div>
     `;
   };
 
@@ -1515,6 +1541,7 @@ export function initializeInventoryShopUI({
     statusMessage = "";
     statusTone = "info";
     gearSlotFilter = "all";
+    shopSubTab = "buy";
     selectedGearItemId = null;
     selectedBagItemId = null;
     selectedShopItem = null;
@@ -1682,7 +1709,7 @@ export function initializeInventoryShopUI({
       selectedTalentId = selectedTalentId === id ? null : id;
       statusMessage = "";
       render();
-      if (selectedTalentId) {
+      if (selectedTalentId && typeof window !== "undefined" && window.innerWidth <= 880) {
         bodyEl
           ?.querySelector?.(".ttree-inspector")
           ?.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
@@ -1748,10 +1775,25 @@ export function initializeInventoryShopUI({
       return;
     }
 
+    const shopSubTabBtn = event.target.closest?.("[data-shop-subtab]");
+    if (shopSubTabBtn) {
+      const nextMode = shopSubTabBtn.dataset.shopSubtab === "sell" ? "sell" : "buy";
+      if (shopSubTab !== nextMode) {
+        shopSubTab = nextMode;
+        if (selectedShopItem && selectedShopItem.kind !== shopSubTab) {
+          selectedShopItem = null;
+        }
+        statusMessage = "";
+        render();
+      }
+      return;
+    }
+
     const inspectShopBtn = event.target.closest?.("[data-inspect-shop-item]");
     if (inspectShopBtn) {
       const itemId = inspectShopBtn.dataset.inspectShopItem;
       const kind = inspectShopBtn.dataset.inspectShopMode === "sell" ? "sell" : "buy";
+      shopSubTab = kind;
       if (
         selectedShopItem &&
         selectedShopItem.itemId === itemId &&
@@ -1762,7 +1804,7 @@ export function initializeInventoryShopUI({
         selectedShopItem = { kind, itemId };
       }
       render();
-      if (selectedShopItem) {
+      if (selectedShopItem && typeof window !== "undefined" && window.innerWidth <= 880) {
         bodyEl
           ?.querySelector?.(".inv-shop-detail")
           ?.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
@@ -2268,6 +2310,7 @@ export function initializeInventoryShopUI({
     const openShopShortcut = event.target.closest?.("[data-open-shop-tab]");
     if (openShopShortcut) {
       activeTab = "shop";
+      shopSubTab = "sell";
       selectedShopItem = selectedBagItemId
         ? { kind: "sell", itemId: selectedBagItemId }
         : null;
