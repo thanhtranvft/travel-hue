@@ -417,7 +417,7 @@ test("Stage 11 AccountStore (Memory & SQLite): shop buy/sell, equipped item prot
   }
 });
 
-test("Stage 11 accountApi routes validate Bearer auth, shop buy/sell, combat-locked equip, and quick-slots", async () => {
+test("Stage 11 accountApi routes validate Bearer auth, shop buy/sell, in-combat equip, and quick-slots", async () => {
   const db = new DatabaseSync(":memory:");
   try {
     const store = new SqliteAccountStore(createDurableSqlAdapter(db), {
@@ -459,9 +459,9 @@ test("Stage 11 accountApi routes validate Bearer auth, shop buy/sell, combat-loc
     const buyBody = JSON.parse(buyRes.body);
     assert.equal(buyBody.coins, 300 - 70);
 
-    // Equip blocked during combat with 409 IN_COMBAT
+    // Equip succeeds even during active combat
     inCombat = true;
-    const eqBlocked = await handleAccountApiRequest({
+    const eqInCombat = await handleAccountApiRequest({
       method: "POST",
       pathname: "/api/account/equipment/equip",
       headers: { authorization: `Bearer ${token}` },
@@ -473,11 +473,24 @@ test("Stage 11 accountApi routes validate Bearer auth, shop buy/sell, combat-loc
       store,
       sessionHooks,
     });
-    assert.equal(eqBlocked.status, 409);
-    assert.equal(JSON.parse(eqBlocked.body).error, "IN_COMBAT");
+    assert.equal(eqInCombat.status, 200);
+    assert.equal(JSON.parse(eqInCombat.body).equippedGear.weapon, "gear-weapon-bamboo");
 
-    // Equip succeeds out of combat
+    // Unequip & re-equip out of combat
     inCombat = false;
+    const uneqRes = await handleAccountApiRequest({
+      method: "POST",
+      pathname: "/api/account/equipment/equip",
+      headers: { authorization: `Bearer ${token}` },
+      readJsonBody: async () => ({
+        avatarId: "boy",
+        slot: "weapon",
+        itemId: null,
+      }),
+      store,
+      sessionHooks,
+    });
+    assert.equal(uneqRes.status, 200);
     const eqRes = await handleAccountApiRequest({
       method: "POST",
       pathname: "/api/account/equipment/equip",
@@ -528,7 +541,7 @@ test("Stage 11 accountApi routes validate Bearer auth, shop buy/sell, combat-loc
     });
     assert.equal(sellBlocked.status, 400);
     assert.equal(JSON.parse(sellBlocked.body).error, "ITEM_EQUIPPED");
-    assert.equal(roomSyncCalls.length, 3);
+    assert.equal(roomSyncCalls.length, 5);
   } finally {
     db.close();
   }

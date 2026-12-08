@@ -46,6 +46,7 @@ import {
   getItemDefinition,
   inventoryListToMap,
   inventoryMapToList,
+  sanitizeInventoryByAvatar,
 } from "./core/progression/itemsCatalog.js";
 import {
   cleanMode,
@@ -369,11 +370,21 @@ if (game) {
       profile?.loadouts && typeof profile.loadouts === "object"
         ? profile.loadouts
         : storedSnapshot?.loadouts || null;
+    const resolvedInventoryByAvatar = sanitizeInventoryByAvatar(
+      profile?.inventoryByAvatar || storedSnapshot?.inventoryByAvatar || {},
+      {
+        characters: resolvedCharacters,
+        fallbackInventory: Array.isArray(profile?.inventory)
+          ? profile.inventory
+          : Array.isArray(storedSnapshot?.inventory)
+            ? storedSnapshot.inventory
+            : [],
+        fallbackAvatarId: resolvedAvatar,
+      },
+    );
     const resolvedInventory = Array.isArray(profile?.inventory)
       ? profile.inventory
-      : Array.isArray(storedSnapshot?.inventory)
-        ? storedSnapshot.inventory
-        : [];
+      : resolvedInventoryByAvatar[resolvedAvatar] || [];
     const resolvedGearByAvatar =
       profile?.equippedGearByAvatar && typeof profile.equippedGearByAvatar === "object"
         ? profile.equippedGearByAvatar
@@ -395,7 +406,9 @@ if (game) {
           : session?.account || null,
       );
       game.charms?.applyInventorySync?.({
+        avatarId: resolvedAvatar,
         inventory: resolvedInventory,
+        inventoryByAvatar: resolvedInventoryByAvatar,
         quickSlotsByAvatar: resolvedQuickSlotsByAvatar,
       });
     } else if (inventoryOnly) {
@@ -426,6 +439,7 @@ if (game) {
       characters: resolvedCharacters,
       loadouts: resolvedLoadouts || undefined,
       inventory: resolvedInventory,
+      inventoryByAvatar: resolvedInventoryByAvatar,
       equippedGearByAvatar: resolvedGearByAvatar,
       quickSlotsByAvatar: resolvedQuickSlotsByAvatar,
       bossKills: Number.isFinite(Number(profile?.bossKills ?? session?.account?.bossKills ?? storedSnapshot?.bossKills))
@@ -524,11 +538,19 @@ if (game) {
         : [];
     const resolvedLoadouts =
       base.loadouts || stored?.loadouts || {};
-    const resolvedInventory = Array.isArray(base.inventory)
-      ? base.inventory
-      : Array.isArray(stored?.inventory)
-        ? stored.inventory
-        : game.charms?.accountInventory || [];
+    const resolvedInventoryByAvatar = sanitizeInventoryByAvatar(
+      base.inventoryByAvatar || stored?.inventoryByAvatar || game.charms?.inventoryByAvatar || {},
+      {
+        characters: result.characters,
+        fallbackInventory: Array.isArray(base.inventory)
+          ? base.inventory
+          : Array.isArray(stored?.inventory)
+            ? stored.inventory
+            : game.charms?.accountInventory || [],
+        fallbackAvatarId: activeAvatarId,
+      },
+    );
+    const resolvedInventory = resolvedInventoryByAvatar[activeAvatarId] || [];
     const resolvedGearByAvatar =
       base.equippedGearByAvatar || stored?.equippedGearByAvatar || {};
     const resolvedQuickSlotsByAvatar =
@@ -546,6 +568,7 @@ if (game) {
       characters: result.characters,
       loadouts: resolvedLoadouts,
       inventory: resolvedInventory,
+      inventoryByAvatar: resolvedInventoryByAvatar,
       equippedGearByAvatar: resolvedGearByAvatar,
       quickSlotsByAvatar: resolvedQuickSlotsByAvatar,
       bossKills: nextBossKills,
@@ -573,6 +596,7 @@ if (game) {
       characters: result.characters,
       loadouts: resolvedLoadouts,
       inventory: resolvedInventory,
+      inventoryByAvatar: resolvedInventoryByAvatar,
       equippedGearByAvatar: resolvedGearByAvatar,
       quickSlotsByAvatar: resolvedQuickSlotsByAvatar,
       bossKills: nextBossKills,
@@ -611,21 +635,35 @@ if (game) {
   };
 
   game.onLocalInventoryChanged = ({
+    avatarId,
     inventory,
+    inventoryByAvatar,
     quickSlotsByAvatar,
   } = {}) => {
     if (game.online) return;
     const stored = loadStoredAccount();
+    const activeAv = cleanAvatarId(
+      avatarId || game.bike?.avatarId || session?.avatar || getSavedAvatar(),
+    );
     const base = session?.account || stored?.account || {
       name: session?.name || "Khách Huế",
       level: 1,
       exp: 0,
       coins: 0,
-      selectedAvatar: game.bike?.avatarId || session?.avatar || getSavedAvatar(),
+      selectedAvatar: activeAv,
     };
-    const nextInv = Array.isArray(inventory)
-      ? inventory
-      : base.inventory || stored?.inventory || [];
+    const nextInvByAvatar = sanitizeInventoryByAvatar(
+      inventoryByAvatar || base.inventoryByAvatar || stored?.inventoryByAvatar || {},
+      {
+        characters: base.characters || stored?.characters || [],
+        fallbackInventory: base.inventory || stored?.inventory || [],
+        fallbackAvatarId: cleanAvatarId(base.selectedAvatar || activeAv),
+      },
+    );
+    if (Array.isArray(inventory)) {
+      nextInvByAvatar[activeAv] = inventory;
+    }
+    const nextInv = nextInvByAvatar[activeAv] || [];
     const nextQuick =
       quickSlotsByAvatar ||
       base.quickSlotsByAvatar ||
@@ -634,17 +672,21 @@ if (game) {
     const nextAccount = {
       ...base,
       inventory: nextInv,
+      inventoryByAvatar: nextInvByAvatar,
       quickSlotsByAvatar: nextQuick,
     };
     if (session) session.account = nextAccount;
     const saved = saveStoredAccount({
       account: nextAccount,
       inventory: nextInv,
+      inventoryByAvatar: nextInvByAvatar,
       quickSlotsByAvatar: nextQuick,
     });
     inventoryShop?.sync?.({
+      avatarId: activeAv,
       account: saved.account || nextAccount,
-      inventory: saved.inventory,
+      inventory: saved.inventoryByAvatar?.[activeAv] || saved.inventory,
+      inventoryByAvatar: saved.inventoryByAvatar,
       quickSlotsByAvatar: saved.quickSlotsByAvatar,
     });
   };
@@ -652,33 +694,49 @@ if (game) {
   game.onLocalLootDrop = (_mob, drops) => {
     if (game.online || !Array.isArray(drops) || drops.length === 0) return;
     const stored = loadStoredAccount();
+    const activeAv = cleanAvatarId(
+      game.bike?.avatarId || session?.avatar || getSavedAvatar(),
+    );
     const base = session?.account || stored?.account || {
       name: session?.name || "Khách Huế",
       level: 1,
       exp: 0,
       coins: 0,
-      selectedAvatar: game.bike?.avatarId || session?.avatar || getSavedAvatar(),
+      selectedAvatar: activeAv,
     };
-    const invMap = inventoryListToMap(
-      base.inventory || stored?.inventory || game.charms?.accountInventory || [],
+    const nextInvByAvatar = sanitizeInventoryByAvatar(
+      base.inventoryByAvatar || stored?.inventoryByAvatar || game.charms?.inventoryByAvatar || {},
+      {
+        characters: base.characters || stored?.characters || [],
+        fallbackInventory: base.inventory || stored?.inventory || game.charms?.accountInventory || [],
+        fallbackAvatarId: cleanAvatarId(base.selectedAvatar || activeAv),
+      },
     );
+    const invMap = inventoryListToMap(nextInvByAvatar[activeAv] || []);
     for (const drop of drops) {
       const def = getItemDefinition(drop?.itemId);
       const qty = Math.max(1, Math.floor(Number(drop?.qty) || 1));
       if (!def) continue;
       invMap[def.id] = Math.min(def.maxStack, (invMap[def.id] || 0) + qty);
     }
-    const nextInv = inventoryMapToList(invMap, Date.now());
-    const nextAccount = { ...base, inventory: nextInv };
+    const now = Date.now();
+    const nextInv = inventoryMapToList(invMap, now);
+    nextInvByAvatar[activeAv] = nextInv;
+    const nextAccount = { ...base, inventory: nextInv, inventoryByAvatar: nextInvByAvatar };
     if (session) session.account = nextAccount;
     const saved = saveStoredAccount({
       account: nextAccount,
       inventory: nextInv,
+      inventoryByAvatar: nextInvByAvatar,
     });
-    game.charms?.applyInventorySync?.({ inventory: saved.inventory });
+    game.charms?.applyInventorySync?.({
+      avatarId: activeAv,
+      inventory: saved.inventoryByAvatar?.[activeAv] || nextInv,
+      inventoryByAvatar: saved.inventoryByAvatar,
+    });
     syncAccountHud(saved.account || nextAccount, {
       name: session?.name,
-      avatarId: game.bike?.avatarId || session?.avatar,
+      avatarId: activeAv,
       inventoryOnly: true,
     });
   };
@@ -711,6 +769,7 @@ if (game) {
         ? {
             inventory: charmState.inventory,
             accountInventory: charmState.accountInventory,
+            inventoryByAvatar: charmState.inventoryByAvatar,
             quickSlotsByAvatar: charmState.quickSlotsByAvatar,
             activeBoost: charmState.activeBoost,
           }
@@ -1084,6 +1143,9 @@ if (game) {
                   ...(Array.isArray(profile?.inventory)
                     ? { inventory: profile.inventory }
                     : {}),
+                  ...(profile?.inventoryByAvatar
+                    ? { inventoryByAvatar: profile.inventoryByAvatar }
+                    : {}),
                   ...(profile?.equippedGearByAvatar
                     ? { equippedGearByAvatar: profile.equippedGearByAvatar }
                     : {}),
@@ -1165,6 +1227,10 @@ if (game) {
         game.charms?.restoreState?.({
           inventory: session.inventory,
           accountInventory: session.accountInventory || activeAccount?.inventory,
+          inventoryByAvatar:
+            session.inventoryByAvatar ||
+            activeAccount?.inventoryByAvatar ||
+            storedAccount?.inventoryByAvatar,
           quickSlotsByAvatar:
             session.quickSlotsByAvatar || activeAccount?.quickSlotsByAvatar,
           activeBoost: session.activeBoost,
@@ -1319,18 +1385,26 @@ if (game) {
           ((game.combatStats?.lastCombatAt || 0) > 0 &&
             Date.now() - game.combatStats.lastCombatAt < 6000),
       );
+      const activeAv = cleanAvatarId(
+        game.bike?.avatarId || session?.avatar || getSavedAvatar(),
+      );
+      const resolvedInvByAvatar = sanitizeInventoryByAvatar(
+        activeAcct?.inventoryByAvatar || stored?.inventoryByAvatar || game.charms?.inventoryByAvatar || {},
+        {
+          characters: activeAcct?.characters || stored?.characters || [],
+          fallbackInventory: activeAcct?.inventory || stored?.inventory || game.charms?.accountInventory || [],
+          fallbackAvatarId: cleanAvatarId(activeAcct?.selectedAvatar || activeAv),
+        },
+      );
       return {
-        avatarId: game.bike?.avatarId || session?.avatar || getSavedAvatar(),
+        avatarId: activeAv,
         regionId: game.world?.region?.id || session?.region || "quoc-hoc",
         account: activeAcct,
         skills: activeAcct?.skills || stored?.skills || [],
         characters: activeAcct?.characters || stored?.characters || [],
         loadouts: activeAcct?.loadouts || stored?.loadouts || {},
-        inventory:
-          activeAcct?.inventory ||
-          stored?.inventory ||
-          game.charms?.accountInventory ||
-          [],
+        inventory: resolvedInvByAvatar[activeAv] || [],
+        inventoryByAvatar: resolvedInvByAvatar,
         equippedGearByAvatar:
           activeAcct?.equippedGearByAvatar || stored?.equippedGearByAvatar || {},
         quickSlotsByAvatar:
@@ -1347,6 +1421,7 @@ if (game) {
     onAccountUpdate: ({
       account,
       inventory,
+      inventoryByAvatar,
       equippedGearByAvatar,
       quickSlotsByAvatar,
       skills,
@@ -1354,16 +1429,29 @@ if (game) {
       characters,
     }) => {
       const stored = loadStoredAccount();
+      const activeAv = cleanAvatarId(
+        game.bike?.avatarId || session?.avatar || getSavedAvatar(),
+      );
       const base = account || session?.account || stored?.account || {
         name: session?.name || "Khách Huế",
         level: 1,
         exp: 0,
         coins: 0,
-        selectedAvatar: game.bike?.avatarId || session?.avatar || getSavedAvatar(),
+        selectedAvatar: activeAv,
       };
+      const nextInventoryByAvatar = sanitizeInventoryByAvatar(
+        inventoryByAvatar || base.inventoryByAvatar || stored?.inventoryByAvatar || {},
+        {
+          characters: Array.isArray(characters) ? characters : base.characters || stored?.characters || [],
+          fallbackInventory: Array.isArray(inventory)
+            ? inventory
+            : base.inventory || stored?.inventory || [],
+          fallbackAvatarId: cleanAvatarId(base.selectedAvatar || activeAv),
+        },
+      );
       const nextInventory = Array.isArray(inventory)
         ? inventory
-        : base.inventory || stored?.inventory || [];
+        : nextInventoryByAvatar[cleanAvatarId(base.selectedAvatar || activeAv)] || [];
       const nextGear =
         equippedGearByAvatar || base.equippedGearByAvatar || stored?.equippedGearByAvatar || {};
       const nextQuick =
@@ -1381,6 +1469,7 @@ if (game) {
       const merged = {
         ...base,
         inventory: nextInventory,
+        inventoryByAvatar: nextInventoryByAvatar,
         equippedGearByAvatar: nextGear,
         quickSlotsByAvatar: nextQuick,
         skills: nextSkills,
@@ -1390,7 +1479,9 @@ if (game) {
       if (session) session.account = merged;
       const skillsOrLoadoutsChanged = Boolean(skills || loadouts);
       game.charms?.applyInventorySync?.({
-        inventory: nextInventory,
+        avatarId: activeAv,
+        inventory: nextInventoryByAvatar[activeAv] || nextInventory,
+        inventoryByAvatar: nextInventoryByAvatar,
         quickSlotsByAvatar: nextQuick,
       });
       if (skillsOrLoadoutsChanged) {
@@ -1402,6 +1493,7 @@ if (game) {
       }
       syncAccountHud(merged, {
         name: session?.name,
+        avatarId: activeAv,
         inventoryOnly: !skillsOrLoadoutsChanged,
       });
       game.updateHud?.();

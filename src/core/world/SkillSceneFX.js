@@ -33,6 +33,22 @@ const FX_PALETTES = Object.freeze({
   "calligraphy-ink": { main: "#64b8d6", sub: "#ffe7a8" },
   "imperial-seal": { main: "#f3c15c", sub: "#8ae8cf" },
   "imperial-decree": { main: "#ffd75e", sub: "#96f2d7" },
+  "crimson-thrust": { main: "#ff5c4d", sub: "#ffd2a6" },
+  "sky-cleave": { main: "#5ac8ff", sub: "#fff3c4" },
+  "jade-thrust": { main: "#46e0b8", sub: "#ffe0f0" },
+  "petal-leap": { main: "#ff72b6", sub: "#fff2be" },
+  "fang-pierce": { main: "#ff8c3a", sub: "#ffeab0" },
+  "fang-slam": { main: "#ffae3d", sub: "#8fe3ff" },
+  "claw-pierce": { main: "#ff9b30", sub: "#fff3c2" },
+  "claw-dive": { main: "#ff6e42", sub: "#ffe28a" },
+  "lotus-thrust": { main: "#74e8cc", sub: "#fff8eb" },
+  "lotus-leap": { main: "#ffa6d5", sub: "#e8fff7" },
+  "horn-impale": { main: "#ff9933", sub: "#ffe6a3" },
+  "bull-slam": { main: "#ffb838", sub: "#ff6b35" },
+  "iron-impale": { main: "#7298bd", sub: "#d9ecff" },
+  "titan-slam": { main: "#ff9f40", sub: "#85b8ff" },
+  "brush-pierce": { main: "#4ec4e6", sub: "#ffeaa8" },
+  "ink-slam": { main: "#f5c256", sub: "#7be6cb" },
 });
 
 const DEFAULT_PALETTE = Object.freeze({ main: "#ffd36a", sub: "#86ebd1" });

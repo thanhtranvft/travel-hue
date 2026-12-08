@@ -10,6 +10,7 @@ import {
   getTalentBranch,
   getTalentDefinition,
   getTalentPrerequisiteStatus,
+  getTalentRankCost,
   getTalentRankLevelSchedule,
   TALENT_BRANCHES,
   TALENT_DAILY_RESET_LIMIT,
@@ -142,6 +143,7 @@ export function renderTalentTreePanelHtml({
     });
     const nextReqLv =
       rank < maxRank ? getRequiredLevelForTalentRank(node, rank + 1) : 99;
+    const nextCostPts = rank < maxRank ? getTalentRankCost(rank + 1) : 0;
     const isUnlocked = summary.unlocked && avatarUnlocked && prereq.unlocked;
     const isMax = rank >= maxRank;
     const isSelected = selectedNode?.id === node.id;
@@ -163,6 +165,7 @@ export function renderTalentTreePanelHtml({
       badgeText = `${rank}/${maxRank} · Lv.${nextReqLv}`;
       badgeTone = rank > 0 ? "gated" : "locked";
     } else if (canUpgradeNow) {
+      badgeText = `${rank}/${maxRank} · ${nextCostPts}đ`;
       badgeTone = "ready";
     }
 
@@ -176,7 +179,7 @@ export function renderTalentTreePanelHtml({
           class="ttree-node${!isUnlocked ? " is-locked" : ""}${rank > 0 ? " is-invested" : ""}${isMax ? " is-max" : ""}${isSelected ? " is-selected" : ""}${canUpgradeNow ? " is-upgradeable" : ""}"
           data-select-talent-node="${escapeHtml(node.id)}"
           aria-pressed="${isSelected ? "true" : "false"}"
-          title="${escapeHtml(`${node.name} (${branch?.name || ""}) · Bậc ${rank}/${maxRank}${!isMax ? ` · Bậc ${rank + 1} cần Lv.${nextReqLv}` : ""} · ${node.shortEffect}`)}"
+          title="${escapeHtml(`${node.name} (${branch?.name || ""}) · Bậc ${rank}/${maxRank}${!isMax ? ` · Bậc ${rank + 1} cần Lv.${nextReqLv} (${nextCostPts}đ)` : ""} · ${node.shortEffect}`)}"
         >
           <span class="ttree-node-frame">
             <span class="ttree-node-tier">${escapeHtml(branch?.icon || "✦")} B${node.tier}</span>
@@ -240,6 +243,7 @@ export function renderTalentTreePanelHtml({
         <div class="ttree-side-rules">
           <span>• Mốc Lv.10/20/30… nhận <strong>+5 điểm</strong> · Cấp thường nhận <strong>+2 điểm</strong></span>
           <span>• Mỗi <strong>${BOSS_KILLS_PER_TALENT_POINT} Boss</strong> hạ gục thưởng thêm <strong>+1 điểm</strong></span>
+          <span>• Chi phí bậc: <strong>Bậc 1–3: 1đ · 4–6: 2đ · 7–8: 3đ · 9–10: 5đ</strong></span>
         </div>
       </aside>
     `;
@@ -296,6 +300,7 @@ export function renderTalentTreePanelHtml({
       .slice(0, maxRank)
       .map((reqLv, idx) => {
         const rNum = idx + 1;
+        const rCost = getTalentRankCost(rNum);
         const done = rank >= rNum;
         const isNext = !isMax && rNum === nextRank;
         const lvMet = summary.level >= reqLv;
@@ -306,11 +311,12 @@ export function renderTalentTreePanelHtml({
             : isNext
               ? "is-next"
               : "";
-        return `<span class="ttree-rank-step ${cls}" title="Bậc ${rNum}: yêu cầu Lv.${reqLv}">${done ? "✓ " : ""}B${rNum} · Lv.${reqLv}</span>`;
+        return `<span class="ttree-rank-step ${cls}" title="Bậc ${rNum}: yêu cầu Lv.${reqLv} · ${rCost} điểm">${done ? "✓ " : ""}B${rNum} · Lv.${reqLv} (${rCost}đ)</span>`;
       })
       .join("");
 
-    let btnLabel = `Cộng điểm (${rank} → ${nextRank}) · 1 Điểm`;
+    const nextCostPts = !isMax ? getTalentRankCost(nextRank) : 0;
+    let btnLabel = `Cộng điểm (${rank} → ${nextRank}) · ${nextCostPts} Điểm`;
     let btnDisabled = false;
     if (busyTalentId === selectedNode.id) {
       btnLabel = "Đang cộng điểm…";
@@ -328,7 +334,9 @@ export function renderTalentTreePanelHtml({
       btnLabel =
         upgradeCheck.error === "LEVEL_LOCKED"
           ? `Cần Lv.${upgradeCheck.requiredLevel} cho Bậc ${nextRank}`
-          : upgradeCheck.message || "Chưa đủ điều kiện";
+          : upgradeCheck.error === "NO_TALENT_POINTS"
+            ? `Thiếu điểm (cần ${nextCostPts}đ)`
+            : upgradeCheck.message || "Chưa đủ điều kiện";
       btnDisabled = true;
     }
 
@@ -435,7 +443,7 @@ export function renderTalentTreePanelHtml({
 
           <div class="stree-board-scroll ttree-board-scroll">
             <div class="stree-board ttree-board" role="region" aria-label="Cây Thiên Phú 3 nhánh bị động">
-              <svg class="stree-wires ttree-wires" viewBox="0 0 1000 300" preserveAspectRatio="none" aria-hidden="true">
+              <svg class="stree-wires ttree-wires" viewBox="0 0 2000 300" preserveAspectRatio="none" aria-hidden="true">
                 ${wiresSvgHtml}
               </svg>
               <div class="stree-grid ttree-grid">

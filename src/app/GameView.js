@@ -4,6 +4,7 @@ import { AVATAR_CATALOG } from "../core/network/protocol.js";
 import { CITY, BRIDGE } from "../core/world/cityLayout.js";
 import { formatPlayerCoords } from "../core/world/minimap.js";
 import { skillGlyphForFx } from "../ui/SkillPanelUI.js";
+import { renderItemIconSvg } from "../ui/itemIconsSvg.js";
 
 const STANCE_LABELS = {
   idle: "Đang đứng · Vẫy tay",
@@ -429,10 +430,14 @@ export class GameView {
             arc: btn.querySelector(".charm-arc"),
           });
           const { iconEl, pctEl, countEl, cdEl, arc } = refs;
-          const iconKey = def ? `${def.id}:${def.icon}` : "empty";
+          const iconKey = def ? `svg:${def.id}` : "empty";
           if (iconEl && btn.dataset.iconKey !== iconKey) {
             btn.dataset.iconKey = iconKey;
-            iconEl.textContent = def ? def.icon || "✨" : "＋";
+            if (def) {
+              iconEl.innerHTML = renderItemIconSvg(def, { className: "hud-item-svg" });
+            } else {
+              iconEl.textContent = "＋";
+            }
           }
 
           if (pctEl) {

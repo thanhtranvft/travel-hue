@@ -603,6 +603,7 @@ export class GamePresenter {
     if(previous!==chosen && this.combat){this.combat.reset();this.combat.buff=null;}
     this.skills?.resetSessionBuffs?.({ keepRage: true });
     this.combatStats?.setAvatar?.(chosen);
+    this.charms?.setActiveAvatar?.(chosen);
     this.syncMode();
     return chosen;
   }

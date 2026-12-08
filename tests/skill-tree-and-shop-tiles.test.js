@@ -17,8 +17,8 @@ import {
 
 const ROOT = process.cwd();
 
-test("SkillTreeView renders 5-column passive + active graph strictly scoped to current character", () => {
-  assert.equal(SKILL_TREE_NODES.length, 10);
+test("SkillTreeView renders 6-column passive + active graph strictly scoped to current character", () => {
+  assert.equal(SKILL_TREE_NODES.length, 12);
   const nodeSlots = new Set(SKILL_TREE_NODES.map((n) => n.slot));
   for (const [fromSlot, toSlot] of SKILL_TREE_EDGES) {
     assert.ok(nodeSlots.has(fromSlot), `Missing edge source ${fromSlot}`);

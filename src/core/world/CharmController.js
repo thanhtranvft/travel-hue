@@ -20,8 +20,10 @@ import {
   PVP_HEAL_MAX_USES,
   RARITY_META,
   sanitizeAccountInventory,
+  sanitizeInventoryByAvatar,
   sanitizeQuickSlots,
   speedItemIdForTier,
+  tierForSpeedItemId,
 } from "../progression/itemsCatalog.js";
 import { cleanAvatarId, DEFAULT_AVATAR_ID } from "../network/protocol.js";
 
@@ -32,6 +34,7 @@ export class CharmController {
     this.game = game;
     this.inventory = emptyCharmInventory();
     this.accountInventory = [];
+    this.inventoryByAvatar = {};
     this.quickSlotsByAvatar = {};
     this.quickSlots = [...DEFAULT_QUICK_SLOTS];
     this.itemCooldowns = {};
@@ -64,6 +67,35 @@ export class CharmController {
     return cleanAvatarId(this.game?.bike?.avatarId || DEFAULT_AVATAR_ID);
   }
 
+  _syncActiveAvatarBag(now = Date.now(), avatarId = null) {
+    const avId = cleanAvatarId(avatarId || this._activeAvatarId());
+    const bag = sanitizeAccountInventory(this.inventoryByAvatar?.[avId] || [], now);
+    this.inventoryByAvatar[avId] = bag;
+    this.accountInventory = bag;
+    this.inventory = deriveLegacyCharmInventory(bag);
+    const avSlots = this.quickSlotsByAvatar?.[avId];
+    this.quickSlots = Array.isArray(avSlots)
+      ? sanitizeQuickSlots(avSlots)
+      : [...DEFAULT_QUICK_SLOTS];
+    return avId;
+  }
+
+  _setAvatarBag(list, avatarId = null, now = Date.now()) {
+    const avId = cleanAvatarId(avatarId || this._activeAvatarId());
+    const clean = sanitizeAccountInventory(list, now);
+    this.inventoryByAvatar[avId] = clean;
+    if (avId === this._activeAvatarId()) {
+      this.accountInventory = clean;
+      this.inventory = deriveLegacyCharmInventory(clean);
+    }
+    return clean;
+  }
+
+  setActiveAvatar(avatarId) {
+    const avId = this._syncActiveAvatarBag(Date.now(), avatarId);
+    return avId;
+  }
+
   _setFeedback(text, tone = "info", durationMs = 2200) {
     if (!text) return;
     this.quickFeedback = {
@@ -74,8 +106,11 @@ export class CharmController {
   }
 
   _emitLocalSync() {
+    const avId = this._activeAvatarId();
     this.game?.onLocalInventoryChanged?.({
+      avatarId: avId,
       inventory: this.accountInventory,
+      inventoryByAvatar: { ...this.inventoryByAvatar },
       legacyCharmInventory: this.inventory,
       quickSlots: this.getActiveQuickSlots(),
       quickSlotsByAvatar: this.quickSlotsByAvatar,
@@ -129,12 +164,16 @@ export class CharmController {
 
   applyServerInventory(message) {
     if (!message) return;
+    const now = Date.now();
+    const avId = this._activeAvatarId();
     const nextLegacy = sanitizeCharmInventory(message.inventory);
-    this.inventory = nextLegacy;
-    this.accountInventory = migrateLegacyCharmInventory(
+    const merged = migrateLegacyCharmInventory(
       nextLegacy,
-      this.accountInventory,
+      this.inventoryByAvatar?.[avId] || this.accountInventory,
+      now,
     );
+    this._setAvatarBag(merged, avId, now);
+    this.inventory = nextLegacy;
     if (message.picked) {
       const wasOptimistic = this.pendingPickups.delete(message.picked.id);
       if (!wasOptimistic) {
@@ -151,15 +190,26 @@ export class CharmController {
 
   applyInventorySync(payload = {}) {
     if (!payload || typeof payload !== "object") return;
+    const now = Date.now();
+    const activeId = cleanAvatarId(
+      payload.avatarId || payload.selectedAvatar || this._activeAvatarId(),
+    );
+    if (payload.inventoryByAvatar && typeof payload.inventoryByAvatar === "object") {
+      this.inventoryByAvatar = sanitizeInventoryByAvatar(payload.inventoryByAvatar, {
+        fallbackInventory: Array.isArray(payload.inventory) ? payload.inventory : undefined,
+        fallbackAvatarId: activeId,
+        updatedAt: now,
+      });
+    }
     if (Array.isArray(payload.inventory)) {
-      this.accountInventory = sanitizeAccountInventory(payload.inventory);
-      this.inventory = deriveLegacyCharmInventory(this.accountInventory);
+      this._setAvatarBag(payload.inventory, activeId, now);
     } else if (payload.legacyCharmInventory) {
-      this.accountInventory = migrateLegacyCharmInventory(
+      const merged = migrateLegacyCharmInventory(
         payload.legacyCharmInventory,
-        this.accountInventory,
+        this.inventoryByAvatar?.[activeId] || this.accountInventory,
+        now,
       );
-      this.inventory = deriveLegacyCharmInventory(this.accountInventory);
+      this._setAvatarBag(merged, activeId, now);
     }
     if (payload.quickSlotsByAvatar && typeof payload.quickSlotsByAvatar === "object") {
       this.quickSlotsByAvatar = { ...payload.quickSlotsByAvatar };
@@ -167,13 +217,9 @@ export class CharmController {
     if (Array.isArray(payload.quickSlots)) {
       const sanitized = sanitizeQuickSlots(payload.quickSlots);
       this.quickSlots = sanitized;
-      this.quickSlotsByAvatar[this._activeAvatarId()] = sanitized;
-    } else {
-      const avSlots = this.quickSlotsByAvatar[this._activeAvatarId()];
-      if (Array.isArray(avSlots)) {
-        this.quickSlots = sanitizeQuickSlots(avSlots);
-      }
+      this.quickSlotsByAvatar[activeId] = sanitized;
     }
+    this._syncActiveAvatarBag(now);
     if (payload.cooldowns && typeof payload.cooldowns === "object") {
       this.itemCooldowns = { ...payload.cooldowns };
     }
@@ -203,12 +249,16 @@ export class CharmController {
 
   applyServerBoostAck(message) {
     if (!message) return;
+    const now = Date.now();
+    const avId = this._activeAvatarId();
     const nextLegacy = sanitizeCharmInventory(message.inventory);
-    this.inventory = nextLegacy;
-    this.accountInventory = migrateLegacyCharmInventory(
+    const merged = migrateLegacyCharmInventory(
       nextLegacy,
-      this.accountInventory,
+      this.inventoryByAvatar?.[avId] || this.accountInventory,
+      now,
     );
+    this._setAvatarBag(merged, avId, now);
+    this.inventory = nextLegacy;
     if (message.rejected) return;
     const tier = CHARM_TIERS[cleanCharmTier(message.boostTier)];
     if (tier && Number.isFinite(message.remainingMs) && message.remainingMs > 0) {
@@ -217,16 +267,24 @@ export class CharmController {
         percent: tier.percent,
         multiplier: tier.multiplier,
         durationMs: tier.durationMs,
-        expiresAt: Date.now() + message.remainingMs,
+        expiresAt: now + message.remainingMs,
       };
     }
   }
 
   applyQuickItemAck(message) {
     if (!message || typeof message !== "object") return;
-    if (Array.isArray(message.inventory)) {
-      this.accountInventory = sanitizeAccountInventory(message.inventory);
-      this.inventory = deriveLegacyCharmInventory(this.accountInventory);
+    const now = Date.now();
+    const activeId = this._activeAvatarId();
+    if (message.inventoryByAvatar && typeof message.inventoryByAvatar === "object") {
+      this.inventoryByAvatar = sanitizeInventoryByAvatar(message.inventoryByAvatar, {
+        fallbackInventory: Array.isArray(message.inventory) ? message.inventory : undefined,
+        fallbackAvatarId: activeId,
+        updatedAt: now,
+      });
+      this._syncActiveAvatarBag(now, activeId);
+    } else if (Array.isArray(message.inventory)) {
+      this._setAvatarBag(message.inventory, activeId, now);
     }
     if (Number.isFinite(message.pvpHealUses)) {
       this.pvpHealUses = Math.max(0, Math.floor(message.pvpHealUses));
@@ -314,11 +372,11 @@ export class CharmController {
         this.charms.splice(i, 1);
         const key = cleanCharmTier(charm.tier);
         if (key) {
+          const avId = this._activeAvatarId();
           const itemId = speedItemIdForTier(key);
           const invMap = inventoryListToMap(this.accountInventory);
           invMap[itemId] = Math.min(99, (invMap[itemId] || this.inventory[key] || 0) + 1);
-          this.accountInventory = inventoryMapToList(invMap, now);
-          this.inventory = deriveLegacyCharmInventory(this.accountInventory);
+          this._setAvatarBag(inventoryMapToList(invMap, now), avId, now);
           localPicked = true;
         }
         this.worldView.sync(this.charms);
@@ -339,6 +397,7 @@ export class CharmController {
   useCharm(tierInput, { slotIndex = null, viaQuickItem = false } = {}) {
     const key = cleanCharmTier(tierInput);
     if (!key) return false;
+    const avId = this._activeAvatarId();
     const itemId = speedItemIdForTier(key);
     const invMap = inventoryListToMap(this.accountInventory);
     const available = Math.max(this.inventory[key] || 0, invMap[itemId] || 0);
@@ -352,11 +411,9 @@ export class CharmController {
     const durationMult = this.game.skills?.getCharmDurationMultiplier?.() || 1;
     const effectiveDurationMs = Math.round(tier.durationMs * durationMult);
     const nextQty = available - 1;
-    this.inventory[key] = nextQty;
     if (nextQty > 0) invMap[itemId] = nextQty;
     else delete invMap[itemId];
-    this.accountInventory = inventoryMapToList(invMap, now);
-    this.inventory = deriveLegacyCharmInventory(this.accountInventory);
+    this._setAvatarBag(inventoryMapToList(invMap, now), avId, now);
 
     if (this.activeBoost && this.activeBoost.tier === tier.id && this.activeBoost.expiresAt > now) {
       const remaining = Math.min(
@@ -453,11 +510,11 @@ export class CharmController {
       return false;
     }
 
+    const avId = this._activeAvatarId();
     const nextQty = qty - 1;
     if (nextQty > 0) invMap[def.id] = nextQty;
     else delete invMap[def.id];
-    this.accountInventory = inventoryMapToList(invMap, now);
-    this.inventory = deriveLegacyCharmInventory(this.accountInventory);
+    this._setAvatarBag(inventoryMapToList(invMap, now), avId, now);
     this.itemCooldowns[def.id] = now + (def.cooldownMs || 10000);
     if ((def.rageGain || 0) > 0) {
       this.game?.skills?._addLocalRage?.(def.rageGain, now);
@@ -498,29 +555,39 @@ export class CharmController {
   restoreState({
     inventory,
     accountInventory,
+    inventoryByAvatar,
     quickSlotsByAvatar,
     activeBoost,
   } = {}) {
-    if (Array.isArray(accountInventory)) {
-      this.accountInventory = sanitizeAccountInventory(accountInventory);
+    const now = Date.now();
+    const avId = this._activeAvatarId();
+    if (inventoryByAvatar && typeof inventoryByAvatar === "object") {
+      this.inventoryByAvatar = sanitizeInventoryByAvatar(inventoryByAvatar, {
+        fallbackInventory: Array.isArray(accountInventory) ? accountInventory : undefined,
+        fallbackAvatarId: avId,
+        updatedAt: now,
+      });
+    } else if (Array.isArray(accountInventory)) {
+      this._setAvatarBag(accountInventory, avId, now);
     }
     if (inventory) {
       const legacy = sanitizeCharmInventory(inventory);
-      this.accountInventory = migrateLegacyCharmInventory(
+      const merged = migrateLegacyCharmInventory(
         legacy,
-        this.accountInventory,
+        this.inventoryByAvatar?.[avId] || this.accountInventory,
+        now,
       );
+      this._setAvatarBag(merged, avId, now);
     }
-    this.inventory = deriveLegacyCharmInventory(this.accountInventory);
     if (quickSlotsByAvatar && typeof quickSlotsByAvatar === "object") {
       this.quickSlotsByAvatar = { ...quickSlotsByAvatar };
-      this.quickSlots = this.getActiveQuickSlots();
     }
+    this._syncActiveAvatarBag(now, avId);
     if (
       activeBoost &&
       typeof activeBoost === "object" &&
       Number.isFinite(activeBoost.expiresAt) &&
-      activeBoost.expiresAt > Date.now()
+      activeBoost.expiresAt > now
     ) {
       const tier = CHARM_TIERS[cleanCharmTier(activeBoost.tier)];
       if (tier) {
@@ -542,9 +609,14 @@ export class CharmController {
       this.activeBoost && this.activeBoost.expiresAt > Date.now()
         ? { ...this.activeBoost }
         : null;
+    const invByAvatarCopy = {};
+    for (const [k, list] of Object.entries(this.inventoryByAvatar || {})) {
+      invByAvatarCopy[k] = Array.isArray(list) ? list.map((x) => ({ ...x })) : [];
+    }
     return {
       inventory: { ...this.inventory },
       accountInventory: this.accountInventory.map((x) => ({ ...x })),
+      inventoryByAvatar: invByAvatarCopy,
       quickSlotsByAvatar: { ...this.quickSlotsByAvatar },
       activeBoost: active,
     };

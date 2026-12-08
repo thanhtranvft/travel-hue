@@ -221,6 +221,7 @@ class CombatController {
             skillId: message.action.skillId,
             arc: message.action.arc ?? message.action.skillStats?.arc,
             fxType: message.action.fxType,
+            animStyle: message.action.animStyle ?? message.action.skillStats?.animStyle,
           },
         );
         if (!message.action.skillId) {
@@ -356,6 +357,7 @@ class CombatController {
       skillId,
       arc: stats.arc,
       fxType: stats.fxType,
+      animStyle: stats.animStyle,
     });
     return true;
   }

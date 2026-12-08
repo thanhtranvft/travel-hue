@@ -4,8 +4,10 @@ const grow = (base, step, rank) =>
 export const RANK_LEVEL_TABLES = Object.freeze({
   1: Object.freeze([1, 10, 20, 30, 40]),
   10: Object.freeze([10, 20, 30, 40, 50]),
+  15: Object.freeze([15, 25, 35, 45, 55]),
   20: Object.freeze([20, 30, 40, 50, 60]),
   30: Object.freeze([30, 40, 50, 60, 70]),
+  35: Object.freeze([35, 45, 55, 65, 75]),
   40: Object.freeze([40, 50, 60, 70, 80]),
   50: Object.freeze([50, 60, 70, 80, 90]),
   60: Object.freeze([60, 70, 80, 90, 99]),
@@ -47,6 +49,13 @@ const CLASS_PROFILES = Object.freeze({
         description:
           "Lướt nhanh về phía trước áp sát mục tiêu rồi tung cú đấm phá đội hình trong tầm gần.",
       },
+      skill15: {
+        name: "Xung Thương Phá Trận",
+        roleLabel: "Đâm xuyên · Lv.15",
+        fxType: "crimson-thrust",
+        description:
+          "Tụ lực đâm thẳng về phía trước theo đường hẹp, xuyên giáp nhẹ và dồn sát thương chính xác.",
+      },
       skill20: {
         name: "Khăn Đỏ Hộ Mệnh",
         roleLabel: "Hộ thân · Lv.20",
@@ -60,6 +69,13 @@ const CLASS_PROFILES = Object.freeze({
         fxType: "earth-stomp",
         description:
           "Dậm mạnh mặt đất đẩy lùi và làm chậm kẻ địch xung quanh trong phạm vi rộng.",
+      },
+      skill35: {
+        name: "Phi Long Bổ Kích",
+        roleLabel: "Nhảy chém · Lv.35",
+        fxType: "sky-cleave",
+        description:
+          "Nhảy bật lên không trung rồi bổ chém thẳng xuống đầu mục tiêu, gây chấn động và làm chậm nhẹ.",
       },
       skill40: {
         name: "Quyền Xuyên Thiết Giáp",
@@ -119,6 +135,13 @@ const CLASS_PROFILES = Object.freeze({
         description:
           "Lướt nhẹ về trước né góc đánh rồi quét dải lụa gây sát thương kỹ năng theo hình quạt.",
       },
+      skill15: {
+        name: "Trâm Ngọc Xuyên Tâm",
+        roleLabel: "Đâm xuyên · Lv.15",
+        fxType: "jade-thrust",
+        description:
+          "Phóng mũi trâm ngọc đâm xuyên tuyến thẳng tầm xa, tăng tỉ lệ chí mạng kỹ năng.",
+      },
       skill20: {
         name: "Tán Hoa Tịnh Tâm",
         roleLabel: "Hộ thân · Lv.20",
@@ -132,6 +155,13 @@ const CLASS_PROFILES = Object.freeze({
         fxType: "mai-blossom-storm",
         description:
           "Rải cánh hoa xoáy quanh 360°, gây sát thương kỹ năng và làm chậm kẻ địch trúng chiêu.",
+      },
+      skill35: {
+        name: "Vũ Yến Trảm Hoa",
+        roleLabel: "Nhảy chém · Lv.35",
+        fxType: "petal-leap",
+        description:
+          "Nhảy xoay trên không rồi chém xuống dải cánh mai rực rỡ gây sát thương diện hẹp.",
       },
       skill40: {
         name: "Nhị Hoa Điểm Huyệt",
@@ -191,6 +221,13 @@ const CLASS_PROFILES = Object.freeze({
         description:
           "Lao vút qua quãng ngắn áp sát kẻ địch và tung nhát cào chuẩn xác.",
       },
+      skill15: {
+        name: "Nanh Độc Xuyên Kích",
+        roleLabel: "Đâm xuyên · Lv.15",
+        fxType: "fang-pierce",
+        description:
+          "Phóng người đâm thẳng bằng nanh vuốt sắc bén, xuyên một phần phòng ngự đối phương.",
+      },
       skill20: {
         name: "Lông Vàng Cảnh Giác",
         roleLabel: "Hộ thân · Lv.20",
@@ -204,6 +241,13 @@ const CLASS_PROFILES = Object.freeze({
         fxType: "sonic-bark",
         description:
           "Phát sóng âm đẩy lùi và làm chậm các mục tiêu xung quanh để giữ con mồi.",
+      },
+      skill35: {
+        name: "Phi Khuyển Bổ Phập",
+        roleLabel: "Nhảy chém · Lv.35",
+        fxType: "fang-slam",
+        description:
+          "Bật nhảy cao rồi bổ cặp nanh trảo xuống mục tiêu, tỉ lệ chí mạng cao và gây choáng nhẹ.",
       },
       skill40: {
         name: "Cắn Xé Yếu Huyệt",
@@ -263,6 +307,13 @@ const CLASS_PROFILES = Object.freeze({
         description:
           "Phóng thân lướt dài áp sát mục tiêu hoặc đổi góc đứng trước khi chém.",
       },
+      skill15: {
+        name: "Ảnh Trảo Đâm Lén",
+        roleLabel: "Đâm xuyên · Lv.15",
+        fxType: "claw-pierce",
+        description:
+          "Chụm năm móng vuốt đâm thẳng vào khe giáp kẻ địch với tốc độ chớp nhoáng.",
+      },
       skill20: {
         name: "Bộ Pháp Né Đòn",
         roleLabel: "Hộ thân · Lv.20",
@@ -276,6 +327,13 @@ const CLASS_PROFILES = Object.freeze({
         fxType: "amber-reflex",
         description:
           "Quất đuôi tung xoáy bụi làm chậm kẻ thù quanh thân, mở đường thoát hoặc truy sát.",
+      },
+      skill35: {
+        name: "Nguyệt Ảnh Không Trảm",
+        roleLabel: "Nhảy chém · Lv.35",
+        fxType: "claw-dive",
+        description:
+          "Nhảy vọt lên không trung rồi bổ nhát trảo xé gió xuống đối thủ với lực chí mạng cực lớn.",
       },
       skill40: {
         name: "Xé Bóng Đoạt Mạng",
@@ -335,6 +393,13 @@ const CLASS_PROFILES = Object.freeze({
         description:
           "Lướt mềm về phía trước rồi xoay tà áo quét ngang đối thủ trong tầm gần.",
       },
+      skill15: {
+        name: "Chỉ Ngọc Xuyên Lụa",
+        roleLabel: "Đâm xuyên · Lv.15",
+        fxType: "lotus-thrust",
+        description:
+          "Phóng chỉ lực sắc nét đâm thẳng xuyên qua hàng phòng thủ của địch phía trước.",
+      },
       skill20: {
         name: "Tịnh Tâm Giải Ách",
         roleLabel: "Hộ thân · Lv.20",
@@ -348,6 +413,13 @@ const CLASS_PROFILES = Object.freeze({
         fxType: "silk-glide",
         description:
           "Tung vòng lụa mở rộng 360°, làm chậm và đẩy lùi đối thủ áp sát.",
+      },
+      skill35: {
+        name: "Bạch Hạc Giáng Trần",
+        roleLabel: "Nhảy chém · Lv.35",
+        fxType: "lotus-leap",
+        description:
+          "Nhảy vút thanh thoát trên không rồi chém dải lụa sen xuống làm chấn động đối thủ.",
       },
       skill40: {
         name: "Chưởng Lực Bạch Ngọc",
@@ -407,6 +479,13 @@ const CLASS_PROFILES = Object.freeze({
         description:
           "Húc mạnh lao lên phía trước mở giao tranh, gây sát thương trực diện.",
       },
+      skill15: {
+        name: "Độc Giác Đâm Xuyên",
+        roleLabel: "Đâm xuyên · Lv.15",
+        fxType: "horn-impale",
+        description:
+          "Chúi đầu húc thẳng cặp sừng sắc nhọn đâm xuyên giáp kẻ địch phía trước.",
+      },
       skill20: {
         name: "Chuông Đồng Bất Bại",
         roleLabel: "Hộ thân · Lv.20",
@@ -420,6 +499,13 @@ const CLASS_PROFILES = Object.freeze({
         fxType: "bronze-bell",
         description:
           "Hất tung và đẩy lùi kẻ địch quanh thân kèm làm chậm bước tiến của chúng.",
+      },
+      skill35: {
+        name: "Kim Ngưu Giáng Đỉnh",
+        roleLabel: "Nhảy chém · Lv.35",
+        fxType: "bull-slam",
+        description:
+          "Nhảy bật khối thân nặng ký rồi giáng đòn chấn động xuống khiến địch lảo đảo.",
       },
       skill40: {
         name: "Húc Sừng Xuyên Thành",
@@ -479,6 +565,13 @@ const CLASS_PROFILES = Object.freeze({
         description:
           "Lao ủi thẳng tới trước để thu hẹp khoảng cách và hất văng mục tiêu trước mặt.",
       },
+      skill15: {
+        name: "Thiết Giác Đâm Phá",
+        roleLabel: "Đâm xuyên · Lv.15",
+        fxType: "iron-impale",
+        description:
+          "Gồng cặp sừng thép đâm thẳng xuyên qua lớp giáp dày của kẻ cản đường.",
+      },
       skill20: {
         name: "Giáp Đồng Chống Cự",
         roleLabel: "Hộ thân · Lv.20",
@@ -492,6 +585,13 @@ const CLASS_PROFILES = Object.freeze({
         fxType: "earth-stomp",
         description:
           "Giậm mạnh tạo sóng đất đẩy lùi và làm chậm nặng kẻ địch trong vùng ảnh hưởng.",
+      },
+      skill35: {
+        name: "Thiên Thạch Đạp Địa",
+        roleLabel: "Nhảy chém · Lv.35",
+        fxType: "titan-slam",
+        description:
+          "Nhảy bật mạnh lên không trung rồi giáng cú bổ sấm sét xuống mặt đất gây choáng chậm.",
       },
       skill40: {
         name: "Cú Húc Vỡ Giáp",
@@ -551,6 +651,13 @@ const CLASS_PROFILES = Object.freeze({
         description:
           "Lướt chọn vị trí thuận lợi rồi vung mực quét ngang các mục tiêu trước mặt.",
       },
+      skill15: {
+        name: "Thiết Bút Đâm Huyệt",
+        roleLabel: "Đâm xuyên · Lv.15",
+        fxType: "brush-pierce",
+        description:
+          "Vung đầu bút thép đâm thẳng tầm xa vào yếu huyệt đối thủ, xuyên giáp cao.",
+      },
       skill20: {
         name: "Hộ Ấn Kinh Sách",
         roleLabel: "Hộ thân · Lv.20",
@@ -564,6 +671,13 @@ const CLASS_PROFILES = Object.freeze({
         fxType: "imperial-seal",
         description:
           "Vẽ trận đồ mực đen tầm rộng làm chậm tất cả mục tiêu trong phạm vi.",
+      },
+      skill35: {
+        name: "Lăng Không Lạc Bút",
+        roleLabel: "Nhảy chém · Lv.35",
+        fxType: "ink-slam",
+        description:
+          "Nhảy bật giữa trận đồ rồi bổ bút côn giáng ấn xuống đầu mục tiêu, gây sát thương kỹ năng lớn.",
       },
       skill40: {
         name: "Phán Quan Xuyên Tâm",
@@ -620,6 +734,7 @@ export function combatSkillStats(avatar, slot, rank) {
   if (slot === "active1") {
     return {
       combatSkill: true,
+      animStyle: heavy || avatar === "scholar" ? "thrust" : "slash",
       cooldownMs: Math.max(5500, 8500 - (safeRank - 1) * 450),
       castMs: 550,
       damageMultiplier: grow(1.6, 0.1, safeRank),
@@ -637,6 +752,7 @@ export function combatSkillStats(avatar, slot, rank) {
   if (slot === "active2") {
     return {
       combatSkill: true,
+      animStyle: "spin",
       cooldownMs: Math.max(9000, 13000 - (safeRank - 1) * 600),
       castMs: 600,
       durationMs: 4000,
@@ -653,6 +769,7 @@ export function combatSkillStats(avatar, slot, rank) {
   if (slot === "rage") {
     return {
       combatSkill: true,
+      animStyle: "spin",
       castMs: 800,
       durationMs: 6000,
       damageMultiplier: grow(1.75, 0.08, safeRank),
@@ -669,6 +786,7 @@ export function combatSkillStats(avatar, slot, rank) {
   if (slot === "skill10") {
     return {
       combatSkill: true,
+      animStyle: "dash-slash",
       cooldownMs: Math.max(6500, 9500 - (safeRank - 1) * 600),
       castMs: 520,
       dashMeters: agile ? grow(4.6, 0.35, safeRank) : caster ? grow(3.8, 0.25, safeRank) : grow(4.0, 0.3, safeRank),
@@ -680,9 +798,25 @@ export function combatSkillStats(avatar, slot, rank) {
     };
   }
 
+  if (slot === "skill15") {
+    return {
+      combatSkill: true,
+      animStyle: "thrust",
+      cooldownMs: Math.max(7200, 10200 - (safeRank - 1) * 600),
+      castMs: 490,
+      dashMeters: grow(1.6, 0.15, safeRank),
+      damageMultiplier: grow(1.42, 0.1, safeRank),
+      range: caster ? 5.0 : heavy ? 3.8 : 3.6,
+      arc: 70,
+      armorPiercePct: caster || heavy ? grow(18, 3, safeRank) : grow(12, 2.5, safeRank),
+      critRatePct: agile ? grow(10, 2, safeRank) : grow(4, 1, safeRank),
+    };
+  }
+
   if (slot === "skill20") {
     return {
       combatSkill: true,
+      animStyle: "spin",
       cooldownMs: Math.max(9800, 13800 - (safeRank - 1) * 800),
       castMs: 560,
       durationMs: 4200,
@@ -707,6 +841,7 @@ export function combatSkillStats(avatar, slot, rank) {
   if (slot === "skill30") {
     return {
       combatSkill: true,
+      animStyle: heavy || vanguard ? "jump-slam" : "spin",
       cooldownMs: Math.max(10500, 14500 - (safeRank - 1) * 800),
       castMs: 650,
       damageMultiplier: grow(1.2, 0.1, safeRank),
@@ -718,9 +853,27 @@ export function combatSkillStats(avatar, slot, rank) {
     };
   }
 
+  if (slot === "skill35") {
+    return {
+      combatSkill: true,
+      animStyle: "jump-slam",
+      cooldownMs: Math.max(9500, 13200 - (safeRank - 1) * 700),
+      castMs: 680,
+      dashMeters: grow(2.2, 0.2, safeRank),
+      damageMultiplier: grow(1.62, 0.11, safeRank),
+      range: caster ? 4.8 : heavy ? 4.1 : 3.8,
+      arc: 140,
+      enemySlowMs: Math.round(grow(1400, 200, safeRank)),
+      knockback: heavy || vanguard ? grow(1.2, 0.2, safeRank) : grow(0.8, 0.15, safeRank),
+      armorPiercePct: grow(14, 2.5, safeRank),
+      critRatePct: agile ? grow(12, 2, safeRank) : grow(6, 1.5, safeRank),
+    };
+  }
+
   if (slot === "skill40") {
     return {
       combatSkill: true,
+      animStyle: "thrust",
       cooldownMs: Math.max(11500, 15500 - (safeRank - 1) * 800),
       castMs: 740,
       damageMultiplier: grow(1.5, 0.1, safeRank),
@@ -738,6 +891,7 @@ export function combatSkillStats(avatar, slot, rank) {
   if (slot === "skill50") {
     return {
       combatSkill: true,
+      animStyle: "spin",
       cooldownMs: Math.max(12500, 16500 - (safeRank - 1) * 800),
       castMs: 600,
       durationMs: 4800,
@@ -768,6 +922,7 @@ export function combatSkillStats(avatar, slot, rank) {
   // rage2 (Lv.60 alternate Ultimate)
   return {
     combatSkill: true,
+    animStyle: heavy || vanguard ? "jump-slam" : "spin",
     castMs: 850,
     durationMs: 6500,
     damageMultiplier: grow(1.65, 0.08, safeRank),
@@ -789,8 +944,10 @@ export function combatSkillStats(avatar, slot, rank) {
 
 export function getSkillUnlockLevelForSlot(slot) {
   if (slot === "skill10") return 10;
+  if (slot === "skill15") return 15;
   if (slot === "skill20") return 20;
   if (slot === "skill30") return 30;
+  if (slot === "skill35") return 35;
   if (slot === "skill40") return 40;
   if (slot === "skill50") return 50;
   if (slot === "rage2") return 60;
@@ -834,8 +991,10 @@ export function buildExpandedClassSkillEntries() {
     const p = profile.prefix;
     const lateSlots = [
       { slot: "skill10", id: `${p}-skill-10`, unlockLevel: 10 },
+      { slot: "skill15", id: `${p}-skill-15`, unlockLevel: 15 },
       { slot: "skill20", id: `${p}-skill-20`, unlockLevel: 20 },
       { slot: "skill30", id: `${p}-skill-30`, unlockLevel: 30 },
+      { slot: "skill35", id: `${p}-skill-35`, unlockLevel: 35 },
       { slot: "skill40", id: `${p}-skill-40`, unlockLevel: 40 },
       { slot: "skill50", id: `${p}-skill-50`, unlockLevel: 50 },
       { slot: "rage2", id: `${p}-rage-60`, unlockLevel: 60, category: "rage" },

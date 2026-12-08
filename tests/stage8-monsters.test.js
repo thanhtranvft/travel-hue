@@ -10,9 +10,11 @@ import {
   isSafeMonsterPoint,
 } from "../src/core/combat/monsterSpawns.js";
 import {
+  computeLevelGapExpMultiplier,
   computeMonsterRewards,
   getMonsterSpec,
   MONSTER_RESPAWN_MS,
+  scaleMonsterExpByPlayerLevel,
   scaleMonsterStats,
 } from "../src/core/combat/monstersCatalog.js";
 import { CityAudio } from "../src/core/audio/CityAudio.js";
@@ -996,4 +998,47 @@ test("Stage 8 compact player scale, active skill attack poses, new small & Boss 
     assert.ok(aura.spokeGroup.rotation.y > 0);
     disposeBossAuraVisual(aura);
   }
+});
+
+test("Stage 8 monster EXP diminishes at higher player level gaps and thrust/jump-slam poses animate distinct stances", () => {
+  assert.equal(computeLevelGapExpMultiplier(4, 2, { isBoss: false }), 1);
+  assert.ok(computeLevelGapExpMultiplier(10, 2, { isBoss: false }) < 0.5);
+  assert.ok(computeLevelGapExpMultiplier(30, 2, { isBoss: false }) <= 0.15);
+  assert.ok(
+    computeLevelGapExpMultiplier(30, 5, { isBoss: true }) >
+      computeLevelGapExpMultiplier(30, 5, { isBoss: false }),
+  );
+  const fullExp = scaleMonsterExpByPlayerLevel(100, 3, 2, { isBoss: false });
+  const lowGapExp = scaleMonsterExpByPlayerLevel(100, 12, 2, { isBoss: false });
+  const highGapExp = scaleMonsterExpByPlayerLevel(100, 30, 2, { isBoss: false });
+  assert.equal(fullExp, 100);
+  assert.ok(lowGapExp < fullExp && highGapExp <= lowGapExp && highGapExp >= 1);
+
+  const bike = new TouringBike("boy");
+  const cs = new CombatState();
+  const t = 80_000;
+  const thrustAct = cs.beginSkill(
+    "sk-thrust",
+    t,
+    { x: 0, z: 0, heading: 0, stance: "idle" },
+    { range: 3.5, arc: 85, castMs: 520, fxType: "crimson-thrust", animStyle: "thrust" },
+    "boy-skill-15",
+  );
+  const thrustPose = combatPose(thrustAct, t + 180);
+  assert.equal(thrustPose?.animStyle, "thrust");
+  applyCombatPose(bike.rig, thrustPose);
+  assert.ok(bike.rig.character.bodyPivot.position.z > 0.2, "Thrust should lunge forward");
+
+  const cs2 = new CombatState();
+  const slamAct = cs2.beginSkill(
+    "sk-slam",
+    t,
+    { x: 0, z: 0, heading: 0, stance: "idle" },
+    { range: 4.0, arc: 150, castMs: 680, fxType: "sky-cleave", animStyle: "jump-slam" },
+    "boy-skill-35",
+  );
+  const apexPose = combatPose(slamAct, t + 210);
+  assert.equal(apexPose?.animStyle, "jump-slam");
+  applyCombatPose(bike.rig, apexPose);
+  assert.ok(bike.rig.character.bodyPivot.position.y > 0.85, "Jump-slam apex should leap visibly upward");
 });

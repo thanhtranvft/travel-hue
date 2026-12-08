@@ -81,7 +81,7 @@ export function getSkillUpgradeTier(defOrId = null) {
     return "signature";
   }
   const unlockLv = Number(def.unlockLevel) || 1;
-  if (unlockLv >= 40) return "high";
+  if (unlockLv >= 35) return "high";
   if (unlockLv >= 10) return "mid";
   return "core";
 }
@@ -158,11 +158,13 @@ ALL_RAW_ENTRIES.sort((a, b) => {
     active2: 2,
     rage: 3,
     skill10: 4,
-    skill20: 5,
-    skill30: 6,
-    skill40: 7,
-    skill50: 8,
-    rage2: 9,
+    skill15: 5,
+    skill20: 6,
+    skill30: 7,
+    skill35: 8,
+    skill40: 9,
+    skill50: 10,
+    rage2: 11,
   };
   return (order[a.slot] ?? 99) - (order[b.slot] ?? 99);
 });

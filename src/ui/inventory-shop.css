@@ -1456,3 +1456,53 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+.inv-item-svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.35));
+}
+
+.inv-item-svg.is-slot-empty {
+  filter: none;
+  opacity: 0.75;
+}
+
+.inv-doll-slot-icon {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+}
+
+.inv-shop-tile-icon .inv-item-svg {
+  width: 44px;
+  height: 44px;
+}
+
+.inv-gear-tile .inv-shop-tile-icon .inv-item-svg,
+.inv-bag-tile .inv-shop-tile-icon .inv-item-svg {
+  width: 38px;
+  height: 38px;
+}
+
+.inv-shop-detail-icon .inv-item-svg {
+  width: 40px;
+  height: 40px;
+}
+
+.inv-quick-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  flex-shrink: 0;
+}
+
+.inv-quick-icon .inv-item-svg {
+  width: 22px;
+  height: 22px;
+}
+

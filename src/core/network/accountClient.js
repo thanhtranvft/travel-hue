@@ -19,7 +19,7 @@ import {
   isAvatarUnlockedForAccount,
 } from "../progression/progressionCatalog.js";
 import {
-  countEquippedCopies,
+  countEquippedCopiesForAvatar,
   GEAR_SLOTS,
   getItemDefinition,
   inventoryListToMap,
@@ -29,6 +29,7 @@ import {
   sanitizeAccountInventory,
   sanitizeAccountQuickSlotsMap,
   sanitizeCharacterGear,
+  sanitizeInventoryByAvatar,
   sanitizeQuickSlots,
 } from "../progression/itemsCatalog.js";
 import {
@@ -87,10 +88,10 @@ export function sanitizeAccountCharacters(
 
 export function sanitizeEquippedGearMap(
   rawGearMap = {},
-  { characters = [], inventory = [] } = {},
+  { characters = [], inventory = [], inventoryByAvatar = null } = {},
 ) {
   const result = {};
-  const invMap = inventoryListToMap(inventory || []);
+  const fallbackInvMap = inventoryListToMap(inventory || []);
   const charByAvatar = new Map(
     (Array.isArray(characters) ? characters : []).map((c) => [
       cleanAvatarId(c?.avatarId || DEFAULT_AVATAR_ID),
@@ -102,8 +103,12 @@ export function sanitizeEquippedGearMap(
       const avId = cleanAvatarId(rawAvatar);
       const ch = charByAvatar.get(avId);
       const classId = getClassArchetypeForAvatar(avId)?.id || null;
+      const avInvMap =
+        inventoryByAvatar && typeof inventoryByAvatar === "object"
+          ? inventoryListToMap(inventoryByAvatar[avId] || [])
+          : fallbackInvMap;
       result[avId] = sanitizeCharacterGear(rawLoadout, {
-        inventoryMap: invMap,
+        inventoryMap: avInvMap,
         characterLevel: ch?.level || 99,
         classId,
       });
@@ -141,15 +146,29 @@ export function sanitizePublicAccount(raw) {
     raw.loadouts && typeof raw.loadouts === "object"
       ? sanitizeAccountLoadouts(raw.loadouts, { characters })
       : null;
-  const inventory =
+  const rawFlatInventory =
     Array.isArray(raw.inventory) || (raw.inventory && typeof raw.inventory === "object")
       ? sanitizeAccountInventory(raw.inventory)
       : null;
+  const hasInvByAvatar =
+    (raw.inventoryByAvatar && typeof raw.inventoryByAvatar === "object") ||
+    rawFlatInventory !== null;
+  const inventoryByAvatar = hasInvByAvatar
+    ? sanitizeInventoryByAvatar(raw.inventoryByAvatar || {}, {
+        characters,
+        fallbackInventory: rawFlatInventory || [],
+        fallbackAvatarId: selectedAvatar,
+      })
+    : null;
+  const inventory = inventoryByAvatar
+    ? inventoryByAvatar[selectedAvatar] || rawFlatInventory || []
+    : rawFlatInventory;
   const equippedGearByAvatar =
     raw.equippedGearByAvatar && typeof raw.equippedGearByAvatar === "object"
       ? sanitizeEquippedGearMap(raw.equippedGearByAvatar, {
           characters,
           inventory: inventory || [],
+          inventoryByAvatar,
         })
       : null;
   const quickSlotsByAvatar =
@@ -181,6 +200,7 @@ export function sanitizePublicAccount(raw) {
     ...(characters.length > 0 ? { characters } : {}),
     ...(loadouts ? { loadouts } : {}),
     ...(inventory ? { inventory } : {}),
+    ...(inventoryByAvatar ? { inventoryByAvatar } : {}),
     ...(equippedGearByAvatar ? { equippedGearByAvatar } : {}),
     ...(quickSlotsByAvatar ? { quickSlotsByAvatar } : {}),
     ...(talentsByAvatar ? { talentsByAvatar } : {}),
@@ -234,7 +254,8 @@ export function loadStoredAccount(storage = globalThis.localStorage) {
       raw.loadouts || account?.loadouts || {},
       { characters },
     );
-    const inventory = raw.legacyCharmInventory
+    const selectedAvatar = cleanAvatarId(account?.selectedAvatar || DEFAULT_AVATAR_ID);
+    const fallbackFlatInv = raw.legacyCharmInventory
       ? migrateLegacyCharmInventory(
           raw.legacyCharmInventory,
           raw.inventory !== undefined ? raw.inventory : account?.inventory || [],
@@ -242,9 +263,27 @@ export function loadStoredAccount(storage = globalThis.localStorage) {
       : sanitizeAccountInventory(
           raw.inventory !== undefined ? raw.inventory : account?.inventory || [],
         );
+    const rawInvMap =
+      raw.inventoryByAvatar && typeof raw.inventoryByAvatar === "object"
+        ? raw.inventoryByAvatar
+        : account?.inventoryByAvatar && typeof account.inventoryByAvatar === "object"
+          ? account.inventoryByAvatar
+          : {};
+    const inventoryByAvatar = sanitizeInventoryByAvatar(rawInvMap, {
+      characters,
+      fallbackInventory: fallbackFlatInv,
+      fallbackAvatarId: selectedAvatar,
+    });
+    if (raw.legacyCharmInventory) {
+      inventoryByAvatar[selectedAvatar] = migrateLegacyCharmInventory(
+        raw.legacyCharmInventory,
+        inventoryByAvatar[selectedAvatar] || fallbackFlatInv,
+      );
+    }
+    const inventory = inventoryByAvatar[selectedAvatar] || [];
     const equippedGearByAvatar = sanitizeEquippedGearMap(
       raw.equippedGearByAvatar || account?.equippedGearByAvatar || {},
-      { characters, inventory },
+      { characters, inventory, inventoryByAvatar },
     );
     const quickSlotsByAvatar = sanitizeAccountQuickSlotsMap(
       raw.quickSlotsByAvatar || account?.quickSlotsByAvatar || {},
@@ -272,6 +311,7 @@ export function loadStoredAccount(storage = globalThis.localStorage) {
               characters,
               loadouts,
               inventory,
+              inventoryByAvatar,
               equippedGearByAvatar,
               quickSlotsByAvatar,
               talentsByAvatar,
@@ -283,6 +323,7 @@ export function loadStoredAccount(storage = globalThis.localStorage) {
                 bossKills,
                 loadouts,
                 inventory,
+                inventoryByAvatar,
                 equippedGearByAvatar,
                 quickSlotsByAvatar,
                 talentsByAvatar,
@@ -293,6 +334,7 @@ export function loadStoredAccount(storage = globalThis.localStorage) {
       characters,
       loadouts,
       inventory,
+      inventoryByAvatar,
       equippedGearByAvatar,
       quickSlotsByAvatar,
       bossKills,
@@ -314,6 +356,7 @@ export function saveStoredAccount(patch, storage = globalThis.localStorage) {
     characters: [],
     loadouts: {},
     inventory: [],
+    inventoryByAvatar: {},
     equippedGearByAvatar: {},
     quickSlotsByAvatar: {},
     bossKills: 0,
@@ -360,13 +403,38 @@ export function saveStoredAccount(patch, storage = globalThis.localStorage) {
   const nextLoadouts = sanitizeAccountLoadouts(rawLoadouts, {
     characters: nextCharacters,
   });
-  const rawInventory =
+  const activeAvatarId = cleanAvatarId(
+    nextAccount?.selectedAvatar || existing.account?.selectedAvatar || DEFAULT_AVATAR_ID,
+  );
+  const rawInvMap =
+    patch.inventoryByAvatar !== undefined
+      ? patch.inventoryByAvatar
+      : patch.account?.inventoryByAvatar !== undefined
+        ? patch.account.inventoryByAvatar
+        : existing.inventoryByAvatar || {};
+  const hasExplicitFlatInv =
+    patch.inventory !== undefined || patch.account?.inventory !== undefined;
+  const explicitFlatInv =
     patch.inventory !== undefined
-      ? patch.inventory
+      ? sanitizeAccountInventory(patch.inventory)
       : patch.account?.inventory !== undefined
-        ? patch.account.inventory
-        : existing.inventory || [];
-  const nextInventory = sanitizeAccountInventory(rawInventory);
+        ? sanitizeAccountInventory(patch.account.inventory)
+        : null;
+  const hasExplicitMap =
+    patch.inventoryByAvatar !== undefined ||
+    patch.account?.inventoryByAvatar !== undefined;
+  const nextInventoryByAvatar = sanitizeInventoryByAvatar(rawInvMap, {
+    characters: nextCharacters,
+    fallbackInventory:
+      !hasExplicitMap && hasExplicitFlatInv
+        ? explicitFlatInv
+        : existing.inventory || [],
+    fallbackAvatarId: activeAvatarId,
+  });
+  if (hasExplicitFlatInv && !hasExplicitMap) {
+    nextInventoryByAvatar[activeAvatarId] = explicitFlatInv;
+  }
+  const nextInventory = nextInventoryByAvatar[activeAvatarId] || [];
   const rawGear =
     patch.equippedGearByAvatar !== undefined
       ? patch.equippedGearByAvatar
@@ -376,6 +444,7 @@ export function saveStoredAccount(patch, storage = globalThis.localStorage) {
   const nextEquippedGearByAvatar = sanitizeEquippedGearMap(rawGear, {
     characters: nextCharacters,
     inventory: nextInventory,
+    inventoryByAvatar: nextInventoryByAvatar,
   });
   const rawQuickSlots =
     patch.quickSlotsByAvatar !== undefined
@@ -421,6 +490,7 @@ export function saveStoredAccount(patch, storage = globalThis.localStorage) {
       ...(nextCharacters.length > 0 ? { characters: nextCharacters } : {}),
       loadouts: nextLoadouts,
       inventory: nextInventory,
+      inventoryByAvatar: nextInventoryByAvatar,
       equippedGearByAvatar: nextEquippedGearByAvatar,
       quickSlotsByAvatar: nextQuickSlotsByAvatar,
       talentsByAvatar: nextTalentsByAvatar,
@@ -436,6 +506,7 @@ export function saveStoredAccount(patch, storage = globalThis.localStorage) {
     characters: nextCharacters,
     loadouts: nextLoadouts,
     inventory: nextInventory,
+    inventoryByAvatar: nextInventoryByAvatar,
     equippedGearByAvatar: nextEquippedGearByAvatar,
     quickSlotsByAvatar: nextQuickSlotsByAvatar,
     bossKills: nextBossKills,
@@ -611,6 +682,11 @@ export async function createCharacterAccount({
           inventory: Array.isArray(data.inventory)
             ? data.inventory
             : sanitized.inventory || [],
+          inventoryByAvatar:
+            data.inventoryByAvatar ||
+            data.account?.inventoryByAvatar ||
+            sanitized.inventoryByAvatar ||
+            undefined,
           equippedGearByAvatar:
             data.equippedGearByAvatar ||
             data.account?.equippedGearByAvatar ||
@@ -645,6 +721,7 @@ export async function createCharacterAccount({
         characters: saved.characters,
         loadouts: saved.loadouts,
         inventory: saved.inventory,
+        inventoryByAvatar: saved.inventoryByAvatar,
         equippedGearByAvatar: saved.equippedGearByAvatar,
         quickSlotsByAvatar: saved.quickSlotsByAvatar,
         bossKills: saved.bossKills,
@@ -738,6 +815,8 @@ export async function restoreCharacterAccount({
         inventory: Array.isArray(data.inventory)
           ? data.inventory
           : data.account?.inventory || [],
+        inventoryByAvatar:
+          data.inventoryByAvatar || data.account?.inventoryByAvatar || undefined,
         equippedGearByAvatar:
           data.equippedGearByAvatar || data.account?.equippedGearByAvatar || {},
         quickSlotsByAvatar:
@@ -756,6 +835,7 @@ export async function restoreCharacterAccount({
       sessionToken: saved.sessionToken,
       restoreCode: saved.restoreCode,
       inventory: saved.inventory,
+      inventoryByAvatar: saved.inventoryByAvatar,
       equippedGearByAvatar: saved.equippedGearByAvatar,
       quickSlotsByAvatar: saved.quickSlotsByAvatar,
       skills: saved.skills,
@@ -820,6 +900,9 @@ export async function fetchCurrentAccount({
         ...(Array.isArray(data.inventory) || Array.isArray(data.account?.inventory)
           ? { inventory: data.inventory || data.account?.inventory }
           : {}),
+        ...(data.inventoryByAvatar || data.account?.inventoryByAvatar
+          ? { inventoryByAvatar: data.inventoryByAvatar || data.account?.inventoryByAvatar }
+          : {}),
         ...(data.equippedGearByAvatar || data.account?.equippedGearByAvatar
           ? {
               equippedGearByAvatar:
@@ -859,6 +942,7 @@ export async function fetchCurrentAccount({
       ok: true,
       account: saved.account,
       inventory: saved.inventory,
+      inventoryByAvatar: saved.inventoryByAvatar,
       equippedGearByAvatar: saved.equippedGearByAvatar,
       quickSlotsByAvatar: saved.quickSlotsByAvatar,
       skills: saved.skills,
@@ -889,9 +973,11 @@ export async function updateCharacterSelection({
         : existing.account.selectedAvatar;
     const chars = existing.characters || existing.account.characters || [];
     const matchedChar = chars.find((c) => c.avatarId === nextAvatar) || null;
+    const nextInv = existing.inventoryByAvatar?.[nextAvatar] || [];
     const updatedLocal = {
       ...existing.account,
       selectedAvatar: nextAvatar,
+      inventory: nextInv,
       ...(matchedChar
         ? {
             level: matchedChar.level,
@@ -905,7 +991,13 @@ export async function updateCharacterSelection({
         ? { name: cleanPlayerName(name) }
         : {}),
     };
-    saveStoredAccount({ account: updatedLocal }, storage);
+    saveStoredAccount(
+      {
+        account: updatedLocal,
+        inventoryByAvatar: existing.inventoryByAvatar || {},
+      },
+      storage,
+    );
   }
   if (!sessionToken || typeof fetchImpl !== "function") {
     const afterLocal = loadStoredAccount(storage);
@@ -914,6 +1006,8 @@ export async function updateCharacterSelection({
       localOnly: true,
       account: afterLocal?.account || null,
       characters: afterLocal?.characters || [],
+      inventory: afterLocal?.inventory || [],
+      inventoryByAvatar: afterLocal?.inventoryByAvatar || {},
     };
   }
   try {
@@ -935,10 +1029,28 @@ export async function updateCharacterSelection({
             : Array.isArray(data.account?.characters)
               ? { characters: data.account.characters }
               : {}),
+          ...(Array.isArray(data.inventory) || Array.isArray(data.account?.inventory)
+            ? { inventory: data.inventory || data.account?.inventory }
+            : {}),
+          ...(data.inventoryByAvatar || data.account?.inventoryByAvatar
+            ? { inventoryByAvatar: data.inventoryByAvatar || data.account?.inventoryByAvatar }
+            : {}),
+          ...(data.equippedGearByAvatar || data.account?.equippedGearByAvatar
+            ? { equippedGearByAvatar: data.equippedGearByAvatar || data.account?.equippedGearByAvatar }
+            : {}),
+          ...(data.quickSlotsByAvatar || data.account?.quickSlotsByAvatar
+            ? { quickSlotsByAvatar: data.quickSlotsByAvatar || data.account?.quickSlotsByAvatar }
+            : {}),
         },
         storage,
       );
-      return { ok: true, account: saved.account, characters: saved.characters };
+      return {
+        ok: true,
+        account: saved.account,
+        characters: saved.characters,
+        inventory: saved.inventory,
+        inventoryByAvatar: saved.inventoryByAvatar,
+      };
     }
     return { ok: false };
   } catch {
@@ -1246,6 +1358,7 @@ export async function buyShopItem({
   npcId,
   itemId,
   qty = 1,
+  avatarId = null,
   sessionToken,
   fetchImpl = globalThis.fetch,
   apiBaseUrl = getAccountApiBaseUrl(),
@@ -1264,6 +1377,8 @@ export async function buyShopItem({
     return { ok: false, error: "BAD_QTY", message: "Số lượng mua phải từ 1 đến 50." };
   }
 
+  const targetAvatarParam = typeof avatarId === "string" && avatarId ? cleanAvatarId(avatarId) : null;
+
   const commitLocal = () => {
     const existing = loadStoredAccount(storage);
     const baseAccount = existing?.account || {
@@ -1271,27 +1386,37 @@ export async function buyShopItem({
       level: 1,
       exp: 0,
       coins: 0,
-      selectedAvatar: DEFAULT_AVATAR_ID,
+      selectedAvatar: targetAvatarParam || DEFAULT_AVATAR_ID,
     };
-    const invMap = inventoryListToMap(existing?.inventory || baseAccount.inventory || []);
-    const currentQty = invMap[def.id] || 0;
-    if (currentQty + cleanQty > def.maxStack) {
-      return {
-        ok: false,
-        error: "STACK_FULL",
-        message: `Kho đồ chỉ chứa tối đa ${def.maxStack} ${def.shortName || def.name}.`,
-      };
-    }
-    const activeAvatarId = cleanAvatarId(baseAccount.selectedAvatar || DEFAULT_AVATAR_ID);
+    const activeAvatarId = cleanAvatarId(
+      targetAvatarParam || baseAccount.selectedAvatar || DEFAULT_AVATAR_ID,
+    );
     const existingChars = sanitizeAccountCharacters(
       existing?.characters || baseAccount.characters,
       {
-        selectedAvatar: activeAvatarId,
+        selectedAvatar: cleanAvatarId(baseAccount.selectedAvatar || activeAvatarId),
         fallbackLevel: baseAccount.level || 1,
         fallbackExp: baseAccount.exp || 0,
         fallbackCoins: baseAccount.coins || 0,
       },
     );
+    const invByAvatar = sanitizeInventoryByAvatar(
+      existing?.inventoryByAvatar || baseAccount.inventoryByAvatar || {},
+      {
+        characters: existingChars,
+        fallbackInventory: existing?.inventory || baseAccount.inventory || [],
+        fallbackAvatarId: cleanAvatarId(baseAccount.selectedAvatar || activeAvatarId),
+      },
+    );
+    const invMap = inventoryListToMap(invByAvatar[activeAvatarId] || []);
+    const currentQty = invMap[def.id] || 0;
+    if (currentQty + cleanQty > def.maxStack) {
+      return {
+        ok: false,
+        error: "STACK_FULL",
+        message: `Balo nhân vật chỉ chứa tối đa ${def.maxStack} ${def.shortName || def.name}.`,
+      };
+    }
     const activeChar = existingChars.find((c) => c.avatarId === activeAvatarId) || null;
     const cost = def.buyPrice * cleanQty;
     const curCoins = activeChar
@@ -1309,17 +1434,22 @@ export async function buyShopItem({
       c.avatarId === activeAvatarId ? { ...c, coins: nextCoins } : c,
     );
     invMap[def.id] = currentQty + cleanQty;
-    const nextInv = inventoryMapToList(invMap, Date.now());
+    const now = Date.now();
+    invByAvatar[activeAvatarId] = inventoryMapToList(invMap, now);
+    const selectedId = cleanAvatarId(baseAccount.selectedAvatar || activeAvatarId);
+    const selectedChar = nextChars.find((c) => c.avatarId === selectedId) || null;
     const nextAccount = {
       ...baseAccount,
-      coins: nextCoins,
-      inventory: nextInv,
+      coins: selectedChar ? selectedChar.coins : nextCoins,
+      inventory: invByAvatar[selectedId] || [],
+      inventoryByAvatar: invByAvatar,
       ...(nextChars.length > 0 ? { characters: nextChars } : {}),
     };
     const saved = saveStoredAccount(
       {
         account: nextAccount,
-        inventory: nextInv,
+        inventory: invByAvatar[selectedId] || [],
+        inventoryByAvatar: invByAvatar,
         ...(nextChars.length > 0 ? { characters: nextChars } : {}),
       },
       storage,
@@ -1330,6 +1460,7 @@ export async function buyShopItem({
       account: saved.account,
       coins: saved.account?.coins ?? curCoins - cost,
       inventory: saved.inventory,
+      inventoryByAvatar: saved.inventoryByAvatar,
       equippedGearByAvatar: saved.equippedGearByAvatar,
       quickSlotsByAvatar: saved.quickSlotsByAvatar,
       characters: saved.characters,
@@ -1351,7 +1482,12 @@ export async function buyShopItem({
         "Content-Type": "application/json",
         Authorization: `Bearer ${sessionToken}`,
       },
-      body: JSON.stringify({ npcId: npc.id, itemId: def.id, qty: cleanQty }),
+      body: JSON.stringify({
+        npcId: npc.id,
+        itemId: def.id,
+        qty: cleanQty,
+        ...(targetAvatarParam ? { avatarId: targetAvatarParam } : {}),
+      }),
     });
     const { isHtmlFallback, data } = await readJsonSafe(res);
     if (isHtmlFallback || res.status === 404 || res.status === 405 || res.status >= 500) {
@@ -1368,6 +1504,7 @@ export async function buyShopItem({
       {
         account: data.account,
         inventory: Array.isArray(data.inventory) ? data.inventory : data.account?.inventory,
+        inventoryByAvatar: data.inventoryByAvatar || data.account?.inventoryByAvatar,
         equippedGearByAvatar: data.equippedGearByAvatar || data.account?.equippedGearByAvatar,
         quickSlotsByAvatar: data.quickSlotsByAvatar || data.account?.quickSlotsByAvatar,
         characters: Array.isArray(data.characters) ? data.characters : data.account?.characters,
@@ -1380,6 +1517,7 @@ export async function buyShopItem({
       account: saved.account,
       coins: saved.account?.coins ?? data.coins,
       inventory: saved.inventory,
+      inventoryByAvatar: saved.inventoryByAvatar,
       equippedGearByAvatar: saved.equippedGearByAvatar,
       quickSlotsByAvatar: saved.quickSlotsByAvatar,
       characters: saved.characters,
@@ -1398,6 +1536,7 @@ export async function sellShopItem({
   itemId = null,
   qty = 1,
   mode = "single",
+  avatarId = null,
   sessionToken,
   fetchImpl = globalThis.fetch,
   apiBaseUrl = getAccountApiBaseUrl(),
@@ -1408,6 +1547,7 @@ export async function sellShopItem({
     return { ok: false, error: "UNKNOWN_NPC", message: "Không tìm thấy NPC thu mua này." };
   }
   const isQuickSell = mode === "quick-sell-loot";
+  const targetAvatarParam = typeof avatarId === "string" && avatarId ? cleanAvatarId(avatarId) : null;
 
   const commitLocal = () => {
     const existing = loadStoredAccount(storage);
@@ -1416,9 +1556,29 @@ export async function sellShopItem({
       level: 1,
       exp: 0,
       coins: 0,
-      selectedAvatar: DEFAULT_AVATAR_ID,
+      selectedAvatar: targetAvatarParam || DEFAULT_AVATAR_ID,
     };
-    const invMap = inventoryListToMap(existing?.inventory || baseAccount.inventory || []);
+    const activeAvatarId = cleanAvatarId(
+      targetAvatarParam || baseAccount.selectedAvatar || DEFAULT_AVATAR_ID,
+    );
+    const existingChars = sanitizeAccountCharacters(
+      existing?.characters || baseAccount.characters,
+      {
+        selectedAvatar: cleanAvatarId(baseAccount.selectedAvatar || activeAvatarId),
+        fallbackLevel: baseAccount.level || 1,
+        fallbackExp: baseAccount.exp || 0,
+        fallbackCoins: baseAccount.coins || 0,
+      },
+    );
+    const invByAvatar = sanitizeInventoryByAvatar(
+      existing?.inventoryByAvatar || baseAccount.inventoryByAvatar || {},
+      {
+        characters: existingChars,
+        fallbackInventory: existing?.inventory || baseAccount.inventory || [],
+        fallbackAvatarId: cleanAvatarId(baseAccount.selectedAvatar || activeAvatarId),
+      },
+    );
+    const invMap = inventoryListToMap(invByAvatar[activeAvatarId] || []);
     const gearMap = existing?.equippedGearByAvatar || {};
     let gainedCoins = 0;
     const soldItems = [];
@@ -1459,7 +1619,7 @@ export async function sellShopItem({
           message: `Bạn chỉ có ${owned} ${def.shortName || def.name}.`,
         };
       }
-      const equippedCopies = countEquippedCopies(gearMap, def.id);
+      const equippedCopies = countEquippedCopiesForAvatar(gearMap[activeAvatarId], def.id);
       if (owned - cleanQty < equippedCopies) {
         return {
           ok: false,
@@ -1474,34 +1634,29 @@ export async function sellShopItem({
       soldItems.push({ itemId: def.id, name: def.name, qty: cleanQty, coins: gainedCoins });
     }
 
-    const activeAvatarId = cleanAvatarId(baseAccount.selectedAvatar || DEFAULT_AVATAR_ID);
-    const existingChars = sanitizeAccountCharacters(
-      existing?.characters || baseAccount.characters,
-      {
-        selectedAvatar: activeAvatarId,
-        fallbackLevel: baseAccount.level || 1,
-        fallbackExp: baseAccount.exp || 0,
-        fallbackCoins: baseAccount.coins || 0,
-      },
-    );
     const activeChar = existingChars.find((c) => c.avatarId === activeAvatarId) || null;
     const curCoins = activeChar
       ? Math.max(0, Math.floor(Number(activeChar.coins) || 0))
       : Math.max(0, Math.floor(Number(baseAccount.coins) || 0));
-    const nextInv = inventoryMapToList(invMap, Date.now());
+    const now = Date.now();
+    invByAvatar[activeAvatarId] = inventoryMapToList(invMap, now);
     const nextCoins = curCoins + gainedCoins;
     const nextChars = existingChars.map((c) =>
       c.avatarId === activeAvatarId ? { ...c, coins: nextCoins } : c,
     );
+    const selectedId = cleanAvatarId(baseAccount.selectedAvatar || activeAvatarId);
+    const selectedChar = nextChars.find((c) => c.avatarId === selectedId) || null;
     const saved = saveStoredAccount(
       {
         account: {
           ...baseAccount,
-          coins: nextCoins,
-          inventory: nextInv,
+          coins: selectedChar ? selectedChar.coins : nextCoins,
+          inventory: invByAvatar[selectedId] || [],
+          inventoryByAvatar: invByAvatar,
           ...(nextChars.length > 0 ? { characters: nextChars } : {}),
         },
-        inventory: nextInv,
+        inventory: invByAvatar[selectedId] || [],
+        inventoryByAvatar: invByAvatar,
         ...(nextChars.length > 0 ? { characters: nextChars } : {}),
       },
       storage,
@@ -1512,6 +1667,7 @@ export async function sellShopItem({
       account: saved.account,
       coins: saved.account?.coins ?? nextCoins,
       inventory: saved.inventory,
+      inventoryByAvatar: saved.inventoryByAvatar,
       equippedGearByAvatar: saved.equippedGearByAvatar,
       quickSlotsByAvatar: saved.quickSlotsByAvatar,
       characters: saved.characters,
@@ -1534,6 +1690,7 @@ export async function sellShopItem({
       },
       body: JSON.stringify({
         npcId: npc.id,
+        ...(targetAvatarParam ? { avatarId: targetAvatarParam } : {}),
         ...(isQuickSell ? { mode: "quick-sell-loot" } : { itemId, qty, mode: "single" }),
       }),
     });
@@ -1552,6 +1709,7 @@ export async function sellShopItem({
       {
         account: data.account,
         inventory: Array.isArray(data.inventory) ? data.inventory : data.account?.inventory,
+        inventoryByAvatar: data.inventoryByAvatar || data.account?.inventoryByAvatar,
         equippedGearByAvatar: data.equippedGearByAvatar || data.account?.equippedGearByAvatar,
         quickSlotsByAvatar: data.quickSlotsByAvatar || data.account?.quickSlotsByAvatar,
         characters: Array.isArray(data.characters) ? data.characters : data.account?.characters,
@@ -1564,6 +1722,7 @@ export async function sellShopItem({
       account: saved.account,
       coins: saved.account?.coins ?? data.coins,
       inventory: saved.inventory,
+      inventoryByAvatar: saved.inventoryByAvatar,
       equippedGearByAvatar: saved.equippedGearByAvatar,
       quickSlotsByAvatar: saved.quickSlotsByAvatar,
       characters: saved.characters,
@@ -1605,7 +1764,15 @@ export async function equipCharacterGear({
     const charLevel = Number.isFinite(Number(characterLevel))
       ? Math.max(1, Math.floor(Number(characterLevel)))
       : charEntry?.level || (cleanId === baseAccount.selectedAvatar ? baseAccount.level || 1 : 1);
-    const invMap = inventoryListToMap(existing?.inventory || baseAccount.inventory || []);
+    const invByAvatar = sanitizeInventoryByAvatar(
+      existing?.inventoryByAvatar || baseAccount.inventoryByAvatar || {},
+      {
+        characters: chars,
+        fallbackInventory: existing?.inventory || baseAccount.inventory || [],
+        fallbackAvatarId: cleanAvatarId(baseAccount.selectedAvatar || cleanId),
+      },
+    );
+    const invMap = inventoryListToMap(invByAvatar[cleanId] || []);
     const classId = getClassArchetypeForAvatar(cleanId)?.id || null;
 
     let nextItemId = null;
@@ -1618,7 +1785,7 @@ export async function equipCharacterGear({
         return { ok: false, error: "WRONG_SLOT", message: "Vật phẩm không khớp ô trang bị này." };
       }
       if ((invMap[def.id] || 0) <= 0) {
-        return { ok: false, error: "NOT_OWNED", message: "Bạn chưa sở hữu trang bị này." };
+        return { ok: false, error: "NOT_OWNED", message: "Nhân vật này chưa sở hữu trang bị này." };
       }
       if (charLevel < (def.minLevel || 1)) {
         return {
@@ -1645,7 +1812,10 @@ export async function equipCharacterGear({
     );
     const nextMap = { ...prevMap, [cleanId]: nextGear };
     const saved = saveStoredAccount(
-      { equippedGearByAvatar: nextMap },
+      {
+        equippedGearByAvatar: nextMap,
+        inventoryByAvatar: invByAvatar,
+      },
       storage,
     );
     return {
@@ -1659,6 +1829,7 @@ export async function equipCharacterGear({
       equippedGearByAvatar: saved.equippedGearByAvatar,
       quickSlotsByAvatar: saved.quickSlotsByAvatar,
       inventory: saved.inventory,
+      inventoryByAvatar: saved.inventoryByAvatar,
       characters: saved.characters,
     };
   };
@@ -1692,6 +1863,7 @@ export async function equipCharacterGear({
       {
         account: data.account,
         inventory: Array.isArray(data.inventory) ? data.inventory : data.account?.inventory,
+        inventoryByAvatar: data.inventoryByAvatar || data.account?.inventoryByAvatar,
         equippedGearByAvatar: data.equippedGearByAvatar || data.account?.equippedGearByAvatar,
         quickSlotsByAvatar: data.quickSlotsByAvatar || data.account?.quickSlotsByAvatar,
         characters: Array.isArray(data.characters) ? data.characters : data.account?.characters,
@@ -1709,6 +1881,7 @@ export async function equipCharacterGear({
       equippedGearByAvatar: saved.equippedGearByAvatar,
       quickSlotsByAvatar: saved.quickSlotsByAvatar,
       inventory: saved.inventory,
+      inventoryByAvatar: saved.inventoryByAvatar,
       characters: saved.characters,
     };
   } catch {

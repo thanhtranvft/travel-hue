@@ -30,7 +30,7 @@ import {
   validateSkillLoadoutUpdate,
 } from "../../src/core/progression/skillsCatalog.js";
 import {
-  countEquippedCopies,
+  countEquippedCopiesForAvatar,
   emptyGearLoadout,
   GEAR_SLOTS,
   getItemDefinition,
@@ -41,6 +41,7 @@ import {
   sanitizeAccountInventory,
   sanitizeAccountQuickSlotsMap,
   sanitizeCharacterGear,
+  sanitizeInventoryByAvatar,
 } from "../../src/core/progression/itemsCatalog.js";
 import {
   canNpcSellItem,
@@ -200,6 +201,18 @@ export function toPublicAccount(row, characters = null, extra = null) {
       ? sanitizeTalentResetState(rawTalentReset)
       : null;
 
+  const rawInvByAvatar =
+    extra?.inventoryByAvatar !== undefined
+      ? extra.inventoryByAvatar
+      : row.inventoryByAvatar;
+  const inventoryByAvatar =
+    rawInvByAvatar && typeof rawInvByAvatar === "object"
+      ? sanitizeInventoryByAvatar(rawInvByAvatar, {
+          characters: normalizedChars || [],
+          fallbackAvatarId: selectedAvatar,
+        })
+      : null;
+
   return {
     id: row.id,
     name: row.name,
@@ -223,6 +236,7 @@ export function toPublicAccount(row, characters = null, extra = null) {
         ? sanitizeLastPose(safeParseJsonAnyObject(row.last_pose_json))
         : sanitizeLastPose(row.lastPose),
     ...(normalizedChars ? { characters: normalizedChars } : {}),
+    ...(inventoryByAvatar ? { inventory: inventoryByAvatar[selectedAvatar] || [], inventoryByAvatar } : {}),
     ...(talentsByAvatar ? { talentsByAvatar } : {}),
     ...(talentResetState ? { talentResetState } : {}),
     createdAt: Number(row.created_at ?? row.createdAt ?? 0),
@@ -402,14 +416,39 @@ export class MemoryAccountStore {
     return structuredClone(sanitized);
   }
 
-  _ensureGearByAvatar(accountId, characters, inventoryList = null) {
-    const inv = inventoryList ?? (this.inventoryByAccountId.get(accountId) || []);
-    const inventoryMap = inventoryListToMap(inv);
+  _ensureInventoryByAvatar(
+    accountId,
+    characters,
+    fallbackAvatarId = DEFAULT_AVATAR_ID,
+  ) {
+    const raw = this.inventoryByAccountId.get(accountId);
+    const cleanFallback = cleanAvatarId(fallbackAvatarId || DEFAULT_AVATAR_ID);
+    const sanitized = Array.isArray(raw)
+      ? sanitizeInventoryByAvatar({}, {
+          characters,
+          fallbackInventory: raw,
+          fallbackAvatarId: cleanFallback,
+        })
+      : sanitizeInventoryByAvatar(raw || {}, {
+          characters,
+          fallbackAvatarId: cleanFallback,
+        });
+    this.inventoryByAccountId.set(accountId, sanitized);
+    return structuredClone(sanitized);
+  }
+
+  _ensureGearByAvatar(accountId, characters, inventoryByAvatar = null) {
+    const activeFallback = characters?.[0]?.avatarId || DEFAULT_AVATAR_ID;
+    const invByAvatar =
+      inventoryByAvatar && typeof inventoryByAvatar === "object" && !Array.isArray(inventoryByAvatar)
+        ? inventoryByAvatar
+        : this._ensureInventoryByAvatar(accountId, characters, activeFallback);
     const rawMap = this.gearByAccountId.get(accountId) || {};
     const out = {};
     for (const c of characters) {
       const avId = cleanAvatarId(c.avatarId);
       const classId = getClassArchetypeForAvatar(avId).id;
+      const inventoryMap = inventoryListToMap(invByAvatar[avId] || []);
       out[avId] = sanitizeCharacterGear(rawMap[avId], {
         inventoryMap,
         characterLevel: c.level || 1,
@@ -515,17 +554,22 @@ export class MemoryAccountStore {
       isMigration: false,
     });
 
+    const initialInvByAvatar = sanitizeInventoryByAvatar({}, {
+      characters,
+      fallbackAvatarId: avatarId,
+      updatedAt: now,
+    });
     this.accountsById.set(id, record);
     this.accountIdByRestoreLookup.set(restoreLookup, id);
     this.accountIdBySessionHash.set(sessionTokenHash, id);
-    this.inventoryByAccountId.set(id, []);
+    this.inventoryByAccountId.set(id, initialInvByAvatar);
     this.skillsByAccountId.set(id, []);
     this.charactersByAccountId.set(id, characters);
     this.talentsByAccountId.set(id, {});
     const talentResetState = sanitizeTalentResetState(null, now);
     this.talentResetByAccountId.set(id, talentResetState);
     const loadouts = this._ensureLoadouts(id, characters);
-    const equippedGearByAvatar = this._ensureGearByAvatar(id, characters, []);
+    const equippedGearByAvatar = this._ensureGearByAvatar(id, characters, initialInvByAvatar);
     const quickSlotsByAvatar = this._ensureQuickSlotsByAvatar(id, characters);
 
     return {
@@ -536,6 +580,7 @@ export class MemoryAccountStore {
       sessionToken,
       restoreCode: formatRestoreCode(restoreCode),
       inventory: [],
+      inventoryByAvatar: structuredClone(initialInvByAvatar),
       skills: [],
       characters: structuredClone(characters),
       loadouts,
@@ -604,8 +649,10 @@ export class MemoryAccountStore {
 
     const characters = this._ensureCharacters(record);
     const loadouts = this._ensureLoadouts(record.id, characters);
-    const inventory = sanitizeAccountInventory(this.inventoryByAccountId.get(record.id) || []);
-    const equippedGearByAvatar = this._ensureGearByAvatar(record.id, characters, inventory);
+    const activeId = cleanAvatarId(record.selectedAvatar);
+    const inventoryByAvatar = this._ensureInventoryByAvatar(record.id, characters, activeId);
+    const inventory = structuredClone(inventoryByAvatar[activeId] || []);
+    const equippedGearByAvatar = this._ensureGearByAvatar(record.id, characters, inventoryByAvatar);
     const quickSlotsByAvatar = this._ensureQuickSlotsByAvatar(record.id, characters);
     const talentsByAvatar = this._ensureTalentsByAvatar(record.id);
     const talentResetState = this._ensureTalentResetState(record.id, now);
@@ -614,6 +661,7 @@ export class MemoryAccountStore {
       account: toPublicAccount(record, characters, { talentsByAvatar, talentResetState, bossKills }),
       sessionToken: nextToken,
       inventory,
+      inventoryByAvatar,
       skills: structuredClone(this.skillsByAccountId.get(record.id) || []),
       characters,
       loadouts,
@@ -633,8 +681,10 @@ export class MemoryAccountStore {
     if (!record) return null;
     const characters = this._ensureCharacters(record);
     const loadouts = this._ensureLoadouts(record.id, characters);
-    const inventory = sanitizeAccountInventory(this.inventoryByAccountId.get(record.id) || []);
-    const equippedGearByAvatar = this._ensureGearByAvatar(record.id, characters, inventory);
+    const activeId = cleanAvatarId(record.selectedAvatar);
+    const inventoryByAvatar = this._ensureInventoryByAvatar(record.id, characters, activeId);
+    const inventory = structuredClone(inventoryByAvatar[activeId] || []);
+    const equippedGearByAvatar = this._ensureGearByAvatar(record.id, characters, inventoryByAvatar);
     const quickSlotsByAvatar = this._ensureQuickSlotsByAvatar(record.id, characters);
     const talentsByAvatar = this._ensureTalentsByAvatar(record.id);
     const talentResetState = this._ensureTalentResetState(record.id);
@@ -642,6 +692,7 @@ export class MemoryAccountStore {
     return {
       account: toPublicAccount(record, characters, { talentsByAvatar, talentResetState, bossKills }),
       inventory,
+      inventoryByAvatar,
       skills: structuredClone(this.skillsByAccountId.get(record.id) || []),
       characters,
       loadouts,
@@ -710,10 +761,18 @@ export class MemoryAccountStore {
         record.coins = activeChar.coins;
       }
       const loadouts = this._ensureLoadouts(record.id, characters);
+      const activeId = cleanAvatarId(record.selectedAvatar);
+      const inventoryByAvatar = this._ensureInventoryByAvatar(record.id, characters, activeId);
+      const equippedGearByAvatar = this._ensureGearByAvatar(record.id, characters, inventoryByAvatar);
+      const quickSlotsByAvatar = this._ensureQuickSlotsByAvatar(record.id, characters);
       return {
         account: toPublicAccount(record, characters),
         characters,
         loadouts,
+        inventory: structuredClone(inventoryByAvatar[activeId] || []),
+        inventoryByAvatar,
+        equippedGearByAvatar,
+        quickSlotsByAvatar,
       };
     });
   }
@@ -1056,6 +1115,7 @@ export class MemoryAccountStore {
     npcId,
     itemId,
     qty = 1,
+    avatarId = null,
     coinsOverride = null,
     now = this.now(),
   } = {}) {
@@ -1083,6 +1143,9 @@ export class MemoryAccountStore {
     if (!Number.isFinite(cleanQty) || cleanQty < 1 || cleanQty > 50) {
       return { error: "INVALID_QTY", status: 400, message: "Số lượng mua phải từ 1 đến 50." };
     }
+    if (avatarId !== null && avatarId !== undefined && (typeof avatarId !== "string" || !VALID_AVATAR_IDS.has(avatarId))) {
+      return { error: "INVALID_AVATAR", status: 400, message: "Mã nhân vật không hợp lệ." };
+    }
     return this._withAccountLock(initialRecord.id, async () => {
       const record = this.accountsById.get(initialRecord.id);
       if (!record) {
@@ -1090,11 +1153,14 @@ export class MemoryAccountStore {
       }
       let characters = this._ensureCharacters(record);
       const activeId = cleanAvatarId(record.selectedAvatar);
-      const activeChar = characters.find((c) => c.avatarId === activeId);
-      const effectiveCoins = Number.isFinite(coinsOverride)
-        ? Math.max(0, Math.floor(coinsOverride))
-        : Math.max(0, Math.floor(Number(activeChar ? activeChar.coins : record.coins) || 0));
-      const invMap = inventoryListToMap(this.inventoryByAccountId.get(record.id) || []);
+      const targetId = avatarId ? cleanAvatarId(avatarId) : activeId;
+      const targetChar = characters.find((c) => c.avatarId === targetId);
+      const effectiveCoins =
+        targetId === activeId && Number.isFinite(coinsOverride)
+          ? Math.max(0, Math.floor(coinsOverride))
+          : Math.max(0, Math.floor(Number(targetChar ? targetChar.coins : record.coins) || 0));
+      const invByAvatar = this._ensureInventoryByAvatar(record.id, characters, activeId);
+      const invMap = inventoryListToMap(invByAvatar[targetId] || []);
       const currentQty = invMap[def.id] || 0;
       if (currentQty + cleanQty > def.maxStack) {
         return {
@@ -1112,20 +1178,25 @@ export class MemoryAccountStore {
         };
       }
       const nextCoins = effectiveCoins - totalCost;
-      record.coins = nextCoins;
+      if (targetId === activeId) {
+        record.coins = nextCoins;
+      }
       record.updatedAt = now;
       characters = characters.map((c) =>
-        c.avatarId === activeId ? { ...c, coins: nextCoins } : c,
+        c.avatarId === targetId ? { ...c, coins: nextCoins } : c,
       );
       this.charactersByAccountId.set(record.id, characters);
       invMap[def.id] = currentQty + cleanQty;
-      const nextInventory = inventoryMapToList(invMap, now);
-      this.inventoryByAccountId.set(record.id, nextInventory);
-      const equippedGearByAvatar = this._ensureGearByAvatar(record.id, characters, nextInventory);
+      const nextTargetInv = inventoryMapToList(invMap, now);
+      invByAvatar[targetId] = nextTargetInv;
+      this.inventoryByAccountId.set(record.id, invByAvatar);
+      const equippedGearByAvatar = this._ensureGearByAvatar(record.id, characters, invByAvatar);
       const quickSlotsByAvatar = this._ensureQuickSlotsByAvatar(record.id, characters);
       return {
         account: toPublicAccount(record, characters),
-        inventory: structuredClone(nextInventory),
+        avatarId: targetId,
+        inventory: structuredClone(invByAvatar[activeId] || []),
+        inventoryByAvatar: structuredClone(invByAvatar),
         equippedGearByAvatar,
         quickSlotsByAvatar,
         characters: structuredClone(characters),
@@ -1143,6 +1214,7 @@ export class MemoryAccountStore {
     itemId = null,
     qty = 1,
     mode = "single",
+    avatarId = null,
     coinsOverride = null,
     now = this.now(),
   } = {}) {
@@ -1159,6 +1231,9 @@ export class MemoryAccountStore {
     if (!npc) {
       return { error: "INVALID_NPC", status: 400, message: "Cửa hàng NPC không tồn tại." };
     }
+    if (avatarId !== null && avatarId !== undefined && (typeof avatarId !== "string" || !VALID_AVATAR_IDS.has(avatarId))) {
+      return { error: "INVALID_AVATAR", status: 400, message: "Mã nhân vật không hợp lệ." };
+    }
     return this._withAccountLock(initialRecord.id, async () => {
       const record = this.accountsById.get(initialRecord.id);
       if (!record) {
@@ -1166,13 +1241,16 @@ export class MemoryAccountStore {
       }
       let characters = this._ensureCharacters(record);
       const activeId = cleanAvatarId(record.selectedAvatar);
-      const activeChar = characters.find((c) => c.avatarId === activeId);
-      const effectiveCoins = Number.isFinite(coinsOverride)
-        ? Math.max(0, Math.floor(coinsOverride))
-        : Math.max(0, Math.floor(Number(activeChar ? activeChar.coins : record.coins) || 0));
-      const invList = sanitizeAccountInventory(this.inventoryByAccountId.get(record.id) || []);
+      const targetId = avatarId ? cleanAvatarId(avatarId) : activeId;
+      const targetChar = characters.find((c) => c.avatarId === targetId);
+      const effectiveCoins =
+        targetId === activeId && Number.isFinite(coinsOverride)
+          ? Math.max(0, Math.floor(coinsOverride))
+          : Math.max(0, Math.floor(Number(targetChar ? targetChar.coins : record.coins) || 0));
+      const invByAvatar = this._ensureInventoryByAvatar(record.id, characters, activeId);
+      const invList = sanitizeAccountInventory(invByAvatar[targetId] || []);
       const invMap = inventoryListToMap(invList);
-      const equippedGearByAvatar = this._ensureGearByAvatar(record.id, characters, invList);
+      const equippedGearByAvatar = this._ensureGearByAvatar(record.id, characters, invByAvatar);
       const soldItems = [];
       let gainedCoins = 0;
 
@@ -1213,7 +1291,7 @@ export class MemoryAccountStore {
             message: `Bạn chỉ có ${ownedQty} ${def.shortName || def.name}.`,
           };
         }
-        const equippedCopies = countEquippedCopies(equippedGearByAvatar, def.id);
+        const equippedCopies = countEquippedCopiesForAvatar(equippedGearByAvatar[targetId], def.id);
         if (ownedQty - cleanQty < equippedCopies) {
           return {
             error: "ITEM_EQUIPPED",
@@ -1229,18 +1307,22 @@ export class MemoryAccountStore {
       }
 
       const nextCoins = effectiveCoins + gainedCoins;
-      record.coins = nextCoins;
+      if (targetId === activeId) {
+        record.coins = nextCoins;
+      }
       record.updatedAt = now;
       characters = characters.map((c) =>
-        c.avatarId === activeId ? { ...c, coins: nextCoins } : c,
+        c.avatarId === targetId ? { ...c, coins: nextCoins } : c,
       );
       this.charactersByAccountId.set(record.id, characters);
-      const nextInventory = inventoryMapToList(invMap, now);
-      this.inventoryByAccountId.set(record.id, nextInventory);
+      invByAvatar[targetId] = inventoryMapToList(invMap, now);
+      this.inventoryByAccountId.set(record.id, invByAvatar);
       const quickSlotsByAvatar = this._ensureQuickSlotsByAvatar(record.id, characters);
       return {
         account: toPublicAccount(record, characters),
-        inventory: structuredClone(nextInventory),
+        avatarId: targetId,
+        inventory: structuredClone(invByAvatar[activeId] || []),
+        inventoryByAvatar: structuredClone(invByAvatar),
         equippedGearByAvatar,
         quickSlotsByAvatar,
         characters: structuredClone(characters),
@@ -1304,9 +1386,10 @@ export class MemoryAccountStore {
           message: "Cần mở khóa nhân vật trước khi mặc trang bị.",
         };
       }
-      const invList = sanitizeAccountInventory(this.inventoryByAccountId.get(record.id) || []);
-      const invMap = inventoryListToMap(invList);
-      const equippedGearByAvatar = this._ensureGearByAvatar(record.id, characters, invList);
+      const invByAvatar = this._ensureInventoryByAvatar(record.id, characters, activeId);
+      const targetInvList = sanitizeAccountInventory(invByAvatar[avatarId] || []);
+      const invMap = inventoryListToMap(targetInvList);
+      const equippedGearByAvatar = this._ensureGearByAvatar(record.id, characters, invByAvatar);
       const nextGearForAvatar = { ...(equippedGearByAvatar[avatarId] || emptyGearLoadout()) };
       let equippedItemId = null;
 
@@ -1319,7 +1402,7 @@ export class MemoryAccountStore {
           return { error: "WRONG_SLOT", status: 400, message: "Trang bị không đúng loại ô." };
         }
         if ((invMap[def.id] || 0) <= 0) {
-          return { error: "NOT_OWNED", status: 400, message: "Bạn chưa sở hữu trang bị này." };
+          return { error: "NOT_OWNED", status: 400, message: "Nhân vật này chưa sở hữu trang bị này." };
         }
         if (charLevel < (def.minLevel || 1)) {
           return {
@@ -1354,7 +1437,8 @@ export class MemoryAccountStore {
         equippedGear: structuredClone(nextGearForAvatar),
         equippedGearByAvatar: structuredClone(equippedGearByAvatar),
         quickSlotsByAvatar,
-        inventory: structuredClone(invList),
+        inventory: structuredClone(invByAvatar[activeId] || []),
+        inventoryByAvatar: structuredClone(invByAvatar),
         characters: structuredClone(characters),
       };
     });
@@ -1680,18 +1764,43 @@ export class MemoryAccountStore {
         const updatedAt = Number.isFinite(item.updatedAt)
           ? item.updatedAt
           : currentNow;
-        if (Array.isArray(item.inventory) || (item.legacyCharmInventory && typeof item.legacyCharmInventory === "object")) {
+        const invByAvatar = this._ensureInventoryByAvatar(
+          record.id,
+          mergedChars,
+          nextSelectedAvatar,
+        );
+        if (item.inventoryByAvatar && typeof item.inventoryByAvatar === "object") {
+          const cleanMap = sanitizeInventoryByAvatar(item.inventoryByAvatar, {
+            characters: mergedChars,
+            fallbackAvatarId: nextSelectedAvatar,
+            updatedAt,
+          });
+          for (const [avId, list] of Object.entries(cleanMap)) {
+            invByAvatar[avId] = list.map((row) => ({ ...row, updatedAt }));
+          }
+          if (item.legacyCharmInventory && typeof item.legacyCharmInventory === "object") {
+            invByAvatar[nextSelectedAvatar] = migrateLegacyCharmInventory(
+              item.legacyCharmInventory,
+              invByAvatar[nextSelectedAvatar] || [],
+            ).map((row) => ({ ...row, updatedAt }));
+          }
+          this.inventoryByAccountId.set(record.id, invByAvatar);
+        } else if (
+          Array.isArray(item.inventory) ||
+          (item.legacyCharmInventory && typeof item.legacyCharmInventory === "object")
+        ) {
           const baseInv = Array.isArray(item.inventory)
             ? item.inventory
-            : this.inventoryByAccountId.get(record.id) || [];
+            : invByAvatar[nextSelectedAvatar] || [];
           const migrated = item.legacyCharmInventory
             ? migrateLegacyCharmInventory(item.legacyCharmInventory, baseInv)
             : sanitizeAccountInventory(baseInv, updatedAt);
-          this.inventoryByAccountId.set(record.id, migrated.map((row) => ({ ...row, updatedAt })));
+          invByAvatar[nextSelectedAvatar] = migrated.map((row) => ({ ...row, updatedAt }));
+          this.inventoryByAccountId.set(record.id, invByAvatar);
         }
         if (item.equippedGearByAvatar && typeof item.equippedGearByAvatar === "object") {
           this.gearByAccountId.set(record.id, structuredClone(item.equippedGearByAvatar));
-          this._ensureGearByAvatar(record.id, mergedChars);
+          this._ensureGearByAvatar(record.id, mergedChars, invByAvatar);
         }
         if (item.quickSlotsByAvatar && typeof item.quickSlotsByAvatar === "object") {
           this.quickSlotsByAccountId.set(
@@ -1757,11 +1866,12 @@ export class SqliteAccountStore {
       CREATE INDEX IF NOT EXISTS idx_accounts_session_hash ON accounts(session_token_hash);
       CREATE TABLE IF NOT EXISTS account_inventory (
         account_id TEXT NOT NULL,
+        avatar_id TEXT NOT NULL DEFAULT 'boy',
         item_id TEXT NOT NULL,
         qty INTEGER NOT NULL DEFAULT 0,
         unlocked INTEGER NOT NULL DEFAULT 0,
         updated_at INTEGER NOT NULL,
-        PRIMARY KEY (account_id, item_id)
+        PRIMARY KEY (account_id, avatar_id, item_id)
       );
       CREATE TABLE IF NOT EXISTS account_skills (
         account_id TEXT NOT NULL,
@@ -1846,6 +1956,56 @@ export class SqliteAccountStore {
             WHERE a.id = account_characters.account_id
               AND a.selected_avatar = account_characters.avatar_id
           )
+        `);
+      }
+    } catch {}
+    try {
+      const invCols = this._allRows(this.sql.exec("PRAGMA table_info(account_inventory)"));
+      if (invCols.length > 0 && !invCols.some((c) => c?.name === "avatar_id")) {
+        this._runAtomic(() => {
+          this.sql.exec(`
+            CREATE TABLE IF NOT EXISTS account_inventory_v2 (
+              account_id TEXT NOT NULL,
+              avatar_id TEXT NOT NULL DEFAULT 'boy',
+              item_id TEXT NOT NULL,
+              qty INTEGER NOT NULL DEFAULT 0,
+              unlocked INTEGER NOT NULL DEFAULT 0,
+              updated_at INTEGER NOT NULL,
+              PRIMARY KEY (account_id, avatar_id, item_id)
+            );
+            INSERT INTO account_inventory_v2 (account_id, avatar_id, item_id, qty, unlocked, updated_at)
+            SELECT i.account_id, COALESCE(NULLIF(a.selected_avatar, ''), 'boy'), i.item_id, i.qty, i.unlocked, i.updated_at
+            FROM account_inventory i
+            LEFT JOIN accounts a ON a.id = i.account_id;
+            DROP TABLE account_inventory;
+            ALTER TABLE account_inventory_v2 RENAME TO account_inventory;
+          `);
+        });
+      }
+    } catch {}
+    try {
+      const invCols = this._allRows(this.sql.exec("PRAGMA table_info(account_inventory)"));
+      if (invCols.length > 0 && !invCols.some((c) => c?.name === "avatar_id")) {
+        this.sql.exec(`
+          CREATE TABLE IF NOT EXISTS account_inventory_v2 (
+            account_id TEXT NOT NULL,
+            avatar_id TEXT NOT NULL DEFAULT 'boy',
+            item_id TEXT NOT NULL,
+            qty INTEGER NOT NULL DEFAULT 0,
+            unlocked INTEGER NOT NULL DEFAULT 0,
+            updated_at INTEGER NOT NULL,
+            PRIMARY KEY (account_id, avatar_id, item_id)
+          );
+          INSERT OR REPLACE INTO account_inventory_v2 (account_id, avatar_id, item_id, qty, unlocked, updated_at)
+          SELECT ai.account_id,
+                 COALESCE(NULLIF((SELECT a.selected_avatar FROM accounts a WHERE a.id = ai.account_id), ''), 'boy'),
+                 ai.item_id,
+                 ai.qty,
+                 ai.unlocked,
+                 ai.updated_at
+          FROM account_inventory ai;
+          DROP TABLE account_inventory;
+          ALTER TABLE account_inventory_v2 RENAME TO account_inventory;
         `);
       }
     } catch {}
@@ -2020,8 +2180,13 @@ export class SqliteAccountStore {
     });
     this._upsertCharacters(id, characters, now);
     const loadouts = this._ensureAccountLoadouts(id, characters, now);
-    const equippedGearByAvatar = this._ensureAccountGear(id, characters, []);
+    const equippedGearByAvatar = this._ensureAccountGear(id, characters, {});
     const quickSlotsByAvatar = this._ensureAccountQuickSlots(id, characters);
+    const inventoryByAvatar = sanitizeInventoryByAvatar({}, {
+      characters,
+      fallbackAvatarId: avatarId,
+      updatedAt: now,
+    });
 
     const created = this._firstRow(
       this.sql.exec("SELECT * FROM accounts WHERE id = ? LIMIT 1", id),
@@ -2037,6 +2202,7 @@ export class SqliteAccountStore {
       sessionToken,
       restoreCode: formatRestoreCode(restoreCode),
       inventory: [],
+      inventoryByAvatar,
       skills: [],
       characters,
       loadouts,
@@ -2089,15 +2255,21 @@ export class SqliteAccountStore {
     return sanitized;
   }
 
-  _saveAccountInventory(accountId, inventoryList, now = this.now()) {
+  _saveCharacterInventory(accountId, avatarId, inventoryList, now = this.now()) {
+    const avId = cleanAvatarId(avatarId || DEFAULT_AVATAR_ID);
     const clean = sanitizeAccountInventory(inventoryList, now);
-    this.sql.exec("DELETE FROM account_inventory WHERE account_id = ?", accountId);
+    this.sql.exec(
+      "DELETE FROM account_inventory WHERE account_id = ? AND avatar_id = ?",
+      accountId,
+      avId,
+    );
     for (const row of clean) {
       if (row.qty <= 0) continue;
       this.sql.exec(
-        `INSERT INTO account_inventory (account_id, item_id, qty, unlocked, updated_at)
-         VALUES (?, ?, ?, ?, ?)`,
+        `INSERT INTO account_inventory (account_id, avatar_id, item_id, qty, unlocked, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?)`,
         accountId,
+        avId,
         row.itemId,
         row.qty,
         row.unlocked ? 1 : 0,
@@ -2105,6 +2277,56 @@ export class SqliteAccountStore {
       );
     }
     return clean;
+  }
+
+  _saveAllAccountInventory(accountId, inventoryByAvatar = {}, now = this.now()) {
+    const cleanMap = sanitizeInventoryByAvatar(inventoryByAvatar, { updatedAt: now });
+    this.sql.exec("DELETE FROM account_inventory WHERE account_id = ?", accountId);
+    for (const [avId, list] of Object.entries(cleanMap)) {
+      for (const row of list || []) {
+        if (row.qty <= 0) continue;
+        this.sql.exec(
+          `INSERT INTO account_inventory (account_id, avatar_id, item_id, qty, unlocked, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?)`,
+          accountId,
+          cleanAvatarId(avId),
+          row.itemId,
+          row.qty,
+          row.unlocked ? 1 : 0,
+          now,
+        );
+      }
+    }
+    return cleanMap;
+  }
+
+  _ensureAccountInventoryByAvatar(
+    accountId,
+    characters = [],
+    fallbackAvatarId = DEFAULT_AVATAR_ID,
+  ) {
+    const inventoryRows = this._allRows(
+      this.sql.exec(
+        "SELECT avatar_id, item_id, qty, unlocked, updated_at FROM account_inventory WHERE account_id = ?",
+        accountId,
+      ),
+    );
+    const rawMap = {};
+    for (const r of inventoryRows) {
+      if (!r?.item_id) continue;
+      const avId = cleanAvatarId(r.avatar_id || fallbackAvatarId);
+      rawMap[avId] ||= [];
+      rawMap[avId].push({
+        itemId: r.item_id,
+        qty: Number(r.qty) || 0,
+        unlocked: Boolean(r.unlocked),
+        updatedAt: Number(r.updated_at) || 0,
+      });
+    }
+    return sanitizeInventoryByAvatar(rawMap, {
+      characters,
+      fallbackAvatarId: cleanAvatarId(fallbackAvatarId || DEFAULT_AVATAR_ID),
+    });
   }
 
   _saveCharacterGearSlot(accountId, avatarId, slot, itemId, now = this.now()) {
@@ -2131,7 +2353,7 @@ export class SqliteAccountStore {
     );
   }
 
-  _ensureAccountGear(accountId, characters, inventoryList = []) {
+  _ensureAccountGear(accountId, characters, inventoryByAvatar = {}) {
     const rows = this._allRows(
       this.sql.exec(
         "SELECT avatar_id, slot, item_id FROM account_character_gear WHERE account_id = ?",
@@ -2144,11 +2366,15 @@ export class SqliteAccountStore {
       rawByAvatar[r.avatar_id] ||= {};
       rawByAvatar[r.avatar_id][r.slot] = r.item_id;
     }
-    const inventoryMap = inventoryListToMap(inventoryList);
+    const isLegacyList = Array.isArray(inventoryByAvatar);
+    const legacyMap = isLegacyList ? inventoryListToMap(inventoryByAvatar) : null;
     const out = {};
     for (const c of characters) {
       const avId = cleanAvatarId(c.avatarId);
       const classId = getClassArchetypeForAvatar(avId).id;
+      const inventoryMap = isLegacyList
+        ? legacyMap
+        : inventoryListToMap(inventoryByAvatar?.[avId] || []);
       out[avId] = sanitizeCharacterGear(rawByAvatar[avId], {
         inventoryMap,
         characterLevel: c.level || 1,
@@ -2216,11 +2442,10 @@ export class SqliteAccountStore {
 
   async _loadRelations(accountRow) {
     const accountId = typeof accountRow === "string" ? accountRow : accountRow.id;
-    const inventoryRows = this._allRows(
-      this.sql.exec(
-        "SELECT item_id, qty, unlocked, updated_at FROM account_inventory WHERE account_id = ?",
-        accountId,
-      ),
+    const selectedAvatar = cleanAvatarId(
+      typeof accountRow === "object" && accountRow
+        ? accountRow.selected_avatar
+        : DEFAULT_AVATAR_ID,
     );
     const skillRows = this._allRows(
       this.sql.exec(
@@ -2233,15 +2458,17 @@ export class SqliteAccountStore {
         ? this._ensureAccountCharacters(accountRow)
         : [];
     const loadouts = this._ensureAccountLoadouts(accountId, characters);
-    const inventory = sanitizeAccountInventory(
-      inventoryRows.map((r) => ({
-        itemId: r.item_id,
-        qty: Number(r.qty) || 0,
-        unlocked: Boolean(r.unlocked),
-        updatedAt: Number(r.updated_at) || 0,
-      })),
+    const inventoryByAvatar = this._ensureAccountInventoryByAvatar(
+      accountId,
+      characters,
+      selectedAvatar,
     );
-    const equippedGearByAvatar = this._ensureAccountGear(accountId, characters, inventory);
+    const inventory = structuredClone(inventoryByAvatar[selectedAvatar] || []);
+    const equippedGearByAvatar = this._ensureAccountGear(
+      accountId,
+      characters,
+      inventoryByAvatar,
+    );
     const quickSlotsByAvatar = this._ensureAccountQuickSlots(accountId, characters);
     const talentsByAvatar = this._ensureAccountTalents(accountId);
     const talentResetState = sanitizeTalentResetState(
@@ -2256,6 +2483,7 @@ export class SqliteAccountStore {
         : 0;
     return {
       inventory,
+      inventoryByAvatar,
       skills: skillRows.map((r) => ({
         skillId: r.skill_id,
         skillLevel: Number(r.skill_level) || 1,
@@ -2342,6 +2570,7 @@ export class SqliteAccountStore {
       }),
       sessionToken: nextToken,
       inventory: rel.inventory,
+      inventoryByAvatar: rel.inventoryByAvatar,
       skills: rel.skills,
       characters: rel.characters,
       loadouts: rel.loadouts,
@@ -2372,6 +2601,7 @@ export class SqliteAccountStore {
         bossKills: rel.bossKills,
       }),
       inventory: rel.inventory,
+      inventoryByAvatar: rel.inventoryByAvatar,
       skills: rel.skills,
       characters: rel.characters,
       loadouts: rel.loadouts,
@@ -2478,10 +2708,25 @@ export class SqliteAccountStore {
         updated_at: now,
       };
       const loadouts = this._ensureAccountLoadouts(row.id, characters, now);
+      const inventoryByAvatar = this._ensureAccountInventoryByAvatar(
+        row.id,
+        characters,
+        nextAvatar,
+      );
+      const equippedGearByAvatar = this._ensureAccountGear(
+        row.id,
+        characters,
+        inventoryByAvatar,
+      );
+      const quickSlotsByAvatar = this._ensureAccountQuickSlots(row.id, characters);
       return {
         account: toPublicAccount(updatedRow, characters),
         characters,
         loadouts,
+        inventory: structuredClone(inventoryByAvatar[nextAvatar] || []),
+        inventoryByAvatar,
+        equippedGearByAvatar,
+        quickSlotsByAvatar,
       };
     });
   }
@@ -2878,6 +3123,7 @@ export class SqliteAccountStore {
     npcId,
     itemId,
     qty = 1,
+    avatarId = null,
     coinsOverride = null,
     now = this.now(),
   } = {}) {
@@ -2907,6 +3153,9 @@ export class SqliteAccountStore {
     if (!Number.isFinite(cleanQty) || cleanQty < 1 || cleanQty > 50) {
       return { error: "INVALID_QTY", status: 400, message: "Số lượng mua phải từ 1 đến 50." };
     }
+    if (avatarId !== null && avatarId !== undefined && (typeof avatarId !== "string" || !VALID_AVATAR_IDS.has(avatarId))) {
+      return { error: "INVALID_AVATAR", status: 400, message: "Mã nhân vật không hợp lệ." };
+    }
     return this._withAccountLock(initialRow.id, async () => {
       return this._runAtomic(() => {
         const row =
@@ -2914,14 +3163,14 @@ export class SqliteAccountStore {
           initialRow;
         let characters = this._ensureAccountCharacters(row, now);
         const activeId = cleanAvatarId(row.selected_avatar);
-        const activeChar = characters.find((c) => c.avatarId === activeId);
-        const effectiveCoins = Number.isFinite(coinsOverride)
-          ? Math.max(0, Math.floor(coinsOverride))
-          : Math.max(0, Math.floor(Number(activeChar ? activeChar.coins : row.coins) || 0));
-        const invRows = this._allRows(
-          this.sql.exec("SELECT item_id, qty FROM account_inventory WHERE account_id = ?", row.id),
-        );
-        const invMap = inventoryListToMap(invRows.map((r) => ({ itemId: r.item_id, qty: r.qty })));
+        const targetId = avatarId ? cleanAvatarId(avatarId) : activeId;
+        const targetChar = characters.find((c) => c.avatarId === targetId);
+        const effectiveCoins =
+          targetId === activeId && Number.isFinite(coinsOverride)
+            ? Math.max(0, Math.floor(coinsOverride))
+            : Math.max(0, Math.floor(Number(targetChar ? targetChar.coins : row.coins) || 0));
+        const invByAvatar = this._ensureAccountInventoryByAvatar(row.id, characters, activeId);
+        const invMap = inventoryListToMap(invByAvatar[targetId] || []);
         const currentQty = invMap[def.id] || 0;
         if (currentQty + cleanQty > def.maxStack) {
           return {
@@ -2940,18 +3189,32 @@ export class SqliteAccountStore {
         }
         const nextCoins = effectiveCoins - totalCost;
         characters = characters.map((c) =>
-          c.avatarId === activeId ? { ...c, coins: nextCoins } : c,
+          c.avatarId === targetId ? { ...c, coins: nextCoins } : c,
         );
         this._upsertCharacters(row.id, characters, now);
         invMap[def.id] = currentQty + cleanQty;
-        const nextInventory = this._saveAccountInventory(row.id, inventoryMapToList(invMap, now), now);
-        this.sql.exec("UPDATE accounts SET coins = ?, updated_at = ? WHERE id = ?", nextCoins, now, row.id);
-        const updatedRow = { ...row, coins: nextCoins, updated_at: now };
-        const equippedGearByAvatar = this._ensureAccountGear(row.id, characters, nextInventory);
+        const nextTargetInv = this._saveCharacterInventory(
+          row.id,
+          targetId,
+          inventoryMapToList(invMap, now),
+          now,
+        );
+        invByAvatar[targetId] = nextTargetInv;
+        const nextActiveCoins =
+          targetId === activeId ? nextCoins : Number(row.coins) || 0;
+        if (targetId === activeId) {
+          this.sql.exec("UPDATE accounts SET coins = ?, updated_at = ? WHERE id = ?", nextCoins, now, row.id);
+        } else {
+          this.sql.exec("UPDATE accounts SET updated_at = ? WHERE id = ?", now, row.id);
+        }
+        const updatedRow = { ...row, coins: nextActiveCoins, updated_at: now };
+        const equippedGearByAvatar = this._ensureAccountGear(row.id, characters, invByAvatar);
         const quickSlotsByAvatar = this._ensureAccountQuickSlots(row.id, characters);
         return {
           account: toPublicAccount(updatedRow, characters),
-          inventory: nextInventory,
+          avatarId: targetId,
+          inventory: structuredClone(invByAvatar[activeId] || []),
+          inventoryByAvatar: invByAvatar,
           equippedGearByAvatar,
           quickSlotsByAvatar,
           characters,
@@ -2970,6 +3233,7 @@ export class SqliteAccountStore {
     itemId = null,
     qty = 1,
     mode = "single",
+    avatarId = null,
     coinsOverride = null,
     now = this.now(),
   } = {}) {
@@ -2988,6 +3252,9 @@ export class SqliteAccountStore {
     if (!npc) {
       return { error: "INVALID_NPC", status: 400, message: "Cửa hàng NPC không tồn tại." };
     }
+    if (avatarId !== null && avatarId !== undefined && (typeof avatarId !== "string" || !VALID_AVATAR_IDS.has(avatarId))) {
+      return { error: "INVALID_AVATAR", status: 400, message: "Mã nhân vật không hợp lệ." };
+    }
     return this._withAccountLock(initialRow.id, async () => {
       return this._runAtomic(() => {
         const row =
@@ -2995,16 +3262,16 @@ export class SqliteAccountStore {
           initialRow;
         let characters = this._ensureAccountCharacters(row, now);
         const activeId = cleanAvatarId(row.selected_avatar);
-        const activeChar = characters.find((c) => c.avatarId === activeId);
-        const effectiveCoins = Number.isFinite(coinsOverride)
-          ? Math.max(0, Math.floor(coinsOverride))
-          : Math.max(0, Math.floor(Number(activeChar ? activeChar.coins : row.coins) || 0));
-        const invRows = this._allRows(
-          this.sql.exec("SELECT item_id, qty FROM account_inventory WHERE account_id = ?", row.id),
-        );
-        const invList = sanitizeAccountInventory(invRows.map((r) => ({ itemId: r.item_id, qty: r.qty })));
+        const targetId = avatarId ? cleanAvatarId(avatarId) : activeId;
+        const targetChar = characters.find((c) => c.avatarId === targetId);
+        const effectiveCoins =
+          targetId === activeId && Number.isFinite(coinsOverride)
+            ? Math.max(0, Math.floor(coinsOverride))
+            : Math.max(0, Math.floor(Number(targetChar ? targetChar.coins : row.coins) || 0));
+        const invByAvatar = this._ensureAccountInventoryByAvatar(row.id, characters, activeId);
+        const invList = sanitizeAccountInventory(invByAvatar[targetId] || []);
         const invMap = inventoryListToMap(invList);
-        const equippedGearByAvatar = this._ensureAccountGear(row.id, characters, invList);
+        const equippedGearByAvatar = this._ensureAccountGear(row.id, characters, invByAvatar);
         const soldItems = [];
         let gainedCoins = 0;
 
@@ -3045,7 +3312,7 @@ export class SqliteAccountStore {
               message: `Bạn chỉ có ${ownedQty} ${def.shortName || def.name}.`,
             };
           }
-          const equippedCopies = countEquippedCopies(equippedGearByAvatar, def.id);
+          const equippedCopies = countEquippedCopiesForAvatar(equippedGearByAvatar[targetId], def.id);
           if (ownedQty - cleanQty < equippedCopies) {
             return {
               error: "ITEM_EQUIPPED",
@@ -3062,16 +3329,30 @@ export class SqliteAccountStore {
 
         const nextCoins = effectiveCoins + gainedCoins;
         characters = characters.map((c) =>
-          c.avatarId === activeId ? { ...c, coins: nextCoins } : c,
+          c.avatarId === targetId ? { ...c, coins: nextCoins } : c,
         );
         this._upsertCharacters(row.id, characters, now);
-        const nextInventory = this._saveAccountInventory(row.id, inventoryMapToList(invMap, now), now);
-        this.sql.exec("UPDATE accounts SET coins = ?, updated_at = ? WHERE id = ?", nextCoins, now, row.id);
-        const updatedRow = { ...row, coins: nextCoins, updated_at: now };
+        const nextTargetInv = this._saveCharacterInventory(
+          row.id,
+          targetId,
+          inventoryMapToList(invMap, now),
+          now,
+        );
+        invByAvatar[targetId] = nextTargetInv;
+        const nextActiveCoins =
+          targetId === activeId ? nextCoins : Number(row.coins) || 0;
+        if (targetId === activeId) {
+          this.sql.exec("UPDATE accounts SET coins = ?, updated_at = ? WHERE id = ?", nextCoins, now, row.id);
+        } else {
+          this.sql.exec("UPDATE accounts SET updated_at = ? WHERE id = ?", now, row.id);
+        }
+        const updatedRow = { ...row, coins: nextActiveCoins, updated_at: now };
         const quickSlotsByAvatar = this._ensureAccountQuickSlots(row.id, characters);
         return {
           account: toPublicAccount(updatedRow, characters),
-          inventory: nextInventory,
+          avatarId: targetId,
+          inventory: structuredClone(invByAvatar[activeId] || []),
+          inventoryByAvatar: invByAvatar,
           equippedGearByAvatar,
           quickSlotsByAvatar,
           characters,
@@ -3138,12 +3419,10 @@ export class SqliteAccountStore {
             message: "Cần mở khóa nhân vật trước khi mặc trang bị.",
           };
         }
-        const invRows = this._allRows(
-          this.sql.exec("SELECT item_id, qty FROM account_inventory WHERE account_id = ?", row.id),
-        );
-        const invList = sanitizeAccountInventory(invRows.map((r) => ({ itemId: r.item_id, qty: r.qty })));
-        const invMap = inventoryListToMap(invList);
-        const equippedGearByAvatar = this._ensureAccountGear(row.id, characters, invList);
+        const invByAvatar = this._ensureAccountInventoryByAvatar(row.id, characters, activeId);
+        const targetInvList = sanitizeAccountInventory(invByAvatar[avatarId] || []);
+        const invMap = inventoryListToMap(targetInvList);
+        const equippedGearByAvatar = this._ensureAccountGear(row.id, characters, invByAvatar);
         const nextGearForAvatar = { ...(equippedGearByAvatar[avatarId] || emptyGearLoadout()) };
         let equippedItemId = null;
 
@@ -3156,7 +3435,7 @@ export class SqliteAccountStore {
             return { error: "WRONG_SLOT", status: 400, message: "Trang bị không đúng loại ô." };
           }
           if ((invMap[def.id] || 0) <= 0) {
-            return { error: "NOT_OWNED", status: 400, message: "Bạn chưa sở hữu trang bị này." };
+            return { error: "NOT_OWNED", status: 400, message: "Nhân vật này chưa sở hữu trang bị này." };
           }
           if (charLevel < (def.minLevel || 1)) {
             return {
@@ -3191,7 +3470,8 @@ export class SqliteAccountStore {
           equippedGear: nextGearForAvatar,
           equippedGearByAvatar,
           quickSlotsByAvatar,
-          inventory: invList,
+          inventory: structuredClone(invByAvatar[activeId] || []),
+          inventoryByAvatar: invByAvatar,
           characters,
         };
       });
@@ -3599,28 +3879,47 @@ export class SqliteAccountStore {
 
           this._upsertCharacters(item.id, mergedChars, updatedAt);
 
-          if (Array.isArray(item.inventory) || (item.legacyCharmInventory && typeof item.legacyCharmInventory === "object")) {
-            let baseInv = Array.isArray(item.inventory) ? item.inventory : null;
-            if (!baseInv) {
-              const rows = this._allRows(
-                this.sql.exec("SELECT item_id, qty FROM account_inventory WHERE account_id = ?", item.id),
+          let currentInvByAvatar = this._ensureAccountInventoryByAvatar(
+            item.id,
+            mergedChars,
+            selectedAvatar,
+          );
+          if (item.inventoryByAvatar && typeof item.inventoryByAvatar === "object") {
+            const cleanMap = sanitizeInventoryByAvatar(item.inventoryByAvatar, {
+              characters: mergedChars,
+              fallbackAvatarId: selectedAvatar,
+              updatedAt,
+            });
+            if (item.legacyCharmInventory && typeof item.legacyCharmInventory === "object") {
+              cleanMap[selectedAvatar] = migrateLegacyCharmInventory(
+                item.legacyCharmInventory,
+                cleanMap[selectedAvatar] || [],
               );
-              baseInv = rows.map((r) => ({ itemId: r.item_id, qty: r.qty }));
             }
+            currentInvByAvatar = this._saveAllAccountInventory(item.id, cleanMap, updatedAt);
+          } else if (
+            Array.isArray(item.inventory) ||
+            (item.legacyCharmInventory && typeof item.legacyCharmInventory === "object")
+          ) {
+            const baseInv = Array.isArray(item.inventory)
+              ? item.inventory
+              : currentInvByAvatar[selectedAvatar] || [];
             const migrated = item.legacyCharmInventory
               ? migrateLegacyCharmInventory(item.legacyCharmInventory, baseInv)
               : sanitizeAccountInventory(baseInv, updatedAt);
-            this._saveAccountInventory(item.id, migrated, updatedAt);
+            currentInvByAvatar[selectedAvatar] = this._saveCharacterInventory(
+              item.id,
+              selectedAvatar,
+              migrated,
+              updatedAt,
+            );
           }
 
           if (item.equippedGearByAvatar && typeof item.equippedGearByAvatar === "object") {
-            const invRows = this._allRows(
-              this.sql.exec("SELECT item_id, qty FROM account_inventory WHERE account_id = ?", item.id),
-            );
-            const invMap = inventoryListToMap(invRows.map((r) => ({ itemId: r.item_id, qty: r.qty })));
             for (const c of mergedChars) {
               const avId = cleanAvatarId(c.avatarId);
               if (!item.equippedGearByAvatar[avId]) continue;
+              const invMap = inventoryListToMap(currentInvByAvatar[avId] || []);
               const classId = getClassArchetypeForAvatar(avId).id;
               const cleanGear = sanitizeCharacterGear(item.equippedGearByAvatar[avId], {
                 inventoryMap: invMap,

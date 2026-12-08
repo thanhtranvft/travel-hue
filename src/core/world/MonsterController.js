@@ -21,7 +21,7 @@ import {
   getPointsOf,
 } from "../shared/geography/activeGeography.js";
 import { buildRegionMonsterSpawns } from "../combat/monsterSpawns.js";
-import { getMonsterSpec, rollMonsterLoot } from "../combat/monstersCatalog.js";
+import { getMonsterSpec, rollMonsterLoot, scaleMonsterExpByPlayerLevel } from "../combat/monstersCatalog.js";
 import { RARITY_META } from "../progression/itemsCatalog.js";
 import { MonsterWorldSim } from "../combat/monsterAI.js";
 import { COMBAT, sweepMove } from "../combat/rules.js";
@@ -513,8 +513,14 @@ export class MonsterController {
             exp: mob.expReward ?? spec.expReward,
             coins: mob.coinReward ?? spec.coinReward,
           };
+          const scaledExp = scaleMonsterExpByPlayerLevel(
+            reward.exp,
+            g.combatStats?.level || 1,
+            mob.level || spec.level || 1,
+            { isBoss: Boolean(mob.isBoss) },
+          );
           g.handleLocalProgressionGain?.({
-            exp: reward.exp,
+            exp: scaledExp,
             coins: reward.coins,
             source: mob.isBoss ? "boss" : "monster",
             label: mob.name,
@@ -526,7 +532,7 @@ export class MonsterController {
             now,
           );
           g.combat?.fx?.show?.(
-            `+${reward.exp} EXP · +${reward.coins} Xu`,
+            `+${scaledExp} EXP · +${reward.coins} Xu`,
             { x: mob.x, y: mob.y + 1.1, z: mob.z },
             "#7cffb2",
           );

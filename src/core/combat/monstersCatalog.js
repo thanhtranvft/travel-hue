@@ -800,3 +800,32 @@ export function rollMonsterLoot(specOrKind, rng = Math.random) {
   return [...drops.entries()].map(([itemId, qty]) => ({ itemId, qty }));
 }
 
+export function computeLevelGapExpMultiplier(
+  playerLevel = 1,
+  monsterLevel = 1,
+  { isBoss = false } = {},
+) {
+  const safePlayerLv = Math.max(1, Math.floor(Number(playerLevel) || 1));
+  const safeMobLv = Math.max(1, Math.floor(Number(monsterLevel) || 1));
+  const gap = safePlayerLv - safeMobLv;
+  if (gap <= 2) return 1;
+  if (gap <= 4) return isBoss ? 0.9 : 0.82;
+  if (gap <= 6) return isBoss ? 0.78 : 0.62;
+  if (gap <= 9) return isBoss ? 0.64 : 0.42;
+  if (gap <= 14) return isBoss ? 0.48 : 0.25;
+  if (gap <= 22) return isBoss ? 0.36 : 0.16;
+  return isBoss ? 0.25 : 0.1;
+}
+
+export function scaleMonsterExpByPlayerLevel(
+  baseExp,
+  playerLevel = 1,
+  monsterLevel = 1,
+  { isBoss = false } = {},
+) {
+  const raw = Math.max(1, Math.round(Number(baseExp) || 1));
+  const mult = computeLevelGapExpMultiplier(playerLevel, monsterLevel, { isBoss });
+  return Math.max(1, Math.round(raw * mult));
+}
+
+

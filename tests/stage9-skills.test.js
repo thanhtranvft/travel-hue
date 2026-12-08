@@ -105,12 +105,14 @@ function createRoomFixture(avatar = "boy", level = 10) {
 test("Stage 9 rank and unlock level boundaries enforce exact thresholds 1..99", () => {
   for (const avatarId of AVATAR_IDS) {
     const defs = getSkillsForAvatar(avatarId);
-    assert.equal(defs.length, 10, `${avatarId} must have 10 skills`);
+    assert.equal(defs.length, 12, `${avatarId} must have 12 skills`);
     const p = defs.find((d) => d.slot === "passive");
     const a1 = defs.find((d) => d.slot === "active1");
     const s10 = defs.find((d) => d.slot === "skill10");
+    const s15 = defs.find((d) => d.slot === "skill15");
     const s20 = defs.find((d) => d.slot === "skill20");
     const s30 = defs.find((d) => d.slot === "skill30");
+    const s35 = defs.find((d) => d.slot === "skill35");
     const s40 = defs.find((d) => d.slot === "skill40");
     const s50 = defs.find((d) => d.slot === "skill50");
     const r2 = defs.find((d) => d.slot === "rage2");
@@ -118,8 +120,10 @@ test("Stage 9 rank and unlock level boundaries enforce exact thresholds 1..99", 
     assert.equal(getSkillUnlockLevel(p), 1);
     assert.equal(getSkillUnlockLevel(a1), 1);
     assert.equal(getSkillUnlockLevel(s10), 10);
+    assert.equal(getSkillUnlockLevel(s15), 15);
     assert.equal(getSkillUnlockLevel(s20), 20);
     assert.equal(getSkillUnlockLevel(s30), 30);
+    assert.equal(getSkillUnlockLevel(s35), 35);
     assert.equal(getSkillUnlockLevel(s40), 40);
     assert.equal(getSkillUnlockLevel(s50), 50);
     assert.equal(getSkillUnlockLevel(r2), 60);
@@ -420,7 +424,7 @@ test("Stage 9 4-slot Q/E/R/F loadout validation, Tag-Chase C remap, combat lock,
   assert.equal(sc.useSkill("slot2"), false);
   assert.equal(sc.useSkill("slot4"), true);
 
-  // accountApi blocks loadout swap while in combat (409 IN_COMBAT)
+  // accountApi allows skill loadout swap even while in combat
   const db = new DatabaseSync(":memory:");
   try {
     const store = new SqliteAccountStore(createDurableSqlAdapter(db), {
@@ -443,8 +447,8 @@ test("Stage 9 4-slot Q/E/R/F loadout validation, Tag-Chase C remap, combat lock,
         }),
       },
     });
-    assert.equal(res.status, 409);
-    assert.equal(JSON.parse(res.body).error, "IN_COMBAT");
+    assert.equal(res.status, 200);
+    assert.equal(JSON.parse(res.body).ok, true);
   } finally {
     db.close();
   }

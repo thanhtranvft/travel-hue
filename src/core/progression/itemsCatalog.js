@@ -28,7 +28,7 @@ export const GEAR_SLOT_ICONS = Object.freeze({
   armor: "🥋",
   weapon: "⚔️",
   boots: "👟",
-  accessory: "🪷",
+  accessory: "🌸",
 });
 
 export const RARITY_META = Object.freeze({
@@ -73,7 +73,7 @@ const RAW_ITEMS = [
     category: "healing_charm",
     name: "Bùa Sen Ngọc Huế",
     shortName: "Sen Ngọc",
-    icon: "🪷",
+    icon: "🌸",
     rarity: "rare",
     description: "Hồi 40% HP tối đa (tối thiểu 350 HP).",
     healPct: 40,
@@ -249,7 +249,7 @@ const RAW_ITEMS = [
     slot: "head",
     name: "Mũ Đồng Bảo Hộ",
     shortName: "Mũ Đồng",
-    icon: "🪖",
+    icon: "🛡️",
     rarity: "rare",
     minLevel: 10,
     allowedClasses: null,
@@ -457,7 +457,7 @@ const RAW_ITEMS = [
     slot: "weapon",
     name: "Quạt Giấy Trường Tiền",
     shortName: "Quạt Trường Tiền",
-    icon: "🪭",
+    icon: "🌀",
     rarity: "uncommon",
     minLevel: 5,
     allowedClasses: null,
@@ -646,7 +646,7 @@ const RAW_ITEMS = [
     slot: "boots",
     name: "Hài Hoàng Kim Lân Vũ",
     shortName: "Hài Lân Vũ",
-    icon: "🪽",
+    icon: "⚡",
     rarity: "legendary",
     minLevel: 16,
     allowedClasses: null,
@@ -682,7 +682,7 @@ const RAW_ITEMS = [
     slot: "accessory",
     name: "Ngọc Bội Hoa Sen",
     shortName: "Ngọc Hoa Sen",
-    icon: "🪷",
+    icon: "🌸",
     rarity: "rare",
     minLevel: 8,
     allowedClasses: null,
@@ -951,6 +951,106 @@ export function sanitizeAccountInventory(rawInventory = [], updatedAt = 0) {
   return inventoryMapToList(inventoryListToMap(rawInventory), updatedAt);
 }
 
+export function sanitizeInventoryByAvatar(
+  rawMap = {},
+  optsOrFallbackAvatarId = {},
+  maybeFallbackInventory = null,
+) {
+  let options = {};
+  if (typeof optsOrFallbackAvatarId === "string") {
+    options = {
+      fallbackAvatarId: optsOrFallbackAvatarId,
+      fallbackInventory: Array.isArray(maybeFallbackInventory)
+        ? maybeFallbackInventory
+        : [],
+    };
+  } else if (optsOrFallbackAvatarId && typeof optsOrFallbackAvatarId === "object") {
+    options = optsOrFallbackAvatarId;
+  }
+  const {
+    characters = [],
+    fallbackInventory = null,
+    fallbackAvatarId = DEFAULT_AVATAR_ID,
+    updatedAt = 0,
+  } = options;
+  const fallbackId = cleanAvatarId(fallbackAvatarId || DEFAULT_AVATAR_ID);
+  const avatarIds = new Set([fallbackId]);
+  if (Array.isArray(characters)) {
+    for (const c of characters) {
+      if (c?.avatarId) avatarIds.add(cleanAvatarId(c.avatarId));
+    }
+  }
+  if (rawMap && typeof rawMap === "object" && !Array.isArray(rawMap)) {
+    for (const key of Object.keys(rawMap)) {
+      avatarIds.add(cleanAvatarId(key));
+    }
+  }
+  const result = {};
+  let hasAnyNonEmpty = false;
+  for (const avId of avatarIds) {
+    const rawList = rawMap && typeof rawMap === "object" ? rawMap[avId] : null;
+    const cleaned = Array.isArray(rawList)
+      ? sanitizeAccountInventory(rawList, updatedAt)
+      : [];
+    if (cleaned.length > 0) hasAnyNonEmpty = true;
+    result[avId] = cleaned;
+  }
+  const hasExplicitFallbackEntry = Boolean(
+    rawMap && typeof rawMap === "object" && Array.isArray(rawMap[fallbackId]),
+  );
+  if (
+    Array.isArray(fallbackInventory) &&
+    fallbackInventory.length > 0 &&
+    !hasAnyNonEmpty &&
+    !hasExplicitFallbackEntry
+  ) {
+    result[fallbackId] = sanitizeAccountInventory(fallbackInventory, updatedAt);
+  }
+  return result;
+}
+
+export function sanitizeInventoryByAvatar(
+  rawMap = {},
+  {
+    characters = null,
+    fallbackInventory = null,
+    fallbackAvatarId = DEFAULT_AVATAR_ID,
+    updatedAt = 0,
+  } = {},
+) {
+  const result = {};
+  const avatarIds = new Set([cleanAvatarId(fallbackAvatarId || DEFAULT_AVATAR_ID)]);
+  if (Array.isArray(characters)) {
+    for (const c of characters) {
+      if (c?.avatarId) avatarIds.add(cleanAvatarId(c.avatarId));
+    }
+  }
+  if (rawMap && typeof rawMap === "object" && !Array.isArray(rawMap)) {
+    for (const avId of Object.keys(rawMap)) {
+      if (avId) avatarIds.add(cleanAvatarId(avId));
+    }
+  }
+  for (const avId of avatarIds) {
+    const rawList =
+      rawMap && typeof rawMap === "object" && !Array.isArray(rawMap) ? rawMap[avId] : null;
+    result[avId] = Array.isArray(rawList) || (rawList && typeof rawList === "object")
+      ? sanitizeAccountInventory(rawList, updatedAt)
+      : [];
+  }
+  const hasAnyItem = Object.values(result).some((list) => Array.isArray(list) && list.length > 0);
+  if (
+    !hasAnyItem &&
+    (Array.isArray(fallbackInventory) ||
+      (fallbackInventory && typeof fallbackInventory === "object"))
+  ) {
+    const cleanFallback = sanitizeAccountInventory(fallbackInventory, updatedAt);
+    if (cleanFallback.length > 0) {
+      result[cleanAvatarId(fallbackAvatarId || DEFAULT_AVATAR_ID)] = cleanFallback;
+    }
+  }
+  return result;
+}
+
 export function deriveLegacyCharmInventory(accountInventory = []) {
   const map = inventoryListToMap(accountInventory);
   return {
@@ -1022,16 +1122,24 @@ export function sanitizeCharacterGear(
   return out;
 }
 
+export function countEquippedCopiesForAvatar(equippedGear = null, itemId) {
+  if (!equippedGear || typeof equippedGear !== "object" || !itemId) {
+    return 0;
+  }
+  let count = 0;
+  for (const slot of GEAR_SLOTS) {
+    if (equippedGear[slot] === itemId) count += 1;
+  }
+  return count;
+}
+
 export function countEquippedCopies(equippedGearByAvatar = {}, itemId) {
   if (!equippedGearByAvatar || typeof equippedGearByAvatar !== "object" || !itemId) {
     return 0;
   }
   let count = 0;
   for (const gear of Object.values(equippedGearByAvatar)) {
-    if (!gear || typeof gear !== "object") continue;
-    for (const slot of GEAR_SLOTS) {
-      if (gear[slot] === itemId) count += 1;
-    }
+    count += countEquippedCopiesForAvatar(gear, itemId);
   }
   return count;
 }

@@ -37,6 +37,22 @@ const FX_GLYPHS = Object.freeze({
   "calligraphy-ink": "🖌️",
   "imperial-seal": "🔱",
   "imperial-decree": "🏮",
+  "crimson-thrust": "🗡️",
+  "sky-cleave": "⚔️",
+  "jade-thrust": "🏹",
+  "petal-leap": "🌸",
+  "fang-pierce": "🦴",
+  "fang-slam": "☄️",
+  "claw-pierce": "🐾",
+  "claw-dive": "⚡",
+  "lotus-thrust": "✨",
+  "lotus-leap": "🕊️",
+  "horn-impale": "🐂",
+  "bull-slam": "💥",
+  "iron-impale": "🛡️",
+  "titan-slam": "☄️",
+  "brush-pierce": "🖋️",
+  "ink-slam": "📜",
 });
 
 export function skillGlyphForFx(fxType) {
@@ -63,20 +79,22 @@ export function escapeSkillHtml(text) {
   });
 }
 
-// 5-column x 3-row left-to-right branching layout modeled on classic tree progression:
-// Col 0: Passive Root (Lv.1) -> Col 1: Active1 / Active2 (Lv.1) ->
-// Col 2: Skill10 / Rage I / Skill20 -> Col 3: Skill40 / Skill30 / Skill50 -> Col 4: Rage II (Lv.60)
+// 6-column x 3-row left-to-right branching layout for 12 class skills:
+// Col 0: Passive (Lv.1) -> Col 1: Active1 / Active2 -> Col 2: Skill10 / Rage I / Skill15 ->
+// Col 3: Skill20 / Skill30 -> Col 4: Skill40 / Skill35 / Skill50 -> Col 5: Rage II (Lv.60)
 export const SKILL_TREE_NODES = Object.freeze([
   { slot: "passive", col: 0, row: 1, tierTag: "Bị động" },
   { slot: "active1", col: 1, row: 0, tierTag: "Cơ bản" },
   { slot: "active2", col: 1, row: 2, tierTag: "Phản kích" },
   { slot: "skill10", col: 2, row: 0, tierTag: "Lv.10" },
   { slot: "rage", col: 2, row: 1, tierTag: "Nộ I" },
-  { slot: "skill20", col: 2, row: 2, tierTag: "Lv.20" },
-  { slot: "skill40", col: 3, row: 0, tierTag: "Lv.40" },
-  { slot: "skill30", col: 3, row: 1, tierTag: "Lv.30" },
-  { slot: "skill50", col: 3, row: 2, tierTag: "Lv.50" },
-  { slot: "rage2", col: 4, row: 1, tierTag: "Nộ II · 60" },
+  { slot: "skill15", col: 2, row: 2, tierTag: "Lv.15" },
+  { slot: "skill20", col: 3, row: 0, tierTag: "Lv.20" },
+  { slot: "skill30", col: 3, row: 2, tierTag: "Lv.30" },
+  { slot: "skill40", col: 4, row: 0, tierTag: "Lv.40" },
+  { slot: "skill35", col: 4, row: 1, tierTag: "Lv.35" },
+  { slot: "skill50", col: 4, row: 2, tierTag: "Lv.50" },
+  { slot: "rage2", col: 5, row: 1, tierTag: "Nộ II · 60" },
 ]);
 
 export const SKILL_TREE_EDGES = Object.freeze([
@@ -84,12 +102,15 @@ export const SKILL_TREE_EDGES = Object.freeze([
   ["passive", "rage"],
   ["passive", "active2"],
   ["active1", "skill10"],
-  ["active2", "skill20"],
-  ["skill10", "skill40"],
-  ["skill10", "skill30"],
-  ["skill20", "skill30"],
-  ["skill20", "skill50"],
+  ["active2", "skill15"],
+  ["skill10", "skill20"],
+  ["skill15", "skill30"],
+  ["skill20", "skill40"],
+  ["skill20", "skill35"],
+  ["skill30", "skill35"],
+  ["skill30", "skill50"],
   ["skill40", "rage2"],
+  ["skill35", "rage2"],
   ["rage", "rage2"],
   ["skill50", "rage2"],
 ]);
@@ -100,8 +121,10 @@ const SLOT_TACTICAL_HINTS = Object.freeze({
   active2: "Gợi ý: Tung phản kích quanh thân khi bị áp sát để vừa gây sát thương vừa tăng phòng thủ.",
   rage: "Gợi ý: Tích đủ 100% Nộ qua đòn đánh thường hoặc chiêu thức rồi kích hoạt để bùng nổ diện rộng.",
   skill10: "Gợi ý: Chiêu lướt đột kích giúp thu hẹp khoảng cách nhanh với quái đánh xa hoặc né góc hẹp.",
+  skill15: "Gợi ý: Đòn đâm xuyên đường thẳng cực nhanh, xuyên một phần giáp và dứt điểm mục tiêu ở tuyến trước.",
   skill20: "Gợi ý: Giữ lại để bật khiên hộ thân hoặc giải hiệu ứng làm chậm / choáng giữa giao tranh.",
   skill30: "Gợi ý: Dùng để làm chậm và đẩy lùi vòng vây khi nhiều quái hoặc đối thủ cùng áp sát.",
+  skill35: "Gợi ý: Bật nhảy lên không trung rồi bổ chém thẳng xuống đầu đối thủ, gây sát thương lớn và làm chậm.",
   skill40: "Gợi ý: Chiêu xuyên giáp mạnh mẽ, hiệu quả cao khi đối đầu Boss hoặc mục tiêu phòng thủ dày.",
   skill50: "Gợi ý: Hỗ trợ đồng đội đứng gần hồi máu hoặc tăng tốc độ khi đi săn nhóm và PvP tổ đội.",
   rage2: "Gợi ý: Tuyệt kỹ Nộ II mở ở Lv.60 — có thể thay thế Nộ I trong ô Nộ để nhận hiệu ứng khống chế và khiên.",
@@ -391,9 +414,9 @@ export function renderSkillTreePanelHtml({
     } else if (!unlocked) {
       equipControlHtml = `<button type="button" class="stree-action-btn is-equip" disabled>Mở ở Lv.${def.unlockLevel}</button>`;
     } else if (equippedSlot) {
-      equipControlHtml = `<button type="button" class="stree-action-btn is-unequip" data-unequip-slot="${escapeSkillHtml(equippedSlot)}" ${busyLoadout || inCombat ? "disabled" : ""}>Bỏ khỏi ô [${escapeSkillHtml(BATTLE_SLOT_LABELS[equippedSlot])}]</button>`;
+      equipControlHtml = `<button type="button" class="stree-action-btn is-unequip" data-unequip-slot="${escapeSkillHtml(equippedSlot)}" ${busyLoadout ? "disabled" : ""}>Bỏ khỏi ô [${escapeSkillHtml(BATTLE_SLOT_LABELS[equippedSlot])}]</button>`;
     } else {
-      equipControlHtml = `<button type="button" class="stree-action-btn is-equip" data-equip-skill="${escapeSkillHtml(def.id)}" ${busyLoadout || inCombat ? "disabled" : ""}>Trang bị ô [${escapeSkillHtml(targetKeyLabel)}]</button>`;
+      equipControlHtml = `<button type="button" class="stree-action-btn is-equip" data-equip-skill="${escapeSkillHtml(def.id)}" ${busyLoadout ? "disabled" : ""}>Trang bị ô [${escapeSkillHtml(targetKeyLabel)}]</button>`;
     }
 
     inspectorHtml = `
@@ -457,7 +480,7 @@ export function renderSkillTreePanelHtml({
         </div>
         <div class="stree-scope-note">
           <strong>${avatarUnlocked ? "Cây kỹ năng riêng của nhân vật đang chơi" : `Mở khóa nhân vật ở Lv.${minLevel}`}</strong>
-          <span>${inCombat ? "⚠️ Đang giao tranh: tạm khóa đổi ô" : "Chạm kỹ năng để xem gợi ý & nâng cấp"}</span>
+          <span>${inCombat ? "⚔️ Đang giao tranh · Vẫn đổi ô kỹ năng được" : "Chạm kỹ năng để xem gợi ý & nâng cấp"}</span>
         </div>
       </div>
 
@@ -471,7 +494,7 @@ export function renderSkillTreePanelHtml({
 
       <div class="stree-board-scroll">
         <div class="stree-board" role="region" aria-label="Cây kỹ năng nhân vật">
-          <svg class="stree-wires" viewBox="0 0 1000 300" preserveAspectRatio="none" aria-hidden="true">
+          <svg class="stree-wires" viewBox="0 0 1200 300" preserveAspectRatio="none" aria-hidden="true">
             ${wiresSvgHtml}
           </svg>
           <div class="stree-grid">

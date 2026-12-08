@@ -95,8 +95,18 @@ function applyCombatPose(rig, pose) {
 
   if (pose.kind === "attack") {
     if (pose.isSkill) {
-      const isWhirlwind = (Number(pose.arc) || 0) >= 360;
-      const skillLunge = isWhirlwind ? 0.14 * snap : 0.4 * snap;
+      const style =
+        pose.animStyle || ((Number(pose.arc) || 0) >= 360 ? "spin" : "slash");
+      const isWhirlwind = style === "spin" || (style !== "jump-slam" && (Number(pose.arc) || 0) >= 360);
+      const isJumpSlam = style === "jump-slam";
+      const isThrust = style === "thrust";
+      const skillLunge = isWhirlwind
+        ? 0.14 * snap
+        : isThrust
+          ? 0.56 * snap
+          : isJumpSlam
+            ? 0.44 * p
+            : 0.42 * snap;
       if (c.kind === "human") {
         if (isWhirlwind) {
           c.bodyPivot.position.y += 0.22 * s;
@@ -107,6 +117,41 @@ function applyCombatPose(rig, pose) {
           if (c.traditionalCane && !rig.equippedGear?.weapon) {
             c.traditionalCane.visible = true;
             c.traditionalCane.rotation.set(-1.15 * snap, 0, -0.35 * snap);
+          }
+        } else if (isJumpSlam) {
+          const arcY = Math.sin(Math.min(1, p / 0.9) * Math.PI);
+          c.bodyPivot.position.y += 0.9 * arcY;
+          const slamT = p < 0.42 ? 0 : Math.min(1, (p - 0.42) / 0.36);
+          const windT = p < 0.42 ? p / 0.42 : 1 - slamT;
+          c.bodyPivot.rotation.y = -0.18 * windT;
+          c.torsoPivot.rotation.set(-0.34 * windT + 0.65 * slamT, 0, 0);
+          const overheadX = -2.85 * windT + 0.55 * slamT;
+          c.rightArm.rotation.set(overheadX, -0.08, 0.15 * windT);
+          c.leftArm.rotation.set(overheadX * 0.92, 0.08, -0.15 * windT);
+          if (c.rightArm.forearm) c.rightArm.forearm.rotation.x = -0.32 * (1 - slamT * 0.5);
+          if (c.leftArm.forearm) c.leftArm.forearm.rotation.x = -0.32 * (1 - slamT * 0.5);
+          if (c.traditionalCane && !rig.equippedGear?.weapon) {
+            c.traditionalCane.visible = true;
+            c.traditionalCane.rotation.set(-0.65 * windT - 0.35 * slamT, 0, 0);
+          }
+        } else if (isThrust) {
+          const pullBack = p < 0.25 ? p / 0.25 : 0;
+          const jabOut = p >= 0.25 ? Math.sin(Math.min(1, (p - 0.25) / 0.5) * (Math.PI / 2)) : 0;
+          c.bodyPivot.position.y += 0.08 * s;
+          c.bodyPivot.rotation.y = -0.22 * jabOut;
+          c.torsoPivot.rotation.set(0.32 * jabOut - 0.14 * pullBack, -0.28 * jabOut, 0);
+          if (c.traditionalCane && !rig.equippedGear?.weapon) {
+            c.traditionalCane.visible = true;
+            c.rightArm.rotation.set(0.35 * pullBack - 1.55 * jabOut, 0, 0.06);
+            c.rightArm.forearm.rotation.x = -0.15 * pullBack;
+            c.rightArm.forearm.position.z += 0.16 * jabOut;
+            c.traditionalCane.rotation.set(-0.92 * jabOut, 0, 0);
+            c.leftArm.rotation.set(0.45 * jabOut, 0.16, 0.28 * jabOut);
+          } else {
+            c.rightArm.rotation.set(0.4 * pullBack - 1.62 * jabOut, -0.05, 0.04);
+            c.rightArm.forearm.rotation.x = -0.2 * pullBack;
+            c.rightArm.forearm.position.z += 0.2 * jabOut;
+            c.leftArm.rotation.set(0.35 * jabOut, 0.22, 0.22 * jabOut);
           }
         } else {
           c.bodyPivot.position.y += 0.16 * s;
@@ -130,10 +175,10 @@ function applyCombatPose(rig, pose) {
             c.leftArm.forearm.position.z += 0.12 * snap;
           }
         }
-        c.leftLeg.rotation.x = -0.38 * snap;
-        c.rightLeg.rotation.x = 0.38 * snap;
+        c.leftLeg.rotation.x = isJumpSlam ? -0.58 * s : -0.38 * snap;
+        c.rightLeg.rotation.x = isJumpSlam ? 0.45 * s : 0.38 * snap;
         if (c.leftLeg.shin) c.leftLeg.shin.rotation.x = 0.38 * snap;
-        c.headPivot.rotation.x = -0.16 * snap;
+        c.headPivot.rotation.x = isJumpSlam ? 0.18 * s : -0.16 * snap;
       } else {
         const horned = ["cow", "buffalo"].includes(c.id);
         if (isWhirlwind) {
@@ -144,6 +189,27 @@ function applyCombatPose(rig, pose) {
           c.frontRightLeg.rotation.set(-1.35 * snap, -0.25 * snap, -0.32 * snap);
           c.backLeftLeg.rotation.x = 0.45 * snap;
           c.backRightLeg.rotation.x = 0.45 * snap;
+          c.tailPivot.rotation.set(0.55 * snap, 0, 0);
+        } else if (isJumpSlam) {
+          const arcY = Math.sin(Math.min(1, p / 0.9) * Math.PI);
+          c.bodyPivot.position.y += 0.85 * arcY;
+          const slamT = p < 0.42 ? 0 : Math.min(1, (p - 0.42) / 0.36);
+          const windT = p < 0.42 ? p / 0.42 : 1 - slamT;
+          c.spinePivot.rotation.set(-0.42 * windT + 0.48 * slamT, 0, 0);
+          c.headPivot.rotation.set(horned ? 0.95 * slamT - 0.25 * windT : -0.3 * windT + 0.35 * slamT, 0, 0);
+          c.frontLeftLeg.rotation.set(-1.65 * windT + 0.25 * slamT, 0.2 * windT, 0.26 * windT);
+          c.frontRightLeg.rotation.set(-1.65 * windT + 0.25 * slamT, -0.2 * windT, -0.26 * windT);
+          c.backLeftLeg.rotation.x = 0.65 * windT;
+          c.backRightLeg.rotation.x = 0.65 * windT;
+          c.tailPivot.rotation.set(0.6 * s, 0, 0);
+        } else if (isThrust) {
+          c.bodyPivot.position.y += 0.08 * s;
+          c.headPivot.rotation.set(horned ? 1.05 * snap : 0.14 * snap, 0, 0);
+          c.spinePivot.rotation.set(0.28 * snap, 0, 0);
+          c.frontLeftLeg.rotation.x = -1.25 * snap;
+          c.frontRightLeg.rotation.x = -1.25 * snap;
+          c.backLeftLeg.rotation.x = 0.68 * snap;
+          c.backRightLeg.rotation.x = 0.68 * snap;
           c.tailPivot.rotation.set(0.55 * snap, 0, 0);
         } else if (horned) {
           c.bodyPivot.position.y += 0.12 * s;

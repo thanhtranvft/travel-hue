@@ -206,8 +206,8 @@ export function computeCharacterStats({
     safeLevel >= TALENT_UNLOCK_LEVEL ? talents : null,
   );
   if (talentBonus.spentPoints > 0) {
-    maxHp *= 1 + (talentBonus.hpPct || 0) / 100;
-    atk *= 1 + (talentBonus.atkPct || 0) / 100;
+    maxHp = maxHp * (1 + (talentBonus.hpPct || 0) / 100) + (talentBonus.flatHp || 0);
+    atk = atk * (1 + (talentBonus.atkPct || 0) / 100) + (talentBonus.flatAtk || 0);
     def = def * (1 + (talentBonus.defPct || 0) / 100) + (talentBonus.flatDef || 0);
     agi += talentBonus.agi || 0;
     critRate += talentBonus.critRate || 0;

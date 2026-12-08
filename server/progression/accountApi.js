@@ -118,6 +118,7 @@ export async function handleAccountApiRequest({
         sessionToken: created.sessionToken,
         restoreCode: created.restoreCode,
         inventory: created.inventory,
+        inventoryByAvatar: created.inventoryByAvatar || {},
         skills: created.skills,
         characters: created.characters || created.account?.characters || [],
         loadouts: created.loadouts || {},
@@ -221,6 +222,7 @@ export async function handleAccountApiRequest({
         account: restored.account,
         sessionToken: restored.sessionToken,
         inventory: restored.inventory,
+        inventoryByAvatar: restored.inventoryByAvatar || {},
         skills: restored.skills,
         characters: restored.characters || restored.account?.characters || [],
         loadouts: restored.loadouts || {},
@@ -269,6 +271,7 @@ export async function handleAccountApiRequest({
         ok: true,
         account: found.account,
         inventory: found.inventory,
+        inventoryByAvatar: found.inventoryByAvatar || {},
         skills: found.skills,
         characters: found.characters || found.account?.characters || [],
         loadouts: found.loadouts || {},
@@ -354,6 +357,10 @@ export async function handleAccountApiRequest({
           selectedAvatar: updated.account.selectedAvatar,
           name: updated.account.name,
           characters: updated.characters,
+          inventory: updated.inventory,
+          inventoryByAvatar: updated.inventoryByAvatar,
+          equippedGearByAvatar: updated.equippedGearByAvatar,
+          quickSlotsByAvatar: updated.quickSlotsByAvatar,
         });
       }
       return jsonResponse(
@@ -363,6 +370,10 @@ export async function handleAccountApiRequest({
           account: updated.account,
           characters: updated.characters || updated.account?.characters || [],
           loadouts: updated.loadouts || {},
+          inventory: updated.inventory || [],
+          inventoryByAvatar: updated.inventoryByAvatar || {},
+          equippedGearByAvatar: updated.equippedGearByAvatar || {},
+          quickSlotsByAvatar: updated.quickSlotsByAvatar || {},
         },
         corsHeaders,
       );
@@ -541,20 +552,6 @@ export async function handleAccountApiRequest({
       );
     }
     const result = await withApiMutationLock(found.account.id, async () => {
-      const combatBlock = sessionHooks?.isPlayerInCombatOrBusy?.(found.account.id);
-      if (combatBlock) {
-        return jsonResponse(
-          409,
-          {
-            ok: false,
-            error: combatBlock.error || "IN_COMBAT",
-            message:
-              combatBlock.message ||
-              "Không thể đổi bộ kỹ năng khi đang giao tranh hoặc bị khống chế.",
-          },
-          corsHeaders,
-        );
-      }
       await sessionHooks?.flushAccountProfile?.(found.account.id);
       const liveSnapshot = sessionHooks?.getLiveAccountSnapshot?.(found.account.id) || null;
       const updated = await store.updateSkillLoadout({
@@ -638,6 +635,7 @@ export async function handleAccountApiRequest({
         npcId: body.npcId,
         itemId: body.itemId,
         qty: body.qty ?? 1,
+        avatarId: typeof body.avatarId === "string" ? body.avatarId : null,
         coinsOverride: liveSnapshot?.coins,
       });
       if (bought?.error) {
@@ -649,9 +647,11 @@ export async function handleAccountApiRequest({
       }
       if (sessionHooks?.applyInventoryShopToRoom) {
         await sessionHooks.applyInventoryShopToRoom(bought.account.id, {
+          avatarId: bought.avatarId || bought.account.selectedAvatar,
           coins: bought.account.coins,
           characters: bought.characters,
           inventory: bought.inventory,
+          inventoryByAvatar: bought.inventoryByAvatar,
           equippedGearByAvatar: bought.equippedGearByAvatar,
           quickSlotsByAvatar: bought.quickSlotsByAvatar,
           reason: "shop_buy",
@@ -663,8 +663,10 @@ export async function handleAccountApiRequest({
         {
           ok: true,
           account: bought.account,
+          avatarId: bought.avatarId || bought.account.selectedAvatar,
           coins: bought.account.coins,
           inventory: bought.inventory,
+          inventoryByAvatar: bought.inventoryByAvatar || {},
           equippedGearByAvatar: bought.equippedGearByAvatar || {},
           quickSlotsByAvatar: bought.quickSlotsByAvatar || {},
           characters: bought.characters || bought.account?.characters || [],
@@ -718,6 +720,7 @@ export async function handleAccountApiRequest({
         itemId: body.itemId ?? null,
         qty: body.qty ?? 1,
         mode: isQuickSell ? "quick-sell-loot" : "single",
+        avatarId: typeof body.avatarId === "string" ? body.avatarId : null,
         coinsOverride: liveSnapshot?.coins,
       });
       if (sold?.error) {
@@ -729,9 +732,11 @@ export async function handleAccountApiRequest({
       }
       if (sessionHooks?.applyInventoryShopToRoom) {
         await sessionHooks.applyInventoryShopToRoom(sold.account.id, {
+          avatarId: sold.avatarId || sold.account.selectedAvatar,
           coins: sold.account.coins,
           characters: sold.characters,
           inventory: sold.inventory,
+          inventoryByAvatar: sold.inventoryByAvatar,
           equippedGearByAvatar: sold.equippedGearByAvatar,
           quickSlotsByAvatar: sold.quickSlotsByAvatar,
           reason: "shop_sell",
@@ -743,8 +748,10 @@ export async function handleAccountApiRequest({
         {
           ok: true,
           account: sold.account,
+          avatarId: sold.avatarId || sold.account.selectedAvatar,
           coins: sold.account.coins,
           inventory: sold.inventory,
+          inventoryByAvatar: sold.inventoryByAvatar || {},
           equippedGearByAvatar: sold.equippedGearByAvatar || {},
           quickSlotsByAvatar: sold.quickSlotsByAvatar || {},
           characters: sold.characters || sold.account?.characters || [],
@@ -794,22 +801,6 @@ export async function handleAccountApiRequest({
       );
     }
     return withApiMutationLock(found.account.id, async () => {
-      const combatBlock = sessionHooks?.isPlayerInCombatOrBusy?.(found.account.id, {
-        actionLabel: "thay đổi trang bị",
-      });
-      if (combatBlock) {
-        return jsonResponse(
-          409,
-          {
-            ok: false,
-            error: combatBlock.error || "IN_COMBAT",
-            message:
-              combatBlock.message ||
-              "Không thể thay đổi trang bị khi đang giao tranh hoặc bị khống chế.",
-          },
-          corsHeaders,
-        );
-      }
       await sessionHooks?.flushAccountProfile?.(found.account.id);
       const liveSnapshot = sessionHooks?.getLiveAccountSnapshot?.(found.account.id) || null;
       const equipped = await store.equipGear({
@@ -840,6 +831,7 @@ export async function handleAccountApiRequest({
           equippedGear: equipped.equippedGear,
           equippedGearByAvatar: equipped.equippedGearByAvatar,
           inventory: equipped.inventory,
+          inventoryByAvatar: equipped.inventoryByAvatar,
           characters: equipped.characters,
         });
       }
@@ -855,6 +847,7 @@ export async function handleAccountApiRequest({
           equippedGearByAvatar: equipped.equippedGearByAvatar || {},
           quickSlotsByAvatar: equipped.quickSlotsByAvatar || {},
           inventory: equipped.inventory || [],
+          inventoryByAvatar: equipped.inventoryByAvatar || {},
           characters: equipped.characters || equipped.account?.characters || [],
         },
         corsHeaders,

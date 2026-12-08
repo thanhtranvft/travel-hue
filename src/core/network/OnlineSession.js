@@ -71,7 +71,10 @@ export class OnlineSession {
       if (detail?.profile) {
         this.hasServerProfile = true;
         this.game.combatStats?.syncProfile?.(detail.profile);
-        this.game.charms?.applyInventorySync?.(detail.profile);
+        this.game.charms?.applyInventorySync?.({
+          ...detail.profile,
+          avatarId: detail.profile.selectedAvatar || game.bike?.avatarId,
+        });
         this.game.skills?.syncAccountSkills?.(detail.profile.skills);
         this.game.skills?.syncAccountLoadouts?.(
           detail.profile.loadouts,
@@ -179,7 +182,10 @@ export class OnlineSession {
     });
     this.client.addEventListener("inventory_sync", ({ detail }) => {
       if (!detail) return;
-      game.charms?.applyInventorySync?.(detail);
+      game.charms?.applyInventorySync?.({
+        ...detail,
+        avatarId: game.bike?.avatarId || game.session?.account?.selectedAvatar,
+      });
       if (detail.equippedGearByAvatar || detail.equippedGear) {
         game.combatStats?.syncGear?.(
           detail.equippedGearByAvatar || detail.equippedGear,
@@ -201,6 +207,9 @@ export class OnlineSession {
           ...(nextCoins !== null ? { coins: nextCoins } : {}),
           ...(nextChars ? { characters: nextChars } : {}),
           ...(Array.isArray(detail.inventory) ? { inventory: detail.inventory } : {}),
+          ...(detail.inventoryByAvatar && typeof detail.inventoryByAvatar === "object"
+            ? { inventoryByAvatar: detail.inventoryByAvatar }
+            : {}),
           ...(detail.equippedGearByAvatar
             ? { equippedGearByAvatar: detail.equippedGearByAvatar }
             : {}),
@@ -219,9 +228,20 @@ export class OnlineSession {
       if (!detail) return;
       game.charms?.applyQuickItemAck?.(detail);
       if (game.session?.account) {
+        const activeAv = game.bike?.avatarId || game.session.account.selectedAvatar || "boy";
+        const nextInvByAvatar =
+          detail.inventoryByAvatar && typeof detail.inventoryByAvatar === "object"
+            ? detail.inventoryByAvatar
+            : Array.isArray(detail.inventory)
+              ? {
+                  ...(game.session.account.inventoryByAvatar || {}),
+                  [activeAv]: detail.inventory,
+                }
+              : game.session.account.inventoryByAvatar;
         game.session.account = {
           ...game.session.account,
           ...(Array.isArray(detail.inventory) ? { inventory: detail.inventory } : {}),
+          ...(nextInvByAvatar ? { inventoryByAvatar: nextInvByAvatar } : {}),
           ...(Number.isFinite(detail.hp) ? { hp: detail.hp } : {}),
           ...(Number.isFinite(detail.maxHp) ? { maxHp: detail.maxHp } : {}),
         };

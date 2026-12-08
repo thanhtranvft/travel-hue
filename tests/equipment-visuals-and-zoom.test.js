@@ -23,6 +23,7 @@ import { buildGearSignature } from "../src/core/vehicle/EquipmentVisuals.js";
 import { AVATAR_IDS, PROTOCOL_VERSION } from "../src/core/network/protocol.js";
 import { Room } from "../server/Room.js";
 import { RemotePlayers } from "../src/core/network/RemotePlayers.js";
+import { renderEmptySlotSvg, renderItemIconSvg } from "../src/ui/itemIconsSvg.js";
 
 function withMockDom(modalOpen = false, callback) {
   const prevDoc = globalThis.document;
@@ -339,4 +340,18 @@ test("multiplayer Room broadcasts active avatar gear and RemotePlayers syncs 3D 
   assert.ok(remoteEntry, "RemotePlayers should spawn remote player mesh");
   assert.deepEqual(remoteEntry.bike.getEquippedGear(), pubBoy.gear);
   assert.ok(remoteEntry.bike.rig.equippedGearVisuals.weapon, "Remote player wears equipped 3D weapon");
+});
+
+test("every catalog item including Hai Lan Hai and all 5 gear slots render crisp SVG icons", () => {
+  for (const item of ITEM_DEFINITIONS) {
+    const svg = renderItemIconSvg(item);
+    assert.ok(typeof svg === "string" && svg.includes("<svg"), `${item.id} must render SVG`);
+    assert.ok(svg.includes("viewBox"), `${item.id} SVG must specify viewBox`);
+  }
+  const haiLan = renderItemIconSvg("gear-boots-golden-lion");
+  assert.ok(haiLan.includes("<svg") && haiLan.includes("viewBox"));
+  for (const slot of GEAR_SLOTS) {
+    const sil = renderEmptySlotSvg(slot);
+    assert.ok(typeof sil === "string" && sil.includes("<svg"), `${slot} silhouette must render SVG`);
+  }
 });

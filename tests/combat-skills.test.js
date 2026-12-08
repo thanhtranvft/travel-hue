@@ -7,13 +7,19 @@ import {computeCharacterStats,calculateCombatDamage,AVATAR_STAT_PROFILES} from '
 import {inStrikeCone,meleeReach,strikeContact} from '../src/core/combat/rules.js';
 import {effectiveCombatStats,mergeCombatBuff} from '../src/core/progression/combatSkills.js';
 
-test('all 80 skills are combat oriented and no longer grant charm/pickup/currency bonuses',()=>{
-  assert.equal(SKILL_DEFINITIONS.length,80);
+test('all 96 skills are combat oriented and no longer grant charm/pickup/currency bonuses',()=>{
+  assert.equal(SKILL_DEFINITIONS.length,96);
   for(const def of SKILL_DEFINITIONS)for(const rank of [1,5]){
     const s=getSkillRankStats(def,rank);
     for(const key of ['speedPct','pickupBonus','magnetRadius','autoCollectRadius','coinBonusPct','expBonusPct','charmBonusPct','bonusCoinOnCast'])assert.equal(s[key],undefined,def.id+' '+key);
     if(def.slot!=='passive'){assert.equal(s.combatSkill,true);assert.ok(s.damageMultiplier>0);assert.ok(s.range>0);}
   }
+  const thrusts=SKILL_DEFINITIONS.filter((d)=>d.slot==='skill15');
+  const slams=SKILL_DEFINITIONS.filter((d)=>d.slot==='skill35');
+  assert.equal(thrusts.length,8);
+  assert.equal(slams.length,8);
+  assert.ok(thrusts.every((d)=>getSkillRankStats(d,1).animStyle==='thrust'));
+  assert.ok(slams.every((d)=>getSkillRankStats(d,1).animStyle==='jump-slam'));
 });
 test('passives are active at rank 1 and ranks improve combat stats without granting pickup perks',()=>{
   const boy=computeCharacterStats({avatarId:'boy'});assert.ok(boy.atk>AVATAR_STAT_PROFILES.boy.base.atk);assert.ok(boy.def>AVATAR_STAT_PROFILES.boy.base.def);
@@ -73,7 +79,7 @@ test('white ao dai healing restores real HP without exceeding max HP',()=>{
   assert.ok(room.useSkill(p,'active2'));assert.equal(p.hp,p.maxHp);
 });
 test('rank 5 skills plus rage attack buff cannot one-shot a full-HP same-level class at benchmark levels',()=>{
-  const activeSlots=['active1','active2','rage','skill10','skill20','skill30','skill40','skill50','rage2'];
+  const activeSlots=['active1','active2','rage','skill10','skill15','skill20','skill30','skill35','skill40','skill50','rage2'];
   for(const level of [1,10,30,60,99])for(const avatarId of Object.keys(AVATAR_STAT_PROFILES)){
     const base=computeCharacterStats({avatarId,level,skills:[{skillId:getSkillByAvatarAndSlot(avatarId,'passive').id,skillLevel:5}]});
     const rage=getSkillRankStats(getSkillByAvatarAndSlot(avatarId,'rage'),5);

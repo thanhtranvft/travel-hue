@@ -3,7 +3,7 @@ import {effectiveCombatStats,mergeCombatBuff} from '../src/core/progression/comb
 import { calculateCombatDamage } from "../src/core/progression/statsCatalog.js";
 import { insideBoxed, lineHits, polyHits } from "../src/core/shared/geography/geometry.js";
 import { buildRegionMonsterSpawns } from "../src/core/combat/monsterSpawns.js";
-import { getMonsterSpec, rollMonsterLoot } from "../src/core/combat/monstersCatalog.js";
+import { getMonsterSpec, rollMonsterLoot, scaleMonsterExpByPlayerLevel } from "../src/core/combat/monstersCatalog.js";
 import { MonsterWorldSim } from "../src/core/combat/monsterAI.js";
 import { carriagewayWithin } from "../src/core/world/streetPlacement.js";
 import { DEFAULT_GAME_MODE_ID } from "../src/modules/game-modes/registry.js";
@@ -166,6 +166,13 @@ function tickCombat(room, now) {
               const contributor = room.players.get(reward.playerId);
               if (!contributor || contributor.evicted) continue;
               if (room.roomKeyForPlayer(contributor) !== roomKey) continue;
+              const scaledExp = scaleMonsterExpByPlayerLevel(
+                reward.exp,
+                contributor.accountLevel || 1,
+                mob.level || spec.level || 1,
+                { isBoss: Boolean(mob.isBoss) },
+              );
+              reward.exp = scaledExp;
               const rawDmg = mob.damageByPlayer?.get(contributor.id) || 0;
               const lootEligible =
                 !mob.isBoss ||
@@ -173,7 +180,7 @@ function tickCombat(room, now) {
                 reward.share >= 0.05 ||
                 rawDmg >= 150;
               room.grantProgression(contributor, {
-                exp: reward.exp,
+                exp: scaledExp,
                 coins: reward.coins,
                 source: mob.isBoss ? "boss" : "monster",
                 label: mob.name,
@@ -262,7 +269,7 @@ export function castCombatSkill(room, p, ctx, now, effectiveCdMs, slotKey = ctx.
     `skill-${ctx.def.id}-${now}`,
     now,
     p,
-    { ...stats, fxType: ctx.def.fxType },
+    { ...stats, fxType: ctx.def.fxType, animStyle: stats.animStyle },
     ctx.def.id,
   );
   if (!action) return false;
@@ -356,6 +363,7 @@ export function castCombatSkill(room, p, ctx, now, effectiveCdMs, slotKey = ctx.
     slot: slotKey,
     skillId: ctx.def.id,
     fxType: ctx.def.fxType,
+    animStyle: stats.animStyle || "",
     x: p.x,
     y: p.y,
     z: p.z,

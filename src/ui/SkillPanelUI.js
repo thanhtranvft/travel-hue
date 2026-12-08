@@ -367,12 +367,6 @@ export function initializeSkillPanelUI({ getState, onAccountUpdate } = {}) {
 
   const applyLoadoutMutation = async (nextLoadout, successMsg) => {
     pullState();
-    if (viewState.inCombat) {
-      statusTone = "error";
-      statusMessage = "Đang trong giao tranh · Hãy ra vùng an toàn để đổi ô kỹ năng.";
-      render();
-      return;
-    }
     const scoped = getScopedSkillPanelData({
       avatarId: viewState.avatarId,
       account: viewState.account,

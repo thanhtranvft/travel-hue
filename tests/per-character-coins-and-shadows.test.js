@@ -163,6 +163,26 @@ test("AccountStore shop buy/sell and client shop/skill panel track coins strictl
     sessionToken: created.sessionToken,
     selectedAvatar: "girl",
   });
+  // Girl must NOT see boy's heal-lotus-s in her bag
+  const girlSellBoyItem = await mem.sellItem({
+    sessionToken: created.sessionToken,
+    npcId: "npc-quoc-hoc",
+    itemId: "heal-lotus-s",
+    qty: 1,
+  });
+  assert.ok(
+    girlSellBoyItem.error === "INSUFFICIENT_ITEM" ||
+      girlSellBoyItem.error === "INSUFFICIENT_ITEMS",
+  );
+
+  // Girl buys and sells her own heal-lotus-s cleanly without affecting boy's bag/coins
+  const boughtGirl = await mem.buyItem({
+    sessionToken: created.sessionToken,
+    npcId: "npc-quoc-hoc",
+    itemId: "heal-lotus-s",
+    qty: 1,
+  });
+  assert.equal(boughtGirl.error, undefined);
   const soldGirl = await mem.sellItem({
     sessionToken: created.sessionToken,
     npcId: "npc-quoc-hoc",
@@ -170,9 +190,16 @@ test("AccountStore shop buy/sell and client shop/skill panel track coins strictl
     qty: 1,
   });
   assert.equal(soldGirl.error, undefined);
-  assert.equal(soldGirl.account.coins, 40 + lotusDef.sellPrice);
-  assert.equal(soldGirl.characters.find((c) => c.avatarId === "girl").coins, 40 + lotusDef.sellPrice);
+  assert.equal(soldGirl.account.coins, 40 - lotusDef.buyPrice + lotusDef.sellPrice);
+  assert.equal(
+    soldGirl.characters.find((c) => c.avatarId === "girl").coins,
+    40 - lotusDef.buyPrice + lotusDef.sellPrice,
+  );
   assert.equal(soldGirl.characters.find((c) => c.avatarId === "boy").coins, 300 - lotusDef.buyPrice);
+  assert.equal(
+    soldGirl.inventoryByAvatar.boy.find((e) => e.itemId === "heal-lotus-s")?.qty,
+    1,
+  );
 
   // Client offline storage & UI helpers
   const storage = createMemoryStorage();
@@ -206,7 +233,23 @@ test("AccountStore shop buy/sell and client shop/skill panel track coins strictl
 
   const switchGirl = await updateCharacterSelection({ selectedAvatar: "girl", storage });
   assert.equal(switchGirl.account.coins, 25);
+  assert.equal(switchGirl.inventory.length, 0);
 
+  const girlSellLocalFail = await sellShopItem({
+    npcId: "npc-quoc-hoc",
+    itemId: "heal-lotus-s",
+    qty: 1,
+    storage,
+  });
+  assert.equal(girlSellLocalFail.ok, false);
+  assert.equal(girlSellLocalFail.error, "INSUFFICIENT_ITEMS");
+
+  await buyShopItem({
+    npcId: "npc-quoc-hoc",
+    itemId: "heal-lotus-s",
+    qty: 1,
+    storage,
+  });
   const localSell = await sellShopItem({
     npcId: "npc-quoc-hoc",
     itemId: "heal-lotus-s",
@@ -214,11 +257,19 @@ test("AccountStore shop buy/sell and client shop/skill panel track coins strictl
     storage,
   });
   assert.equal(localSell.ok, true);
-  assert.equal(localSell.coins, 25 + lotusDef.sellPrice);
+  assert.equal(localSell.coins, 25 - lotusDef.buyPrice + lotusDef.sellPrice);
 
   const stored = loadStoredAccount(storage);
   assert.equal(stored.characters.find((c) => c.avatarId === "boy").coins, 200 - lotusDef.buyPrice);
-  assert.equal(stored.characters.find((c) => c.avatarId === "girl").coins, 25 + lotusDef.sellPrice);
+  assert.equal(
+    stored.characters.find((c) => c.avatarId === "girl").coins,
+    25 - lotusDef.buyPrice + lotusDef.sellPrice,
+  );
+  assert.equal(
+    stored.inventoryByAvatar.boy.find((e) => e.itemId === "heal-lotus-s")?.qty,
+    1,
+  );
+  assert.equal(stored.inventoryByAvatar.girl.length, 0);
 
   const boySkillData = getScopedSkillPanelData({
     avatarId: "boy",

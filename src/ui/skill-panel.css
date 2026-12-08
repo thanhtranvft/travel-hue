@@ -754,7 +754,7 @@
 
 .stree-board {
   position: relative;
-  min-width: 640px;
+  min-width: 720px;
   width: 100%;
 }
 
@@ -791,7 +791,7 @@
   position: relative;
   z-index: 2;
   display: grid;
-  grid-template-columns: repeat(5, minmax(112px, 1fr));
+  grid-template-columns: repeat(6, minmax(106px, 1fr));
   grid-template-rows: repeat(3, minmax(118px, auto));
   align-items: center;
   justify-items: center;
@@ -1269,10 +1269,10 @@
     padding: 10px 6px;
   }
   .stree-board {
-    min-width: 580px;
+    min-width: 660px;
   }
   .stree-grid {
-    grid-template-columns: repeat(5, minmax(104px, 1fr));
+    grid-template-columns: repeat(6, minmax(100px, 1fr));
     grid-template-rows: repeat(3, minmax(110px, auto));
   }
   .stree-action-btn {
@@ -1471,11 +1471,11 @@
 }
 
 .ttree-board {
-  min-width: 540px;
+  min-width: 980px;
 }
 
 .ttree-grid {
-  grid-template-columns: repeat(5, minmax(96px, 1fr));
+  grid-template-columns: repeat(10, minmax(92px, 1fr));
   grid-template-rows: repeat(3, minmax(96px, auto));
 }
 

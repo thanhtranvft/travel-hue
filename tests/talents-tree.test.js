@@ -7,6 +7,7 @@ import {
   TALENT_DAILY_RESET_LIMIT,
   TALENT_MAX_RANK,
   TALENT_NODES,
+  TALENT_RANK_COSTS,
   TALENT_UNLOCK_LEVEL,
   aggregateTalentModifiers,
   canResetTalents,
@@ -17,7 +18,9 @@ import {
   computeTotalEarnedTalentPoints,
   getRequiredLevelForTalentRank,
   getTalentMilestonesOnGain,
+  getTalentNodeSpentPoints,
   getTalentPrerequisiteStatus,
+  getTalentRankCost,
   getTalentRankLevelSchedule,
 } from "../src/core/progression/talentsCatalog.js";
 import {
@@ -94,7 +97,20 @@ test("Talent economy: Lv.10 unlock, +5 on /10 milestones, +2 per level, +1 per 2
   assert.equal(TALENT_DAILY_RESET_LIMIT, 5);
   assert.equal(BOSS_KILLS_PER_TALENT_POINT, 20);
   assert.equal(TALENT_BRANCHES.length, 3);
-  assert.equal(TALENT_NODES.length, 15);
+  assert.equal(TALENT_NODES.length, 30);
+  for (const b of TALENT_BRANCHES) {
+    assert.equal(
+      TALENT_NODES.filter((n) => n.branch === b.id).length,
+      10,
+      `Branch ${b.id} must have 10 nodes`,
+    );
+  }
+  assert.deepEqual(TALENT_RANK_COSTS, [1, 1, 1, 2, 2, 2, 3, 3, 5, 5]);
+  for (let r = 1; r <= 3; r++) assert.equal(getTalentRankCost(r), 1);
+  for (let r = 4; r <= 6; r++) assert.equal(getTalentRankCost(r), 2);
+  for (let r = 7; r <= 8; r++) assert.equal(getTalentRankCost(r), 3);
+  for (let r = 9; r <= 10; r++) assert.equal(getTalentRankCost(r), 5);
+  assert.equal(getTalentNodeSpentPoints(10), 25);
 
   for (let lv = 1; lv < 10; lv++) {
     assert.equal(computeTalentPointsFromLevel(lv), 0, `Lv.${lv} has 0 talent points`);
@@ -180,9 +196,9 @@ test("Talent tree prerequisites, rank-10 cap, and 5/day UTC reset cap", () => {
   assert.equal(rank2TooEarly.error, "LEVEL_LOCKED");
   assert.equal(rank2TooEarly.requiredLevel, 11);
 
-  // Tier 2 blocked until tier 1 has rank >= 3 & branch points >= 3
+  // Tier 2 (might-edge) blocked until tier 1 (might-brawn) has rank >= 3 & branch points >= 3
   const tier2Blocked = canUpgradeTalent({
-    talentId: "might-precision",
+    talentId: "might-edge",
     allocations: { "might-brawn": 2 },
     level: 14,
     bossKills: 0,
@@ -191,21 +207,33 @@ test("Talent tree prerequisites, rank-10 cap, and 5/day UTC reset cap", () => {
   assert.equal(tier2Blocked.error, "PREREQ_NOT_MET");
 
   const prereqInfo = getTalentPrerequisiteStatus({
-    talentId: "might-precision",
+    talentId: "might-edge",
     allocations: { "might-brawn": 3 },
-    level: 14,
+    level: 13,
   });
   assert.equal(prereqInfo.unlocked, true);
 
-  // Tier 2 passes once tier 1 rank === 3 and Lv.14+
+  // Tier 2 passes once tier 1 rank === 3 and Lv.13+
   const tier2Ok = canUpgradeTalent({
-    talentId: "might-precision",
+    talentId: "might-edge",
     allocations: { "might-brawn": 3 },
-    level: 14,
+    level: 13,
     bossKills: 0,
   });
   assert.equal(tier2Ok.ok, true);
   assert.equal(tier2Ok.nextRank, 1);
+  assert.equal(tier2Ok.costPoints, 1);
+
+  // Rank 4 of a node costs 2 talent points
+  const rank4Cost = canUpgradeTalent({
+    talentId: "might-brawn",
+    allocations: { "might-brawn": 3 },
+    level: 14,
+    bossKills: 0,
+  });
+  assert.equal(rank4Cost.ok, true);
+  assert.equal(rank4Cost.nextRank, 4);
+  assert.equal(rank4Cost.costPoints, 2);
 
   // Max rank 10 enforcement
   const maxed = canUpgradeTalent({
@@ -218,13 +246,15 @@ test("Talent tree prerequisites, rank-10 cap, and 5/day UTC reset cap", () => {
   assert.equal(maxed.error, "MAX_RANK");
 
   // At Lv.14 (13 points total), spending all 13 points across eligible nodes triggers NO_TALENT_POINTS
+  // 3 + 3 + 3 + 3 + 1 = 13 points (ranks 1..3 each cost 1 point)
   const noPts = canUpgradeTalent({
-    talentId: "def-guard",
+    talentId: "def-plate",
     allocations: {
-      "might-brawn": 4,
-      "def-iron": 4,
-      "vit-blood": 4,
-      "might-precision": 1,
+      "might-brawn": 3,
+      "def-iron": 3,
+      "vit-blood": 3,
+      "might-edge": 3,
+      "def-plate": 1,
     },
     level: 14,
     bossKills: 0,
@@ -304,6 +334,17 @@ test("Talent modifiers scale stats and combat damage safely at Lv.10+ while leav
   assert.ok(talented40.critRate > base40.critRate);
   assert.ok(talented40.critDmg > base40.critDmg);
   assert.ok(talented40.skillPowerPct > base40.skillPowerPct);
+
+  // Fixed flat talent nodes add exact flatAtk, flatDef, and flatHp
+  const flatOnly = computeCharacterStats({
+    avatarId: "boy",
+    level: 20,
+    talents: { "might-edge": 2, "def-plate": 2, "vit-core": 2 },
+  });
+  const bare20 = computeCharacterStats({ avatarId: "boy", level: 20 });
+  assert.equal(flatOnly.atk - bare20.atk, 12);
+  assert.equal(flatOnly.def - bare20.def, 10);
+  assert.equal(flatOnly.maxHp - bare20.maxHp, 130);
 
   const bossHitBase = calculateCombatDamage({
     attackerStats: base40,
@@ -402,7 +443,7 @@ test("AccountStore (Memory & SQLite) + API enforce talent upgrades, persistence,
       const upTier2 = await store.upgradeTalent({
         sessionToken: token,
         avatarId: "boy",
-        talentId: "might-precision",
+        talentId: "might-edge",
       });
       assert.equal(upTier2.error, undefined);
       assert.equal(upTier2.nextRank, 1);
@@ -413,7 +454,7 @@ test("AccountStore (Memory & SQLite) + API enforce talent upgrades, persistence,
       const fetched = await store.getBySessionToken({ sessionToken: token });
       assert.equal(fetched.account.bossKills, 20);
       assert.equal(fetched.account.talentsByAvatar.boy["might-brawn"], 3);
-      assert.equal(fetched.account.talentsByAvatar.boy["might-precision"], 1);
+      assert.equal(fetched.account.talentsByAvatar.boy["might-edge"], 1);
 
       // 5 resets succeed; 6th reset is rejected
       for (let r = 1; r <= TALENT_DAILY_RESET_LIMIT; r++) {
@@ -603,7 +644,7 @@ test("Room live boss kill & talent update sync + accountClient local fallback + 
   assert.ok(p.maxHp > baseHp);
   assert.ok(sent.some((m) => m.type === "stats_sync"));
 
-  // TalentTreeView HTML renders all 15 nodes, reset button, and unlock banner properly
+  // TalentTreeView HTML renders all 30 nodes, reset button, and unlock banner properly
   const htmlLocked = renderTalentTreePanelHtml({
     avatarLabel: "Nam sinh",
     playerLevel: 5,
@@ -616,12 +657,12 @@ test("Room live boss kill & talent update sync + accountClient local fallback + 
     playerLevel: 20,
     bossKills: 40,
     allocations: { "might-brawn": 3 },
-    selectedTalentId: "might-precision",
+    selectedTalentId: "might-edge",
   });
   assert.match(htmlOpen, /ttree-workspace/);
   assert.match(htmlOpen, /ttree-rank-roadmap/);
-  assert.match(htmlOpen, /B1 · Lv\.14/);
+  assert.match(htmlOpen, /B1 · Lv\.13 \(1đ\)/);
   assert.match(htmlOpen, /Reset Điểm \(5\/5 hôm nay\)/);
-  assert.match(htmlOpen, /Cộng điểm \(0 → 1\)/);
+  assert.match(htmlOpen, /Cộng điểm \(0 → 1\) · 1 Điểm/);
   assert.match(htmlOpen, /40/);
 });

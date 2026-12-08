@@ -57,6 +57,7 @@ import {
   sanitizeAccountInventory,
   sanitizeAccountQuickSlotsMap,
   sanitizeCharacterGear,
+  sanitizeInventoryByAvatar,
   sanitizeQuickSlots,
   speedItemIdForTier,
   tierForSpeedItemId,
@@ -466,6 +467,7 @@ export class Room {
         roomKey: targetRoomKey,
         inventory: emptyCharmInventory(),
         accountInventory: [],
+        accountInventoryByAvatar: {},
         accountGearByAvatar: {},
         accountQuickSlotsByAvatar: {},
         accountBossKills: 0,
@@ -554,6 +556,7 @@ export class Room {
       p.roomKey = targetRoomKey;
       p.inventory ||= emptyCharmInventory();
       p.accountInventory ||= [];
+      p.accountInventoryByAvatar ||= {};
       p.accountGearByAvatar ||= {};
       p.accountQuickSlotsByAvatar ||= {};
       p.accountBossKills = Math.max(0, Math.floor(Number(p.accountBossKills) || 0));
@@ -1025,21 +1028,22 @@ export class Room {
     }
     entry.charms.splice(idx, 1);
     const now = this.now();
-    p.inventory ||= emptyCharmInventory();
-    p.inventory[charm.tier] = Math.min(99, (p.inventory[charm.tier] || 0) + 1);
+    this._syncPlayerActiveInventory(p, now);
     const speedItemId = speedItemIdForTier(charm.tier);
     if (speedItemId) {
       const invMap = inventoryListToMap(p.accountInventory || []);
       invMap[speedItemId] = Math.min(
         99,
-        Math.max((invMap[speedItemId] || 0) + 1, p.inventory[charm.tier] || 0),
+        Math.max((invMap[speedItemId] || 0) + 1, (p.inventory?.[charm.tier] || 0) + 1),
       );
-      p.accountInventory = inventoryMapToList(invMap, now);
+      this._setPlayerAvatarInventory(p, inventoryMapToList(invMap, now), p.avatar, now);
       if (p.accountId) {
         p.profileDirty = true;
         p.profileUpdatedAt = now;
         this.scheduleFlushProfile(p, false);
       }
+    } else {
+      p.inventory[charm.tier] = Math.min(99, (p.inventory[charm.tier] || 0) + 1);
     }
     this.send(p, {
       type: "inventory",
@@ -1318,9 +1322,50 @@ export class Room {
           p.modeData?.inPvp),
     );
   }
+  _syncPlayerActiveInventory(p, now = this.now()) {
+    if (!p) return [];
+    const activeId = cleanAvatarId(p.avatar);
+    p.accountInventoryByAvatar = sanitizeInventoryByAvatar(
+      p.accountInventoryByAvatar || {},
+      {
+        characters: p.accountCharacters || [],
+        fallbackInventory:
+          (!p.accountInventoryByAvatar || Object.keys(p.accountInventoryByAvatar).length === 0) &&
+          Array.isArray(p.accountInventory) &&
+          p.accountInventory.length > 0
+            ? p.accountInventory
+            : null,
+        fallbackAvatarId: activeId,
+        updatedAt: now,
+      },
+    );
+    p.accountInventory = structuredClone(p.accountInventoryByAvatar[activeId] || []);
+    p.inventory = deriveLegacyCharmInventory(p.accountInventory);
+    return p.accountInventory;
+  }
+  _setPlayerAvatarInventory(p, nextInvList, avatarId = p?.avatar, now = this.now()) {
+    if (!p) return [];
+    const targetId = cleanAvatarId(avatarId || p.avatar);
+    const activeId = cleanAvatarId(p.avatar);
+    p.accountInventoryByAvatar = sanitizeInventoryByAvatar(
+      p.accountInventoryByAvatar || {},
+      {
+        characters: p.accountCharacters || [],
+        fallbackAvatarId: activeId,
+        updatedAt: now,
+      },
+    );
+    p.accountInventoryByAvatar[targetId] = sanitizeAccountInventory(nextInvList, now);
+    if (targetId === activeId) {
+      p.accountInventory = structuredClone(p.accountInventoryByAvatar[targetId]);
+      p.inventory = deriveLegacyCharmInventory(p.accountInventory);
+    }
+    return p.accountInventoryByAvatar[targetId];
+  }
   sendInventorySync(p, reason = "sync", extra = {}) {
     if (!p?.send) return;
     const avatarId = cleanAvatarId(p.avatar);
+    this._syncPlayerActiveInventory(p);
     const equippedGear = p.accountGearByAvatar?.[avatarId] || emptyGearLoadout();
     const quickSlots = sanitizeQuickSlots(
       p.accountQuickSlotsByAvatar?.[avatarId] || DEFAULT_QUICK_SLOTS,
@@ -1328,10 +1373,14 @@ export class Room {
     this.send(p, {
       type: "inventory_sync",
       reason,
+      avatarId,
       coins: Math.max(0, Math.floor(Number(p.accountCoins) || 0)),
       inventory: Array.isArray(p.accountInventory)
         ? structuredClone(p.accountInventory)
         : [],
+      inventoryByAvatar: p.accountInventoryByAvatar
+        ? structuredClone(p.accountInventoryByAvatar)
+        : {},
       legacyCharmInventory: { ...(p.inventory || emptyCharmInventory()) },
       equippedGear,
       equippedGearByAvatar: p.accountGearByAvatar
@@ -1349,7 +1398,8 @@ export class Room {
   }
   useCharm(p, tierInput, { slotIndex = null, sendQuickAck = false } = {}) {
     const tierId = cleanCharmTier(tierInput);
-    p.inventory ||= emptyCharmInventory();
+    const now = this.now();
+    this._syncPlayerActiveInventory(p, now);
     const speedItemId = tierId ? speedItemIdForTier(tierId) : null;
     const invMap = inventoryListToMap(p.accountInventory || []);
     const bagCount = speedItemId ? invMap[speedItemId] || 0 : 0;
@@ -1367,6 +1417,7 @@ export class Room {
           rejected: true,
           reason: "EMPTY",
           message: "Hết Bùa Tốc Độ trong kho đồ.",
+          avatarId: cleanAvatarId(p.avatar),
           slotIndex,
           itemId: speedItemId,
           category: "speed_charm",
@@ -1374,12 +1425,14 @@ export class Room {
           inventory: Array.isArray(p.accountInventory)
             ? structuredClone(p.accountInventory)
             : [],
+          inventoryByAvatar: p.accountInventoryByAvatar
+            ? structuredClone(p.accountInventoryByAvatar)
+            : {},
         });
       }
       return false;
     }
     const tier = CHARM_TIERS[tierId];
-    const now = this.now();
     const passive = this.playerPassiveStats(p);
     const durationMult = 1 + Math.max(0, Number(passive?.charmBonusPct) || 0) / 100;
     const effectiveDurationMs = Math.round(tier.durationMs * durationMult);
@@ -1388,7 +1441,7 @@ export class Room {
     if (speedItemId) {
       if (nextQty > 0) invMap[speedItemId] = nextQty;
       else delete invMap[speedItemId];
-      p.accountInventory = inventoryMapToList(invMap, now);
+      this._setPlayerAvatarInventory(p, inventoryMapToList(invMap, now), p.avatar, now);
       if (p.accountId) {
         p.profileDirty = true;
         p.profileUpdatedAt = now;
@@ -1494,7 +1547,7 @@ export class Room {
       return false;
     }
 
-    const invMap = inventoryListToMap(p.accountInventory || []);
+    const invMap = inventoryListToMap(this._syncPlayerActiveInventory(p, now));
     const ownedQty = invMap[def.id] || 0;
     if (ownedQty <= 0) {
       this.send(p, {
@@ -1594,7 +1647,7 @@ export class Room {
     const nextQty = ownedQty - 1;
     if (nextQty > 0) invMap[def.id] = nextQty;
     else delete invMap[def.id];
-    p.accountInventory = inventoryMapToList(invMap, now);
+    this._setPlayerAvatarInventory(p, inventoryMapToList(invMap, now), p.avatar, now);
     const nextCdUntil = now + (def.cooldownMs || 10000);
     p.quickItemCooldowns[def.id] = nextCdUntil;
     if (p.accountId) {
@@ -1606,6 +1659,7 @@ export class Room {
     this.send(p, {
       type: "quick_item_ack",
       rejected: false,
+      avatarId,
       slotIndex,
       itemId: def.id,
       category: def.category,
@@ -1620,6 +1674,7 @@ export class Room {
       cooldownUntil: nextCdUntil,
       cooldownMs: def.cooldownMs || 10000,
       inventory: structuredClone(p.accountInventory),
+      inventoryByAvatar: structuredClone(p.accountInventoryByAvatar || {}),
     });
     this.publishToRoom(this.roomKeyForPlayer(p), {
       type: "combat_heal",
@@ -2289,6 +2344,7 @@ export class Room {
           characters: structuredClone(syncedChars),
           characterLevels,
           inventory: structuredClone(p.accountInventory || []),
+          inventoryByAvatar: structuredClone(p.accountInventoryByAvatar || {}),
           equippedGearByAvatar: structuredClone(p.accountGearByAvatar || {}),
           quickSlotsByAvatar: structuredClone(p.accountQuickSlotsByAvatar || {}),
           talentsByAvatar: structuredClone(p.accountTalentsByAvatar || {}),
@@ -2373,7 +2429,18 @@ export class Room {
     }
     return updated;
   }
-  applyCharacterSelection(accountId, { selectedAvatar, name, characters } = {}) {
+  applyCharacterSelection(
+    accountId,
+    {
+      selectedAvatar,
+      name,
+      characters,
+      inventory,
+      inventoryByAvatar,
+      equippedGearByAvatar,
+      quickSlotsByAvatar,
+    } = {},
+  ) {
     if (!accountId) return false;
     let updated = false;
     const now = this.now();
@@ -2401,8 +2468,31 @@ export class Room {
           this.syncPlayerCombatStats(p, { resetHp: false });
         }
       }
+      if (inventoryByAvatar && typeof inventoryByAvatar === "object") {
+        p.accountInventoryByAvatar = sanitizeInventoryByAvatar(inventoryByAvatar, {
+          characters: p.accountCharacters || [],
+          fallbackAvatarId: cleanAvatarId(p.avatar),
+          updatedAt: now,
+        });
+      } else if (Array.isArray(inventory)) {
+        this._setPlayerAvatarInventory(p, inventory, p.avatar, now);
+      }
+      if (equippedGearByAvatar && typeof equippedGearByAvatar === "object") {
+        p.accountGearByAvatar = structuredClone(equippedGearByAvatar);
+      }
+      if (quickSlotsByAvatar && typeof quickSlotsByAvatar === "object") {
+        p.accountQuickSlotsByAvatar = sanitizeAccountQuickSlotsMap(
+          quickSlotsByAvatar,
+          p.accountCharacters || [],
+        );
+      }
+      this._syncPlayerActiveInventory(p, now);
       p.profileUpdatedAt = now;
       p.profileDirty = false;
+      this.send(p, {
+        type: "inventory",
+        inventory: { ...p.inventory },
+      });
       this.send(p, {
         type: "progression",
         source: "character_switch",
@@ -2413,6 +2503,7 @@ export class Room {
         profile: this.publicProfile(p),
       });
       this.sendStatsSync(p, "avatar_switch");
+      this.sendInventorySync(p, "avatar_switch");
       updated = true;
     }
     if (updated) this.snapshot();
@@ -2546,9 +2637,11 @@ export class Room {
   applyInventoryShop(
     accountId,
     {
+      avatarId = null,
       coins,
       characters,
       inventory,
+      inventoryByAvatar,
       equippedGearByAvatar,
       quickSlotsByAvatar,
       reason = "shop",
@@ -2573,9 +2666,17 @@ export class Room {
         p.accountCoins = Math.max(0, Math.floor(coins));
         this.syncActiveAvatarToCharacters(p);
       }
-      if (Array.isArray(inventory)) {
-        p.accountInventory = sanitizeAccountInventory(inventory, now);
-        p.inventory = deriveLegacyCharmInventory(p.accountInventory);
+      if (inventoryByAvatar && typeof inventoryByAvatar === "object") {
+        p.accountInventoryByAvatar = sanitizeInventoryByAvatar(inventoryByAvatar, {
+          characters: p.accountCharacters || [],
+          fallbackInventory: p.accountInventory || [],
+          fallbackAvatarId: cleanAvatarId(p.avatar),
+          updatedAt: now,
+        });
+        this._syncPlayerActiveInventory(p, now);
+      } else if (Array.isArray(inventory)) {
+        const targetId = cleanAvatarId(avatarId || p.avatar);
+        this._setPlayerAvatarInventory(p, inventory, targetId, now);
       }
       if (equippedGearByAvatar && typeof equippedGearByAvatar === "object") {
         p.accountGearByAvatar = structuredClone(equippedGearByAvatar);
@@ -2612,6 +2713,7 @@ export class Room {
       avatarId,
       equippedGearByAvatar,
       inventory,
+      inventoryByAvatar,
       characters,
     } = {},
   ) {
@@ -2620,10 +2722,6 @@ export class Room {
     const now = this.now();
     for (const p of this.players.values()) {
       if (p.accountId !== accountId || p.evicted) continue;
-      if (Array.isArray(inventory)) {
-        p.accountInventory = sanitizeAccountInventory(inventory, now);
-        p.inventory = deriveLegacyCharmInventory(p.accountInventory);
-      }
       if (Array.isArray(characters) && characters.length > 0) {
         p.accountCharacters = buildAccountCharacters({
           selectedAvatar: cleanAvatarId(p.avatar),
@@ -2631,6 +2729,18 @@ export class Room {
           legacyExp: p.accountExp || 0,
           existing: characters,
         });
+      }
+      if (inventoryByAvatar && typeof inventoryByAvatar === "object") {
+        p.accountInventoryByAvatar = sanitizeInventoryByAvatar(inventoryByAvatar, {
+          characters: p.accountCharacters || [],
+          fallbackInventory: p.accountInventory || [],
+          fallbackAvatarId: cleanAvatarId(p.avatar),
+          updatedAt: now,
+        });
+        this._syncPlayerActiveInventory(p, now);
+      } else if (Array.isArray(inventory)) {
+        const targetId = cleanAvatarId(avatarId || p.avatar);
+        this._setPlayerAvatarInventory(p, inventory, targetId, now);
       }
       if (equippedGearByAvatar && typeof equippedGearByAvatar === "object") {
         p.accountGearByAvatar = structuredClone(equippedGearByAvatar);
@@ -2690,7 +2800,7 @@ export class Room {
       ? preRolledDrops
       : rollMonsterLoot(spec);
     if (!Array.isArray(drops) || drops.length === 0) return [];
-    const invMap = inventoryListToMap(p.accountInventory || []);
+    const invMap = inventoryListToMap(this._syncPlayerActiveInventory(p, now));
     const applied = [];
     for (const d of drops) {
       const def = getItemDefinition(d?.itemId);
@@ -2711,8 +2821,7 @@ export class Room {
       });
     }
     if (applied.length === 0) return [];
-    p.accountInventory = inventoryMapToList(invMap, now);
-    p.inventory = deriveLegacyCharmInventory(p.accountInventory);
+    this._setPlayerAvatarInventory(p, inventoryMapToList(invMap, now), p.avatar, now);
     if (p.accountId) {
       p.profileDirty = true;
       p.profileUpdatedAt = now;
@@ -3569,21 +3678,35 @@ export class Room {
       : [];
     const baseInv = Array.isArray(accountData.inventory)
       ? accountData.inventory
-      : [];
-    p.accountInventory = migrateLegacyCharmInventory(
-      p.inventory || emptyCharmInventory(),
-      baseInv,
-    );
+      : Array.isArray(acc.inventory)
+        ? acc.inventory
+        : [];
+    const rawInvByAvatar =
+      accountData.inventoryByAvatar || acc.inventoryByAvatar || {};
+    const invByAvatar = sanitizeInventoryByAvatar(rawInvByAvatar, {
+      characters: p.accountCharacters,
+      fallbackInventory: baseInv,
+      fallbackAvatarId: activeAvatar,
+      updatedAt: Number(acc.updatedAt) || this.now(),
+    });
+    if (p.inventory && Object.values(p.inventory).some((v) => (Number(v) || 0) > 0)) {
+      invByAvatar[activeAvatar] = migrateLegacyCharmInventory(
+        p.inventory,
+        invByAvatar[activeAvatar] || [],
+      );
+    }
+    p.accountInventoryByAvatar = invByAvatar;
+    p.accountInventory = structuredClone(invByAvatar[activeAvatar] || []);
     p.inventory = deriveLegacyCharmInventory(p.accountInventory);
-    const invMap = inventoryListToMap(p.accountInventory);
     const rawGearByAvatar =
       accountData.equippedGearByAvatar || acc.equippedGearByAvatar || {};
     const gearByAvatar = {};
     for (const c of p.accountCharacters) {
       const avId = cleanAvatarId(c.avatarId);
       const classId = getClassArchetypeForAvatar(avId).id;
+      const avInvMap = inventoryListToMap(invByAvatar[avId] || []);
       gearByAvatar[avId] = sanitizeCharacterGear(rawGearByAvatar[avId], {
-        inventoryMap: invMap,
+        inventoryMap: avInvMap,
         characterLevel: c.level || 1,
         classId,
       });
@@ -3661,6 +3784,9 @@ export class Room {
         : {},
       visitedLandmarks: p.visitedLandmarks || [],
       inventory: p.accountInventory || [],
+      inventoryByAvatar: p.accountInventoryByAvatar
+        ? structuredClone(p.accountInventoryByAvatar)
+        : {},
       skills: p.accountSkills || [],
       loadouts,
       bossKills: Math.max(0, Math.floor(Number(p.accountBossKills) || 0)),
@@ -3695,6 +3821,7 @@ export class Room {
       visitedLandmarks: p.visitedLandmarks || [],
       characters: structuredClone(characters),
       inventory: structuredClone(p.accountInventory || []),
+      inventoryByAvatar: structuredClone(p.accountInventoryByAvatar || {}),
       legacyCharmInventory: { ...(p.inventory || emptyCharmInventory()) },
       equippedGearByAvatar: structuredClone(p.accountGearByAvatar || {}),
       quickSlotsByAvatar: structuredClone(p.accountQuickSlotsByAvatar || {}),
