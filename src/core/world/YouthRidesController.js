@@ -115,7 +115,8 @@ export class YouthRidesController {
       this.activeRide ||
       this.game.riverActivities?.isActive?.() ||
       this.game.cafeLounge?.isActive?.() ||
-      this.game.snackStalls?.isActive?.()
+      this.game.snackStalls?.isActive?.() ||
+      this.game.binoculars?.isActive?.()
     ) {
       return null;
     }
@@ -161,7 +162,8 @@ export class YouthRidesController {
     if (
       this.game.riverActivities?.isActive?.() ||
       this.game.cafeLounge?.isActive?.() ||
-      this.game.snackStalls?.isActive?.()
+      this.game.snackStalls?.isActive?.() ||
+      this.game.binoculars?.isActive?.()
     ) {
       return false;
     }
@@ -248,7 +250,8 @@ export class YouthRidesController {
     if (
       this.game.riverActivities?.isActive?.() ||
       this.game.cafeLounge?.isActive?.() ||
-      this.game.snackStalls?.isActive?.()
+      this.game.snackStalls?.isActive?.() ||
+      this.game.binoculars?.isActive?.()
     ) {
       return false;
     }

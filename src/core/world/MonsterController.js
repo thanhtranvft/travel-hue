@@ -823,7 +823,7 @@ export class MonsterController {
           ready: true,
           paused: false,
         };
-        const busy = [g.riverActivities, g.cafeLounge, g.snackStalls, g.youthRides].some(
+        const busy = [g.riverActivities, g.cafeLounge, g.snackStalls, g.youthRides, g.binoculars].some(
           (a) => a?.isActive?.(),
         );
         this.sim.tick(now, dt, busy ? [] : [playerProxy], {

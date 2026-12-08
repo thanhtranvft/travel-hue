@@ -1,0 +1,382 @@
+#binoculars-prompt,
+.binoculars-topbar,
+.binoculars-bottom-bar,
+.binoculars-banner {
+  color: #fff8ee;
+  background: rgba(12, 31, 28, 0.92);
+  border: 1px solid rgba(133, 224, 212, 0.44);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+}
+
+#binoculars-prompt {
+  position: fixed;
+  z-index: 33;
+  left: 50%;
+  bottom: clamp(104px, 15vh, 134px);
+  transform: translateX(-50%);
+  width: min(430px, calc(100vw - 24px));
+  padding: 12px 15px;
+  border-radius: 16px;
+  pointer-events: auto;
+}
+
+#binoculars-prompt[hidden],
+#binoculars-overlay[hidden],
+.binoculars-banner[hidden],
+.binoculars-renew-btn[hidden] {
+  display: none !important;
+}
+
+.binoculars-prompt-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.binoculars-prompt-icon {
+  font-size: 26px;
+  line-height: 1;
+}
+
+.binoculars-prompt-head strong {
+  display: block;
+  font-size: 14px;
+  color: #ffe27a;
+}
+
+.binoculars-prompt-head p {
+  margin: 3px 0 0;
+  font-size: 12px;
+  color: #d6edf0;
+  line-height: 1.38;
+}
+
+.binoculars-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.bino-btn {
+  border: 1px solid transparent;
+  border-radius: 10px;
+  padding: 7px 12px;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: transform 0.12s ease, opacity 0.16s ease, background 0.16s ease;
+}
+
+.bino-btn:active {
+  transform: scale(0.96);
+}
+
+.bino-btn-primary {
+  flex: 1;
+  background: linear-gradient(135deg, #f59b2d, #ffd257);
+  color: #261606;
+}
+
+.bino-btn-ghost {
+  background: rgba(255, 255, 255, 0.1);
+  border-color: rgba(153, 229, 235, 0.28);
+  color: #f3fbfc;
+}
+
+.bino-btn-zoom {
+  min-width: 40px;
+  padding: 6px 9px;
+  background: rgba(255, 255, 255, 0.11);
+  border-color: rgba(153, 229, 235, 0.28);
+  color: #eaf9f8;
+}
+
+.bino-btn-zoom.active {
+  background: #f5b942;
+  border-color: #ffe69c;
+  color: #261606;
+}
+
+#binoculars-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 32;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: center;
+  padding: max(12px, env(safe-area-inset-top)) 14px max(14px, env(safe-area-inset-bottom));
+}
+
+.binoculars-vignette {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  background:
+    radial-gradient(
+      circle at 36% 50%,
+      rgba(0, 0, 0, 0) 0%,
+      rgba(0, 0, 0, 0) 27vw,
+      rgba(5, 11, 10, 0.56) 33vw,
+      rgba(3, 8, 7, 0.94) 41vw
+    ),
+    radial-gradient(
+      circle at 64% 50%,
+      rgba(0, 0, 0, 0) 0%,
+      rgba(0, 0, 0, 0) 27vw,
+      rgba(5, 11, 10, 0.56) 33vw,
+      rgba(3, 8, 7, 0.94) 41vw
+    );
+  opacity: 0.72;
+}
+
+@media (max-width: 760px) and (orientation: portrait) {
+  .binoculars-vignette {
+    background:
+      radial-gradient(
+        circle at 50% 48%,
+        rgba(0, 0, 0, 0) 0%,
+        rgba(0, 0, 0, 0) 38vw,
+        rgba(5, 11, 10, 0.56) 45vw,
+        rgba(3, 8, 7, 0.95) 55vw
+      );
+  }
+}
+
+.binoculars-reticle {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  width: 92px;
+  height: 92px;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+}
+
+.binoculars-reticle svg {
+  width: 92px;
+  height: 92px;
+  transform: rotate(-90deg);
+}
+
+.binoculars-reticle-track {
+  fill: none;
+  stroke: rgba(255, 245, 214, 0.25);
+  stroke-width: 2.5;
+}
+
+.binoculars-reticle-progress {
+  fill: none;
+  stroke: #ff6b9d;
+  stroke-width: 4;
+  stroke-linecap: round;
+  stroke-dasharray: 226.19;
+  stroke-dashoffset: 226.19;
+  transition: stroke-dashoffset 0.08s linear;
+}
+
+.binoculars-crosshair-dot {
+  position: absolute;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  border: 2px solid #ffe49c;
+  background: rgba(255, 111, 156, 0.35);
+}
+
+.binoculars-crosshair-h,
+.binoculars-crosshair-v {
+  position: absolute;
+  background: rgba(255, 244, 212, 0.45);
+}
+
+.binoculars-crosshair-h {
+  width: 34px;
+  height: 1.5px;
+}
+
+.binoculars-crosshair-v {
+  width: 1.5px;
+  height: 34px;
+}
+
+.binoculars-reticle.is-locking .binoculars-crosshair-dot {
+  border-color: #ff6b9d;
+  background: rgba(255, 107, 157, 0.85);
+}
+
+.binoculars-lock-caption {
+  position: absolute;
+  top: 96px;
+  white-space: nowrap;
+  font-size: 11.5px;
+  font-weight: 700;
+  padding: 3px 9px;
+  border-radius: 999px;
+  color: #ffe3f0;
+  background: rgba(34, 12, 24, 0.88);
+  border: 1px solid rgba(255, 115, 165, 0.6);
+}
+
+.binoculars-lock-caption[hidden] {
+  display: none !important;
+}
+
+.binoculars-topbar {
+  position: relative;
+  z-index: 3;
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  width: min(740px, calc(100vw - 24px));
+  padding: 9px 14px;
+  border-radius: 14px;
+}
+
+.binoculars-meta {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.binoculars-zone {
+  color: #ffe27a;
+  font-weight: 700;
+}
+
+.binoculars-timer {
+  font-variant-numeric: tabular-nums;
+  color: #9df3e4;
+}
+
+.binoculars-timer.is-ended {
+  color: #ffb87a;
+}
+
+.binoculars-count {
+  color: #ffb3cd;
+}
+
+.binoculars-top-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.binoculars-banner {
+  position: relative;
+  z-index: 3;
+  pointer-events: none;
+  padding: 7px 14px;
+  border-radius: 999px;
+  border-color: rgba(255, 122, 170, 0.72);
+  color: #ffe7f1;
+  font-size: 12.5px;
+  font-weight: 700;
+  text-align: center;
+  max-width: min(480px, calc(100vw - 28px));
+}
+
+.binoculars-bottom-bar {
+  position: relative;
+  z-index: 3;
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 13px;
+  border-radius: 14px;
+  max-width: min(640px, calc(100vw - 24px));
+}
+
+.binoculars-hint {
+  font-size: 11.5px;
+  color: #cfe8e4;
+  margin-right: 4px;
+}
+
+.binoculars-zoom-controls {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.binoculars-zoom-label {
+  min-width: 44px;
+  text-align: center;
+  font-size: 12px;
+  font-weight: 700;
+  color: #ffe38e;
+  font-variant-numeric: tabular-nums;
+}
+
+body[data-binoculars="active"] .touch-controls,
+body[data-binoculars="active"] .charm-bar,
+body[data-binoculars="active"] #hud-top-center,
+body[data-binoculars="active"] .destinations,
+body[data-binoculars="active"] .topbar-right,
+body[data-binoculars="active"] .brand,
+body[data-binoculars="active"] .status,
+body[data-binoculars="active"] .guide,
+body[data-binoculars="active"] .bottom {
+  opacity: 0;
+  pointer-events: none;
+}
+
+@media (pointer: coarse), (max-width: 760px) {
+  #binoculars-prompt {
+    bottom: max(156px, calc(env(safe-area-inset-bottom) + 148px));
+  }
+
+  .binoculars-topbar {
+    padding: 8px 11px;
+    gap: 8px;
+  }
+
+  .binoculars-meta {
+    font-size: 11.5px;
+    gap: 8px;
+  }
+
+  .binoculars-hint {
+    width: 100%;
+    text-align: center;
+    margin: 0;
+    font-size: 11px;
+  }
+
+  .bino-btn {
+    padding: 6px 10px;
+    font-size: 11.5px;
+  }
+}
+
+@media (orientation: landscape) and (max-height: 500px) {
+  #binoculars-prompt {
+    bottom: max(68px, calc(env(safe-area-inset-bottom) + 64px));
+    width: min(360px, calc(100vw - 280px));
+  }
+
+  .binoculars-topbar {
+    padding: 6px 11px;
+  }
+
+  .binoculars-bottom-bar {
+    padding: 6px 10px;
+  }
+}

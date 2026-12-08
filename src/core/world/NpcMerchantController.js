@@ -310,7 +310,8 @@ export class NpcMerchantController {
       g?.riverActivities?.isActive?.() ||
       g?.cafeLounge?.isActive?.() ||
       g?.snackStalls?.isActive?.() ||
-      g?.youthRides?.isActive?.();
+      g?.youthRides?.isActive?.() ||
+      g?.binoculars?.isActive?.();
 
     let bestNpc = null;
     let bestDist = Infinity;

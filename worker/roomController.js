@@ -439,6 +439,8 @@ export class HueOnlineRoomController {
         this.room.visitLandmark(player, m.landmarkId);
       } else if (m.type === "youth_reward") {
         this.room.youthRideReward(player, m.rideId);
+      } else if (m.type === "binoculars_reward") {
+        this.room.binocularsReward(player, m.spotId, m.spotKind);
       } else if (m.type === "use_charm") {
         this.room.useCharm(player, m.tier);
       } else if (m.type === "use_quick_item") {

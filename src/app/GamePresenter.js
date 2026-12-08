@@ -30,6 +30,7 @@ import { RiverActivities } from "../core/world/RiverActivities.js";
 import { CafeLounge } from "../core/world/CafeLounge.js";
 import { SnackStallController } from "../core/world/SnackStallController.js";
 import { YouthRidesController } from "../core/world/YouthRidesController.js";
+import { BinocularsController } from "../core/world/BinocularsController.js";
 import { HUE_POEMS } from "../data/world/hue-poems.js";
 import { AVATAR_CATALOG } from "../core/network/protocol.js";
 import {
@@ -202,6 +203,8 @@ export class GamePresenter {
     this.cafeLounge = new CafeLounge(this);
     this.snackStalls = new SnackStallController(this);
     this.youthRides = new YouthRidesController(this);
+    this.binoculars = new BinocularsController(this);
+    this._lastBinocularsRewardAt = 0;
     this._slideOut = { x: 0, z: 0 };
     this._unstuckOut = { x: 0, z: 0 };
     this.collisionToast = document.querySelector("#collision-toast");
@@ -290,6 +293,7 @@ export class GamePresenter {
       }
       if (key === "g" || e.code === "KeyG") {
         if (
+          this.binoculars?.handleKeyG?.() ||
           this.npcMerchants?.handleKeyG?.() ||
           this.youthRides?.handleKeyG?.() ||
           this.cafeLounge?.handleKeyG?.() ||
@@ -310,7 +314,8 @@ export class GamePresenter {
         }
       }
       if (key === "escape") {
-        this.youthRides?.handleEscape?.() ||
+        this.binoculars?.handleEscape?.() ||
+          this.youthRides?.handleEscape?.() ||
           this.cafeLounge?.handleEscape?.() ||
           this.snackStalls?.handleEscape?.() ||
           this.riverActivities?.handleEscape?.();
@@ -466,6 +471,7 @@ export class GamePresenter {
     this.cafeLounge?.reset?.();
     this.snackStalls?.reset?.();
     this.youthRides?.reset?.();
+    this.binoculars?.reset?.();
     this.skills?.resetSessionBuffs?.({ keepRage: true });
     this.view?.resetLandmarkNotice?.();
     const { x, z, heading } = district.spawn;
@@ -626,6 +632,9 @@ export class GamePresenter {
     if (this.youthRides?.isActive?.()) {
       this.youthRides.exitRide();
     }
+    if (this.binoculars?.isActive?.()) {
+      this.binoculars.exit();
+    }
     const next = this.bike.toggleTransportMode();
     this.syncMode();
     this.updateHud();
@@ -636,7 +645,7 @@ export class GamePresenter {
   }
   jump() {
     if(this.autoCombat?.enabled || this.combat?.state.action)return false;
-    if(this.bike.transportMode !== "foot" || this.sessionActive === false || this.isLoadingRegion || this.stun > 0 || this.combatStats?.isKoActive?.() || this.riverActivities?.isActive?.() || this.cafeLounge?.isActive?.() || this.snackStalls?.isActive?.() || this.youthRides?.isActive?.() || (this.online && !this.online.canMove))return false;
+    if(this.bike.transportMode !== "foot" || this.sessionActive === false || this.isLoadingRegion || this.stun > 0 || this.combatStats?.isKoActive?.() || this.riverActivities?.isActive?.() || this.cafeLounge?.isActive?.() || this.snackStalls?.isActive?.() || this.youthRides?.isActive?.() || this.binoculars?.isActive?.() || (this.online && !this.online.canMove))return false;
     this.auto=false;
     const cdSec = 1.05 * (this.skills?.getJumpCooldownMultiplier?.() || 1);
     const jumped = Boolean(this.bike.jump(cdSec));
@@ -719,6 +728,7 @@ export class GamePresenter {
       (this.skills?.speedMultiplier || 1) *
       (this.combatStats?.getMoveSpeedMultiplier?.() || 1);
     if (
+      this.binoculars?.stepPhysics?.(dt) ||
       this.youthRides?.stepPhysics?.(dt) ||
       this.cafeLounge?.stepPhysics?.(dt) ||
       this.snackStalls?.stepPhysics?.(dt) ||
@@ -951,6 +961,7 @@ export class GamePresenter {
     this.cafeLounge?.update?.(dt, this.elapsed);
     this.snackStalls?.update?.(dt, this.elapsed);
     this.youthRides?.update?.(dt, this.elapsed);
+    this.binoculars?.update?.(dt, this.elapsed);
     const activeBoost = this.charms?.activeBoost;
     this.speedAura?.update(this.elapsed, {
       active: Boolean(activeBoost && this.charms.speedMultiplier > 1),
@@ -1001,7 +1012,8 @@ export class GamePresenter {
         !this.snackStalls?.isActive?.() &&
         !this.cafeLounge?.isActive?.() &&
         !this.riverActivities?.isActive?.() &&
-        !this.youthRides?.isActive?.()
+        !this.youthRides?.isActive?.() &&
+        !this.binoculars?.isActive?.()
       ) {
         const vendor = this.vendorCalls.update(this.elapsed, this.bike, vendors);
         if (vendor) {
@@ -1054,6 +1066,7 @@ export class GamePresenter {
     this.renderer.render(this.scene, this.camera);
   }
   updateCamera(dt) {
+    if (this.binoculars?.updateCamera?.(dt)) return;
     if (!Number.isFinite(this.cameraYaw))
       this.cameraYaw = this.bike.motion.heading || 0;
     const recenter = !!this.input.recenterRequested;
@@ -1417,5 +1430,22 @@ export class GamePresenter {
       label: "Trung tâm Thanh Thiếu Nhi",
     });
     this.skills?.onInteractionReward?.("youth_ride");
+  }
+  onBinocularsSpotReward(spotId, spotKind = "grass") {
+    if (this.sessionActive === false) return;
+    const now = Date.now();
+    if (now - this._lastBinocularsRewardAt < 1500) return;
+    this._lastBinocularsRewardAt = now;
+    if (this.online) {
+      this.online.sendBinocularsReward(spotId, spotKind);
+      return;
+    }
+    this.handleLocalProgressionGain({
+      exp: 100,
+      coins: 0,
+      source: "binoculars",
+      label: "Ống nhòm Bến Me",
+    });
+    this.skills?.onInteractionReward?.("binoculars");
   }
 }

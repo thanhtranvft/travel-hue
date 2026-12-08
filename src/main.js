@@ -7,6 +7,7 @@ import "./core/world/river-activities.css";
 import "./core/world/cafe-lounge.css";
 import "./core/world/snack-stalls.css";
 import "./core/world/youth-rides.css";
+import "./core/world/binoculars.css";
 import "./ui/capture-share.css";
 import "./ui/account-settings.css";
 import "./ui/skill-panel.css";
@@ -809,6 +810,7 @@ if (game) {
       game.cafeLounge?.reset?.();
       game.snackStalls?.reset?.();
       game.youthRides?.reset?.();
+      game.binoculars?.reset?.();
       game.online?.dispose();
       game.online = null;
       game.onlinePending = false;
@@ -933,6 +935,7 @@ if (game) {
     game.cafeLounge?.reset?.();
     game.snackStalls?.reset?.();
     game.youthRides?.reset?.();
+    game.binoculars?.reset?.();
     game.gameMode?.dispose?.();
     accountSettings?.close?.();
     skillPanel?.close?.();
@@ -976,6 +979,7 @@ if (game) {
     game.cafeLounge?.reset?.();
     game.snackStalls?.reset?.();
     game.youthRides?.reset?.();
+    game.binoculars?.reset?.();
     if (!session.restored && activeRegion && activeRegion === game.world?.region?.id) {
       game.travelTo(activeRegion);
     }

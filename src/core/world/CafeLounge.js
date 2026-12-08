@@ -134,7 +134,8 @@ export class CafeLounge {
     if (
       this.activeSeat ||
       this.game.riverActivities?.isActive?.() ||
-      this.game.youthRides?.isActive?.()
+      this.game.youthRides?.isActive?.() ||
+      this.game.binoculars?.isActive?.()
     ) return null;
     const spots = this.game.world?.cafeSpots;
     if (!Array.isArray(spots) || !spots.length) return null;
@@ -165,7 +166,8 @@ export class CafeLounge {
   handleKeyG() {
     if (
       this.game.riverActivities?.isActive?.() ||
-      this.game.youthRides?.isActive?.()
+      this.game.youthRides?.isActive?.() ||
+      this.game.binoculars?.isActive?.()
     ) return false;
     if (this.activeSeat) {
       return this.exitSeat();
@@ -226,7 +228,8 @@ export class CafeLounge {
   enterSeat(spot = null) {
     if (
       this.game.riverActivities?.isActive?.() ||
-      this.game.youthRides?.isActive?.()
+      this.game.youthRides?.isActive?.() ||
+      this.game.binoculars?.isActive?.()
     ) return false;
     const target = spot || this.findNearbySeat();
     if (!target) return false;

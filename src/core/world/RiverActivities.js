@@ -635,6 +635,7 @@ export class RiverActivities {
   }
 
   detectNearbyRental() {
+    if (this.game.binoculars?.isActive?.()) return null;
     const world = this.game.world;
     if (!world || world.region?.id !== "quoc-hoc") return null;
     const pos = this.game.bike.position;
@@ -1088,7 +1089,7 @@ export class RiverActivities {
   }
 
   handleKeyG() {
-    if (this.game.cafeLounge?.isActive?.()) return false;
+    if (this.game.cafeLounge?.isActive?.() || this.game.binoculars?.isActive?.()) return false;
     if (this.pendingPrompt) {
       return this.acceptPendingPrompt();
     }

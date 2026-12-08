@@ -125,7 +125,8 @@ export class SnackStallController {
       this.activeSnack ||
       this.game.riverActivities?.isActive?.() ||
       this.game.cafeLounge?.isActive?.() ||
-      this.game.youthRides?.isActive?.()
+      this.game.youthRides?.isActive?.() ||
+      this.game.binoculars?.isActive?.()
     ) {
       return null;
     }
@@ -168,7 +169,8 @@ export class SnackStallController {
     if (
       this.game.riverActivities?.isActive?.() ||
       this.game.cafeLounge?.isActive?.() ||
-      this.game.youthRides?.isActive?.()
+      this.game.youthRides?.isActive?.() ||
+      this.game.binoculars?.isActive?.()
     ) {
       return false;
     }
@@ -196,7 +198,8 @@ export class SnackStallController {
     if (
       this.game.riverActivities?.isActive?.() ||
       this.game.cafeLounge?.isActive?.() ||
-      this.game.youthRides?.isActive?.()
+      this.game.youthRides?.isActive?.() ||
+      this.game.binoculars?.isActive?.()
     ) {
       return false;
     }

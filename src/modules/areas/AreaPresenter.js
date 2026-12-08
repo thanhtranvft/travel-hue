@@ -30,6 +30,7 @@ export class AreaPresenter {
     game.cafeLounge?.reset?.();
     game.snackStalls?.reset?.();
     game.youthRides?.reset?.();
+    game.binoculars?.reset?.();
     game.online?.pauseRegion();
     if (game.world) game.world.disposed = true;
     const previous = game.world.region?.id,

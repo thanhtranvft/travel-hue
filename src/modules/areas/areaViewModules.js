@@ -25,6 +25,7 @@ function buildEmptyMods() {
     createFountainPark: null,
     createPhuXuanParkWalk: null,
     createNorthBankVista: null,
+    createBenMeVista: null,
     QuocHocSchoolCampus: null,
     HaiBaTrungSchoolCampus: null,
     NguyenChiDieuCampus: null,
@@ -83,6 +84,7 @@ async function loadRegionViewModules(regionId) {
       fountain,
       phuXuanWalk,
       northVista,
+      benMeVista,
       phuXuanBridge,
       quocHocCampus,
       hbtCampus,
@@ -107,6 +109,7 @@ async function loadRegionViewModules(regionId) {
       import("./quoc-hoc/view/FountainPark.js"),
       import("./quoc-hoc/view/PhuXuanParkWalk.js"),
       import("./quoc-hoc/view/NorthBankVista.js"),
+      import("./quoc-hoc/view/BenMeVista.js"),
       import("./quoc-hoc/view/PhuXuanBridgeView.js"),
       import("./quoc-hoc/view/QuocHocSchoolCampus.js"),
       import("./quoc-hoc/view/HaiBaTrungSchoolCampus.js"),
@@ -130,6 +133,7 @@ async function loadRegionViewModules(regionId) {
     mods.createFountainPark = fountain.createFountainPark;
     mods.createPhuXuanParkWalk = phuXuanWalk.createPhuXuanParkWalk;
     mods.createNorthBankVista = northVista.createNorthBankVista;
+    mods.createBenMeVista = benMeVista.createBenMeVista;
     mods.addPhuXuanBridge = phuXuanBridge.addPhuXuanBridge;
     mods.QuocHocSchoolCampus = quocHocCampus.QuocHocSchoolCampus;
     mods.HaiBaTrungSchoolCampus = hbtCampus.HaiBaTrungSchoolCampus;
@@ -268,6 +272,7 @@ function syncNodeFallbackMods(regionId) {
     mods.createFountainPark = loadSafe("./quoc-hoc/view/FountainPark.js")?.createFountainPark;
     mods.createPhuXuanParkWalk = loadSafe("./quoc-hoc/view/PhuXuanParkWalk.js")?.createPhuXuanParkWalk;
     mods.createNorthBankVista = loadSafe("./quoc-hoc/view/NorthBankVista.js")?.createNorthBankVista;
+    mods.createBenMeVista = loadSafe("./quoc-hoc/view/BenMeVista.js")?.createBenMeVista;
     mods.addPhuXuanBridge = loadSafe("./quoc-hoc/view/PhuXuanBridgeView.js")?.addPhuXuanBridge;
     mods.QuocHocSchoolCampus = loadSafe("./quoc-hoc/view/QuocHocSchoolCampus.js")?.QuocHocSchoolCampus;
     mods.HaiBaTrungSchoolCampus = loadSafe("./quoc-hoc/view/HaiBaTrungSchoolCampus.js")?.HaiBaTrungSchoolCampus;

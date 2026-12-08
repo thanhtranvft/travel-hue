@@ -23,6 +23,7 @@ export function optimizeMobileStaticScene(world) {
       ...(world.fountainPark?.animatedObjects || []),
       ...(world.phuXuanParkWalk?.animatedObjects || []),
       ...(world.northBankVista?.animatedObjects || []),
+      ...(world.benMeVista?.animatedObjects || []),
       ...(world.quocHocCampus?.animatedObjects || []),
       ...(world.haiBaTrungCampus?.animatedObjects || []),
       ...(world.nguyenChiDieuCampus?.animatedObjects || []),

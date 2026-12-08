@@ -459,6 +459,9 @@ export class OnlineSession {
   sendYouthReward(rideId) {
     this.client.send({ type: "youth_reward", rideId });
   }
+  sendBinocularsReward(spotId, spotKind = "grass") {
+    this.client.send({ type: "binoculars_reward", spotId, spotKind });
+  }
   sendUseCharm(tier) {
     this.client.send({ type: "use_charm", tier });
   }

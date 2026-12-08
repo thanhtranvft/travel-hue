@@ -1322,6 +1322,50 @@ export class Room {
     this.addRage(p, RAGE_CONFIG.interactionGain, "youth_ride", { forceSync: true });
     return true;
   }
+  binocularsReward(p, spotId, spotKind = "grass") {
+    if (!p?.accountId || onlineConfig.progressionEnabled === false) return false;
+    if (p.region !== "quoc-hoc") return false;
+    if (typeof spotId !== "string" || !spotId || spotId.length > 48) return false;
+    const now = this.now();
+    const cfg = PROGRESSION_CONFIG.rewards?.binocularsKiss || {};
+    const cooldownMs = cfg.cooldownMs || 3000;
+    if (
+      Number.isFinite(p.lastBinocularsRewardAt) &&
+      now - p.lastBinocularsRewardAt < cooldownMs
+    ) {
+      return false;
+    }
+    p.binocularsSpotClaims ??= new Map();
+    const lastSpotAt = p.binocularsSpotClaims.get(spotId);
+    if (Number.isFinite(lastSpotAt) && now - lastSpotAt < 16000) return false;
+    const BIA_DECK_CENTER = { x: 480.44, z: -498.06 };
+    if (
+      Math.hypot((p.x || 0) - BIA_DECK_CENTER.x, (p.z || 0) - BIA_DECK_CENTER.z) >
+      140
+    ) {
+      return false;
+    }
+    p.lastBinocularsRewardAt = now;
+    p.binocularsSpotClaims.set(spotId, now);
+    const cleanKind = ["grass", "behind-bush", "behind-tree"].includes(spotKind)
+      ? spotKind
+      : "grass";
+    const coverLabel =
+      cleanKind === "behind-bush"
+        ? "Sau lùm cây Bến Me"
+        : cleanKind === "behind-tree"
+          ? "Sau thân cây Bến Me"
+          : "Bãi cỏ Bến Me";
+    this.grantProgression(p, {
+      exp: Number.isFinite(cfg.exp) ? cfg.exp : 100,
+      coins: Number.isFinite(cfg.coins) ? cfg.coins : 0,
+      source: "binoculars",
+      label: `Ống nhòm · ${coverLabel}`,
+      flushImmediate: true,
+    });
+    this.addRage(p, RAGE_CONFIG.interactionGain, "binoculars", { forceSync: true });
+    return true;
+  }
   isPlayerInPvp(p, now = this.now()) {
     return Boolean(
       p &&

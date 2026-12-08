@@ -72,7 +72,7 @@ class CombatController {
       (allowWhileStunned || !g.stun) &&
       !g.combatStats?.isKoActive() &&
       footStance(g.bike.stance) &&
-      ![g.riverActivities, g.cafeLounge, g.snackStalls, g.youthRides].some((a) =>
+      ![g.riverActivities, g.cafeLounge, g.snackStalls, g.youthRides, g.binoculars].some((a) =>
         a?.isActive?.(),
       ) &&
       !document.activeElement?.closest?.(

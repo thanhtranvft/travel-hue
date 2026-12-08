@@ -108,7 +108,7 @@ export class AutoCombatController {
       this.blockedUntil.clear();
     }
     if (g.sessionActive === false || g.isLoadingRegion || g.bike.transportMode !== 'foot'
-      || [g.riverActivities, g.cafeLounge, g.snackStalls, g.youthRides].some(a => a?.isActive?.())) {
+      || [g.riverActivities, g.cafeLounge, g.snackStalls, g.youthRides, g.binoculars].some(a => a?.isActive?.())) {
       this.anchor = { ...p };
       this.targetId = null;
       return null;

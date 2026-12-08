@@ -91,6 +91,11 @@
       "exp": 15,
       "coins": 5
     },
+    "binocularsKiss": {
+      "exp": 100,
+      "coins": 0,
+      "cooldownMs": 3000
+    },
     "tagChase": {
       "minExp": 30,
       "maxExp": 120,

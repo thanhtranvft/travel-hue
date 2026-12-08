@@ -97,10 +97,13 @@ export class GameView {
         Boolean(game.riverActivities?.isActive?.()) ||
         Boolean(game.cafeLounge?.isActive?.()) ||
         Boolean(game.snackStalls?.isActive?.()) ||
-        Boolean(game.youthRides?.isActive?.());
+        Boolean(game.youthRides?.isActive?.()) ||
+        Boolean(game.binoculars?.isActive?.());
       if (jumpButton.hidden !== nextHidden) jumpButton.hidden = nextHidden;
     }
-    const stanceText = combatLabel(game) || STANCE_LABELS[game.bike.stance] || "Đi bộ tự do";
+    const stanceText = game.binoculars?.isActive?.()
+      ? "Ngắm ống nhòm Bến Me"
+      : combatLabel(game) || STANCE_LABELS[game.bike.stance] || "Đi bộ tự do";
     if (game.hud.mode) {
       this._setText(game.hud.mode, stanceText);
     }

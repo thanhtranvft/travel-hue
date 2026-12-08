@@ -981,11 +981,16 @@ export class GeographicWorld {
               }
             }
           }
+          this.benMeVista =
+            !activeSites.some((s) => s.id === "ky-dai") && mods.createBenMeVista
+              ? mods.createBenMeVista(this, this.biaPark)
+              : null;
           this.riversideParks = [
             this.biaPark,
             this.fireflyPark,
             this.fountainPark,
             this.phuXuanParkWalk,
+            this.benMeVista,
           ].filter(Boolean);
           this.snackSpots = [
             ...(this.fireflyPark?.snackSpots || []),
@@ -2170,8 +2175,14 @@ export class GeographicWorld {
     this.fireflyPark?.update?.(time, position);
     this.fountainPark?.update?.(time, position);
     this.phuXuanParkWalk?.update?.(time, position);
-    if (this._shouldUpdateSubsystem("northBankVista", this.northBankVista, position))
+    this.benMeVista?.update?.(time, position);
+    if (
+      this.northBankVista &&
+      (this.region?.id === "quoc-hoc" ||
+        this._shouldUpdateSubsystem("northBankVista", this.northBankVista, position))
+    ) {
       this.northBankVista.update(time);
+    }
     if (this._shouldUpdateSubsystem("youthPlayground", this.youthPlayground, position))
       this.youthPlayground.update(time);
     if (this._shouldUpdateSubsystem("ubndPalace", this.ubndPalace, position))
