@@ -1,312 +1,428 @@
 import * as THREE from "three";
+import { getSkillFxPalette } from "./SkillSceneFX.js";
 
-const MAX_SLASHES = 10;
-const MAX_DUST = 8;
-const MAX_FLOATS = 20;
+const AVATAR_COMBAT_PALETTES = Object.freeze({
+  boy: Object.freeze({ main: "#72c9ff", core: "#eef9ff" }),
+  girl: Object.freeze({ main: "#ff86b8", core: "#fff1f7" }),
+  "ao-dai-woman": Object.freeze({ main: "#8fe6cf", core: "#fffaf0" }),
+  scholar: Object.freeze({ main: "#ffd466", core: "#fff6db" }),
+  cat: Object.freeze({ main: "#ffb047", core: "#fff4cc" }),
+  dog: Object.freeze({ main: "#ffbe55", core: "#fff6d8" }),
+  cow: Object.freeze({ main: "#ef9438", core: "#ffe6b8" }),
+  buffalo: Object.freeze({ main: "#ff9b3d", core: "#b5d6ff" }),
+});
 
-export class CombatFX {
-  constructor(scene, camera = null) {
-    this.scene = scene;
-    this.camera = camera;
+const DEFAULT_SWING_PALETTE = Object.freeze({ main: "#f7edc9", core: "#ffffff" });
+
+function getCombatPalette(avatarId = "") {
+  if (typeof avatarId === "string" && AVATAR_COMBAT_PALETTES[avatarId]) {
+    return AVATAR_COMBAT_PALETTES[avatarId];
+  }
+  return DEFAULT_SWING_PALETTE;
+}
+
+class CombatFx {
+  constructor(scene) {
     this.root = new THREE.Group();
-    this.root.name = "rpg-combat-fx";
-    this.scene?.add(this.root);
-
-    this.slashGeo = new THREE.RingGeometry(0.65, 1.38, 22, 1, -Math.PI * 0.45, Math.PI * 0.9);
-    this.slashGeo.rotateX(-Math.PI / 2);
-
-    this.dustGeo = new THREE.RingGeometry(0.28, 0.65, 18);
-    this.dustGeo.rotateX(-Math.PI / 2);
-
-    this.telegraphBorderGeo = new THREE.RingGeometry(0.92, 1.0, 36);
-    this.telegraphBorderGeo.rotateX(-Math.PI / 2);
-
-    this.telegraphFillGeo = new THREE.CircleGeometry(0.96, 32);
-    this.telegraphFillGeo.rotateX(-Math.PI / 2);
-
-    this.arenaRingGeo = new THREE.TorusGeometry(1, 0.012, 8, 64);
-    this.arenaRingGeo.rotateX(Math.PI / 2);
-    this.arenaMat = new THREE.MeshBasicMaterial({
-      color: "#ffd36a",
-      transparent: true,
-      opacity: 0.85,
-      depthWrite: false,
-    });
-    this.arenaMesh = new THREE.Mesh(this.arenaRingGeo, this.arenaMat);
-    this.arenaMesh.visible = false;
-    this.root.add(this.arenaMesh);
-
-    this.slashPool = [];
-    this.dustPool = [];
-    this.telegraphMap = new Map();
-
-    this.floatLayer = null;
-    this.floatPool = [];
-    this._projVec = new THREE.Vector3();
-    this._ensureFloatLayer();
-    this.disposed = false;
-  }
-
-  _ensureFloatLayer() {
-    if (typeof document === "undefined") return;
-    const app = document.querySelector("#app");
-    if (!app) return;
-    let layer = document.querySelector("#combat-float-layer");
-    if (!layer) {
-      layer = document.createElement("div");
-      layer.id = "combat-float-layer";
-      layer.className = "combat-float-layer";
-      layer.setAttribute("aria-hidden", "true");
-      app.append(layer);
-    }
-    this.floatLayer = layer;
-  }
-
-  attachScene(scene) {
-    this.scene = scene;
-    this.root.removeFromParent();
+    this.root.name = "combat-fx";
     scene?.add(this.root);
+    this.items = [];
+
+    this.geometry = new THREE.RingGeometry(0.35, 0.5, 20);
+    const ghostBody = new THREE.CapsuleGeometry(0.13, 0.32, 3, 6);
+    const ghostHead = new THREE.SphereGeometry(0.16, 8, 6);
+
+    const slashOuterGeo = new THREE.RingGeometry(0.56, 0.96, 26, 1, -Math.PI * 0.44, Math.PI * 0.88);
+    slashOuterGeo.rotateX(-Math.PI / 2);
+    slashOuterGeo.rotateY(-Math.PI / 2);
+
+    const slashCoreGeo = new THREE.RingGeometry(0.77, 0.93, 26, 1, -Math.PI * 0.36, Math.PI * 0.72);
+    slashCoreGeo.rotateX(-Math.PI / 2);
+    slashCoreGeo.rotateY(-Math.PI / 2);
+
+    const shockRingGeo = new THREE.RingGeometry(0.45, 0.72, 24);
+    shockRingGeo.rotateX(-Math.PI / 2);
+
+    const impactRingGeo = new THREE.RingGeometry(0.18, 0.36, 18);
+    const sparkGeometry = new THREE.BoxGeometry(0.32, 0.04, 0.04);
+    const impactCoreGeo = new THREE.SphereGeometry(0.16, 8, 6);
+    const streakGeo = new THREE.CylinderGeometry(0.02, 0.085, 1, 6);
+    streakGeo.rotateX(Math.PI / 2);
+
+    for (let i = 0; i < 14; i++) {
+      const material = new THREE.MeshBasicMaterial({
+        color: "#ffe39c",
+        transparent: true,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      });
+      const ring = new THREE.Mesh(this.geometry, material);
+      ring.rotation.x = -Math.PI / 2;
+
+      const group = new THREE.Group();
+      group.add(ring);
+      group.visible = false;
+      this.root.add(group);
+
+      const ghost = new THREE.Group();
+      const ghostMaterial = new THREE.MeshBasicMaterial({
+        color: "#9fe9ef",
+        transparent: true,
+        opacity: 0.25,
+        depthWrite: false,
+      });
+      const body = new THREE.Mesh(ghostBody, ghostMaterial);
+      const head = new THREE.Mesh(ghostHead, ghostMaterial);
+      body.position.y = 0.43;
+      head.position.y = 0.84;
+      ghost.add(body, head);
+      group.add(ghost);
+
+      const impact = new THREE.Group();
+      const impactCoreMat = new THREE.MeshBasicMaterial({
+        color: "#ffffff",
+        transparent: true,
+        opacity: 0.9,
+        depthWrite: false,
+      });
+      const impactCore = new THREE.Mesh(impactCoreGeo, impactCoreMat);
+      const impactRingMat = new THREE.MeshBasicMaterial({
+        color: "#ffe39c",
+        transparent: true,
+        opacity: 0.85,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      });
+      const impactRing = new THREE.Mesh(impactRingGeo, impactRingMat);
+      impactRing.rotation.x = -Math.PI / 2;
+      impact.add(impactCore, impactRing);
+
+      const sparks = [];
+      for (let n = 0; n < 8; n++) {
+        const angle = (n * Math.PI) / 4;
+        const spark = new THREE.Mesh(sparkGeometry, material);
+        spark.rotation.z = angle;
+        spark.userData.cos = Math.cos(angle);
+        spark.userData.sin = Math.sin(angle);
+        spark.position.set(spark.userData.cos * 0.14, spark.userData.sin * 0.14, 0);
+        impact.add(spark);
+        sparks.push(spark);
+      }
+      group.add(impact);
+      impact.visible = false;
+
+      const streakMat = new THREE.MeshBasicMaterial({
+        color: "#ffffff",
+        transparent: true,
+        opacity: 0.85,
+        depthWrite: false,
+      });
+      const streak = new THREE.Mesh(streakGeo, streakMat);
+      group.add(streak);
+      streak.visible = false;
+
+      const slashGroup = new THREE.Group();
+      const slashMat = new THREE.MeshBasicMaterial({
+        color: "#f7edc9",
+        transparent: true,
+        opacity: 0.86,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      });
+      const slashOuter = new THREE.Mesh(slashOuterGeo, slashMat);
+      const slashCoreMat = new THREE.MeshBasicMaterial({
+        color: "#ffffff",
+        transparent: true,
+        opacity: 0.92,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      });
+      const slashCore = new THREE.Mesh(slashCoreGeo, slashCoreMat);
+      slashCore.position.y = 0.015;
+      slashGroup.add(slashOuter, slashCore);
+      slashGroup.visible = false;
+      group.add(slashGroup);
+
+      const shockMat = new THREE.MeshBasicMaterial({
+        color: "#ffd466",
+        transparent: true,
+        opacity: 0.78,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      });
+      const shockRing = new THREE.Mesh(shockRingGeo, shockMat);
+      shockRing.position.y = -0.58;
+      shockRing.visible = false;
+      group.add(shockRing);
+
+      this.items.push({
+        group,
+        ring,
+        ghost,
+        ghostMaterial,
+        impact,
+        impactCore,
+        impactCoreMat,
+        impactRing,
+        impactRingMat,
+        sparks,
+        streak,
+        streakMat,
+        slashGroup,
+        slashMat,
+        slashCoreMat,
+        shockRing,
+        shockMat,
+        swingDir: 1,
+        baseSlashScale: 1,
+        isFinisher: false,
+        isSkill: false,
+        isWhirlwind: false,
+        animStyle: "",
+        waveSpeed: 0,
+        impactScale: 1,
+        life: 0,
+        duration: 0.85,
+        text: null,
+      });
+    }
+    this.index = 0;
   }
 
-  spawnSlash({ x = 0, y = 0.25, z = 0, heading = 0, comboStep = 1, color = "#ffd36a", scale = 1 } = {}) {
-    if (this.disposed) return;
-    let slot = this.slashPool.find((item) => !item.active);
-    if (!slot) {
-      if (this.slashPool.length < MAX_SLASHES) {
-        const mat = new THREE.MeshBasicMaterial({
-          color,
-          transparent: true,
-          opacity: 0.92,
-          side: THREE.DoubleSide,
-          depthWrite: false,
-        });
-        const mesh = new THREE.Mesh(this.slashGeo, mat);
-        mesh.visible = false;
-        this.root.add(mesh);
-        slot = { mesh, mat, active: false, age: 0, duration: 0.28, baseScale: 1 };
-        this.slashPool.push(slot);
-      } else {
-        slot = this.slashPool[0];
-      }
-    }
-    const tilt = comboStep === 2 ? -0.35 : comboStep === 3 ? 0.08 : 0.35;
-    slot.active = true;
-    slot.age = 0;
-    slot.duration = comboStep === 3 ? 0.36 : 0.26;
-    slot.baseScale = Math.max(0.75, scale) * (comboStep === 3 ? 1.25 : 1);
-    slot.mat.color.set(color);
-    slot.mat.opacity = 0.92;
-    slot.mesh.position.set(x + Math.sin(heading) * 0.45, (y || 0) + 0.85, z + Math.cos(heading) * 0.45);
-    slot.mesh.rotation.set(tilt, heading + Math.PI * 0.5, 0);
-    slot.mesh.scale.setScalar(slot.baseScale);
-    slot.mesh.visible = true;
+  _resetItemVisuals(item) {
+    item.ring.visible = false;
+    item.ghost.visible = false;
+    item.impact.visible = false;
+    item.streak.visible = false;
+    item.slashGroup.visible = false;
+    item.shockRing.visible = false;
+    item.group.rotation.set(0, 0, 0);
+    item.slashGroup.rotation.set(0, 0, 0);
+    item.slashGroup.position.set(0, 0, 0);
+    item.isFinisher = false;
+    item.isSkill = false;
+    item.isWhirlwind = false;
+    item.animStyle = "";
+    item.waveSpeed = 0;
   }
 
-  spawnDodgeDust({ x = 0, y = 0.1, z = 0, color = "#a5f3fc" } = {}) {
-    if (this.disposed) return;
-    let slot = this.dustPool.find((item) => !item.active);
-    if (!slot) {
-      if (this.dustPool.length < MAX_DUST) {
-        const mat = new THREE.MeshBasicMaterial({
-          color,
-          transparent: true,
-          opacity: 0.85,
-          side: THREE.DoubleSide,
-          depthWrite: false,
-        });
-        const mesh = new THREE.Mesh(this.dustGeo, mat);
-        mesh.visible = false;
-        this.root.add(mesh);
-        slot = { mesh, mat, active: false, age: 0, duration: 0.38 };
-        this.dustPool.push(slot);
-      } else {
-        slot = this.dustPool[0];
+  show(text, position, color = "#ffe39c") {
+    const item = this.items[this.index++ % this.items.length];
+    if (item.text) {
+      item.text.material.map?.dispose();
+      item.text.material.dispose();
+      item.text.removeFromParent();
+    }
+    item.text = null;
+    this._resetItemVisuals(item);
+    item.life = 0.85;
+    item.duration = 0.85;
+    item.ring.visible = true;
+    item.group.visible = true;
+    item.ghost.visible = !text;
+    item.group.position.set(position.x, position.y || 0, position.z);
+    item.ring.material.color.set(color);
+    item.ring.material.opacity = 1;
+    if (text && typeof document !== "undefined") {
+      const canvas = document.createElement("canvas");
+      canvas.width = 512;
+      canvas.height = 96;
+      const ctx = canvas.getContext("2d");
+      if (ctx) {
+        ctx.font = "bold 42px sans-serif";
+        ctx.textAlign = "center";
+        ctx.lineWidth = 7;
+        ctx.strokeStyle = "#17272a";
+        ctx.fillStyle = color;
+        ctx.strokeText(text, 256, 60);
+        ctx.fillText(text, 256, 60);
+        const texture = new THREE.CanvasTexture(canvas);
+        const sprite = new THREE.Sprite(
+          new THREE.SpriteMaterial({
+            map: texture,
+            transparent: true,
+            depthTest: false,
+            depthWrite: false,
+          }),
+        );
+        sprite.scale.set(2.6, 0.49, 1);
+        sprite.position.y = 1.4;
+        item.group.add(sprite);
+        item.text = sprite;
       }
     }
-    slot.active = true;
-    slot.age = 0;
-    slot.duration = 0.38;
-    slot.mat.color.set(color);
-    slot.mat.opacity = 0.85;
-    slot.mesh.position.set(x, (y || 0) + 0.12, z);
-    slot.mesh.scale.setScalar(0.8);
-    slot.mesh.visible = true;
+    return item;
   }
 
-  syncBossTelegraphs(telegraphs = []) {
-    if (this.disposed) return;
-    const activeIds = new Set();
-    const now = Date.now();
-    for (const item of telegraphs) {
-      if (!item || !item.id || now >= item.strikeAt + 120) continue;
-      activeIds.add(item.id);
-      let entry = this.telegraphMap.get(item.id);
-      if (!entry) {
-        const group = new THREE.Group();
-        const borderMat = new THREE.MeshBasicMaterial({
-          color: "#ef4444",
-          transparent: true,
-          opacity: 0.9,
-          side: THREE.DoubleSide,
-          depthWrite: false,
-        });
-        const fillMat = new THREE.MeshBasicMaterial({
-          color: "#f87171",
-          transparent: true,
-          opacity: 0.34,
-          side: THREE.DoubleSide,
-          depthWrite: false,
-        });
-        const border = new THREE.Mesh(this.telegraphBorderGeo, borderMat);
-        const fill = new THREE.Mesh(this.telegraphFillGeo, fillMat);
-        group.add(border, fill);
-        this.root.add(group);
-        entry = { group, borderMat, fillMat, fill };
-        this.telegraphMap.set(item.id, entry);
-      }
-      const radius = Math.max(1.5, Number(item.radius) || 4.2);
-      const total = Math.max(200, (item.strikeAt || now + 900) - (item.startedAt || now));
-      const progress = Math.max(0.08, Math.min(1, (now - (item.startedAt || now)) / total));
-      entry.group.position.set(item.x, (item.y || 0) + 0.08, item.z);
-      entry.group.scale.setScalar(radius);
-      entry.fill.scale.setScalar(progress);
-      entry.borderMat.opacity = 0.72 + Math.sin(now * 0.025) * 0.22;
-      entry.fillMat.opacity = 0.24 + progress * 0.28;
-      entry.group.visible = true;
+  impact(point, isCrit = false, combo = 1) {
+    const isHeavy = isCrit || combo === 3;
+    const color = isCrit ? "#ffae42" : combo === 3 ? "#ffd463" : "#fff4bd";
+    const item = this.show(" ", point, color);
+    item.ring.visible = false;
+    item.impact.visible = true;
+    item.impactScale = isCrit ? 1.45 : combo === 3 ? 1.25 : 1.0;
+    item.impactCoreMat.color.set(isCrit ? "#fff8d6" : "#ffffff");
+    item.impactCoreMat.opacity = 0.95;
+    item.impactRingMat.color.set(color);
+    item.impactRingMat.opacity = 0.9;
+    item.impactRing.scale.setScalar(0.6);
+    item.impactCore.scale.setScalar(isHeavy ? 1.3 : 1.0);
+    for (const spark of item.sparks) {
+      spark.position.set(spark.userData.cos * 0.14, spark.userData.sin * 0.14, 0);
+      spark.scale.set(isHeavy ? 1.35 : 1, 1, 1);
+    }
+    item.life = item.duration = isHeavy ? 0.44 : 0.36;
+  }
+
+  punch(point, heading, range = 2.6, options = {}) {
+    const combo = options?.combo === 2 ? 2 : options?.combo === 3 ? 3 : 1;
+    const isSkill = Boolean(options?.isSkill);
+    const animStyle = isSkill
+      ? options?.animStyle || ((Number(options?.arc) || 0) >= 360 ? "spin" : "slash")
+      : "";
+    const isJumpSlam = animStyle === "jump-slam";
+    const isThrust = animStyle === "thrust";
+    const isWhirlwind = isSkill && !isJumpSlam && (animStyle === "spin" || (Number(options?.arc) || 0) >= 360);
+    const fxPal = isSkill && options?.fxType ? getSkillFxPalette(options.fxType) : null;
+    const hexStr = (num) => `#${(Number(num) >>> 0).toString(16).padStart(6, "0")}`;
+    const pal = fxPal
+      ? { main: hexStr(fxPal.main), core: hexStr(fxPal.sub) }
+      : getCombatPalette(options?.avatarId);
+    const safeRange = Math.max(1.8, Math.min(8, Number(range) || 2.6));
+    const item = this.show(" ", { x: point.x, y: (point.y || 0) + 0.78, z: point.z }, pal.main);
+
+    item.ring.visible = isWhirlwind || isJumpSlam;
+    if (item.ring.visible) {
+      item.ring.material.color.set(pal.core);
+      item.ring.material.opacity = 0.9;
+    }
+    item.group.rotation.y = heading;
+
+    const isFinisher = combo === 3 || isSkill;
+    item.isFinisher = isFinisher;
+    item.isSkill = isSkill;
+    item.isWhirlwind = isWhirlwind;
+    item.animStyle = animStyle;
+    item.waveSpeed = isSkill && !isWhirlwind ? Math.max(0.6, safeRange - 0.75) : 0;
+    item.swingDir = combo === 2 ? -1 : 1;
+    item.baseSlashScale = isWhirlwind
+      ? Math.max(1.35, safeRange * 0.56)
+      : (safeRange / 2.2) * (isSkill ? 1.32 : isFinisher ? 1.15 : 0.95);
+
+    item.slashGroup.visible = !isThrust;
+    item.slashGroup.position.set(0, isJumpSlam ? 0.65 : 0, 0);
+    item.slashGroup.rotation.set(
+      isWhirlwind ? 0 : isJumpSlam ? 0.16 : combo === 3 ? -0.14 : 0.08,
+      isJumpSlam ? 0 : -item.swingDir * 0.48,
+      isWhirlwind ? 0 : isJumpSlam ? Math.PI * 0.44 : combo === 2 ? -0.34 : combo === 3 ? 0.06 : 0.28,
+    );
+    item.slashGroup.scale.setScalar(item.baseSlashScale * 0.75);
+    item.slashMat.color.set(pal.main);
+    item.slashMat.opacity = isFinisher ? 0.94 : 0.84;
+    item.slashCoreMat.color.set(pal.core);
+    item.slashCoreMat.opacity = 0.95;
+
+    item.streak.visible = !isWhirlwind;
+    item.streakMat.color.set(pal.core);
+    item.streakMat.opacity = isFinisher ? 0.92 : 0.75;
+    const streakThick = isThrust ? 1.85 : isSkill ? 1.55 : isFinisher ? 1.35 : 0.95;
+    const streakLen = isThrust ? safeRange * 1.15 : safeRange * 0.9;
+    item.streak.scale.set(streakThick, streakLen, streakThick);
+    item.streak.position.set(0, isJumpSlam ? 0.28 : 0.05, safeRange * (isThrust ? 0.56 : 0.44));
+
+    item.shockRing.visible = isFinisher;
+    if (isFinisher) {
+      item.shockMat.color.set(pal.main);
+      item.shockMat.opacity = isSkill ? 0.92 : 0.82;
+      item.shockRing.scale.setScalar(isWhirlwind || isJumpSlam ? 0.82 : 0.55);
     }
 
-    for (const [id, entry] of this.telegraphMap.entries()) {
-      if (!activeIds.has(id)) {
-        entry.group.removeFromParent();
-        entry.borderMat.dispose();
-        entry.fillMat.dispose();
-        this.telegraphMap.delete(id);
+    item.life = item.duration = isSkill ? 0.45 : isFinisher ? 0.32 : 0.24;
+  }
+
+  update(dt, position) {
+    for (const i of this.items) {
+      if (i.life <= 0) continue;
+      i.life -= dt;
+      const alive = i.life > 0;
+      i.group.visible =
+        alive &&
+        (!position ||
+          Math.hypot(i.group.position.x - position.x, i.group.position.z - position.z) < 100);
+      const p = 1 - Math.max(0, i.life) / i.duration;
+      const ease = 1 - Math.pow(1 - p, 2);
+
+      if (i.ring.visible) {
+        i.ring.scale.setScalar(1 + p);
+        i.ring.material.opacity = 1 - p;
+      }
+      i.ghostMaterial.opacity = 0.22 * (1 - p);
+
+      if (i.impact.visible) {
+        i.impact.scale.setScalar(i.impactScale * (0.7 + ease * 0.75));
+        i.impactCore.scale.setScalar(Math.max(0.05, 1.15 * (1 - p)));
+        i.impactCoreMat.opacity = 0.95 * (1 - p);
+        i.impactRing.scale.setScalar(0.55 + ease * 1.45);
+        i.impactRingMat.opacity = 0.9 * (1 - p);
+        i.ring.material.opacity = 1 - p;
+        const spread = 0.14 + ease * 0.42;
+        for (const spark of i.sparks) {
+          spark.position.set(spark.userData.cos * spread, spark.userData.sin * spread, 0);
+        }
+      }
+
+      if (i.slashGroup.visible) {
+        if (i.isWhirlwind) {
+          i.slashGroup.rotation.y = i.swingDir * (-0.5 + ease * Math.PI * 2);
+        } else if (i.animStyle === "jump-slam") {
+          i.slashGroup.rotation.x = -0.35 + ease * 1.15;
+          i.slashGroup.position.y = Math.max(-0.35, 0.65 - ease * 0.95);
+          if (i.waveSpeed > 0) {
+            i.slashGroup.position.z = ease * i.waveSpeed * 0.75;
+          }
+        } else {
+          i.slashGroup.rotation.y = i.swingDir * (-0.48 + ease * 0.98);
+          if (i.waveSpeed > 0) {
+            i.slashGroup.position.z = ease * i.waveSpeed;
+          }
+        }
+        i.slashGroup.scale.setScalar(i.baseSlashScale * (0.76 + ease * (i.isSkill ? 0.55 : 0.36)));
+        const fade = Math.pow(1 - p, 1.25);
+        i.slashMat.opacity = (i.isFinisher ? 0.94 : 0.84) * fade;
+        i.slashCoreMat.opacity = 0.95 * fade;
+      }
+
+      if (i.streak.visible) {
+        i.streakMat.opacity = (i.isFinisher ? 0.9 : 0.75) * (1 - p);
+        const w = Math.max(0.2, (i.animStyle === "thrust" ? 1.85 : i.isSkill ? 1.55 : i.isFinisher ? 1.35 : 0.95) * (1 - p * 0.65));
+        i.streak.scale.x = w;
+        i.streak.scale.z = w;
+        if (i.animStyle === "thrust" && i.waveSpeed > 0) {
+          i.streak.position.z = i.waveSpeed * (0.35 + ease * 0.45);
+        }
+      }
+
+      if (i.shockRing.visible) {
+        const isSlamOrSpin = i.isWhirlwind || i.animStyle === "jump-slam";
+        i.shockRing.scale.setScalar(
+          (isSlamOrSpin ? 0.82 : 0.55) + ease * (i.baseSlashScale * (isSlamOrSpin ? 1.95 : 1.45)),
+        );
+        i.shockMat.opacity = (i.isSkill ? 0.9 : 0.82) * (1 - p);
+      }
+
+      if (i.text) {
+        i.text.position.y = 1.4 + p * 0.9;
+        i.text.material.opacity = 1 - p;
       }
     }
   }
 
-  syncPvpArena(arena = null) {
-    if (this.disposed) return;
-    if (!arena || !Number.isFinite(arena.centerX) || !Number.isFinite(arena.centerZ)) {
-      this.arenaMesh.visible = false;
-      return;
-    }
-    const radius = Math.max(6, Number(arena.radius) || 16);
-    this.arenaMesh.visible = true;
-    this.arenaMesh.position.set(arena.centerX, (arena.centerY || 0) + 0.14, arena.centerZ);
-    this.arenaMesh.scale.setScalar(radius);
-  }
-
-  spawnFloatingText({ x = 0, y = 1.4, z = 0, text = "", tone = "damage" } = {}) {
-    if (this.disposed || !this.floatLayer || !text) return;
-    let slot = this.floatPool.find((item) => !item.active);
-    if (!slot) {
-      if (this.floatPool.length < MAX_FLOATS) {
-        const el = document.createElement("span");
-        el.className = "combat-float-item";
-        el.hidden = true;
-        this.floatLayer.append(el);
-        slot = { el, active: false, x: 0, y: 0, z: 0, age: 0, duration: 0.95 };
-        this.floatPool.push(slot);
-      } else {
-        slot = this.floatPool[0];
-      }
-    }
-    slot.active = true;
-    slot.age = 0;
-    slot.duration = tone === "crit" ? 1.15 : 0.92;
-    slot.x = x + (Math.random() - 0.5) * 0.45;
-    slot.y = (y || 0) + 1.45;
-    slot.z = z + (Math.random() - 0.5) * 0.45;
-    slot.el.textContent = text;
-    slot.el.dataset.tone = tone;
-    slot.el.hidden = false;
-    this._projectFloat(slot);
-  }
-
-  _projectFloat(slot) {
-    if (!this.camera || !slot.el) return;
-    this._projVec.set(slot.x, slot.y + slot.age * 1.15, slot.z);
-    this._projVec.project(this.camera);
-    if (this._projVec.z > 1 || this._projVec.z < -1) {
-      slot.el.style.opacity = "0";
-      return;
-    }
-    const w = typeof window !== "undefined" ? window.innerWidth : 1280;
-    const h = typeof window !== "undefined" ? window.innerHeight : 720;
-    const sx = (this._projVec.x * 0.5 + 0.5) * w;
-    const sy = (-this._projVec.y * 0.5 + 0.5) * h;
-    const fade = Math.max(0, 1 - Math.max(0, slot.age / slot.duration - 0.45) / 0.55);
-    slot.el.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -50%)`;
-    slot.el.style.opacity = String(fade.toFixed(2));
-  }
-
-  update(dt, elapsed) {
-    if (this.disposed) return;
-
-    for (let i = 0; i < this.slashPool.length; i++) {
-      const s = this.slashPool[i];
-      if (!s.active) continue;
-      s.age += dt;
-      const t = s.age / s.duration;
-      if (t >= 1) {
-        s.active = false;
-        s.mesh.visible = false;
-        continue;
-      }
-      s.mesh.scale.setScalar(s.baseScale * (0.9 + t * 0.45));
-      s.mat.opacity = 0.92 * (1 - t);
-    }
-
-    for (let i = 0; i < this.dustPool.length; i++) {
-      const d = this.dustPool[i];
-      if (!d.active) continue;
-      d.age += dt;
-      const t = d.age / d.duration;
-      if (t >= 1) {
-        d.active = false;
-        d.mesh.visible = false;
-        continue;
-      }
-      d.mesh.scale.setScalar(0.8 + t * 1.9);
-      d.mat.opacity = 0.85 * (1 - t);
-    }
-
-    if (this.arenaMesh.visible) {
-      this.arenaMat.opacity = 0.68 + Math.sin((elapsed || 0) * 4) * 0.18;
-    }
-
-    for (let i = 0; i < this.floatPool.length; i++) {
-      const f = this.floatPool[i];
-      if (!f.active) continue;
-      f.age += dt;
-      if (f.age >= f.duration) {
-        f.active = false;
-        f.el.hidden = true;
-        continue;
-      }
-      this._projectFloat(f);
-    }
-  }
-
-  dispose() {
-    this.disposed = true;
-    this.root.removeFromParent();
-    this.slashGeo.dispose();
-    this.dustGeo.dispose();
-    this.telegraphBorderGeo.dispose();
-    this.telegraphFillGeo.dispose();
-    this.arenaRingGeo.dispose();
-    this.arenaMat.dispose();
-    for (const s of this.slashPool) s.mat.dispose();
-    for (const d of this.dustPool) d.mat.dispose();
-    for (const entry of this.telegraphMap.values()) {
-      entry.borderMat.dispose();
-      entry.fillMat.dispose();
-    }
-    this.telegraphMap.clear();
-    if (this.floatLayer) {
-      this.floatLayer.replaceChildren();
+  clear() {
+    for (const i of this.items) {
+      i.life = 0;
+      i.group.visible = false;
     }
   }
 }
+
+export { CombatFx, getCombatPalette };
