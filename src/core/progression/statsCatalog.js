@@ -1,6 +1,7 @@
 import { AVATAR_CATALOG, cleanAvatarId, DEFAULT_AVATAR_ID } from "../network/protocol.js";
 import { getSkillByAvatarAndSlot, getSkillRankFromList, getSkillRankStats } from "./skillsCatalog.js";
 import { aggregateEquipmentModifiers } from "./itemsCatalog.js";
+import { aggregateTalentModifiers, TALENT_UNLOCK_LEVEL } from "./talentsCatalog.js";
 
 export const HP_RULES = Object.freeze({
   regenDelayMs: 4500,
@@ -141,6 +142,7 @@ export function computeCharacterStats({
   level = 1,
   skills = [],
   equippedGear = null,
+  talents = null,
   activeBuffs = null,
 } = {}) {
   const cleaned = cleanAvatarId(avatarId);
@@ -199,6 +201,20 @@ export function computeCharacterStats({
   critDmg += gearBonus.flat.critDmg || 0;
   skillPowerPct += gearBonus.flat.skillPowerPct || 0;
 
+  // Passive Talent Tree (unlocks at Lv.10)
+  const talentBonus = aggregateTalentModifiers(
+    safeLevel >= TALENT_UNLOCK_LEVEL ? talents : null,
+  );
+  if (talentBonus.spentPoints > 0) {
+    maxHp *= 1 + (talentBonus.hpPct || 0) / 100;
+    atk *= 1 + (talentBonus.atkPct || 0) / 100;
+    def = def * (1 + (talentBonus.defPct || 0) / 100) + (talentBonus.flatDef || 0);
+    agi += talentBonus.agi || 0;
+    critRate += talentBonus.critRate || 0;
+    critDmg += talentBonus.critDmg || 0;
+    skillPowerPct += talentBonus.skillPowerPct || 0;
+  }
+
   if (activeBuffs && typeof activeBuffs === "object") {
     if (Number.isFinite(activeBuffs.atkPct)) atk *= 1 + activeBuffs.atkPct / 100;
     if (Number.isFinite(activeBuffs.defPct)) def *= 1 + activeBuffs.defPct / 100;
@@ -242,6 +258,7 @@ export function computeCharacterStats({
     attackCooldownMs,
     dodgeCooldownMs,
     gearBonus,
+    talentBonus,
   };
 }
 
@@ -255,6 +272,10 @@ export function calculateCombatDamage({
   skillPowerPct = 0,
   critRoll = Math.random(),
   allowCrit = true,
+  isBossTarget = false,
+  isMobTarget = false,
+  isBossAttacker = false,
+  isMonsterAttacker = false,
 } = {}) {
   const baseAtk = Number.isFinite(rawDamage)
     ? Math.max(0, Number(rawDamage))
@@ -268,9 +289,38 @@ export function calculateCombatDamage({
         100
     : 1;
 
-  const effectiveRaw = baseAtk * skillBoost;
+  const atkTalent = attackerStats?.talentBonus || null;
+  const defTalent = defenderStats?.talentBonus || null;
+
+  let targetTypeMult = 1;
+  if (isBossTarget && (atkTalent?.bossDamagePct || 0) > 0) {
+    targetTypeMult += atkTalent.bossDamagePct / 100;
+  } else if (isMobTarget && (atkTalent?.mobDamagePct || 0) > 0) {
+    targetTypeMult += atkTalent.mobDamagePct / 100;
+  }
+
+  const effectiveRaw = baseAtk * skillBoost * targetTypeMult;
   const def = Math.max(0, Number(defenderStats?.def) || 0);
-  const mitigation = computeDamageReductionRatio(def);
+  const talentPiercePct = Math.max(0, Math.min(45, Number(atkTalent?.armorPiercePct) || 0));
+  const piercedDef = Math.max(0, def * (1 - talentPiercePct / 100));
+  const mitigation = computeDamageReductionRatio(piercedDef);
+
+  let resistMult = 1;
+  if (defTalent) {
+    if ((defTalent.damageReductionBonusPct || 0) > 0) {
+      resistMult *= 1 - Math.min(35, defTalent.damageReductionBonusPct) / 100;
+    }
+    if ((isMonsterAttacker || isBossAttacker) && (defTalent.pveTrafficGuardPct || 0) > 0) {
+      resistMult *= 1 - Math.min(30, defTalent.pveTrafficGuardPct) / 100;
+    }
+    if (isSkill && (defTalent.skillResistPct || 0) > 0) {
+      resistMult *= 1 - Math.min(40, defTalent.skillResistPct) / 100;
+    }
+    if (isBossAttacker && (defTalent.bossResistPct || 0) > 0) {
+      resistMult *= 1 - Math.min(40, defTalent.bossResistPct) / 100;
+    }
+    resistMult = Math.max(0.35, resistMult);
+  }
 
   const critRate = allowCrit
     ? Math.max(0, Math.min(95, Number(attackerStats?.critRate) || 0))
@@ -282,13 +332,15 @@ export function calculateCombatDamage({
     : 1;
 
   const finalDamage =
-    effectiveRaw <= 0 ? 0 : Math.max(1, Math.round(effectiveRaw * mitigation * critMultiplier));
+    effectiveRaw <= 0
+      ? 0
+      : Math.max(1, Math.round(effectiveRaw * mitigation * resistMult * critMultiplier));
 
   return {
     damage: finalDamage,
     rawDamage: Math.round(effectiveRaw * 10) / 10,
     def,
-    mitigation: Math.round(mitigation * 10000) / 10000,
+    mitigation: Math.round(mitigation * resistMult * 10000) / 10000,
     isCrit,
     critMultiplier,
   };

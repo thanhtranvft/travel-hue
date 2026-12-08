@@ -81,6 +81,8 @@ function tickRoomMonsters(room, now) {
           kind: "pve",
           respectShield: true,
           knockback: true,
+          isBossAttacker: Boolean(mob.isBoss),
+          isMonsterAttacker: true,
         });
       },
     });
@@ -164,11 +166,18 @@ function tickCombat(room, now) {
               const contributor = room.players.get(reward.playerId);
               if (!contributor || contributor.evicted) continue;
               if (room.roomKeyForPlayer(contributor) !== roomKey) continue;
+              const rawDmg = mob.damageByPlayer?.get(contributor.id) || 0;
+              const lootEligible =
+                !mob.isBoss ||
+                rewards.length === 1 ||
+                reward.share >= 0.05 ||
+                rawDmg >= 150;
               room.grantProgression(contributor, {
                 exp: reward.exp,
                 coins: reward.coins,
                 source: mob.isBoss ? "boss" : "monster",
                 label: mob.name,
+                bossKillCounted: Boolean(mob.isBoss && lootEligible),
                 flushImmediate: mob.isBoss,
               });
               const mobRageGain = mob.rageGain ?? spec.rageGain ?? 10;
@@ -178,12 +187,6 @@ function tickCombat(room, now) {
                 "monster",
                 { now, forceSync: true },
               );
-              const rawDmg = mob.damageByPlayer?.get(contributor.id) || 0;
-              const lootEligible =
-                !mob.isBoss ||
-                rewards.length === 1 ||
-                reward.share >= 0.05 ||
-                rawDmg >= 150;
               if (lootEligible) {
                 const drops = rollMonsterLoot(spec);
                 if (drops.length > 0) {

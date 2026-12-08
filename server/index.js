@@ -305,6 +305,9 @@ export async function attachOnlineServer(
     applyQuickSlotsToRoom: async (accountId, payload) => {
       room.applyQuickSlotsChange?.(accountId, payload);
     },
+    applyTalentUpdateToRoom: async (accountId, payload) => {
+      room.applyTalentUpdate?.(accountId, payload);
+    },
   };
   const wss = new WebSocketServer({
     noServer: true,

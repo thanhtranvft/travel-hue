@@ -36,6 +36,14 @@ import {
   getNpcMerchant,
 } from "../progression/npcShopCatalog.js";
 import { getClassArchetypeForAvatar } from "../progression/statsCatalog.js";
+import {
+  canResetTalents,
+  canUpgradeTalent,
+  computeTalentPointSummary,
+  sanitizeTalentAllocations,
+  sanitizeTalentResetState,
+  sanitizeTalentsByAvatar,
+} from "../progression/talentsCatalog.js";
 
 export const ACCOUNT_STORAGE_KEY = "hue-character-account-v1";
 export const CLIENT_RESTORE_ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ";
@@ -148,6 +156,15 @@ export function sanitizePublicAccount(raw) {
     raw.quickSlotsByAvatar && typeof raw.quickSlotsByAvatar === "object"
       ? sanitizeAccountQuickSlotsMap(raw.quickSlotsByAvatar, characters)
       : null;
+  const bossKills = Math.max(0, Math.floor(Number(raw.bossKills) || 0));
+  const talentsByAvatar =
+    raw.talentsByAvatar && typeof raw.talentsByAvatar === "object"
+      ? sanitizeTalentsByAvatar(raw.talentsByAvatar)
+      : null;
+  const talentResetState =
+    raw.talentResetState && typeof raw.talentResetState === "object"
+      ? sanitizeTalentResetState(raw.talentResetState)
+      : null;
   return {
     id: typeof raw.id === "string" && raw.id.length <= 128 ? raw.id : null,
     name,
@@ -155,6 +172,7 @@ export function sanitizePublicAccount(raw) {
     exp,
     nextLevelExp,
     coins,
+    bossKills,
     ...(typeof raw.title === "string" && raw.title.length <= 64
       ? { title: raw.title }
       : { title: getLevelTitle(level) }),
@@ -165,6 +183,8 @@ export function sanitizePublicAccount(raw) {
     ...(inventory ? { inventory } : {}),
     ...(equippedGearByAvatar ? { equippedGearByAvatar } : {}),
     ...(quickSlotsByAvatar ? { quickSlotsByAvatar } : {}),
+    ...(talentsByAvatar ? { talentsByAvatar } : {}),
+    ...(talentResetState ? { talentResetState } : {}),
   };
 }
 
@@ -230,6 +250,16 @@ export function loadStoredAccount(storage = globalThis.localStorage) {
       raw.quickSlotsByAvatar || account?.quickSlotsByAvatar || {},
       characters,
     );
+    const bossKills = Math.max(
+      0,
+      Math.floor(Number(raw.bossKills ?? account?.bossKills) || 0),
+    );
+    const talentsByAvatar = sanitizeTalentsByAvatar(
+      raw.talentsByAvatar || account?.talentsByAvatar || {},
+    );
+    const talentResetState = sanitizeTalentResetState(
+      raw.talentResetState || account?.talentResetState || null,
+    );
     if (!account && !sessionToken) return null;
     return {
       sessionToken,
@@ -238,19 +268,25 @@ export function loadStoredAccount(storage = globalThis.localStorage) {
         account && characters.length > 0
           ? {
               ...account,
+              bossKills,
               characters,
               loadouts,
               inventory,
               equippedGearByAvatar,
               quickSlotsByAvatar,
+              talentsByAvatar,
+              talentResetState,
             }
           : account
             ? {
                 ...account,
+                bossKills,
                 loadouts,
                 inventory,
                 equippedGearByAvatar,
                 quickSlotsByAvatar,
+                talentsByAvatar,
+                talentResetState,
               }
             : account,
       skills,
@@ -259,6 +295,9 @@ export function loadStoredAccount(storage = globalThis.localStorage) {
       inventory,
       equippedGearByAvatar,
       quickSlotsByAvatar,
+      bossKills,
+      talentsByAvatar,
+      talentResetState,
       savedAt: Number(raw.savedAt) || Date.now(),
     };
   } catch {
@@ -277,6 +316,9 @@ export function saveStoredAccount(patch, storage = globalThis.localStorage) {
     inventory: [],
     equippedGearByAvatar: {},
     quickSlotsByAvatar: {},
+    bossKills: 0,
+    talentsByAvatar: {},
+    talentResetState: sanitizeTalentResetState(null),
   };
   let nextAccount =
     patch.account !== undefined
@@ -345,14 +387,44 @@ export function saveStoredAccount(patch, storage = globalThis.localStorage) {
     rawQuickSlots,
     nextCharacters,
   );
+  const nextBossKills = Math.max(
+    0,
+    Math.floor(
+      Number(
+        patch.bossKills !== undefined
+          ? patch.bossKills
+          : patch.account?.bossKills !== undefined
+            ? patch.account.bossKills
+            : existing.bossKills,
+      ) || 0,
+    ),
+  );
+  const rawTalents =
+    patch.talentsByAvatar !== undefined
+      ? patch.talentsByAvatar
+      : patch.account?.talentsByAvatar !== undefined
+        ? patch.account.talentsByAvatar
+        : existing.talentsByAvatar || {};
+  const nextTalentsByAvatar = sanitizeTalentsByAvatar(rawTalents);
+  const rawTalentReset =
+    patch.talentResetState !== undefined
+      ? patch.talentResetState
+      : patch.account?.talentResetState !== undefined
+        ? patch.account.talentResetState
+        : existing.talentResetState || null;
+  const nextTalentResetState = sanitizeTalentResetState(rawTalentReset);
+
   if (nextAccount) {
     nextAccount = {
       ...nextAccount,
+      bossKills: nextBossKills,
       ...(nextCharacters.length > 0 ? { characters: nextCharacters } : {}),
       loadouts: nextLoadouts,
       inventory: nextInventory,
       equippedGearByAvatar: nextEquippedGearByAvatar,
       quickSlotsByAvatar: nextQuickSlotsByAvatar,
+      talentsByAvatar: nextTalentsByAvatar,
+      talentResetState: nextTalentResetState,
     };
   }
 
@@ -366,6 +438,9 @@ export function saveStoredAccount(patch, storage = globalThis.localStorage) {
     inventory: nextInventory,
     equippedGearByAvatar: nextEquippedGearByAvatar,
     quickSlotsByAvatar: nextQuickSlotsByAvatar,
+    bossKills: nextBossKills,
+    talentsByAvatar: nextTalentsByAvatar,
+    talentResetState: nextTalentResetState,
     savedAt: Date.now(),
   };
   try {
@@ -546,6 +621,17 @@ export async function createCharacterAccount({
             data.account?.quickSlotsByAvatar ||
             sanitized.quickSlotsByAvatar ||
             {},
+          bossKills: data.bossKills ?? sanitized.bossKills ?? 0,
+          talentsByAvatar:
+            data.talentsByAvatar ||
+            data.account?.talentsByAvatar ||
+            sanitized.talentsByAvatar ||
+            {},
+          talentResetState:
+            data.talentResetState ||
+            data.account?.talentResetState ||
+            sanitized.talentResetState ||
+            undefined,
         },
         storage,
       );
@@ -561,6 +647,9 @@ export async function createCharacterAccount({
         inventory: saved.inventory,
         equippedGearByAvatar: saved.equippedGearByAvatar,
         quickSlotsByAvatar: saved.quickSlotsByAvatar,
+        bossKills: saved.bossKills,
+        talentsByAvatar: saved.talentsByAvatar,
+        talentResetState: saved.talentResetState,
       };
     } catch {
       if (attempt < 1) {
@@ -653,6 +742,11 @@ export async function restoreCharacterAccount({
           data.equippedGearByAvatar || data.account?.equippedGearByAvatar || {},
         quickSlotsByAvatar:
           data.quickSlotsByAvatar || data.account?.quickSlotsByAvatar || {},
+        bossKills: data.bossKills ?? data.account?.bossKills ?? 0,
+        talentsByAvatar:
+          data.talentsByAvatar || data.account?.talentsByAvatar || {},
+        talentResetState:
+          data.talentResetState || data.account?.talentResetState || undefined,
       },
       storage,
     );
@@ -667,6 +761,9 @@ export async function restoreCharacterAccount({
       skills: saved.skills,
       characters: saved.characters,
       loadouts: saved.loadouts,
+      bossKills: saved.bossKills,
+      talentsByAvatar: saved.talentsByAvatar,
+      talentResetState: saved.talentResetState,
     };
   } catch {
     return {
@@ -735,6 +832,26 @@ export async function fetchCurrentAccount({
                 data.quickSlotsByAvatar || data.account?.quickSlotsByAvatar,
             }
           : {}),
+        ...(Number.isFinite(Number(data.bossKills ?? data.account?.bossKills))
+          ? {
+              bossKills: Math.max(
+                0,
+                Math.floor(Number(data.bossKills ?? data.account?.bossKills)),
+              ),
+            }
+          : {}),
+        ...(data.talentsByAvatar || data.account?.talentsByAvatar
+          ? {
+              talentsByAvatar:
+                data.talentsByAvatar || data.account?.talentsByAvatar,
+            }
+          : {}),
+        ...(data.talentResetState || data.account?.talentResetState
+          ? {
+              talentResetState:
+                data.talentResetState || data.account?.talentResetState,
+            }
+          : {}),
       },
       storage,
     );
@@ -747,6 +864,9 @@ export async function fetchCurrentAccount({
       skills: saved.skills,
       characters: saved.characters,
       loadouts: saved.loadouts,
+      bossKills: saved.bossKills,
+      talentsByAvatar: saved.talentsByAvatar,
+      talentResetState: saved.talentResetState,
     };
   } catch {
     return { ok: false, offline: true };
@@ -1693,6 +1813,288 @@ export async function updateAccountQuickSlots({
       avatarId: cleanId,
       quickSlots: data.quickSlots || saved.quickSlotsByAvatar?.[cleanId] || sanitizedSlots,
       quickSlotsByAvatar: saved.quickSlotsByAvatar,
+    };
+  } catch {
+    return commitLocal();
+  }
+}
+
+export async function upgradeCharacterTalent({
+  avatarId,
+  talentId,
+  characterLevel = null,
+  avatarUnlocked = true,
+  sessionToken,
+  fetchImpl = globalThis.fetch,
+  apiBaseUrl = getAccountApiBaseUrl(),
+  storage = globalThis.localStorage,
+} = {}) {
+  const cleanId = cleanAvatarId(avatarId || DEFAULT_AVATAR_ID);
+  if (typeof talentId !== "string" || !talentId) {
+    return { ok: false, error: "INVALID_TALENT", message: "Mã thiên phú không hợp lệ." };
+  }
+
+  const commitLocal = () => {
+    const existing = loadStoredAccount(storage);
+    const baseAccount = existing?.account || {
+      name: "Khách Huế",
+      level: 1,
+      exp: 0,
+      coins: 0,
+      selectedAvatar: cleanId,
+    };
+    const chars = existing?.characters || baseAccount.characters || [];
+    const charEntry = chars.find((c) => cleanAvatarId(c?.avatarId) === cleanId) || null;
+    const charLevel = Number.isFinite(Number(characterLevel))
+      ? Math.max(1, Math.floor(Number(characterLevel)))
+      : charEntry?.level || (cleanId === cleanAvatarId(baseAccount.selectedAvatar) ? baseAccount.level || 1 : 1);
+    const bossKills = Math.max(
+      0,
+      Math.floor(Number(existing?.bossKills ?? baseAccount.bossKills) || 0),
+    );
+    const talentsMap = sanitizeTalentsByAvatar(
+      existing?.talentsByAvatar || baseAccount.talentsByAvatar || {},
+    );
+    const allocations = sanitizeTalentAllocations(talentsMap[cleanId] || {});
+    const resetState = sanitizeTalentResetState(
+      existing?.talentResetState || baseAccount.talentResetState || null,
+    );
+    const check = canUpgradeTalent({
+      talentId,
+      allocations,
+      level: charLevel,
+      bossKills,
+      avatarUnlocked,
+    });
+    if (!check.ok) {
+      return {
+        ok: false,
+        error: check.error,
+        message: check.message,
+        requiredLevel: check.requiredLevel ?? null,
+      };
+    }
+    const nextAllocations = sanitizeTalentAllocations({
+      ...allocations,
+      [talentId]: check.nextRank,
+    });
+    const nextTalentsMap = sanitizeTalentsByAvatar({
+      ...talentsMap,
+      [cleanId]: nextAllocations,
+    });
+    const saved = saveStoredAccount(
+      {
+        talentsByAvatar: nextTalentsMap,
+        talentResetState: resetState,
+        bossKills,
+      },
+      storage,
+    );
+    const talentSummary = computeTalentPointSummary({
+      level: charLevel,
+      bossKills,
+      allocations: nextAllocations,
+      resetState,
+    });
+    return {
+      ok: true,
+      localOnly: true,
+      account: saved.account,
+      avatarId: cleanId,
+      talentId,
+      nextRank: check.nextRank,
+      allocations: nextAllocations,
+      talentsByAvatar: saved.talentsByAvatar,
+      talentResetState: saved.talentResetState,
+      bossKills: saved.bossKills,
+      talentSummary,
+      characters: saved.characters,
+    };
+  };
+
+  if (!sessionToken || typeof fetchImpl !== "function") {
+    return commitLocal();
+  }
+
+  try {
+    const res = await fetchImpl(`${apiBaseUrl}/api/account/talents/upgrade`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${sessionToken}`,
+      },
+      body: JSON.stringify({ avatarId: cleanId, talentId }),
+    });
+    const { isHtmlFallback, data } = await readJsonSafe(res);
+    if (isHtmlFallback || res.status === 404 || res.status === 405 || res.status >= 500) {
+      return commitLocal();
+    }
+    if (!res.ok || !data?.ok || !data.account) {
+      return {
+        ok: false,
+        error: data?.error || "TALENT_UPGRADE_FAILED",
+        message: data?.message || "Không thể cộng điểm thiên phú lúc này.",
+        requiredLevel: data?.requiredLevel ?? null,
+      };
+    }
+    const saved = saveStoredAccount(
+      {
+        account: data.account,
+        bossKills: data.bossKills ?? data.account?.bossKills,
+        talentsByAvatar: data.talentsByAvatar || data.account?.talentsByAvatar,
+        talentResetState: data.talentResetState || data.account?.talentResetState,
+        characters: Array.isArray(data.characters) ? data.characters : data.account?.characters,
+      },
+      storage,
+    );
+    return {
+      ok: true,
+      localOnly: false,
+      account: saved.account,
+      avatarId: cleanId,
+      talentId: data.talentId || talentId,
+      nextRank: data.nextRank,
+      allocations: data.allocations || saved.talentsByAvatar?.[cleanId] || {},
+      talentsByAvatar: saved.talentsByAvatar,
+      talentResetState: saved.talentResetState,
+      bossKills: saved.bossKills,
+      talentSummary: data.talentSummary || null,
+      characters: saved.characters,
+    };
+  } catch {
+    return commitLocal();
+  }
+}
+
+export async function resetCharacterTalents({
+  avatarId,
+  characterLevel = null,
+  sessionToken,
+  fetchImpl = globalThis.fetch,
+  apiBaseUrl = getAccountApiBaseUrl(),
+  storage = globalThis.localStorage,
+} = {}) {
+  const cleanId = cleanAvatarId(avatarId || DEFAULT_AVATAR_ID);
+
+  const commitLocal = () => {
+    const existing = loadStoredAccount(storage);
+    const baseAccount = existing?.account || {
+      name: "Khách Huế",
+      level: 1,
+      exp: 0,
+      coins: 0,
+      selectedAvatar: cleanId,
+    };
+    const chars = existing?.characters || baseAccount.characters || [];
+    const charEntry = chars.find((c) => cleanAvatarId(c?.avatarId) === cleanId) || null;
+    const charLevel = Number.isFinite(Number(characterLevel))
+      ? Math.max(1, Math.floor(Number(characterLevel)))
+      : charEntry?.level || (cleanId === cleanAvatarId(baseAccount.selectedAvatar) ? baseAccount.level || 1 : 1);
+    const bossKills = Math.max(
+      0,
+      Math.floor(Number(existing?.bossKills ?? baseAccount.bossKills) || 0),
+    );
+    const talentsMap = sanitizeTalentsByAvatar(
+      existing?.talentsByAvatar || baseAccount.talentsByAvatar || {},
+    );
+    const allocations = sanitizeTalentAllocations(talentsMap[cleanId] || {});
+    const resetState = sanitizeTalentResetState(
+      existing?.talentResetState || baseAccount.talentResetState || null,
+    );
+    const check = canResetTalents({
+      allocations,
+      level: charLevel,
+      resetState,
+    });
+    if (!check.ok) {
+      return {
+        ok: false,
+        error: check.error,
+        message: check.message,
+        resetsUsedToday: check.resetsUsedToday,
+        dailyResetLimit: check.dailyResetLimit,
+      };
+    }
+    const nextTalentsMap = { ...talentsMap };
+    delete nextTalentsMap[cleanId];
+    const cleanTalents = sanitizeTalentsByAvatar(nextTalentsMap);
+    const saved = saveStoredAccount(
+      {
+        talentsByAvatar: cleanTalents,
+        talentResetState: check.nextResetState,
+        bossKills,
+      },
+      storage,
+    );
+    const talentSummary = computeTalentPointSummary({
+      level: charLevel,
+      bossKills,
+      allocations: {},
+      resetState: check.nextResetState,
+    });
+    return {
+      ok: true,
+      localOnly: true,
+      account: saved.account,
+      avatarId: cleanId,
+      refundedPoints: check.refundedPoints,
+      allocations: {},
+      talentsByAvatar: saved.talentsByAvatar,
+      talentResetState: saved.talentResetState,
+      bossKills: saved.bossKills,
+      talentSummary,
+      characters: saved.characters,
+    };
+  };
+
+  if (!sessionToken || typeof fetchImpl !== "function") {
+    return commitLocal();
+  }
+
+  try {
+    const res = await fetchImpl(`${apiBaseUrl}/api/account/talents/reset`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${sessionToken}`,
+      },
+      body: JSON.stringify({ avatarId: cleanId }),
+    });
+    const { isHtmlFallback, data } = await readJsonSafe(res);
+    if (isHtmlFallback || res.status === 404 || res.status === 405 || res.status >= 500) {
+      return commitLocal();
+    }
+    if (!res.ok || !data?.ok || !data.account) {
+      return {
+        ok: false,
+        error: data?.error || "TALENT_RESET_FAILED",
+        message: data?.message || "Không thể đặt lại điểm thiên phú lúc này.",
+        resetsUsedToday: data?.resetsUsedToday,
+        dailyResetLimit: data?.dailyResetLimit,
+      };
+    }
+    const saved = saveStoredAccount(
+      {
+        account: data.account,
+        bossKills: data.bossKills ?? data.account?.bossKills,
+        talentsByAvatar: data.talentsByAvatar || data.account?.talentsByAvatar,
+        talentResetState: data.talentResetState || data.account?.talentResetState,
+        characters: Array.isArray(data.characters) ? data.characters : data.account?.characters,
+      },
+      storage,
+    );
+    return {
+      ok: true,
+      localOnly: false,
+      account: saved.account,
+      avatarId: cleanId,
+      refundedPoints: data.refundedPoints || 0,
+      allocations: data.allocations || {},
+      talentsByAvatar: saved.talentsByAvatar,
+      talentResetState: saved.talentResetState,
+      bossKills: saved.bossKills,
+      talentSummary: data.talentSummary || null,
+      characters: saved.characters,
     };
   } catch {
     return commitLocal();

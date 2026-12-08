@@ -516,6 +516,9 @@ export class HueOnlineRoomController {
           applyQuickSlotsToRoom: async (accountId, payload) => {
             this.room.applyQuickSlotsChange?.(accountId, payload);
           },
+          applyTalentUpdateToRoom: async (accountId, payload) => {
+            this.room.applyTalentUpdate?.(accountId, payload);
+          },
         },
         config: this.config,
         env: this.env,

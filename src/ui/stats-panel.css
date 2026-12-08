@@ -220,6 +220,19 @@
   color: #ffe7a8;
 }
 
+.stats-talent-bonus-line {
+  padding: 6px 10px;
+  border-radius: 9px;
+  background: rgba(58, 42, 16, 0.7);
+  border: 1px solid rgba(251, 191, 36, 0.42);
+  font-size: 11.5px;
+  color: #fde68a;
+}
+
+.stats-talent-bonus-line strong {
+  color: #fff3c4;
+}
+
 .stats-six-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));

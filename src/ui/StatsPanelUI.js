@@ -7,6 +7,7 @@ import {
   HP_RULES,
 } from "../core/progression/statsCatalog.js";
 import { formatEquipmentModifiers } from "../core/progression/itemsCatalog.js";
+import { formatTalentBonusSummaryLines } from "../core/progression/talentsCatalog.js";
 
 function escapeHtml(text) {
   return String(text ?? "").replace(/[&<>"']/g, (ch) => {
@@ -30,6 +31,7 @@ export function renderStatsDetailHtml({
   level = 1,
   skills = [],
   equippedGear = null,
+  talents = null,
   hp = null,
   maxHp = null,
   previewLevel = null,
@@ -46,8 +48,10 @@ export function renderStatsDetailHtml({
     level: shownLevel,
     skills: Array.isArray(skills) ? skills : [],
     equippedGear,
+    talents,
   });
   const gearSummaryText = formatEquipmentModifiers(stats.gearBonus);
+  const talentSummaryLines = formatTalentBonusSummaryLines(stats.talentBonus);
 
   const effectiveMaxHp = !isPreview && Number.isFinite(maxHp) ? Math.max(50, Math.round(maxHp)) : stats.maxHp;
   const effectiveHp =
@@ -73,6 +77,11 @@ export function renderStatsDetailHtml({
       ${
         gearSummaryText
           ? `<div class="stats-gear-bonus-line">🛡️ Cộng thêm từ Trang bị: <strong>${escapeHtml(gearSummaryText)}</strong></div>`
+          : ""
+      }
+      ${
+        talentSummaryLines.length > 0
+          ? `<div class="stats-talent-bonus-line">🌟 Cộng thêm từ Thiên phú: <strong>${escapeHtml(talentSummaryLines.join(" · "))}</strong></div>`
           : ""
       }
     </div>
@@ -178,6 +187,7 @@ export function initializeStatsPanelUI({ getState } = {}) {
     account: null,
     skills: [],
     equippedGearByAvatar: {},
+    talentsByAvatar: {},
     hp: null,
     maxHp: null,
   };
@@ -198,6 +208,10 @@ export function initializeStatsPanelUI({ getState } = {}) {
       override.equippedGearByAvatar !== undefined
         ? override.equippedGearByAvatar
         : ext.equippedGearByAvatar || account?.equippedGearByAvatar || viewState.equippedGearByAvatar || {};
+    const talentsByAvatar =
+      override.talentsByAvatar !== undefined
+        ? override.talentsByAvatar
+        : ext.talentsByAvatar || account?.talentsByAvatar || viewState.talentsByAvatar || {};
     const avatarId = cleanAvatarId(
       override.avatarId || ext.avatarId || account?.selectedAvatar || viewState.avatarId || DEFAULT_AVATAR_ID,
     );
@@ -215,7 +229,15 @@ export function initializeStatsPanelUI({ getState } = {}) {
         : Number.isFinite(account?.maxHp)
           ? account.maxHp
           : null;
-    viewState = { avatarId, account, skills: skills || [], equippedGearByAvatar, hp, maxHp };
+    viewState = {
+      avatarId,
+      account,
+      skills: skills || [],
+      equippedGearByAvatar,
+      talentsByAvatar,
+      hp,
+      maxHp,
+    };
     return ext;
   };
 
@@ -232,11 +254,13 @@ export function initializeStatsPanelUI({ getState } = {}) {
         : 1;
 
     const activeGear = viewState.equippedGearByAvatar?.[activeAvatar] || null;
+    const activeTalents = viewState.talentsByAvatar?.[activeAvatar] || null;
     const activeStats = computeCharacterStats({
       avatarId: activeAvatar,
       level: charLevel,
       skills: viewState.skills,
       equippedGear: activeGear,
+      talents: activeTalents,
     });
 
     if (activeNoteEl) {
@@ -257,6 +281,7 @@ export function initializeStatsPanelUI({ getState } = {}) {
         level: charLevel,
         skills: viewState.skills,
         equippedGear: activeGear,
+        talents: activeTalents,
         hp: viewState.hp,
         maxHp: viewState.maxHp,
         previewLevel,

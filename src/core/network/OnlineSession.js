@@ -164,10 +164,10 @@ export class OnlineSession {
           detail.profile.loadouts,
           detail.profile.characters,
         );
-        if (detail.levelUp) {
+        if (detail.levelUp || detail.source === "talent_update" || detail.talentMilestone?.gainedBossPoints > 0 || Number.isFinite(detail.profile.bossKills)) {
           this.game.combatStats?.syncProfile?.({
             ...detail.profile,
-            levelUp: true,
+            ...(detail.levelUp ? { levelUp: true } : {}),
           });
         }
         this.onProfile?.(detail.profile);

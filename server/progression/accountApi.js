@@ -123,6 +123,9 @@ export async function handleAccountApiRequest({
         loadouts: created.loadouts || {},
         equippedGearByAvatar: created.equippedGearByAvatar || {},
         quickSlotsByAvatar: created.quickSlotsByAvatar || {},
+        bossKills: created.bossKills ?? 0,
+        talentsByAvatar: created.talentsByAvatar || {},
+        talentResetState: created.talentResetState || null,
       },
       corsHeaders,
     );
@@ -223,6 +226,9 @@ export async function handleAccountApiRequest({
         loadouts: restored.loadouts || {},
         equippedGearByAvatar: restored.equippedGearByAvatar || {},
         quickSlotsByAvatar: restored.quickSlotsByAvatar || {},
+        bossKills: restored.bossKills ?? 0,
+        talentsByAvatar: restored.talentsByAvatar || {},
+        talentResetState: restored.talentResetState || null,
       },
       corsHeaders,
     );
@@ -268,6 +274,9 @@ export async function handleAccountApiRequest({
         loadouts: found.loadouts || {},
         equippedGearByAvatar: found.equippedGearByAvatar || {},
         quickSlotsByAvatar: found.quickSlotsByAvatar || {},
+        bossKills: found.bossKills ?? 0,
+        talentsByAvatar: found.talentsByAvatar || {},
+        talentResetState: found.talentResetState || null,
       },
       corsHeaders,
     );
@@ -914,6 +923,182 @@ export async function handleAccountApiRequest({
           quickSlots: updated.quickSlots,
           quickSlotsByAvatar: updated.quickSlotsByAvatar || {},
           characters: updated.characters || updated.account?.characters || [],
+        },
+        corsHeaders,
+      );
+    });
+  }
+
+  if (pathname === "/api/account/talents/upgrade" && method === "POST") {
+    const token = extractBearerToken(headers);
+    if (!token) {
+      return jsonResponse(
+        401,
+        { ok: false, error: "UNAUTHORIZED", message: "Thiếu phiên đăng nhập." },
+        corsHeaders,
+      );
+    }
+    const body = await readJsonBody();
+    if (
+      body === null ||
+      typeof body.avatarId !== "string" ||
+      !body.avatarId ||
+      typeof body.talentId !== "string" ||
+      !body.talentId
+    ) {
+      return jsonResponse(
+        400,
+        { ok: false, error: "BAD_JSON", message: "Thiếu thông tin nâng cấp thiên phú hợp lệ." },
+        corsHeaders,
+      );
+    }
+    const found = await store.getBySessionToken({ sessionToken: token });
+    if (!found?.account?.id) {
+      return jsonResponse(
+        401,
+        { ok: false, error: "UNAUTHORIZED", message: "Phiên đăng nhập không hợp lệ." },
+        corsHeaders,
+      );
+    }
+    return withApiMutationLock(found.account.id, async () => {
+      await sessionHooks?.flushAccountProfile?.(found.account.id);
+      const liveSnapshot = sessionHooks?.getLiveAccountSnapshot?.(found.account.id) || null;
+      const upgraded = await store.upgradeTalent({
+        sessionToken: token,
+        avatarId: body.avatarId,
+        talentId: body.talentId,
+        bossKillsOverride: liveSnapshot?.bossKills,
+        characterLevelsOverride: liveSnapshot?.characterLevels,
+        maxLevelOverride: liveSnapshot?.maxLevel ?? liveSnapshot?.level,
+      });
+      if (upgraded?.error) {
+        return jsonResponse(
+          upgraded.status || 400,
+          {
+            ok: false,
+            error: upgraded.error,
+            message: upgraded.message,
+            requiredLevel: upgraded.requiredLevel,
+          },
+          corsHeaders,
+        );
+      }
+      if (sessionHooks?.applyTalentUpdateToRoom) {
+        await sessionHooks.applyTalentUpdateToRoom(upgraded.account.id, {
+          avatarId: upgraded.avatarId,
+          talentsByAvatar: upgraded.talentsByAvatar,
+          talentResetState: upgraded.talentResetState,
+          bossKills: upgraded.bossKills,
+          reason: "talent_upgrade",
+          label: upgraded.talentId,
+        });
+      }
+      return jsonResponse(
+        200,
+        {
+          ok: true,
+          account: upgraded.account,
+          avatarId: upgraded.avatarId,
+          talentId: upgraded.talentId,
+          nextRank: upgraded.nextRank,
+          allocations: upgraded.allocations || {},
+          talentsByAvatar: upgraded.talentsByAvatar || {},
+          talentResetState: upgraded.talentResetState || null,
+          bossKills: upgraded.bossKills ?? 0,
+          talentSummary: upgraded.talentSummary,
+          characters: upgraded.characters || upgraded.account?.characters || [],
+        },
+        corsHeaders,
+      );
+    });
+  }
+
+  if (pathname === "/api/account/talents/reset" && method === "POST") {
+    const token = extractBearerToken(headers);
+    if (!token) {
+      return jsonResponse(
+        401,
+        { ok: false, error: "UNAUTHORIZED", message: "Thiếu phiên đăng nhập." },
+        corsHeaders,
+      );
+    }
+    const body = await readJsonBody();
+    if (body === null || typeof body.avatarId !== "string" || !body.avatarId) {
+      return jsonResponse(
+        400,
+        { ok: false, error: "BAD_JSON", message: "Thiếu mã nhân vật cần đặt lại thiên phú." },
+        corsHeaders,
+      );
+    }
+    const found = await store.getBySessionToken({ sessionToken: token });
+    if (!found?.account?.id) {
+      return jsonResponse(
+        401,
+        { ok: false, error: "UNAUTHORIZED", message: "Phiên đăng nhập không hợp lệ." },
+        corsHeaders,
+      );
+    }
+    return withApiMutationLock(found.account.id, async () => {
+      const combatBlock = sessionHooks?.isPlayerInCombatOrBusy?.(found.account.id, {
+        actionLabel: "đặt lại điểm thiên phú",
+      });
+      if (combatBlock) {
+        return jsonResponse(
+          409,
+          {
+            ok: false,
+            error: combatBlock.error || "IN_COMBAT",
+            message:
+              combatBlock.message ||
+              "Không thể đặt lại điểm thiên phú khi đang giao tranh hoặc bị khống chế.",
+          },
+          corsHeaders,
+        );
+      }
+      await sessionHooks?.flushAccountProfile?.(found.account.id);
+      const liveSnapshot = sessionHooks?.getLiveAccountSnapshot?.(found.account.id) || null;
+      const resetResult = await store.resetTalents({
+        sessionToken: token,
+        avatarId: body.avatarId,
+        bossKillsOverride: liveSnapshot?.bossKills,
+        characterLevelsOverride: liveSnapshot?.characterLevels,
+      });
+      if (resetResult?.error) {
+        return jsonResponse(
+          resetResult.status || 400,
+          {
+            ok: false,
+            error: resetResult.error,
+            message: resetResult.message,
+            resetsUsedToday: resetResult.resetsUsedToday,
+            dailyResetLimit: resetResult.dailyResetLimit,
+          },
+          corsHeaders,
+        );
+      }
+      if (sessionHooks?.applyTalentUpdateToRoom) {
+        await sessionHooks.applyTalentUpdateToRoom(resetResult.account.id, {
+          avatarId: resetResult.avatarId,
+          talentsByAvatar: resetResult.talentsByAvatar,
+          talentResetState: resetResult.talentResetState,
+          bossKills: resetResult.bossKills,
+          reason: "talent_reset",
+          label: "Đặt lại điểm Thiên Phú",
+        });
+      }
+      return jsonResponse(
+        200,
+        {
+          ok: true,
+          account: resetResult.account,
+          avatarId: resetResult.avatarId,
+          refundedPoints: resetResult.refundedPoints || 0,
+          allocations: resetResult.allocations || {},
+          talentsByAvatar: resetResult.talentsByAvatar || {},
+          talentResetState: resetResult.talentResetState || null,
+          bossKills: resetResult.bossKills ?? 0,
+          talentSummary: resetResult.talentSummary,
+          characters: resetResult.characters || resetResult.account?.characters || [],
         },
         corsHeaders,
       );

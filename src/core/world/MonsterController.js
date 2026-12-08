@@ -518,6 +518,7 @@ export class MonsterController {
             coins: reward.coins,
             source: mob.isBoss ? "boss" : "monster",
             label: mob.name,
+            bossKillCounted: Boolean(mob.isBoss),
           });
           const rageGain = mob.rageGain ?? spec.rageGain ?? 10;
           g.skills?._addLocalRage?.(
@@ -828,6 +829,8 @@ export class MonsterController {
               rawMultiplier: atkSpec?.multiplier || 1,
               allowCrit: false,
               kind: "pve",
+              isBossAttacker: Boolean(mob.isBoss),
+              isMonsterAttacker: true,
             });
             if (hit && !hit.ignored) {
               bike.combatHitUntil = now + COMBAT.hitMs;

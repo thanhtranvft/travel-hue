@@ -715,6 +715,8 @@ export class MonsterWorldSim {
         },
         rawMultiplier: skill?.damageMultiplier || (action.combo === 3 ? 1.2 : 1),
         isSkill: Boolean(skill),
+        isBossTarget: Boolean(mob.isBoss),
+        isMobTarget: !mob.isBoss,
       });
 
       const appliedDmg = Math.min(mob.hp, result.damage);

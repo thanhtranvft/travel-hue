@@ -2,10 +2,12 @@ import { AVATAR_CATALOG, cleanAvatarId, DEFAULT_AVATAR_ID } from "../core/networ
 import {
   buyShopItem,
   equipCharacterGear,
+  resetCharacterTalents,
   sellShopItem,
   updateAccountQuickSlots,
   updateCharacterSkillLoadout,
   upgradeCharacterSkill,
+  upgradeCharacterTalent,
 } from "../core/network/accountClient.js";
 import {
   getAvatarMinLevel,
@@ -22,6 +24,11 @@ import {
   getSkillDefinition,
   getSkillRankFromList,
 } from "../core/progression/skillsCatalog.js";
+import {
+  computeTalentPointSummary,
+  formatTalentBonusSummaryLines,
+  getTalentDefinition,
+} from "../core/progression/talentsCatalog.js";
 import {
   countEquippedCopies,
   DEFAULT_QUICK_SLOTS,
@@ -42,11 +49,13 @@ import {
 } from "../core/progression/npcShopCatalog.js";
 import { getScopedSkillPanelData } from "./SkillPanelUI.js";
 import { renderSkillTreePanelHtml } from "./SkillTreeView.js";
+import { renderTalentTreePanelHtml } from "./TalentTreeView.js";
 
 const TAB_DEFS = [
   { id: "gear", label: "🛡️ Trang bị & Chỉ số" },
   { id: "bag", label: "🎒 Balo & Phím 1–4" },
   { id: "skills", label: "✨ Kỹ năng" },
+  { id: "talents", label: "🌟 Thiên phú" },
   { id: "shop", label: "🏪 Cửa hàng NPC" },
 ];
 
@@ -535,6 +544,9 @@ export function initializeInventoryShopUI({
     inventory: [],
     equippedGearByAvatar: {},
     quickSlotsByAvatar: {},
+    bossKills: 0,
+    talentsByAvatar: {},
+    talentResetState: null,
     sessionToken: null,
     inCombat: false,
     nearNpc: null,
@@ -550,9 +562,12 @@ export function initializeInventoryShopUI({
   let selectedShopItem = null;
   let selectedSkillId = null;
   let selectedSkillSlot = "slot4";
+  let selectedTalentId = null;
   let busy = false;
   let busySkillId = null;
   let busyLoadout = false;
+  let busyTalentId = null;
+  let busyTalentReset = false;
   let statusMessage = "";
   let statusTone = "info";
   let lastOpenedAt = 0;
@@ -603,6 +618,31 @@ export function initializeInventoryShopUI({
           account?.quickSlotsByAvatar ||
           viewState.quickSlotsByAvatar ||
           {};
+    const bossKills = Math.max(
+      0,
+      Math.floor(
+        Number(
+          override.bossKills ??
+            ext.bossKills ??
+            account?.bossKills ??
+            viewState.bossKills,
+        ) || 0,
+      ),
+    );
+    const talentsByAvatar =
+      override.talentsByAvatar !== undefined
+        ? override.talentsByAvatar
+        : ext.talentsByAvatar ||
+          account?.talentsByAvatar ||
+          viewState.talentsByAvatar ||
+          {};
+    const talentResetState =
+      override.talentResetState !== undefined
+        ? override.talentResetState
+        : ext.talentResetState ||
+          account?.talentResetState ||
+          viewState.talentResetState ||
+          null;
     const avatarId = cleanAvatarId(
       override.avatarId ||
         ext.avatarId ||
@@ -632,6 +672,9 @@ export function initializeInventoryShopUI({
       inventory: inventory || [],
       equippedGearByAvatar,
       quickSlotsByAvatar,
+      bossKills,
+      talentsByAvatar,
+      talentResetState,
       sessionToken,
       inCombat,
       nearNpc,
@@ -707,6 +750,7 @@ export function initializeInventoryShopUI({
     const activeId = getActiveAvatarId();
     const charMeta = resolveCharacterMeta(activeId);
     const equippedGear = viewState.equippedGearByAvatar?.[charMeta.avatarId] || {};
+    const activeTalents = viewState.talentsByAvatar?.[charMeta.avatarId] || null;
     const invMap = inventoryListToMap(viewState.inventory);
 
     const baseStats = computeCharacterStats({
@@ -714,18 +758,24 @@ export function initializeInventoryShopUI({
       level: charMeta.level,
       skills: viewState.skills,
       equippedGear: null,
+      talents: activeTalents,
     });
     const fullStats = computeCharacterStats({
       avatarId: charMeta.avatarId,
       level: charMeta.level,
       skills: viewState.skills,
       equippedGear,
+      talents: activeTalents,
     });
 
     const basePower = computeCombatPower(baseStats);
     const combatPower = computeCombatPower(fullStats);
     const powerDiff = Math.max(0, combatPower - basePower);
     const rankLetter = getCharacterRankLetter(charMeta.level);
+    const talentLines =
+      fullStats.talentBonus?.spentPoints > 0
+        ? formatTalentBonusSummaryLines(fullStats.talentBonus)
+        : [];
 
     const statDiff = (val, base) => {
       const diff = Math.round((val - base) * 10) / 10;
@@ -897,6 +947,11 @@ export function initializeInventoryShopUI({
                 <strong class="inv-power-value">${combatPower}</strong>
                 ${powerDiff > 0 ? `<em class="inv-power-diff">+${powerDiff} đồ</em>` : ""}
               </div>
+              ${
+                talentLines.length > 0
+                  ? `<div class="inv-talent-bonus-note">🌟 Thiên phú (${fullStats.talentBonus.spentPoints} đ): ${escapeHtml(talentLines.slice(0, 4).join(" · "))}</div>`
+                  : ""
+              }
             </div>
           </div>
 
@@ -1148,6 +1203,28 @@ export function initializeInventoryShopUI({
     });
   };
 
+  const renderTalentsTab = () => {
+    const activeId = getActiveAvatarId();
+    const charMeta = resolveCharacterMeta(activeId);
+    if (selectedTalentId && !getTalentDefinition(selectedTalentId)) {
+      selectedTalentId = null;
+    }
+    return renderTalentTreePanelHtml({
+      avatarLabel: charMeta.label,
+      characterName: viewState.account?.name || "",
+      playerLevel: charMeta.level,
+      bossKills: viewState.bossKills,
+      allocations: viewState.talentsByAvatar?.[charMeta.avatarId] || {},
+      resetState: viewState.talentResetState,
+      selectedTalentId,
+      busyTalentId,
+      busyReset: busyTalentReset,
+      inCombat: viewState.inCombat,
+      avatarUnlocked: charMeta.unlocked,
+      minLevel: charMeta.minLevel,
+    });
+  };
+
   const renderShopDetailPanel = (mode, def, { owned, equippedCopies, spareQty }) => {
     if (!def) return "";
     const rMeta = rarityMeta(def.rarity);
@@ -1387,6 +1464,7 @@ export function initializeInventoryShopUI({
 
   const render = () => {
     const activeId = getActiveAvatarId();
+    const charMeta = resolveCharacterMeta(activeId);
     const charList =
       Array.isArray(viewState.characters) && viewState.characters.length > 0
         ? viewState.characters
@@ -1398,6 +1476,12 @@ export function initializeInventoryShopUI({
       0,
       Math.floor(Number(activeChar ? activeChar.coins : viewState.account?.coins) || 0),
     );
+    const talentSummary = computeTalentPointSummary({
+      level: charMeta.level,
+      bossKills: viewState.bossKills,
+      allocations: viewState.talentsByAvatar?.[activeId] || {},
+      resetState: viewState.talentResetState,
+    });
     if (coinsEl) coinsEl.textContent = `${coins} Xu`;
     if (statusEl) {
       statusEl.textContent = statusMessage;
@@ -1406,13 +1490,18 @@ export function initializeInventoryShopUI({
     if (tabsEl) {
       tabsEl.innerHTML = TAB_DEFS.map((t) => {
         const selected = t.id === activeTab;
-        return `<button type="button" class="inv-shop-tab" role="tab" aria-selected="${String(selected)}" data-inv-tab="${escapeHtml(t.id)}">${escapeHtml(t.label)}</button>`;
+        const label =
+          t.id === "talents" && talentSummary.availablePoints > 0
+            ? `${t.label} (${talentSummary.availablePoints})`
+            : t.label;
+        return `<button type="button" class="inv-shop-tab" role="tab" aria-selected="${String(selected)}" data-inv-tab="${escapeHtml(t.id)}">${escapeHtml(label)}</button>`;
       }).join("");
     }
     if (bodyEl) {
       if (activeTab === "gear") bodyEl.innerHTML = renderGearTab();
       else if (activeTab === "bag") bodyEl.innerHTML = renderBagTab();
       else if (activeTab === "skills") bodyEl.innerHTML = renderSkillsTab();
+      else if (activeTab === "talents") bodyEl.innerHTML = renderTalentsTab();
       else bodyEl.innerHTML = renderShopTab();
     }
   };
@@ -1421,7 +1510,7 @@ export function initializeInventoryShopUI({
     if (!modal.hidden) modal.hidden = true;
   };
 
-  const open = ({ tab = null, npcId = null, skillId = null } = {}) => {
+  const open = ({ tab = null, npcId = null, skillId = null, talentId = null } = {}) => {
     if (disposed) return;
     statusMessage = "";
     statusTone = "info";
@@ -1430,6 +1519,7 @@ export function initializeInventoryShopUI({
     selectedBagItemId = null;
     selectedShopItem = null;
     selectedSkillId = skillId || null;
+    selectedTalentId = talentId || null;
     const ext = pullState();
     ext?.onOpen?.();
 
@@ -1483,6 +1573,21 @@ export function initializeInventoryShopUI({
     if (Array.isArray(res.skills)) viewState.skills = res.skills;
     if (res.loadouts) viewState.loadouts = res.loadouts;
     if (Array.isArray(res.characters)) viewState.characters = res.characters;
+    if (res.bossKills !== undefined || res.account?.bossKills !== undefined) {
+      viewState.bossKills = Math.max(
+        0,
+        Math.floor(Number(res.bossKills ?? res.account?.bossKills) || 0),
+      );
+    }
+    if (res.talentsByAvatar || res.account?.talentsByAvatar) {
+      viewState.talentsByAvatar = res.talentsByAvatar || res.account.talentsByAvatar;
+    }
+    if (res.talentResetState !== undefined || res.account?.talentResetState !== undefined) {
+      viewState.talentResetState =
+        res.talentResetState !== undefined
+          ? res.talentResetState
+          : res.account.talentResetState;
+    }
     onAccountUpdate?.({
       account: res.account || viewState.account,
       inventory: res.inventory || viewState.inventory,
@@ -1491,6 +1596,9 @@ export function initializeInventoryShopUI({
       skills: res.skills || viewState.skills,
       loadouts: res.loadouts || viewState.loadouts,
       characters: res.characters || viewState.characters,
+      bossKills: viewState.bossKills,
+      talentsByAvatar: viewState.talentsByAvatar,
+      talentResetState: viewState.talentResetState,
     });
   };
 
@@ -1564,6 +1672,27 @@ export function initializeInventoryShopUI({
     const closeSkillHintBtn = event.target.closest?.("[data-close-skill-hint]");
     if (closeSkillHintBtn) {
       selectedSkillId = null;
+      render();
+      return;
+    }
+
+    const talentNodeBtn = event.target.closest?.("[data-select-talent-node]");
+    if (talentNodeBtn) {
+      const id = talentNodeBtn.dataset.selectTalentNode;
+      selectedTalentId = selectedTalentId === id ? null : id;
+      statusMessage = "";
+      render();
+      if (selectedTalentId) {
+        bodyEl
+          ?.querySelector?.(".ttree-inspector")
+          ?.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
+      }
+      return;
+    }
+
+    const closeTalentHintBtn = event.target.closest?.("[data-close-talent-hint]");
+    if (closeTalentHintBtn) {
+      selectedTalentId = null;
       render();
       return;
     }
@@ -1783,6 +1912,81 @@ export function initializeInventoryShopUI({
         }
       } finally {
         busySkillId = null;
+        if (!disposed) render();
+      }
+      return;
+    }
+
+    const upgradeTalentBtn = event.target.closest?.("[data-upgrade-talent]");
+    if (upgradeTalentBtn && !upgradeTalentBtn.disabled && !busyTalentId && !busyTalentReset) {
+      const talentId = upgradeTalentBtn.dataset.upgradeTalent;
+      const charMeta = resolveCharacterMeta(getActiveAvatarId());
+      const def = getTalentDefinition(talentId);
+      busyTalentId = talentId;
+      statusMessage = "";
+      render();
+      try {
+        const res = await upgradeCharacterTalent({
+          avatarId: charMeta.avatarId,
+          talentId,
+          characterLevel: charMeta.level,
+          avatarUnlocked: charMeta.unlocked,
+          sessionToken: viewState.sessionToken,
+        });
+        if (disposed) return;
+        if (!res?.ok) {
+          statusTone = "error";
+          statusMessage = res?.message || "Chưa thể cộng điểm thiên phú lúc này.";
+        } else {
+          notifyMutationSuccess(
+            res,
+            `🌟 Đã nâng ${def?.name || "Thiên phú"} lên Bậc ${res.nextRank || 1}/10!`,
+          );
+        }
+      } finally {
+        busyTalentId = null;
+        if (!disposed) render();
+      }
+      return;
+    }
+
+    const resetTalentsBtn = event.target.closest?.("[data-reset-talents]");
+    if (resetTalentsBtn && !resetTalentsBtn.disabled && !busyTalentReset && !busyTalentId) {
+      if (viewState.inCombat) {
+        statusTone = "error";
+        statusMessage = "Đang trong giao tranh · Hãy ra vùng an toàn để reset điểm thiên phú.";
+        render();
+        return;
+      }
+      const charMeta = resolveCharacterMeta(getActiveAvatarId());
+      busyTalentReset = true;
+      statusMessage = "";
+      render();
+      try {
+        const res = await resetCharacterTalents({
+          avatarId: charMeta.avatarId,
+          characterLevel: charMeta.level,
+          sessionToken: viewState.sessionToken,
+        });
+        if (disposed) return;
+        if (!res?.ok) {
+          statusTone = "error";
+          statusMessage = res?.message || "Chưa thể đặt lại điểm thiên phú lúc này.";
+        } else {
+          const remaining = Math.max(
+            0,
+            Number(
+              res.talentSummary?.resetsRemainingToday ??
+                Math.max(0, 5 - (res.talentResetState?.count || 0)),
+            ),
+          );
+          notifyMutationSuccess(
+            res,
+            `🔄 Đã hoàn trả ${res.refundedPoints || 0} điểm Thiên Phú (còn ${remaining}/5 lượt hôm nay).`,
+          );
+        }
+      } finally {
+        busyTalentReset = false;
         if (!disposed) render();
       }
       return;

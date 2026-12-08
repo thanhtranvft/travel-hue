@@ -1248,53 +1248,92 @@ export class GamePresenter {
       this.expNotice.hidden = false;
       this.expNoticeUntil = (this.elapsed || 0) + 3.2;
     }
-    if (detail.levelUp) {
-      this.audio?.playLevelUp?.();
-      if (this.levelUpNotice) {
-        const lvl = Math.max(2, Math.floor(Number(detail.newLevel) || 2));
-        const rankTitle = detail.title || getLevelTitle(lvl);
-        const unlocks = Array.isArray(detail.newlyUnlockedAvatars)
-          ? detail.newlyUnlockedAvatars
-              .map((entry) => {
-                if (entry && typeof entry === "object") {
-                  return entry.label || AVATAR_CATALOG.find((a) => a.id === entry.id)?.label || entry.id;
-                }
-                return AVATAR_CATALOG.find((a) => a.id === entry)?.label || entry;
-              })
-              .filter(Boolean)
-          : [];
-        const skillUnlocks = Array.isArray(detail.newlyUnlockedSkills)
-          ? detail.newlyUnlockedSkills
-              .map((s) => `${s.name} (Lv.${s.unlockLevel})`)
-              .filter(Boolean)
-          : [];
-        const eligibleRanks = Array.isArray(detail.newlyEligibleSkillRanks)
-          ? detail.newlyEligibleSkillRanks
-              .map((r) => `${r.name} · Bậc ${r.rank}`)
-              .filter(Boolean)
-          : [];
-        this.levelUpNotice.replaceChildren();
-        const heading = document.createElement("strong");
-        heading.textContent = `🎉 CHÚC MỪNG LÊN CẤP Lv.${lvl} · ${rankTitle}`;
-        this.levelUpNotice.append(heading);
-        if (unlocks.length > 0) {
-          const unlockLine = document.createElement("span");
-          unlockLine.textContent = `Mở khóa nhân vật mới: ${unlocks.join(", ")}`;
-          this.levelUpNotice.append(unlockLine);
-        }
-        if (skillUnlocks.length > 0) {
-          const skillLine = document.createElement("span");
-          skillLine.textContent = `Mở khóa kỹ năng mới: ${skillUnlocks.join(", ")} · Vào Kỹ năng để trang bị`;
-          this.levelUpNotice.append(skillLine);
-        }
-        if (eligibleRanks.length > 0) {
-          const rankLine = document.createElement("span");
-          rankLine.textContent = `Đủ cấp nâng bậc (tùy chọn dùng Xu): ${eligibleRanks.slice(0, 3).join(", ")}${eligibleRanks.length > 3 ? "…" : ""}`;
-          this.levelUpNotice.append(rankLine);
-        }
-        this.levelUpNotice.hidden = false;
-        this.levelUpNoticeUntil = (this.elapsed || 0) + 5.5;
+    const tm = detail.talentMilestone || null;
+    const hasTalentNotice = Boolean(
+      tm && (tm.justUnlockedLv10 || (tm.unlocked && tm.totalGainedPoints > 0)),
+    );
+    if ((detail.levelUp || hasTalentNotice) && this.levelUpNotice) {
+      if (detail.levelUp) {
+        this.audio?.playLevelUp?.();
       }
+      const lvl = Math.max(1, Math.floor(Number(detail.newLevel || tm?.newLevel) || 2));
+      const rankTitle = detail.title || getLevelTitle(lvl);
+      const unlocks = Array.isArray(detail.newlyUnlockedAvatars)
+        ? detail.newlyUnlockedAvatars
+            .map((entry) => {
+              if (entry && typeof entry === "object") {
+                return entry.label || AVATAR_CATALOG.find((a) => a.id === entry.id)?.label || entry.id;
+              }
+              return AVATAR_CATALOG.find((a) => a.id === entry)?.label || entry;
+            })
+            .filter(Boolean)
+        : [];
+      const skillUnlocks = Array.isArray(detail.newlyUnlockedSkills)
+        ? detail.newlyUnlockedSkills
+            .map((s) => `${s.name} (Lv.${s.unlockLevel})`)
+            .filter(Boolean)
+        : [];
+      const eligibleRanks = Array.isArray(detail.newlyEligibleSkillRanks)
+        ? detail.newlyEligibleSkillRanks
+            .map((r) => `${r.name} · Bậc ${r.rank}`)
+            .filter(Boolean)
+        : [];
+      this.levelUpNotice.replaceChildren();
+      const heading = document.createElement("strong");
+      if (detail.levelUp) {
+        heading.textContent = `🎉 CHÚC MỪNG LÊN CẤP Lv.${lvl} · ${rankTitle}`;
+      } else {
+        heading.textContent = `🌟 CỘT MỐC THIÊN PHÚ MỚI!`;
+      }
+      this.levelUpNotice.append(heading);
+      if (tm?.justUnlockedLv10) {
+        const unlockTalentLine = document.createElement("span");
+        unlockTalentLine.className = "level-up-talent-highlight";
+        unlockTalentLine.textContent = `✨ ĐÃ MỞ KHÓA TÍNH NĂNG MỚI: Cây Thiên Phú (Bị động)! Nhận ngay +${tm.gainedLevelPoints || 5} Điểm Thiên Phú`;
+        this.levelUpNotice.append(unlockTalentLine);
+      } else if (tm?.unlocked && tm.gainedLevelPoints > 0) {
+        const talentLvlLine = document.createElement("span");
+        talentLvlLine.className = "level-up-talent-highlight";
+        const milestoneTag = lvl % 10 === 0 ? `Mốc Lv.${lvl}` : "Lên cấp";
+        talentLvlLine.textContent = `🌟 +${tm.gainedLevelPoints} Điểm Thiên Phú (${milestoneTag})`;
+        this.levelUpNotice.append(talentLvlLine);
+      }
+      if (tm?.unlocked && tm.gainedBossPoints > 0) {
+        const bossTalentLine = document.createElement("span");
+        bossTalentLine.className = "level-up-talent-highlight";
+        bossTalentLine.textContent = `👑 Đánh gục ${tm.reachedBossMilestone || tm.newBossKills} Boss: +${tm.gainedBossPoints} Điểm Thiên Phú!`;
+        this.levelUpNotice.append(bossTalentLine);
+      }
+      if (unlocks.length > 0) {
+        const unlockLine = document.createElement("span");
+        unlockLine.textContent = `Mở khóa nhân vật mới: ${unlocks.join(", ")}`;
+        this.levelUpNotice.append(unlockLine);
+      }
+      if (skillUnlocks.length > 0) {
+        const skillLine = document.createElement("span");
+        skillLine.textContent = `Mở khóa kỹ năng mới: ${skillUnlocks.join(", ")} · Vào Kỹ năng để trang bị`;
+        this.levelUpNotice.append(skillLine);
+      }
+      if (eligibleRanks.length > 0) {
+        const rankLine = document.createElement("span");
+        rankLine.textContent = `Đủ cấp nâng bậc (tùy chọn dùng Xu): ${eligibleRanks.slice(0, 3).join(", ")}${eligibleRanks.length > 3 ? "…" : ""}`;
+        this.levelUpNotice.append(rankLine);
+      }
+      if (hasTalentNotice && typeof this.onOpenInventoryShop === "function") {
+        const actionBtn = document.createElement("button");
+        actionBtn.type = "button";
+        actionBtn.className = "level-up-talent-btn";
+        actionBtn.textContent = tm?.justUnlockedLv10
+          ? "🌟 Khám phá Cây Thiên Phú ngay"
+          : "🌟 Cộng Điểm Thiên Phú";
+        actionBtn.addEventListener("click", () => {
+          if (this.levelUpNotice) this.levelUpNotice.hidden = true;
+          this.onOpenInventoryShop?.({ tab: "talents" });
+        });
+        this.levelUpNotice.append(actionBtn);
+      }
+      this.levelUpNotice.hidden = false;
+      this.levelUpNoticeUntil = (this.elapsed || 0) + (tm?.justUnlockedLv10 ? 7.5 : 5.5);
     }
   }
   handleLocalProgressionGain({
@@ -1303,9 +1342,10 @@ export class GamePresenter {
     source = "activity",
     label = "",
     landmarkId = null,
+    bossKillCounted = false,
   } = {}) {
     if (typeof this.onLocalProgression === "function") {
-      this.onLocalProgression({ exp, coins, source, label, landmarkId });
+      this.onLocalProgression({ exp, coins, source, label, landmarkId, bossKillCounted });
       return;
     }
     const activeAv = this.bike?.avatarId || this.session?.account?.selectedAvatar || "boy";

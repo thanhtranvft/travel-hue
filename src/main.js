@@ -38,6 +38,11 @@ import {
 } from "./core/progression/progressionCatalog.js";
 import { getSkillLevelMilestonesForLevel } from "./core/progression/skillsCatalog.js";
 import {
+  getTalentMilestonesOnGain,
+  sanitizeTalentResetState,
+  sanitizeTalentsByAvatar,
+} from "./core/progression/talentsCatalog.js";
+import {
   getItemDefinition,
   inventoryListToMap,
   inventoryMapToList,
@@ -423,6 +428,11 @@ if (game) {
       inventory: resolvedInventory,
       equippedGearByAvatar: resolvedGearByAvatar,
       quickSlotsByAvatar: resolvedQuickSlotsByAvatar,
+      bossKills: Number.isFinite(Number(profile?.bossKills ?? session?.account?.bossKills ?? storedSnapshot?.bossKills))
+        ? Math.max(0, Math.floor(Number(profile?.bossKills ?? session?.account?.bossKills ?? storedSnapshot?.bossKills)))
+        : 0,
+      talentsByAvatar: profile?.talentsByAvatar || session?.account?.talentsByAvatar || storedSnapshot?.talentsByAvatar || undefined,
+      talentResetState: profile?.talentResetState || session?.account?.talentResetState || storedSnapshot?.talentResetState || undefined,
       sessionToken: session?.sessionToken || storedSnapshot?.sessionToken || null,
       nearNpc: game.npcMerchants?.getNearbyNpc?.() || null,
     });
@@ -451,6 +461,7 @@ if (game) {
     source = "activity",
     label = "",
     landmarkId = null,
+    bossKillCounted = false,
   } = {}) => {
     if (game.online) return;
     const stored = loadStoredAccount();
@@ -490,6 +501,18 @@ if (game) {
         coinsDelta: gainedCoins,
       },
     );
+    const prevBossKills = Math.max(
+      0,
+      Math.floor(Number(base.bossKills ?? stored?.bossKills) || 0),
+    );
+    const nextBossKills = bossKillCounted ? prevBossKills + 1 : prevBossKills;
+    const resolvedTalentsByAvatar = sanitizeTalentsByAvatar(
+      base.talentsByAvatar || stored?.talentsByAvatar || {},
+    );
+    const resolvedTalentResetState = sanitizeTalentResetState(
+      base.talentResetState || stored?.talentResetState || null,
+      Date.now(),
+    );
     const visited = new Set([
       ...(Array.isArray(base.visitedLandmarks) ? base.visitedLandmarks : []),
       ...(landmarkId ? [landmarkId] : []),
@@ -525,6 +548,9 @@ if (game) {
       inventory: resolvedInventory,
       equippedGearByAvatar: resolvedGearByAvatar,
       quickSlotsByAvatar: resolvedQuickSlotsByAvatar,
+      bossKills: nextBossKills,
+      talentsByAvatar: resolvedTalentsByAvatar,
+      talentResetState: resolvedTalentResetState,
       selectedAvatar: activeAvatarId,
     };
     const milestones = result.levelUp
@@ -534,6 +560,12 @@ if (game) {
           result.level,
         )
       : { newlyUnlockedSkills: [], newlyEligibleRanks: [] };
+    const talentMilestone = getTalentMilestonesOnGain({
+      prevLevel: result.previousLevel,
+      newLevel: result.level,
+      prevBossKills,
+      newBossKills: nextBossKills,
+    });
     if (session) session.account = nextProfile;
     saveStoredAccount({
       account: nextProfile,
@@ -543,6 +575,9 @@ if (game) {
       inventory: resolvedInventory,
       equippedGearByAvatar: resolvedGearByAvatar,
       quickSlotsByAvatar: resolvedQuickSlotsByAvatar,
+      bossKills: nextBossKills,
+      talentsByAvatar: resolvedTalentsByAvatar,
+      talentResetState: resolvedTalentResetState,
     });
     syncAccountHud(nextProfile, {
       name: session?.name,
@@ -570,6 +605,7 @@ if (game) {
       newlyUnlockedAvatars: result.newlyUnlockedAvatars,
       newlyUnlockedSkills: milestones.newlyUnlockedSkills,
       newlyEligibleSkillRanks: milestones.newlyEligibleRanks,
+      talentMilestone,
       profile: nextProfile,
     });
   };

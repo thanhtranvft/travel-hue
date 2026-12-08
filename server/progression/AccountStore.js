@@ -49,6 +49,15 @@ import {
 import {
   getClassArchetypeForAvatar,
 } from "../../src/core/progression/statsCatalog.js";
+import {
+  canResetTalents,
+  canUpgradeTalent,
+  computeTalentPointSummary,
+  getTalentDefinition,
+  sanitizeTalentAllocations,
+  sanitizeTalentResetState,
+  sanitizeTalentsByAvatar,
+} from "../../src/core/progression/talentsCatalog.js";
 
 const VALID_AVATAR_IDS = new Set(AVATAR_CATALOG.map((a) => a.id));
 
@@ -146,7 +155,7 @@ export function sanitizeSkillsList(raw) {
   return [...byId.values()];
 }
 
-export function toPublicAccount(row, characters = null) {
+export function toPublicAccount(row, characters = null, extra = null) {
   if (!row) return null;
   const selectedAvatar = cleanAvatarId(row.selected_avatar ?? row.selectedAvatar);
   const normalizedChars = Array.isArray(characters) && characters.length > 0
@@ -168,6 +177,28 @@ export function toPublicAccount(row, characters = null) {
   const coins = activeChar
     ? Math.max(0, Math.floor(Number(activeChar.coins) || 0))
     : Math.max(0, Math.floor(Number(row.coins) || 0));
+  const bossKills = Math.max(
+    0,
+    Math.floor(Number(extra?.bossKills ?? row.boss_kills ?? row.bossKills) || 0),
+  );
+  const rawTalentsByAvatar =
+    extra?.talentsByAvatar !== undefined
+      ? extra.talentsByAvatar
+      : row.talentsByAvatar;
+  const talentsByAvatar =
+    rawTalentsByAvatar && typeof rawTalentsByAvatar === "object"
+      ? sanitizeTalentsByAvatar(rawTalentsByAvatar)
+      : null;
+  const rawTalentReset =
+    extra?.talentResetState !== undefined
+      ? extra.talentResetState
+      : typeof row.talent_reset_json === "string"
+        ? safeParseJsonAnyObject(row.talent_reset_json)
+        : row.talentResetState;
+  const talentResetState =
+    rawTalentReset !== undefined && rawTalentReset !== null
+      ? sanitizeTalentResetState(rawTalentReset)
+      : null;
 
   return {
     id: row.id,
@@ -176,6 +207,7 @@ export function toPublicAccount(row, characters = null) {
     exp,
     nextLevelExp: expRequiredForLevel(level),
     coins,
+    bossKills,
     title: getLevelTitle(level),
     selectedAvatar,
     equipped:
@@ -191,6 +223,8 @@ export function toPublicAccount(row, characters = null) {
         ? sanitizeLastPose(safeParseJsonAnyObject(row.last_pose_json))
         : sanitizeLastPose(row.lastPose),
     ...(normalizedChars ? { characters: normalizedChars } : {}),
+    ...(talentsByAvatar ? { talentsByAvatar } : {}),
+    ...(talentResetState ? { talentResetState } : {}),
     createdAt: Number(row.created_at ?? row.createdAt ?? 0),
     updatedAt: Number(row.updated_at ?? row.updatedAt ?? 0),
   };
@@ -348,6 +382,8 @@ export class MemoryAccountStore {
     this.loadoutsByAccountId = new Map();
     this.gearByAccountId = new Map();
     this.quickSlotsByAccountId = new Map();
+    this.talentsByAccountId = new Map();
+    this.talentResetByAccountId = new Map();
     this._accountLocks = new Map();
   }
 
@@ -388,6 +424,20 @@ export class MemoryAccountStore {
     const rawMap = this.quickSlotsByAccountId.get(accountId) || {};
     const sanitized = sanitizeAccountQuickSlotsMap(rawMap, characters);
     this.quickSlotsByAccountId.set(accountId, sanitized);
+    return structuredClone(sanitized);
+  }
+
+  _ensureTalentsByAvatar(accountId) {
+    const raw = this.talentsByAccountId.get(accountId) || {};
+    const sanitized = sanitizeTalentsByAvatar(raw);
+    this.talentsByAccountId.set(accountId, sanitized);
+    return structuredClone(sanitized);
+  }
+
+  _ensureTalentResetState(accountId, now = this.now()) {
+    const raw = this.talentResetByAccountId.get(accountId) || null;
+    const sanitized = sanitizeTalentResetState(raw, now);
+    this.talentResetByAccountId.set(accountId, sanitized);
     return structuredClone(sanitized);
   }
 
@@ -447,6 +497,7 @@ export class MemoryAccountStore {
       exp: 0,
       level: 1,
       coins: 0,
+      bossKills: 0,
       selectedAvatar: avatarId,
       equipped: {},
       visitedLandmarks: [],
@@ -470,12 +521,18 @@ export class MemoryAccountStore {
     this.inventoryByAccountId.set(id, []);
     this.skillsByAccountId.set(id, []);
     this.charactersByAccountId.set(id, characters);
+    this.talentsByAccountId.set(id, {});
+    const talentResetState = sanitizeTalentResetState(null, now);
+    this.talentResetByAccountId.set(id, talentResetState);
     const loadouts = this._ensureLoadouts(id, characters);
     const equippedGearByAvatar = this._ensureGearByAvatar(id, characters, []);
     const quickSlotsByAvatar = this._ensureQuickSlotsByAvatar(id, characters);
 
     return {
-      account: toPublicAccount(record, characters),
+      account: toPublicAccount(record, characters, {
+        talentsByAvatar: {},
+        talentResetState,
+      }),
       sessionToken,
       restoreCode: formatRestoreCode(restoreCode),
       inventory: [],
@@ -484,6 +541,9 @@ export class MemoryAccountStore {
       loadouts,
       equippedGearByAvatar,
       quickSlotsByAvatar,
+      bossKills: 0,
+      talentsByAvatar: {},
+      talentResetState,
     };
   }
 
@@ -547,8 +607,11 @@ export class MemoryAccountStore {
     const inventory = sanitizeAccountInventory(this.inventoryByAccountId.get(record.id) || []);
     const equippedGearByAvatar = this._ensureGearByAvatar(record.id, characters, inventory);
     const quickSlotsByAvatar = this._ensureQuickSlotsByAvatar(record.id, characters);
+    const talentsByAvatar = this._ensureTalentsByAvatar(record.id);
+    const talentResetState = this._ensureTalentResetState(record.id, now);
+    const bossKills = Math.max(0, Math.floor(Number(record.bossKills) || 0));
     return {
-      account: toPublicAccount(record, characters),
+      account: toPublicAccount(record, characters, { talentsByAvatar, talentResetState, bossKills }),
       sessionToken: nextToken,
       inventory,
       skills: structuredClone(this.skillsByAccountId.get(record.id) || []),
@@ -556,6 +619,9 @@ export class MemoryAccountStore {
       loadouts,
       equippedGearByAvatar,
       quickSlotsByAvatar,
+      bossKills,
+      talentsByAvatar,
+      talentResetState,
     };
   }
 
@@ -570,14 +636,20 @@ export class MemoryAccountStore {
     const inventory = sanitizeAccountInventory(this.inventoryByAccountId.get(record.id) || []);
     const equippedGearByAvatar = this._ensureGearByAvatar(record.id, characters, inventory);
     const quickSlotsByAvatar = this._ensureQuickSlotsByAvatar(record.id, characters);
+    const talentsByAvatar = this._ensureTalentsByAvatar(record.id);
+    const talentResetState = this._ensureTalentResetState(record.id);
+    const bossKills = Math.max(0, Math.floor(Number(record.bossKills) || 0));
     return {
-      account: toPublicAccount(record, characters),
+      account: toPublicAccount(record, characters, { talentsByAvatar, talentResetState, bossKills }),
       inventory,
       skills: structuredClone(this.skillsByAccountId.get(record.id) || []),
       characters,
       loadouts,
       equippedGearByAvatar,
       quickSlotsByAvatar,
+      bossKills,
+      talentsByAvatar,
+      talentResetState,
     };
   }
 
@@ -1349,6 +1421,206 @@ export class MemoryAccountStore {
     });
   }
 
+  async upgradeTalent({
+    sessionToken,
+    avatarId,
+    talentId,
+    bossKillsOverride = null,
+    characterLevelsOverride = null,
+    maxLevelOverride = null,
+    now = this.now(),
+  } = {}) {
+    if (!isValidSessionToken(sessionToken)) {
+      return { error: "UNAUTHORIZED", status: 401, message: "Phiên đăng nhập không hợp lệ." };
+    }
+    const tokenHash = await computeSessionTokenHash(sessionToken);
+    const id = this.accountIdBySessionHash.get(tokenHash);
+    const initialRecord = id ? this.accountsById.get(id) : null;
+    if (!initialRecord) {
+      return { error: "UNAUTHORIZED", status: 401, message: "Phiên đăng nhập không hợp lệ." };
+    }
+    if (typeof avatarId !== "string" || !VALID_AVATAR_IDS.has(avatarId)) {
+      return { error: "INVALID_AVATAR", status: 400, message: "Mã nhân vật không hợp lệ." };
+    }
+    if (!getTalentDefinition(talentId)) {
+      return { error: "INVALID_TALENT", status: 400, message: "Mã thiên phú không hợp lệ." };
+    }
+    return this._withAccountLock(initialRecord.id, async () => {
+      const record = this.accountsById.get(initialRecord.id);
+      if (!record) {
+        return { error: "UNAUTHORIZED", status: 401, message: "Phiên đăng nhập không hợp lệ." };
+      }
+      let characters = this._ensureCharacters(record);
+      const activeId = cleanAvatarId(record.selectedAvatar);
+      if (characterLevelsOverride && typeof characterLevelsOverride === "object") {
+        characters = characters.map((c) => {
+          const ov = Number(characterLevelsOverride[c.avatarId]);
+          return Number.isFinite(ov) && ov > c.level ? { ...c, level: Math.floor(ov) } : c;
+        });
+        characters = buildAccountCharacters({ selectedAvatar: activeId, existing: characters });
+        this.charactersByAccountId.set(record.id, characters);
+        const activeChar = characters.find((c) => c.avatarId === activeId);
+        if (activeChar) record.level = activeChar.level;
+      }
+      const effectiveBossKills = Math.max(
+        Math.max(0, Math.floor(Number(record.bossKills) || 0)),
+        Number.isFinite(Number(bossKillsOverride)) ? Math.max(0, Math.floor(Number(bossKillsOverride))) : 0,
+      );
+      record.bossKills = effectiveBossKills;
+      const targetChar = characters.find((c) => c.avatarId === avatarId);
+      const charLevel = targetChar ? Math.max(1, Math.floor(Number(targetChar.level) || 1)) : 1;
+      const unlockCheckLevel = Math.max(
+        characters.reduce((m, c) => Math.max(m, Number(c.level) || 1), 1),
+        Number.isFinite(maxLevelOverride) ? Math.floor(maxLevelOverride) : 1,
+        record.level || 1,
+      );
+      const avatarUnlocked = isAvatarUnlockedForAccount(avatarId, {
+        characters,
+        level: unlockCheckLevel,
+      });
+      const talentsByAvatar = this._ensureTalentsByAvatar(record.id);
+      const allocations = sanitizeTalentAllocations(talentsByAvatar[avatarId] || {});
+      const resetState = this._ensureTalentResetState(record.id, now);
+      const check = canUpgradeTalent({
+        talentId,
+        allocations,
+        level: charLevel,
+        bossKills: effectiveBossKills,
+        avatarUnlocked,
+      });
+      if (!check.ok) {
+        return {
+          error: check.error,
+          status: 400,
+          message: check.message,
+          requiredLevel: check.requiredLevel ?? null,
+        };
+      }
+      const nextAllocations = sanitizeTalentAllocations({
+        ...allocations,
+        [talentId]: check.nextRank,
+      });
+      talentsByAvatar[avatarId] = nextAllocations;
+      const cleanTalents = sanitizeTalentsByAvatar(talentsByAvatar);
+      this.talentsByAccountId.set(record.id, cleanTalents);
+      record.updatedAt = now;
+      const talentSummary = computeTalentPointSummary({
+        level: charLevel,
+        bossKills: effectiveBossKills,
+        allocations: nextAllocations,
+        resetState,
+        now,
+      });
+      return {
+        account: toPublicAccount(record, characters, {
+          talentsByAvatar: cleanTalents,
+          talentResetState: resetState,
+          bossKills: effectiveBossKills,
+        }),
+        avatarId,
+        talentId,
+        nextRank: check.nextRank,
+        allocations: nextAllocations,
+        talentsByAvatar: structuredClone(cleanTalents),
+        talentResetState: resetState,
+        bossKills: effectiveBossKills,
+        talentSummary,
+        characters: structuredClone(characters),
+      };
+    });
+  }
+
+  async resetTalents({
+    sessionToken,
+    avatarId,
+    bossKillsOverride = null,
+    characterLevelsOverride = null,
+    now = this.now(),
+  } = {}) {
+    if (!isValidSessionToken(sessionToken)) {
+      return { error: "UNAUTHORIZED", status: 401, message: "Phiên đăng nhập không hợp lệ." };
+    }
+    const tokenHash = await computeSessionTokenHash(sessionToken);
+    const id = this.accountIdBySessionHash.get(tokenHash);
+    const initialRecord = id ? this.accountsById.get(id) : null;
+    if (!initialRecord) {
+      return { error: "UNAUTHORIZED", status: 401, message: "Phiên đăng nhập không hợp lệ." };
+    }
+    if (typeof avatarId !== "string" || !VALID_AVATAR_IDS.has(avatarId)) {
+      return { error: "INVALID_AVATAR", status: 400, message: "Mã nhân vật không hợp lệ." };
+    }
+    return this._withAccountLock(initialRecord.id, async () => {
+      const record = this.accountsById.get(initialRecord.id);
+      if (!record) {
+        return { error: "UNAUTHORIZED", status: 401, message: "Phiên đăng nhập không hợp lệ." };
+      }
+      let characters = this._ensureCharacters(record);
+      const activeId = cleanAvatarId(record.selectedAvatar);
+      if (characterLevelsOverride && typeof characterLevelsOverride === "object") {
+        characters = characters.map((c) => {
+          const ov = Number(characterLevelsOverride[c.avatarId]);
+          return Number.isFinite(ov) && ov > c.level ? { ...c, level: Math.floor(ov) } : c;
+        });
+        characters = buildAccountCharacters({ selectedAvatar: activeId, existing: characters });
+        this.charactersByAccountId.set(record.id, characters);
+        const activeChar = characters.find((c) => c.avatarId === activeId);
+        if (activeChar) record.level = activeChar.level;
+      }
+      const effectiveBossKills = Math.max(
+        Math.max(0, Math.floor(Number(record.bossKills) || 0)),
+        Number.isFinite(Number(bossKillsOverride)) ? Math.max(0, Math.floor(Number(bossKillsOverride))) : 0,
+      );
+      record.bossKills = effectiveBossKills;
+      const targetChar = characters.find((c) => c.avatarId === avatarId);
+      const charLevel = targetChar ? Math.max(1, Math.floor(Number(targetChar.level) || 1)) : 1;
+      const talentsByAvatar = this._ensureTalentsByAvatar(record.id);
+      const allocations = sanitizeTalentAllocations(talentsByAvatar[avatarId] || {});
+      const resetState = this._ensureTalentResetState(record.id, now);
+      const check = canResetTalents({
+        allocations,
+        level: charLevel,
+        resetState,
+        now,
+      });
+      if (!check.ok) {
+        return {
+          error: check.error,
+          status: 400,
+          message: check.message,
+          resetsUsedToday: check.resetsUsedToday,
+          dailyResetLimit: check.dailyResetLimit,
+        };
+      }
+      delete talentsByAvatar[avatarId];
+      const cleanTalents = sanitizeTalentsByAvatar(talentsByAvatar);
+      this.talentsByAccountId.set(record.id, cleanTalents);
+      this.talentResetByAccountId.set(record.id, check.nextResetState);
+      record.updatedAt = now;
+      const talentSummary = computeTalentPointSummary({
+        level: charLevel,
+        bossKills: effectiveBossKills,
+        allocations: {},
+        resetState: check.nextResetState,
+        now,
+      });
+      return {
+        account: toPublicAccount(record, characters, {
+          talentsByAvatar: cleanTalents,
+          talentResetState: check.nextResetState,
+          bossKills: effectiveBossKills,
+        }),
+        avatarId,
+        refundedPoints: check.refundedPoints,
+        allocations: {},
+        talentsByAvatar: structuredClone(cleanTalents),
+        talentResetState: check.nextResetState,
+        bossKills: effectiveBossKills,
+        talentSummary,
+        characters: structuredClone(characters),
+      };
+    });
+  }
+
   async saveProgressionBatch(entries = []) {
     if (!Array.isArray(entries) || entries.length === 0) return 0;
     let saved = 0;
@@ -1388,6 +1660,13 @@ export class MemoryAccountStore {
           record.coins = Math.max(0, Math.floor(item.coins));
         }
 
+        if (Number.isFinite(Number(item.bossKills))) {
+          record.bossKills = Math.max(
+            Math.max(0, Math.floor(Number(record.bossKills) || 0)),
+            Math.max(0, Math.floor(Number(item.bossKills))),
+          );
+        }
+
         if (item.equipped && typeof item.equipped === "object") {
           record.equipped = sanitizeEquipped(item.equipped);
         }
@@ -1418,6 +1697,15 @@ export class MemoryAccountStore {
           this.quickSlotsByAccountId.set(
             record.id,
             sanitizeAccountQuickSlotsMap(item.quickSlotsByAvatar, mergedChars),
+          );
+        }
+        if (item.talentsByAvatar && typeof item.talentsByAvatar === "object") {
+          this.talentsByAccountId.set(record.id, sanitizeTalentsByAvatar(item.talentsByAvatar));
+        }
+        if (item.talentResetState && typeof item.talentResetState === "object") {
+          this.talentResetByAccountId.set(
+            record.id,
+            sanitizeTalentResetState(item.talentResetState, updatedAt),
           );
         }
         record.updatedAt = updatedAt;
@@ -1509,12 +1797,30 @@ export class SqliteAccountStore {
         updated_at INTEGER NOT NULL,
         PRIMARY KEY (account_id, avatar_id, slot)
       );
+      CREATE TABLE IF NOT EXISTS account_talents (
+        account_id TEXT NOT NULL,
+        avatar_id TEXT NOT NULL,
+        talent_id TEXT NOT NULL,
+        rank INTEGER NOT NULL DEFAULT 0,
+        updated_at INTEGER NOT NULL,
+        PRIMARY KEY (account_id, avatar_id, talent_id)
+      );
     `);
     try {
       const cols = this._allRows(this.sql.exec("PRAGMA table_info(accounts)"));
       if (cols.length > 0 && !cols.some((c) => c?.name === "last_pose_json")) {
         this.sql.exec(
           "ALTER TABLE accounts ADD COLUMN last_pose_json TEXT NOT NULL DEFAULT 'null'",
+        );
+      }
+      if (cols.length > 0 && !cols.some((c) => c?.name === "boss_kills")) {
+        this.sql.exec(
+          "ALTER TABLE accounts ADD COLUMN boss_kills INTEGER NOT NULL DEFAULT 0",
+        );
+      }
+      if (cols.length > 0 && !cols.some((c) => c?.name === "talent_reset_json")) {
+        this.sql.exec(
+          "ALTER TABLE accounts ADD COLUMN talent_reset_json TEXT NOT NULL DEFAULT 'null'",
         );
       }
     } catch {}
@@ -1720,9 +2026,14 @@ export class SqliteAccountStore {
     const created = this._firstRow(
       this.sql.exec("SELECT * FROM accounts WHERE id = ? LIMIT 1", id),
     );
+    const talentResetState = sanitizeTalentResetState(null, now);
 
     return {
-      account: toPublicAccount(created, characters),
+      account: toPublicAccount(created, characters, {
+        talentsByAvatar: {},
+        talentResetState,
+        bossKills: 0,
+      }),
       sessionToken,
       restoreCode: formatRestoreCode(restoreCode),
       inventory: [],
@@ -1731,6 +2042,9 @@ export class SqliteAccountStore {
       loadouts,
       equippedGearByAvatar,
       quickSlotsByAvatar,
+      bossKills: 0,
+      talentsByAvatar: {},
+      talentResetState,
     };
   }
 
@@ -1864,6 +2178,42 @@ export class SqliteAccountStore {
     return sanitizeAccountQuickSlotsMap(rawMap, characters);
   }
 
+  _ensureAccountTalents(accountId) {
+    const rows = this._allRows(
+      this.sql.exec(
+        "SELECT avatar_id, talent_id, rank FROM account_talents WHERE account_id = ?",
+        accountId,
+      ),
+    );
+    const raw = {};
+    for (const r of rows) {
+      if (!r?.avatar_id || !r?.talent_id) continue;
+      raw[r.avatar_id] ||= {};
+      raw[r.avatar_id][r.talent_id] = Number(r.rank) || 0;
+    }
+    return sanitizeTalentsByAvatar(raw);
+  }
+
+  _saveAllAccountTalents(accountId, talentsByAvatar, now = this.now()) {
+    const clean = sanitizeTalentsByAvatar(talentsByAvatar);
+    this.sql.exec("DELETE FROM account_talents WHERE account_id = ?", accountId);
+    for (const [avId, allocs] of Object.entries(clean)) {
+      for (const [talentId, rank] of Object.entries(allocs || {})) {
+        if (rank <= 0) continue;
+        this.sql.exec(
+          `INSERT INTO account_talents (account_id, avatar_id, talent_id, rank, updated_at)
+           VALUES (?, ?, ?, ?, ?)`,
+          accountId,
+          avId,
+          talentId,
+          rank,
+          now,
+        );
+      }
+    }
+    return clean;
+  }
+
   async _loadRelations(accountRow) {
     const accountId = typeof accountRow === "string" ? accountRow : accountRow.id;
     const inventoryRows = this._allRows(
@@ -1893,6 +2243,17 @@ export class SqliteAccountStore {
     );
     const equippedGearByAvatar = this._ensureAccountGear(accountId, characters, inventory);
     const quickSlotsByAvatar = this._ensureAccountQuickSlots(accountId, characters);
+    const talentsByAvatar = this._ensureAccountTalents(accountId);
+    const talentResetState = sanitizeTalentResetState(
+      typeof accountRow === "object" && accountRow
+        ? safeParseJsonAnyObject(accountRow.talent_reset_json)
+        : null,
+      this.now(),
+    );
+    const bossKills =
+      typeof accountRow === "object" && accountRow
+        ? Math.max(0, Math.floor(Number(accountRow.boss_kills) || 0))
+        : 0;
     return {
       inventory,
       skills: skillRows.map((r) => ({
@@ -1904,6 +2265,9 @@ export class SqliteAccountStore {
       loadouts,
       equippedGearByAvatar,
       quickSlotsByAvatar,
+      talentsByAvatar,
+      talentResetState,
+      bossKills,
     };
   }
 
@@ -1971,7 +2335,11 @@ export class SqliteAccountStore {
     const rel = await this._loadRelations(updatedRow);
 
     return {
-      account: toPublicAccount(updatedRow, rel.characters),
+      account: toPublicAccount(updatedRow, rel.characters, {
+        talentsByAvatar: rel.talentsByAvatar,
+        talentResetState: rel.talentResetState,
+        bossKills: rel.bossKills,
+      }),
       sessionToken: nextToken,
       inventory: rel.inventory,
       skills: rel.skills,
@@ -1979,6 +2347,9 @@ export class SqliteAccountStore {
       loadouts: rel.loadouts,
       equippedGearByAvatar: rel.equippedGearByAvatar,
       quickSlotsByAvatar: rel.quickSlotsByAvatar,
+      bossKills: rel.bossKills,
+      talentsByAvatar: rel.talentsByAvatar,
+      talentResetState: rel.talentResetState,
     };
   }
 
@@ -1995,13 +2366,20 @@ export class SqliteAccountStore {
     if (!row) return null;
     const rel = await this._loadRelations(row);
     return {
-      account: toPublicAccount(row, rel.characters),
+      account: toPublicAccount(row, rel.characters, {
+        talentsByAvatar: rel.talentsByAvatar,
+        talentResetState: rel.talentResetState,
+        bossKills: rel.bossKills,
+      }),
       inventory: rel.inventory,
       skills: rel.skills,
       characters: rel.characters,
       loadouts: rel.loadouts,
       equippedGearByAvatar: rel.equippedGearByAvatar,
       quickSlotsByAvatar: rel.quickSlotsByAvatar,
+      bossKills: rel.bossKills,
+      talentsByAvatar: rel.talentsByAvatar,
+      talentResetState: rel.talentResetState,
     };
   }
 
@@ -2891,6 +3269,261 @@ export class SqliteAccountStore {
     });
   }
 
+  async upgradeTalent({
+    sessionToken,
+    avatarId,
+    talentId,
+    bossKillsOverride = null,
+    characterLevelsOverride = null,
+    maxLevelOverride = null,
+    now = this.now(),
+  } = {}) {
+    await this.ensureSchema();
+    if (!isValidSessionToken(sessionToken)) {
+      return { error: "UNAUTHORIZED", status: 401, message: "Phiên đăng nhập không hợp lệ." };
+    }
+    const tokenHash = await computeSessionTokenHash(sessionToken);
+    const initialRow = this._firstRow(
+      this.sql.exec("SELECT * FROM accounts WHERE session_token_hash = ? LIMIT 1", tokenHash),
+    );
+    if (!initialRow) {
+      return { error: "UNAUTHORIZED", status: 401, message: "Phiên đăng nhập không hợp lệ." };
+    }
+    if (typeof avatarId !== "string" || !VALID_AVATAR_IDS.has(avatarId)) {
+      return { error: "INVALID_AVATAR", status: 400, message: "Mã nhân vật không hợp lệ." };
+    }
+    if (!getTalentDefinition(talentId)) {
+      return { error: "INVALID_TALENT", status: 400, message: "Mã thiên phú không hợp lệ." };
+    }
+    return this._withAccountLock(initialRow.id, async () => {
+      return this._runAtomic(() => {
+        const row =
+          this._firstRow(this.sql.exec("SELECT * FROM accounts WHERE id = ? LIMIT 1", initialRow.id)) ||
+          initialRow;
+        let characters = this._ensureAccountCharacters(row, now);
+        const activeId = cleanAvatarId(row.selected_avatar);
+        if (characterLevelsOverride && typeof characterLevelsOverride === "object") {
+          const nextChars = characters.map((c) => {
+            const ov = Number(characterLevelsOverride[c.avatarId]);
+            return Number.isFinite(ov) && ov > c.level ? { ...c, level: Math.floor(ov) } : c;
+          });
+          characters = buildAccountCharacters({ selectedAvatar: activeId, existing: nextChars });
+          this._upsertCharacters(row.id, characters, now);
+        }
+        const effectiveBossKills = Math.max(
+          Math.max(0, Math.floor(Number(row.boss_kills) || 0)),
+          Number.isFinite(Number(bossKillsOverride)) ? Math.max(0, Math.floor(Number(bossKillsOverride))) : 0,
+        );
+        const activeChar = characters.find((c) => c.avatarId === activeId);
+        const effectiveActiveLevel = activeChar
+          ? activeChar.level
+          : Math.max(1, Math.floor(Number(row.level) || 1));
+        const targetChar = characters.find((c) => c.avatarId === avatarId);
+        const charLevel = targetChar ? Math.max(1, Math.floor(Number(targetChar.level) || 1)) : 1;
+        const unlockCheckLevel = Math.max(
+          characters.reduce((m, c) => Math.max(m, Number(c.level) || 1), 1),
+          Number.isFinite(maxLevelOverride) ? Math.floor(maxLevelOverride) : 1,
+          effectiveActiveLevel,
+        );
+        const avatarUnlocked = isAvatarUnlockedForAccount(avatarId, {
+          characters,
+          level: unlockCheckLevel,
+        });
+        const talentsByAvatar = this._ensureAccountTalents(row.id);
+        const allocations = sanitizeTalentAllocations(talentsByAvatar[avatarId] || {});
+        const resetState = sanitizeTalentResetState(
+          safeParseJsonAnyObject(row.talent_reset_json),
+          now,
+        );
+        const check = canUpgradeTalent({
+          talentId,
+          allocations,
+          level: charLevel,
+          bossKills: effectiveBossKills,
+          avatarUnlocked,
+        });
+        if (!check.ok) {
+          return {
+            error: check.error,
+            status: 400,
+            message: check.message,
+            requiredLevel: check.requiredLevel ?? null,
+          };
+        }
+        const nextAllocations = sanitizeTalentAllocations({
+          ...allocations,
+          [talentId]: check.nextRank,
+        });
+        this.sql.exec(
+          `INSERT INTO account_talents (account_id, avatar_id, talent_id, rank, updated_at)
+           VALUES (?, ?, ?, ?, ?)
+           ON CONFLICT(account_id, avatar_id, talent_id) DO UPDATE SET
+             rank = excluded.rank,
+             updated_at = excluded.updated_at`,
+          row.id,
+          avatarId,
+          talentId,
+          check.nextRank,
+          now,
+        );
+        this.sql.exec(
+          "UPDATE accounts SET boss_kills = ?, level = ?, updated_at = ? WHERE id = ?",
+          effectiveBossKills,
+          effectiveActiveLevel,
+          now,
+          row.id,
+        );
+        talentsByAvatar[avatarId] = nextAllocations;
+        const cleanTalents = sanitizeTalentsByAvatar(talentsByAvatar);
+        const updatedRow = {
+          ...row,
+          boss_kills: effectiveBossKills,
+          level: effectiveActiveLevel,
+          updated_at: now,
+        };
+        const talentSummary = computeTalentPointSummary({
+          level: charLevel,
+          bossKills: effectiveBossKills,
+          allocations: nextAllocations,
+          resetState,
+          now,
+        });
+        return {
+          account: toPublicAccount(updatedRow, characters, {
+            talentsByAvatar: cleanTalents,
+            talentResetState: resetState,
+            bossKills: effectiveBossKills,
+          }),
+          avatarId,
+          talentId,
+          nextRank: check.nextRank,
+          allocations: nextAllocations,
+          talentsByAvatar: cleanTalents,
+          talentResetState: resetState,
+          bossKills: effectiveBossKills,
+          talentSummary,
+          characters,
+        };
+      });
+    });
+  }
+
+  async resetTalents({
+    sessionToken,
+    avatarId,
+    bossKillsOverride = null,
+    characterLevelsOverride = null,
+    now = this.now(),
+  } = {}) {
+    await this.ensureSchema();
+    if (!isValidSessionToken(sessionToken)) {
+      return { error: "UNAUTHORIZED", status: 401, message: "Phiên đăng nhập không hợp lệ." };
+    }
+    const tokenHash = await computeSessionTokenHash(sessionToken);
+    const initialRow = this._firstRow(
+      this.sql.exec("SELECT * FROM accounts WHERE session_token_hash = ? LIMIT 1", tokenHash),
+    );
+    if (!initialRow) {
+      return { error: "UNAUTHORIZED", status: 401, message: "Phiên đăng nhập không hợp lệ." };
+    }
+    if (typeof avatarId !== "string" || !VALID_AVATAR_IDS.has(avatarId)) {
+      return { error: "INVALID_AVATAR", status: 400, message: "Mã nhân vật không hợp lệ." };
+    }
+    return this._withAccountLock(initialRow.id, async () => {
+      return this._runAtomic(() => {
+        const row =
+          this._firstRow(this.sql.exec("SELECT * FROM accounts WHERE id = ? LIMIT 1", initialRow.id)) ||
+          initialRow;
+        let characters = this._ensureAccountCharacters(row, now);
+        const activeId = cleanAvatarId(row.selected_avatar);
+        if (characterLevelsOverride && typeof characterLevelsOverride === "object") {
+          const nextChars = characters.map((c) => {
+            const ov = Number(characterLevelsOverride[c.avatarId]);
+            return Number.isFinite(ov) && ov > c.level ? { ...c, level: Math.floor(ov) } : c;
+          });
+          characters = buildAccountCharacters({ selectedAvatar: activeId, existing: nextChars });
+          this._upsertCharacters(row.id, characters, now);
+        }
+        const effectiveBossKills = Math.max(
+          Math.max(0, Math.floor(Number(row.boss_kills) || 0)),
+          Number.isFinite(Number(bossKillsOverride)) ? Math.max(0, Math.floor(Number(bossKillsOverride))) : 0,
+        );
+        const activeChar = characters.find((c) => c.avatarId === activeId);
+        const effectiveActiveLevel = activeChar
+          ? activeChar.level
+          : Math.max(1, Math.floor(Number(row.level) || 1));
+        const targetChar = characters.find((c) => c.avatarId === avatarId);
+        const charLevel = targetChar ? Math.max(1, Math.floor(Number(targetChar.level) || 1)) : 1;
+        const talentsByAvatar = this._ensureAccountTalents(row.id);
+        const allocations = sanitizeTalentAllocations(talentsByAvatar[avatarId] || {});
+        const resetState = sanitizeTalentResetState(
+          safeParseJsonAnyObject(row.talent_reset_json),
+          now,
+        );
+        const check = canResetTalents({
+          allocations,
+          level: charLevel,
+          resetState,
+          now,
+        });
+        if (!check.ok) {
+          return {
+            error: check.error,
+            status: 400,
+            message: check.message,
+            resetsUsedToday: check.resetsUsedToday,
+            dailyResetLimit: check.dailyResetLimit,
+          };
+        }
+        this.sql.exec(
+          "DELETE FROM account_talents WHERE account_id = ? AND avatar_id = ?",
+          row.id,
+          avatarId,
+        );
+        const nextResetJson = JSON.stringify(check.nextResetState);
+        this.sql.exec(
+          "UPDATE accounts SET boss_kills = ?, level = ?, talent_reset_json = ?, updated_at = ? WHERE id = ?",
+          effectiveBossKills,
+          effectiveActiveLevel,
+          nextResetJson,
+          now,
+          row.id,
+        );
+        delete talentsByAvatar[avatarId];
+        const cleanTalents = sanitizeTalentsByAvatar(talentsByAvatar);
+        const updatedRow = {
+          ...row,
+          boss_kills: effectiveBossKills,
+          level: effectiveActiveLevel,
+          talent_reset_json: nextResetJson,
+          updated_at: now,
+        };
+        const talentSummary = computeTalentPointSummary({
+          level: charLevel,
+          bossKills: effectiveBossKills,
+          allocations: {},
+          resetState: check.nextResetState,
+          now,
+        });
+        return {
+          account: toPublicAccount(updatedRow, characters, {
+            talentsByAvatar: cleanTalents,
+            talentResetState: check.nextResetState,
+            bossKills: effectiveBossKills,
+          }),
+          avatarId,
+          refundedPoints: check.refundedPoints,
+          allocations: {},
+          talentsByAvatar: cleanTalents,
+          talentResetState: check.nextResetState,
+          bossKills: effectiveBossKills,
+          talentSummary,
+          characters,
+        };
+      });
+    });
+  }
+
   async saveProgressionBatch(entries = []) {
     await this.ensureSchema();
     if (!Array.isArray(entries) || entries.length === 0) return 0;
@@ -2938,6 +3571,12 @@ export class SqliteAccountStore {
             : Number.isFinite(item.coins)
               ? Math.max(0, Math.floor(item.coins))
               : Number(existing.coins) || 0;
+          const bossKills = Math.max(
+            Math.max(0, Math.floor(Number(existing.boss_kills) || 0)),
+            Number.isFinite(Number(item.bossKills))
+              ? Math.max(0, Math.floor(Number(item.bossKills)))
+              : 0,
+          );
 
           const equippedJson =
             item.equipped && typeof item.equipped === "object"
@@ -2953,6 +3592,10 @@ export class SqliteAccountStore {
           const updatedAt = Number.isFinite(item.updatedAt)
             ? item.updatedAt
             : currentNow;
+          const talentResetJson =
+            item.talentResetState && typeof item.talentResetState === "object"
+              ? JSON.stringify(sanitizeTalentResetState(item.talentResetState, updatedAt))
+              : existing.talent_reset_json || "null";
 
           this._upsertCharacters(item.id, mergedChars, updatedAt);
 
@@ -3003,20 +3646,27 @@ export class SqliteAccountStore {
             }
           }
 
+          if (item.talentsByAvatar && typeof item.talentsByAvatar === "object") {
+            this._saveAllAccountTalents(item.id, item.talentsByAvatar, updatedAt);
+          }
+
           this.sql.exec(
             `UPDATE accounts
-             SET name = ?, level = ?, exp = ?, coins = ?,
+             SET name = ?, level = ?, exp = ?, coins = ?, boss_kills = ?,
                  selected_avatar = ?, equipped_json = ?,
-                 visited_landmarks_json = ?, last_pose_json = ?, updated_at = ?
+                 visited_landmarks_json = ?, last_pose_json = ?,
+                 talent_reset_json = ?, updated_at = ?
              WHERE id = ?`,
             name,
             level,
             exp,
             coins,
+            bossKills,
             selectedAvatar,
             equippedJson,
             visitedJson,
             lastPoseJson,
+            talentResetJson,
             updatedAt,
             item.id,
           );

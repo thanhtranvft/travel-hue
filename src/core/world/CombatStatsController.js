@@ -19,11 +19,15 @@ export class CombatStatsController {
     this.accountSkills = [];
     this.equippedGearByAvatar = {};
     this.equippedGear = null;
+    this.talentsByAvatar = {};
+    this.talentResetState = null;
+    this.bossKills = 0;
     this.stats = computeCharacterStats({
       avatarId: cleanAvatarId(game?.bike?.avatarId || DEFAULT_AVATAR_ID),
       level: 1,
       skills: [],
       equippedGear: null,
+      talents: null,
     });
     this.maxHp = this.stats.maxHp;
     this.hp = this.stats.maxHp;
@@ -64,11 +68,13 @@ export class CombatStatsController {
   recomputeStats({ resetHp = false, healDiff = false, fullHeal = false } = {}) {
     const resolvedGear =
       this.equippedGearByAvatar?.[this.avatarId] || this.equippedGear || null;
+    const resolvedTalents = this.talentsByAvatar?.[this.avatarId] || null;
     const nextStats = computeCharacterStats({
       avatarId: this.avatarId,
       level: this.level,
       skills: this.accountSkills,
       equippedGear: resolvedGear,
+      talents: resolvedTalents,
     });
     const prevMaxHp = this.maxHp || nextStats.maxHp;
     this.stats = nextStats;
@@ -118,6 +124,19 @@ export class CombatStatsController {
     return this.recomputeStats({ resetHp: false });
   }
 
+  syncTalents(talentsByAvatar = null, { bossKills = null, talentResetState = null } = {}) {
+    if (talentsByAvatar && typeof talentsByAvatar === "object") {
+      this.talentsByAvatar = { ...talentsByAvatar };
+    }
+    if (Number.isFinite(Number(bossKills))) {
+      this.bossKills = Math.max(0, Math.floor(Number(bossKills)));
+    }
+    if (talentResetState && typeof talentResetState === "object") {
+      this.talentResetState = { ...talentResetState };
+    }
+    return this.recomputeStats({ resetHp: false });
+  }
+
   syncProfile(profile = null) {
     if (!profile) {
       this.recomputeStats({ resetHp: false });
@@ -129,6 +148,15 @@ export class CombatStatsController {
     this.level = nextLevel;
     if (Array.isArray(profile.skills)) {
       this.accountSkills = [...profile.skills];
+    }
+    if (profile.talentsByAvatar && typeof profile.talentsByAvatar === "object") {
+      this.talentsByAvatar = { ...profile.talentsByAvatar };
+    }
+    if (Number.isFinite(Number(profile.bossKills))) {
+      this.bossKills = Math.max(0, Math.floor(Number(profile.bossKills)));
+    }
+    if (profile.talentResetState && typeof profile.talentResetState === "object") {
+      this.talentResetState = { ...profile.talentResetState };
     }
     if (profile.equippedGearByAvatar && typeof profile.equippedGearByAvatar === "object") {
       this.equippedGearByAvatar = { ...profile.equippedGearByAvatar };
@@ -239,6 +267,8 @@ export class CombatStatsController {
     critRoll = Math.random(),
     allowCrit = true,
     kind = "pve",
+    isBossAttacker = false,
+    isMonsterAttacker = false,
   } = {}) {
     const now = this.now();
     if (now < (this.koUntil || 0)) {
@@ -258,6 +288,8 @@ export class CombatStatsController {
       skillPowerPct,
       critRoll,
       allowCrit,
+      isBossAttacker,
+      isMonsterAttacker,
     });
     this.hp = Math.max(0, this.hp - hit.damage);
     this.lastCombatAt = now;
@@ -310,7 +342,9 @@ export class CombatStatsController {
       };
     }
     const maxHp = Math.max(50, Math.round(Number(this.maxHp) || 150));
-    const damage = getTrafficCollisionDamage(maxHp, safeType);
+    const baseDamage = getTrafficCollisionDamage(maxHp, safeType);
+    const guardPct = Math.max(0, Math.min(30, Number(this.stats?.talentBonus?.pveTrafficGuardPct) || 0));
+    const damage = Math.max(1, Math.round(baseDamage * (1 - guardPct / 100)));
     const prevHp = Math.max(0, Math.min(maxHp, Math.round(Number(this.hp ?? maxHp) || 0)));
     this.hp = Math.max(0, prevHp - damage);
     this.maxHp = maxHp;
@@ -364,7 +398,11 @@ export class CombatStatsController {
       };
     }
     const pctHeal = Math.round((maxHp * (Number(healPct) || 0)) / 100);
-    const rawHeal = Math.max(Number(healMin) || Number(minHeal) || 0, pctHeal);
+    let rawHeal = Math.max(Number(healMin) || Number(minHeal) || 0, pctHeal);
+    const healEffPct = Math.max(0, Math.min(60, Number(this.stats?.talentBonus?.healEfficiencyPct) || 0));
+    if (healEffPct > 0 && rawHeal > 0) {
+      rawHeal = Math.max(1, Math.round(rawHeal * (1 + healEffPct / 100)));
+    }
     const nextHp = Math.min(maxHp, curHp + rawHeal);
     const healAmount = Math.max(0, nextHp - curHp);
     this.hp = nextHp;
@@ -520,8 +558,12 @@ export class CombatStatsController {
           const dtSec = Math.max(0, Math.min(30, (now - regenFrom) / 1000));
           this.lastRegenTickAt = now;
           if (dtSec > 0) {
+            const extraRegen = Math.max(
+              0,
+              Math.min(0.06, (Number(this.stats?.talentBonus?.regenPerSecBonusPct) || 0) / 100),
+            );
             this._regenCarry +=
-              this.maxHp * HP_RULES.regenRatePerSecPct * dtSec;
+              this.maxHp * (HP_RULES.regenRatePerSecPct + extraRegen) * dtSec;
             const heal = Math.floor(this._regenCarry);
             if (heal >= 1) {
               this._regenCarry -= heal;

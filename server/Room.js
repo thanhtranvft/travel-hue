@@ -61,6 +61,11 @@ import {
   speedItemIdForTier,
   tierForSpeedItemId,
 } from "../src/core/progression/itemsCatalog.js";
+import {
+  getTalentMilestonesOnGain,
+  sanitizeTalentResetState,
+  sanitizeTalentsByAvatar,
+} from "../src/core/progression/talentsCatalog.js";
 import { getMonsterSpec, rollMonsterLoot } from "../src/core/combat/monstersCatalog.js";
 import {
   generateRegionExpOrbs,
@@ -463,6 +468,9 @@ export class Room {
         accountInventory: [],
         accountGearByAvatar: {},
         accountQuickSlotsByAvatar: {},
+        accountBossKills: 0,
+        accountTalentsByAvatar: {},
+        accountTalentResetState: null,
         quickItemCooldowns: {},
         pvpHealUses: 0,
         boostTier: null,
@@ -548,6 +556,9 @@ export class Room {
       p.accountInventory ||= [];
       p.accountGearByAvatar ||= {};
       p.accountQuickSlotsByAvatar ||= {};
+      p.accountBossKills = Math.max(0, Math.floor(Number(p.accountBossKills) || 0));
+      p.accountTalentsByAvatar ||= {};
+      p.accountTalentResetState ||= null;
       p.quickItemCooldowns ||= {};
       if (!Number.isFinite(p.pvpHealUses)) p.pvpHealUses = 0;
       p.skillCooldowns ||= { active1: 0, active2: 0 };
@@ -1123,6 +1134,7 @@ export class Room {
       source = "activity",
       label = "",
       landmarkId = null,
+      bossKillCounted = false,
       flushImmediate = false,
     } = {},
   ) {
@@ -1137,7 +1149,12 @@ export class Room {
         addedLandmark = true;
       }
     }
-    if (expDelta === 0 && coinsDelta === 0 && !addedLandmark) return null;
+    const prevBossKills = Math.max(0, Math.floor(Number(p.accountBossKills) || 0));
+    const nextBossKills = bossKillCounted ? prevBossKills + 1 : prevBossKills;
+    if (bossKillCounted) {
+      p.accountBossKills = nextBossKills;
+    }
+    if (expDelta === 0 && coinsDelta === 0 && !addedLandmark && !bossKillCounted) return null;
 
     const activeAvatar = cleanAvatarId(p.avatar);
     const result = applyCharacterExpGain(
@@ -1160,6 +1177,12 @@ export class Room {
     const skillMilestones = result.levelUp
       ? getSkillLevelMilestonesForLevel(activeAvatar, result.previousLevel, result.level)
       : { newlyUnlockedSkills: [], newlyEligibleRanks: [] };
+    const talentMilestone = getTalentMilestonesOnGain({
+      prevLevel: result.previousLevel,
+      newLevel: result.level,
+      prevBossKills,
+      newBossKills: nextBossKills,
+    });
 
     this.send(p, {
       type: "progression",
@@ -1174,6 +1197,7 @@ export class Room {
       newlyUnlockedAvatars: result.newlyUnlockedAvatars,
       newlyUnlockedSkills: skillMilestones.newlyUnlockedSkills,
       newlyEligibleSkillRanks: skillMilestones.newlyEligibleRanks,
+      talentMilestone,
       ...(addedLandmark ? { landmarkId } : {}),
       profile: this.publicProfile(p),
     });
@@ -1183,7 +1207,7 @@ export class Room {
 
     this.scheduleFlushProfile(
       p,
-      Boolean(result.levelUp || addedLandmark || flushImmediate),
+      Boolean(result.levelUp || addedLandmark || bossKillCounted || flushImmediate),
     );
     return result;
   }
@@ -1544,6 +1568,13 @@ export class Room {
 
     const pctHeal = Math.round((maxHp * (def.healPct || 0)) / 100);
     let rawHeal = Math.max(def.healMin || def.minHeal || 0, pctHeal);
+    const healEffPct = Math.max(
+      0,
+      Math.min(60, Number(p.rpgStats?.talentBonus?.healEfficiencyPct) || 0),
+    );
+    if (healEffPct > 0 && rawHeal > 0) {
+      rawHeal = Math.max(1, Math.round(rawHeal * (1 + healEffPct / 100)));
+    }
     if (inPvp) {
       rawHeal = Math.round(rawHeal * PVP_HEAL_EFFICIENCY);
       p.pvpHealUses = (p.pvpHealUses || 0) + 1;
@@ -1864,7 +1895,11 @@ export class Room {
             (p.skillSlowImmuneUntil || 0) <= now &&
             (p.shieldUntil || 0) <= now
           ) {
-            p.slowedUntil = Math.max(p.slowedUntil || 0, now + z.enemySlowMs);
+            const tenacityMult = 1 - Math.min(45, p.rpgStats?.talentBonus?.tenacityPct || 0) / 100;
+            p.slowedUntil = Math.max(
+              p.slowedUntil || 0,
+              now + Math.max(150, Math.round(z.enemySlowMs * tenacityMult)),
+            );
           }
         }
       }
@@ -2145,9 +2180,11 @@ export class Room {
             (other.skillSlowImmuneUntil || 0) <= now &&
             (other.shieldUntil || 0) <= now
           ) {
+            const tenacityMult =
+              1 - Math.min(45, other.rpgStats?.talentBonus?.tenacityPct || 0) / 100;
             other.slowedUntil = Math.max(
               other.slowedUntil || 0,
-              now + ctx.stats.enemySlowMs,
+              now + Math.max(150, Math.round(ctx.stats.enemySlowMs * tenacityMult)),
             );
           }
           const area = this.areas.get(p.region);
@@ -2248,11 +2285,16 @@ export class Room {
           coins: Math.max(0, Math.floor(Number(p.accountCoins) || 0)),
           level: Math.max(1, Math.floor(Number(p.accountLevel) || 1)),
           maxLevel: getMaxCharacterLevel(syncedChars, p.accountLevel || 1),
+          bossKills: Math.max(0, Math.floor(Number(p.accountBossKills) || 0)),
           characters: structuredClone(syncedChars),
           characterLevels,
           inventory: structuredClone(p.accountInventory || []),
           equippedGearByAvatar: structuredClone(p.accountGearByAvatar || {}),
           quickSlotsByAvatar: structuredClone(p.accountQuickSlotsByAvatar || {}),
+          talentsByAvatar: structuredClone(p.accountTalentsByAvatar || {}),
+          talentResetState: p.accountTalentResetState
+            ? structuredClone(p.accountTalentResetState)
+            : null,
         };
       }
     }
@@ -2455,6 +2497,48 @@ export class Room {
         cooldowns: this.buildClientCooldownSnapshot(p, now),
         reason: "loadout_update",
       });
+      updated = true;
+    }
+    return updated;
+  }
+  applyTalentUpdate(
+    accountId,
+    {
+      avatarId,
+      talentsByAvatar,
+      talentResetState,
+      bossKills = null,
+      reason = "talent_update",
+      label = "",
+    } = {},
+  ) {
+    if (!accountId) return false;
+    let updated = false;
+    const now = this.now();
+    for (const p of this.players.values()) {
+      if (p.accountId !== accountId || p.evicted) continue;
+      if (talentsByAvatar && typeof talentsByAvatar === "object") {
+        p.accountTalentsByAvatar = sanitizeTalentsByAvatar(talentsByAvatar);
+      }
+      if (talentResetState && typeof talentResetState === "object") {
+        p.accountTalentResetState = sanitizeTalentResetState(talentResetState, now);
+      }
+      if (Number.isFinite(Number(bossKills))) {
+        p.accountBossKills = Math.max(0, Math.floor(Number(bossKills)));
+      }
+      this.syncPlayerCombatStats(p, { resetHp: false });
+      p.profileUpdatedAt = now;
+      p.profileDirty = false;
+      this.send(p, {
+        type: "progression",
+        source: reason,
+        label: label || avatarId || "Cập nhật Thiên Phú",
+        gainedExp: 0,
+        gainedCoins: 0,
+        levelUp: false,
+        profile: this.publicProfile(p),
+      });
+      this.sendStatsSync(p, reason);
       updated = true;
     }
     return updated;
@@ -3036,11 +3120,13 @@ export class Room {
     const avatarId = cleanAvatarId(p.avatar);
     const level = Math.max(1, Math.floor(Number(p.accountLevel) || 1));
     const equippedGear = p.accountGearByAvatar?.[avatarId] || emptyGearLoadout();
+    const talents = p.accountTalentsByAvatar?.[avatarId] || null;
     const stats = computeCharacterStats({
       avatarId,
       level,
       skills: Array.isArray(p.accountSkills) ? p.accountSkills : [],
       equippedGear,
+      talents,
     });
     const prevMaxHp =
       Number.isFinite(p.maxHp) && p.maxHp > 0 ? p.maxHp : stats.maxHp;
@@ -3095,6 +3181,8 @@ export class Room {
       kind = "pve",
       respectShield = false,
       knockback = false,
+      isBossAttacker = false,
+      isMonsterAttacker = false,
     } = {},
   ) {
     if (!targetPlayer || targetPlayer.evicted) return null;
@@ -3140,6 +3228,8 @@ export class Room {
       skillPowerPct,
       critRoll,
       allowCrit,
+      isBossAttacker,
+      isMonsterAttacker,
     });
     const maxHp = Math.max(50, Math.round(Number(targetPlayer.maxHp ?? defenderStats.maxHp) || 150));
     const prevHp = Math.max(0, Math.min(maxHp, Math.round(Number(targetPlayer.hp ?? maxHp) || 0)));
@@ -3223,7 +3313,12 @@ export class Room {
       0,
       Math.min(maxHp, Math.round(Number(p.hp ?? maxHp) || 0)),
     );
-    const damage = getTrafficCollisionDamage(maxHp, actorType);
+    const baseDamage = getTrafficCollisionDamage(maxHp, actorType);
+    const guardPct = Math.max(
+      0,
+      Math.min(30, Number(defenderStats?.talentBonus?.pveTrafficGuardPct) || 0),
+    );
+    const damage = Math.max(1, Math.round(baseDamage * (1 - guardPct / 100)));
     const nextHp = Math.max(0, prevHp - damage);
     p.hp = nextHp;
     p.maxHp = maxHp;
@@ -3234,7 +3329,12 @@ export class Room {
       p.combatState.action = null;
       p.combatState.comboUntil = 0;
     }
-    p.stunnedUntil = Math.max(p.stunnedUntil || 0, now + 1000);
+    const tenacityMult =
+      1 - Math.min(45, Number(defenderStats?.talentBonus?.tenacityPct) || 0) / 100;
+    p.stunnedUntil = Math.max(
+      p.stunnedUntil || 0,
+      now + Math.max(250, Math.round(1000 * tenacityMult)),
+    );
     p.speed = 0;
     const triggeredKo = nextHp <= 0;
     if (triggeredKo) {
@@ -3366,7 +3466,13 @@ export class Room {
       const dtSec = Math.max(0, Math.min(30, (now - regenFrom) / 1000));
       p.lastHpRegenAt = now;
       if (dtSec <= 0) continue;
-      p._regenCarry = (p._regenCarry || 0) + p.maxHp * HP_RULES.regenRatePerSecPct * dtSec;
+      const extraRegen = Math.max(
+        0,
+        Math.min(0.06, (Number(p.rpgStats?.talentBonus?.regenPerSecBonusPct) || 0) / 100),
+      );
+      p._regenCarry =
+        (p._regenCarry || 0) +
+        p.maxHp * (HP_RULES.regenRatePerSecPct + extraRegen) * dtSec;
       const wholeHeal = Math.floor(p._regenCarry);
       if (wholeHeal >= 1) {
         p._regenCarry -= wholeHeal;
@@ -3495,6 +3601,17 @@ export class Room {
       accountData.loadouts || acc.loadouts || {},
       { characters: p.accountCharacters, unlockedAvatars },
     );
+    p.accountBossKills = Math.max(
+      0,
+      Math.floor(Number(accountData.bossKills ?? acc.bossKills) || 0),
+    );
+    p.accountTalentsByAvatar = sanitizeTalentsByAvatar(
+      accountData.talentsByAvatar || acc.talentsByAvatar || {},
+    );
+    p.accountTalentResetState = sanitizeTalentResetState(
+      accountData.talentResetState || acc.talentResetState || null,
+      this.now(),
+    );
     p.profileDirty = false;
     p.profileUpdatedAt = Number(acc.updatedAt) || this.now();
   }
@@ -3507,6 +3624,7 @@ export class Room {
     const quickSlots = sanitizeQuickSlots(
       p.accountQuickSlotsByAvatar?.[avatarId] || DEFAULT_QUICK_SLOTS,
     );
+    const talents = p.accountTalentsByAvatar?.[avatarId] || null;
     const stats =
       p.rpgStats ||
       computeCharacterStats({
@@ -3514,6 +3632,7 @@ export class Room {
         level,
         skills: Array.isArray(p.accountSkills) ? p.accountSkills : [],
         equippedGear,
+        talents,
       });
     const maxHp = Math.max(50, Math.round(Number(p.maxHp ?? stats.maxHp) || 150));
     const hp = Math.max(0, Math.min(maxHp, Math.round(Number(p.hp ?? maxHp) || 0)));
@@ -3544,6 +3663,13 @@ export class Room {
       inventory: p.accountInventory || [],
       skills: p.accountSkills || [],
       loadouts,
+      bossKills: Math.max(0, Math.floor(Number(p.accountBossKills) || 0)),
+      talentsByAvatar: p.accountTalentsByAvatar
+        ? structuredClone(p.accountTalentsByAvatar)
+        : {},
+      talentResetState: p.accountTalentResetState
+        ? sanitizeTalentResetState(p.accountTalentResetState, this.now())
+        : sanitizeTalentResetState(null, this.now()),
       characters: structuredClone(characters),
       hp,
       maxHp,
@@ -3572,6 +3698,11 @@ export class Room {
       legacyCharmInventory: { ...(p.inventory || emptyCharmInventory()) },
       equippedGearByAvatar: structuredClone(p.accountGearByAvatar || {}),
       quickSlotsByAvatar: structuredClone(p.accountQuickSlotsByAvatar || {}),
+      bossKills: Math.max(0, Math.floor(Number(p.accountBossKills) || 0)),
+      talentsByAvatar: structuredClone(p.accountTalentsByAvatar || {}),
+      talentResetState: p.accountTalentResetState
+        ? sanitizeTalentResetState(p.accountTalentResetState, this.now())
+        : null,
       ...(hasSafePose
         ? {
             lastPose: {
