@@ -282,7 +282,7 @@ test("AccountStore shop buy/sell and client shop/skill panel track coins strictl
     characters: stored.characters,
   });
   assert.equal(boySkillData.coins, 200 - lotusDef.buyPrice);
-  assert.equal(girlSkillData.coins, 25 + lotusDef.sellPrice);
+  assert.equal(girlSkillData.coins, 25 - lotusDef.buyPrice + lotusDef.sellPrice);
 
   const avatarGridHtml = renderAvatarGrid("boy", {
     playerLevel: 4,
@@ -290,7 +290,7 @@ test("AccountStore shop buy/sell and client shop/skill panel track coins strictl
     coins: 200 - lotusDef.buyPrice,
   });
   assert.match(avatarGridHtml, new RegExp(`${200 - lotusDef.buyPrice} Xu`));
-  assert.match(avatarGridHtml, new RegExp(`${25 + lotusDef.sellPrice} Xu`));
+  assert.match(avatarGridHtml, new RegExp(`${25 - lotusDef.buyPrice + lotusDef.sellPrice} Xu`));
 });
 
 test("GeographicWorld configures high-resolution crisp directional shadows", () => {

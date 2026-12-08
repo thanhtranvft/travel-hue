@@ -248,7 +248,7 @@ test("Talent tree prerequisites, rank-10 cap, and 5/day UTC reset cap", () => {
   // At Lv.14 (13 points total), spending all 13 points across eligible nodes triggers NO_TALENT_POINTS
   // 3 + 3 + 3 + 3 + 1 = 13 points (ranks 1..3 each cost 1 point)
   const noPts = canUpgradeTalent({
-    talentId: "def-plate",
+    talentId: "vit-blood",
     allocations: {
       "might-brawn": 3,
       "def-iron": 3,

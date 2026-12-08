@@ -960,7 +960,8 @@ export function sanitizeInventoryByAvatar(
   if (typeof optsOrFallbackAvatarId === "string") {
     options = {
       fallbackAvatarId: optsOrFallbackAvatarId,
-      fallbackInventory: Array.isArray(maybeFallbackInventory)
+      fallbackInventory: Array.isArray(maybeFallbackInventory) ||
+        (maybeFallbackInventory && typeof maybeFallbackInventory === "object")
         ? maybeFallbackInventory
         : [],
     };
@@ -982,70 +983,37 @@ export function sanitizeInventoryByAvatar(
   }
   if (rawMap && typeof rawMap === "object" && !Array.isArray(rawMap)) {
     for (const key of Object.keys(rawMap)) {
-      avatarIds.add(cleanAvatarId(key));
+      if (key) avatarIds.add(cleanAvatarId(key));
     }
   }
   const result = {};
   let hasAnyNonEmpty = false;
   for (const avId of avatarIds) {
-    const rawList = rawMap && typeof rawMap === "object" ? rawMap[avId] : null;
-    const cleaned = Array.isArray(rawList)
-      ? sanitizeAccountInventory(rawList, updatedAt)
-      : [];
+    const rawList =
+      rawMap && typeof rawMap === "object" && !Array.isArray(rawMap) ? rawMap[avId] : null;
+    const cleaned =
+      Array.isArray(rawList) || (rawList && typeof rawList === "object")
+        ? sanitizeAccountInventory(rawList, updatedAt)
+        : [];
     if (cleaned.length > 0) hasAnyNonEmpty = true;
     result[avId] = cleaned;
   }
   const hasExplicitFallbackEntry = Boolean(
-    rawMap && typeof rawMap === "object" && Array.isArray(rawMap[fallbackId]),
+    rawMap &&
+      typeof rawMap === "object" &&
+      !Array.isArray(rawMap) &&
+      (Array.isArray(rawMap[fallbackId]) ||
+        (rawMap[fallbackId] && typeof rawMap[fallbackId] === "object")),
   );
   if (
-    Array.isArray(fallbackInventory) &&
-    fallbackInventory.length > 0 &&
     !hasAnyNonEmpty &&
-    !hasExplicitFallbackEntry
-  ) {
-    result[fallbackId] = sanitizeAccountInventory(fallbackInventory, updatedAt);
-  }
-  return result;
-}
-
-export function sanitizeInventoryByAvatar(
-  rawMap = {},
-  {
-    characters = null,
-    fallbackInventory = null,
-    fallbackAvatarId = DEFAULT_AVATAR_ID,
-    updatedAt = 0,
-  } = {},
-) {
-  const result = {};
-  const avatarIds = new Set([cleanAvatarId(fallbackAvatarId || DEFAULT_AVATAR_ID)]);
-  if (Array.isArray(characters)) {
-    for (const c of characters) {
-      if (c?.avatarId) avatarIds.add(cleanAvatarId(c.avatarId));
-    }
-  }
-  if (rawMap && typeof rawMap === "object" && !Array.isArray(rawMap)) {
-    for (const avId of Object.keys(rawMap)) {
-      if (avId) avatarIds.add(cleanAvatarId(avId));
-    }
-  }
-  for (const avId of avatarIds) {
-    const rawList =
-      rawMap && typeof rawMap === "object" && !Array.isArray(rawMap) ? rawMap[avId] : null;
-    result[avId] = Array.isArray(rawList) || (rawList && typeof rawList === "object")
-      ? sanitizeAccountInventory(rawList, updatedAt)
-      : [];
-  }
-  const hasAnyItem = Object.values(result).some((list) => Array.isArray(list) && list.length > 0);
-  if (
-    !hasAnyItem &&
+    !hasExplicitFallbackEntry &&
     (Array.isArray(fallbackInventory) ||
       (fallbackInventory && typeof fallbackInventory === "object"))
   ) {
     const cleanFallback = sanitizeAccountInventory(fallbackInventory, updatedAt);
     if (cleanFallback.length > 0) {
-      result[cleanAvatarId(fallbackAvatarId || DEFAULT_AVATAR_ID)] = cleanFallback;
+      result[fallbackId] = cleanFallback;
     }
   }
   return result;

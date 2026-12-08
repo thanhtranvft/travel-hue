@@ -1028,6 +1028,15 @@ export class Room {
     }
     entry.charms.splice(idx, 1);
     const now = this.now();
+    if (!p.accountId && p.inventory) {
+      const guestAvId = cleanAvatarId(p.avatar);
+      p.accountInventoryByAvatar ||= {};
+      p.accountInventoryByAvatar[guestAvId] = migrateLegacyCharmInventory(
+        p.inventory,
+        p.accountInventoryByAvatar[guestAvId] || [],
+        now,
+      );
+    }
     this._syncPlayerActiveInventory(p, now);
     const speedItemId = speedItemIdForTier(charm.tier);
     if (speedItemId) {
@@ -1399,6 +1408,15 @@ export class Room {
   useCharm(p, tierInput, { slotIndex = null, sendQuickAck = false } = {}) {
     const tierId = cleanCharmTier(tierInput);
     const now = this.now();
+    if (!p?.accountId && p?.inventory) {
+      const guestAvId = cleanAvatarId(p.avatar);
+      p.accountInventoryByAvatar ||= {};
+      p.accountInventoryByAvatar[guestAvId] = migrateLegacyCharmInventory(
+        p.inventory,
+        p.accountInventoryByAvatar[guestAvId] || [],
+        now,
+      );
+    }
     this._syncPlayerActiveInventory(p, now);
     const speedItemId = tierId ? speedItemIdForTier(tierId) : null;
     const invMap = inventoryListToMap(p.accountInventory || []);
@@ -3049,6 +3067,7 @@ export class Room {
     }
     if (avatarSwitched) {
       this.syncPlayerActiveCharacterStats(p);
+      this._syncPlayerActiveInventory(p, now);
       this.syncPlayerCombatStats(p, { resetHp: false });
       p.profileDirty = true;
       p.profileUpdatedAt = now;
@@ -3062,6 +3081,7 @@ export class Room {
         levelUp: false,
         profile: this.publicProfile(p),
       });
+      this.sendInventorySync(p, "avatar_switch");
       this.sendStatsSync(p, "avatar_switch");
     }
     if (distance > 0.05 && Math.abs(m.speed) >= RAGE_CONFIG.minMoveSpeed) {
