@@ -128,6 +128,7 @@ export class GamePresenter {
     this.auto = false;
     this.elapsed = 0;
     this.cameraYaw = 0;
+    this.cameraZoom = 1;
     this.look = new THREE.Vector3();
     this.desired = new THREE.Vector3();
     this.cameraTarget = new THREE.Vector3();
@@ -1099,6 +1100,16 @@ export class GamePresenter {
     const dragPitch = Number.isFinite(this.input.drag.pitch)
       ? this.input.drag.pitch
       : 0.38;
+    const targetZoom = Number.isFinite(this.input?.zoom)
+      ? Math.max(0.52, Math.min(2.55, this.input.zoom))
+      : 1;
+    if (recenter || !Number.isFinite(this.cameraZoom)) {
+      this.cameraZoom = targetZoom;
+    } else {
+      this.cameraZoom = damp(this.cameraZoom, targetZoom, 10, dt);
+    }
+    const zoom = this.cameraZoom;
+    const zoomHeightScale = 1 + (zoom - 1) * 0.38;
     const onBike = this.bike.stance === "bike",
       onBoat = this.bike.stance === "boat",
       onFish = this.bike.stance === "fish",
@@ -1107,15 +1118,15 @@ export class GamePresenter {
       yaw = this.cameraYaw + dragYaw + (onSnack ? -2.52 : 0),
       speed = Math.abs(this.bike.motion.speed),
       baseDist = onRide ? (activeYouthRide?.cameraDist || 5.4) : onCruise ? 8.2 : onBoat ? 5.6 : onFish ? 4.35 : onCafe ? 4.2 : onSnack ? 2.65 : onBike ? 4.85 : 3.9,
-      camHeight = onRide ? (activeYouthRide?.cameraHeight || 2.15) : onCruise ? 3.2 : onBoat ? 2.35 : onFish ? 2.08 : onCafe ? 1.95 : onSnack ? 1.44 : onBike ? 1.9 : 1.68,
+      camHeight = (onRide ? (activeYouthRide?.cameraHeight || 2.15) : onCruise ? 3.2 : onBoat ? 2.35 : onFish ? 2.08 : onCafe ? 1.95 : onSnack ? 1.44 : onBike ? 1.9 : 1.68) * zoomHeightScale,
       lookLift = onRide ? 0.95 : onCruise ? 1.35 : onBoat ? 1.1 : onFish ? 0.68 : onCafe ? 1.0 : onSnack ? 0.96 : onBike ? 1.15 : 0.98,
-      distance = baseDist + speed * 0.07,
+      distance = (baseDist + speed * 0.07) * zoom,
       p = this.bike.position;
     if (!Number.isFinite(p.x) || !Number.isFinite(p.y) || !Number.isFinite(p.z))
       return;
     this.desired.set(
       p.x - Math.sin(yaw) * distance,
-      p.y + camHeight + (dragPitch - 0.38) * 3,
+      p.y + camHeight + (dragPitch - 0.38) * (2.2 + 0.8 * zoom),
       p.z - Math.cos(yaw) * distance,
     );
     this.cameraTarget.set(p.x, p.y + lookLift, p.z);
@@ -1180,7 +1191,8 @@ export class GamePresenter {
     )
       this.camera.position.copy(this.desired);
     else this.camera.position.lerp(this.desired, 1 - Math.exp(-10 * dt));
-    const lookForward = onCruise ? 2.1 : onFish ? 1.2 : onSnack ? 0.35 : 1.8;
+    const baseLookForward = onCruise ? 2.1 : onFish ? 1.2 : onSnack ? 0.35 : 1.8;
+    const lookForward = baseLookForward * Math.min(1, zoom);
     const lookY = onCruise ? 1.28 : onFish ? 0.72 : onSnack ? 0.96 : 1.1;
     this.cameraTarget.set(
       p.x + Math.sin(yaw) * lookForward,

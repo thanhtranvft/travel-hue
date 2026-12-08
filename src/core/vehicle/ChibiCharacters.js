@@ -3,6 +3,7 @@ import { addTraditionalOutfit, animateTraditionalOutfit } from "./TraditionalOut
 import { AVATAR_CATALOG, cleanAvatarId } from "../network/protocol.js";
 import { markSharedResource } from "../shared/resources/sceneResources.js";
 import { createRiverFishMesh } from "../world/RiverFish.js";
+import { updateEquippedGearAnimation } from "./EquipmentVisuals.js";
 
 const _avatarMap = new Map(AVATAR_CATALOG.map((item) => [item.id, item]));
 const _sharedMatCache = new Map();
@@ -1350,6 +1351,7 @@ export function animateChibiActor(
   if (!rig || !rig.character) return;
   const char = rig.character;
   animateTraditionalOutfit(char,{stance,speed,phase,idleTime});
+  updateEquippedGearAnimation(rig, { stance, idleTime });
   const bike = rig.bike;
   const isBike = Boolean(bike) && stance === "bike";
   const isFish = stance === "fish";

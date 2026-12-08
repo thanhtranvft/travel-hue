@@ -44,6 +44,7 @@ import {
 } from "../src/core/progression/statsCatalog.js";
 import {
   DEFAULT_QUICK_SLOTS,
+  GEAR_SLOTS,
   PVP_HEAL_EFFICIENCY,
   PVP_HEAL_MAX_USES,
   deriveLegacyCharmInventory,
@@ -2372,6 +2373,7 @@ export class Room {
       this.sendStatsSync(p, "avatar_switch");
       updated = true;
     }
+    if (updated) this.snapshot();
     return updated;
   }
   applySkillUpgrade(accountId, { skill, coins, skills, characters, loadouts } = {}) {
@@ -2565,6 +2567,7 @@ export class Room {
       this.sendInventorySync(p, "equipment");
       updated = true;
     }
+    if (updated) this.snapshot();
     return updated;
   }
   applyQuickSlotsChange(accountId, { avatarId, quickSlotsByAvatar } = {}) {
@@ -2979,11 +2982,25 @@ export class Room {
       paused,
     } = p;
     const cleanS = cleanStance(stance, speed);
+    const cleanAv = cleanAvatarId(avatar);
+    const rawGear = p.accountGearByAvatar?.[cleanAv] || null;
+    let gear = null;
+    if (rawGear && typeof rawGear === "object") {
+      const compactGear = {};
+      let hasEquipped = false;
+      for (const slot of GEAR_SLOTS) {
+        if (typeof rawGear[slot] === "string" && rawGear[slot]) {
+          compactGear[slot] = rawGear[slot];
+          hasEquipped = true;
+        }
+      }
+      if (hasEquipped) gear = compactGear;
+    }
     return {
       id,
       name,
       color,
-      avatar: cleanAvatarId(avatar),
+      avatar: cleanAv,
       stance: cleanS,
       combat: publicCombat(p, now),
       jumpHeight: ["idle","walk","run"].includes(cleanS) ? p.jumpHeight || 0 : 0,
@@ -3010,6 +3027,7 @@ export class Room {
       maxHp: Math.max(50, Math.round(Number(p.maxHp ?? p.rpgStats?.maxHp ?? 150) || 150)),
       ko: now < (p.koUntil || 0),
       ...(p.accountId ? { level: p.accountLevel || 1 } : {}),
+      ...(gear ? { gear } : {}),
       ...(modeData ? { modeData } : {}),
     };
   }

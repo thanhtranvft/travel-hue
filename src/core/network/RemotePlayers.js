@@ -57,6 +57,7 @@ export class RemotePlayers {
       let entry = this.entries.get(player.id);
       if (!entry) {
         const bike = new TouringBike({ avatar: avatarId, mode: "foot" });
+        bike.setEquippedGear?.(player.gear || null);
         setRiderIdentity(bike, player.name, player.color, true);
         if (!this.mobile) bike.loadDetailedModel().catch(() => {});
         const aura = new SpeedAuraEffect();
@@ -77,6 +78,7 @@ export class RemotePlayers {
         if (entry.bike.avatarId !== avatarId) {
           entry.bike.setAvatar(avatarId);
         }
+        entry.bike.setEquippedGear?.(player.gear || null);
         if (entry.target.name !== player.name || entry.target.color !== player.color) {
           setRiderIdentity(entry.bike, player.name, player.color, true);
         }

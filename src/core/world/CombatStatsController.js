@@ -87,7 +87,16 @@ export class CombatStatsController {
       this.hp = Math.max(0, Math.min(this.maxHp, Math.round(this.hp)));
     }
     this._syncOverhead();
+    this._syncGearVisuals();
     return this.stats;
+  }
+
+  _syncGearVisuals() {
+    const bike = this.game?.bike;
+    if (!bike || typeof bike.setEquippedGear !== "function") return;
+    const resolvedGear =
+      this.equippedGearByAvatar?.[this.avatarId] || this.equippedGear || null;
+    bike.setEquippedGear(resolvedGear);
   }
 
   syncGear(equippedGearOrMap = null) {
@@ -148,6 +157,7 @@ export class CombatStatsController {
         this.koUntil = Math.max(0, profile.koUntil);
       }
       this._syncOverhead();
+      this._syncGearVisuals();
       return this.stats;
     }
     return this.recomputeStats({

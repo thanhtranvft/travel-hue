@@ -1,4 +1,4 @@
-import { TouchControls } from "./TouchControls.js";
+import { clampCameraZoom, TouchControls } from "./TouchControls.js";
 import { drivingKey } from "./keyboardInput.js";
 import { CombatInput } from "./combatInput.js";
 export class InputController {
@@ -13,7 +13,7 @@ export class InputController {
       if (event.target !== this.combatSurface || !combatAvailable()) return;
       this.combat.request(event, "canvas");
     });
-    this.drag = { active: false, x: 0, y: 0, yaw: 0, pitch: 0.38 };
+    this.drag = { active: false, x: 0, y: 0, yaw: 0, pitch: 0.38, zoom: 1 };
     addEventListener("keydown", (e) => {
       if (e.target.closest?.('input,select,textarea,[contenteditable="true"]'))
         return;
@@ -82,6 +82,13 @@ export class InputController {
   }
   get brake() {
     return this.keys.has(" ") || this.touch.braking;
+  }
+  get zoom() {
+    return clampCameraZoom(this.drag?.zoom ?? 1);
+  }
+  setZoom(value) {
+    this.drag.zoom = clampCameraZoom(value);
+    return this.drag.zoom;
   }
   get sprint() {
     return this.keys.has("shift") || this.touch.power > 0.85;

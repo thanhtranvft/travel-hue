@@ -104,7 +104,7 @@ function applyCombatPose(rig, pose) {
           c.torsoPivot.rotation.set(0.24 * snap, 0, 0);
           c.rightArm.rotation.set(-1.35 * snap, 0, -1.15 * snap);
           c.leftArm.rotation.set(-1.35 * snap, 0, 1.15 * snap);
-          if (c.traditionalCane) {
+          if (c.traditionalCane && !rig.equippedGear?.weapon) {
             c.traditionalCane.visible = true;
             c.traditionalCane.rotation.set(-1.15 * snap, 0, -0.35 * snap);
           }
@@ -112,7 +112,7 @@ function applyCombatPose(rig, pose) {
           c.bodyPivot.position.y += 0.16 * s;
           c.bodyPivot.rotation.y = (0.38 - 0.76 * p) * s;
           c.torsoPivot.rotation.set(0.4 * snap, -0.18 * snap, 0);
-          if (c.traditionalCane) {
+          if (c.traditionalCane && !rig.equippedGear?.weapon) {
             c.traditionalCane.visible = true;
             const armX = p < 0.28
               ? -2.65 * (p / 0.28)
@@ -175,7 +175,7 @@ function applyCombatPose(rig, pose) {
     const lungeZ = (combo === 3 ? 0.28 : 0.2) * snap;
 
     if (c.kind === "human") {
-      if (c.traditionalCane) {
+      if (c.traditionalCane && !rig.equippedGear?.weapon) {
         c.traditionalCane.visible = true;
         if (combo === 1) {
           c.bodyPivot.rotation.y = -0.25 * snap;

@@ -9,6 +9,7 @@ import {
 import { disposeOldScene } from "../shared/resources/sceneResources.js";
 import { animateChibiActor, buildChibiActor } from "./ChibiCharacters.js";
 import { applyCombatPose, clearCombatPose } from './CombatPose.js';
+import { applyEquippedGearToRig } from "./EquipmentVisuals.js";
 import {
   createPedalBoat,
   PEDAL_BOAT_SPECS,
@@ -46,8 +47,31 @@ export class TouringBike extends THREE.Group {
     this.legs = [];
     this.headTopY = 1.46;
     this.playerColor = null;
+    this.equippedGear = null;
 
     this.setAvatar(this.avatarId);
+  }
+  setEquippedGear(gear = null) {
+    this.equippedGear =
+      gear && typeof gear === "object" ? { ...gear } : null;
+    if (this.rig) {
+      applyEquippedGearToRig(this.rig, this.equippedGear);
+      animateChibiActor(this.rig, {
+        stance: this.motion.stance,
+        speed: this.motion.speed,
+        phase: this.walkPhase,
+        idleTime: this.idleTime,
+        pedalPhase: this.pedalPhase,
+        steer: this.motion.steering,
+        fishState: this.fishState,
+        snackState: this.snackState,
+        rideState: this.rideState,
+      });
+    }
+    return this.rig?.equippedGear || null;
+  }
+  getEquippedGear() {
+    return this.rig?.equippedGear || this.equippedGear || null;
   }
   get stance() {
     return this.motion.stance;
@@ -178,6 +202,7 @@ export class TouringBike extends THREE.Group {
     this.wheels = this.rig.wheels;
     this.crank = this.rig.crank;
     this.headTopY = this.rig.headTopY * PLAYER_ACTOR_SCALE;
+    applyEquippedGearToRig(this.rig, this.equippedGear);
     this.syncCruiseSeatTransform(this.motion.stance === "cruise");
     animateChibiActor(this.rig, {
       stance: this.motion.stance,
@@ -188,6 +213,7 @@ export class TouringBike extends THREE.Group {
       steer: this.motion.steering,
       fishState: this.fishState,
       snackState: this.snackState,
+      rideState: this.rideState,
     });
     return this.avatarId;
   }

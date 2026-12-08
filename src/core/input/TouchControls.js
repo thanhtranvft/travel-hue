@@ -53,9 +53,28 @@ export function bindMultiTouchAction(button, handler, now = () => Date.now()) {
   });
 }
 
+export const CAMERA_ZOOM_MIN = 0.52;
+export const CAMERA_ZOOM_MAX = 2.55;
+
+export function clampCameraZoom(value) {
+  if (!Number.isFinite(value)) return 1;
+  return Math.max(CAMERA_ZOOM_MIN, Math.min(CAMERA_ZOOM_MAX, value));
+}
+
+export function stepCameraZoom(currentZoom, deltaY, deltaMode = 0) {
+  const base = clampCameraZoom(Number.isFinite(currentZoom) ? currentZoom : 1);
+  if (!Number.isFinite(deltaY) || deltaY === 0) return base;
+  const modeScale = deltaMode === 1 ? 16 : deltaMode === 2 ? 240 : 1;
+  const normDelta = Math.max(-360, Math.min(360, deltaY * modeScale));
+  return clampCameraZoom(base * Math.exp(normDelta * 0.0014));
+}
+
 export class TouchControls {
   constructor(drag) {
     this.drag = drag;
+    if (this.drag && !Number.isFinite(this.drag.zoom)) {
+      this.drag.zoom = 1;
+    }
     this.throttle = 0;
     this.steer = 0;
     this.power = 0;
@@ -159,7 +178,27 @@ export class TouchControls {
       this.thumb.style.transform = `translate(${vec.x}px,${vec.y}px)`;
   }
   bindCamera(surface) {
-    if (!surface) return;
+    if (!surface || surface.__hueCameraBound) return;
+    surface.__hueCameraBound = true;
+    surface.addEventListener(
+      "wheel",
+      (e) => {
+        const modalOpen = document.querySelector(
+          '#capture-modal:not([hidden]), #skill-panel-modal:not([hidden]), #stats-panel-modal:not([hidden]), #inventory-shop-modal:not([hidden]), #game-settings-modal:not([hidden]), #session-entry:not([hidden]), .session-overlay:not([hidden])',
+        );
+        if (modalOpen) return;
+        if (
+          e.target?.closest?.(
+            "#map-panel, .hud-panel, [role=\"dialog\"], .modal, input, select, textarea",
+          )
+        ) {
+          return;
+        }
+        e.preventDefault();
+        this.drag.zoom = stepCameraZoom(this.drag.zoom, e.deltaY, e.deltaMode);
+      },
+      { passive: false },
+    );
     surface.addEventListener("pointerdown", (e) => {
       if (
         this.cameraId !== null ||

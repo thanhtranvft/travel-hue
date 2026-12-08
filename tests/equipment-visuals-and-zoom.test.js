@@ -1,0 +1,342 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import * as THREE from "three";
+import {
+  CAMERA_ZOOM_MAX,
+  CAMERA_ZOOM_MIN,
+  clampCameraZoom,
+  stepCameraZoom,
+  TouchControls,
+} from "../src/core/input/TouchControls.js";
+import {
+  GEAR_SLOTS,
+  ITEM_DEFINITIONS,
+  getItemDefinition,
+} from "../src/core/progression/itemsCatalog.js";
+import {
+  MONSTER_SPECIES,
+  getMonsterSpec,
+  rollMonsterLoot,
+} from "../src/core/combat/monstersCatalog.js";
+import { TouringBike } from "../src/core/vehicle/TouringBike.js";
+import { buildGearSignature } from "../src/core/vehicle/EquipmentVisuals.js";
+import { AVATAR_IDS, PROTOCOL_VERSION } from "../src/core/network/protocol.js";
+import { Room } from "../server/Room.js";
+import { RemotePlayers } from "../src/core/network/RemotePlayers.js";
+
+function withMockDom(modalOpen = false, callback) {
+  const prevDoc = globalThis.document;
+  const listeners = new Map();
+  const mockSurface = {
+    __hueCameraBound: false,
+    addEventListener(type, fn) {
+      if (!listeners.has(type)) listeners.set(type, []);
+      listeners.get(type).push(fn);
+    },
+    setPointerCapture() {},
+    getBoundingClientRect() {
+      return { left: 0, top: 0, width: 800, height: 600 };
+    },
+  };
+  globalThis.document = {
+    querySelector(selector) {
+      if (selector === "#game") return mockSurface;
+      if (selector.includes("modal") && modalOpen) return { hidden: false };
+      return null;
+    },
+  };
+  try {
+    return callback(mockSurface, listeners);
+  } finally {
+    globalThis.document = prevDoc;
+  }
+}
+
+test("camera zoom helpers clamp bounds and handle wheel delta modes cleanly", () => {
+  assert.equal(clampCameraZoom(NaN), 1);
+  assert.equal(clampCameraZoom(0.1), CAMERA_ZOOM_MIN);
+  assert.equal(clampCameraZoom(99), CAMERA_ZOOM_MAX);
+  assert.equal(clampCameraZoom(1.35), 1.35);
+
+  const zoomedIn = stepCameraZoom(1, -120, 0);
+  const zoomedOut = stepCameraZoom(1, 120, 0);
+  assert.ok(zoomedIn < 1 && zoomedIn >= CAMERA_ZOOM_MIN, "Scroll up should zoom closer");
+  assert.ok(zoomedOut > 1 && zoomedOut <= CAMERA_ZOOM_MAX, "Scroll down should zoom wider");
+
+  const lineScroll = stepCameraZoom(1, 6, 1);
+  const pageScroll = stepCameraZoom(1, 1, 2);
+  assert.ok(lineScroll > 1 && lineScroll <= CAMERA_ZOOM_MAX);
+  assert.ok(pageScroll > 1 && pageScroll <= CAMERA_ZOOM_MAX);
+});
+
+test("TouchControls wheel listener zooms camera and skips open modals or UI panels", () => {
+  withMockDom(false, (surface, listeners) => {
+    const drag = { active: false, x: 0, y: 0, yaw: 0, pitch: 0.38, zoom: 1 };
+    new TouchControls(drag);
+    const wheelHandlers = listeners.get("wheel") || [];
+    assert.equal(wheelHandlers.length, 1);
+
+    let prevented = false;
+    wheelHandlers[0]({
+      deltaY: -120,
+      deltaMode: 0,
+      target: { closest: () => null },
+      preventDefault() {
+        prevented = true;
+      },
+    });
+    assert.equal(prevented, true);
+    assert.ok(drag.zoom < 1, "Wheel up on canvas should decrease camera zoom factor");
+
+    const zoomBeforePanel = drag.zoom;
+    let panelPrevented = false;
+    wheelHandlers[0]({
+      deltaY: 180,
+      deltaMode: 0,
+      target: { closest: (sel) => (sel.includes("#map-panel") ? {} : null) },
+      preventDefault() {
+        panelPrevented = true;
+      },
+    });
+    assert.equal(panelPrevented, false);
+    assert.equal(drag.zoom, zoomBeforePanel, "Scrolling over #map-panel must not zoom camera");
+  });
+
+  withMockDom(true, (_surface, listeners) => {
+    const drag = { active: false, x: 0, y: 0, yaw: 0, pitch: 0.38, zoom: 1 };
+    new TouchControls(drag);
+    const wheelHandlers = listeners.get("wheel") || [];
+    let prevented = false;
+    wheelHandlers[0]({
+      deltaY: 120,
+      deltaMode: 0,
+      target: { closest: () => null },
+      preventDefault() {
+        prevented = true;
+      },
+    });
+    assert.equal(prevented, false);
+    assert.equal(drag.zoom, 1, "Wheel zoom must ignore events while a modal is open");
+  });
+});
+
+test("all equipment items define wearable skin descriptors across all 5 slots", () => {
+  const equipment = ITEM_DEFINITIONS.filter((item) => item.category === "equipment");
+  assert.ok(equipment.length >= 30, "Catalog should have expanded diverse equipment skins");
+
+  const styles = new Set();
+  for (const slot of GEAR_SLOTS) {
+    const slotItems = equipment.filter((item) => item.slot === slot);
+    assert.ok(slotItems.length >= 5, `Slot ${slot} should have at least 5 distinct skins`);
+    for (const item of slotItems) {
+      assert.ok(item.skin && typeof item.skin.style === "string", `${item.id} needs skin.style`);
+      assert.ok(item.skin.primary && item.skin.secondary && item.skin.accent, `${item.id} needs skin colors`);
+      styles.add(`${slot}:${item.skin.style}`);
+    }
+  }
+  assert.equal(styles.size, equipment.length, "Every equipment piece should have a distinct visual skin style");
+});
+
+test("boss loot tables drop rich multi-slot equipment while honoring probability contracts", () => {
+  const bosses = Object.values(MONSTER_SPECIES).filter((m) => m.isBoss);
+  assert.equal(bosses.length, 5);
+
+  for (const boss of bosses) {
+    const gearDrops = boss.lootTable.filter((entry) => getItemDefinition(entry.itemId)?.category === "equipment");
+    assert.ok(gearDrops.length >= 4, `${boss.id} should drop at least 4 distinct equipment items`);
+
+    const slotsCovered = new Set(gearDrops.map((entry) => getItemDefinition(entry.itemId).slot));
+    assert.ok(slotsCovered.size >= 3, `${boss.id} equipment drops should span >= 3 slots`);
+
+    const totalGearChance = gearDrops.reduce((sum, entry) => sum + entry.chance, 0);
+    assert.ok(totalGearChance >= 1.0, `${boss.id} combined equipment drop rate should be rewarding`);
+
+    const deterministicAlways = rollMonsterLoot(boss, () => 0);
+    assert.ok(
+      deterministicAlways.some((d) => getItemDefinition(d.itemId)?.category === "equipment"),
+      `${boss.id} should roll equipment drops cleanly`,
+    );
+
+    const highRoll = rollMonsterLoot(boss, () => 0.999999);
+    for (const drop of highRoll) {
+      const entry = boss.lootTable.find((l) => l.itemId === drop.itemId);
+      assert.equal(entry?.chance, 1);
+    }
+  }
+
+  const cowBoss = getMonsterSpec("boss-cow");
+  assert.ok(cowBoss.lootTable.some((e) => e.itemId === "gear-head-cow-horns"));
+  assert.ok(cowBoss.lootTable.some((e) => e.itemId === "gear-weapon-cow-mace"));
+  assert.ok(cowBoss.lootTable.some((e) => e.itemId === "gear-acc-cow-ring"));
+});
+
+test("TouringBike renders equipped 3D gear on human & animal rigs, swaps avatars, and toggles stance visibility", () => {
+  const fullLoadout = {
+    head: "gear-head-lion-crown",
+    armor: "gear-armor-imperial-dragon",
+    weapon: "gear-weapon-imperial-spear",
+    boots: "gear-boots-golden-lion",
+    accessory: "gear-acc-tiger-fang",
+  };
+
+  for (const avatarId of AVATAR_IDS) {
+    const bike = new TouringBike({ avatar: avatarId, mode: "foot" });
+    bike.setEquippedGear(fullLoadout);
+    assert.equal(
+      buildGearSignature(bike.getEquippedGear()),
+      buildGearSignature(fullLoadout),
+      `${avatarId} should store normalized loadout`,
+    );
+
+    const visuals = bike.rig.equippedGearVisuals;
+    assert.ok(visuals, `${avatarId} rig should attach 3D equipment visuals`);
+    for (const slot of GEAR_SLOTS) {
+      assert.ok(visuals[slot], `${avatarId} should render 3D mesh group for slot ${slot}`);
+      assert.ok(
+        Array.isArray(visuals[slot].nodes) && visuals[slot].nodes.length > 0,
+        `${avatarId} ${slot} mesh group should have attached nodes`,
+      );
+    }
+  }
+
+  // Scholar hides default wrapped cap & cane while head/weapon are equipped, and restores when removed
+  const scholarBike = new TouringBike({ avatar: "scholar", mode: "foot" });
+  const defaultCap = scholarBike.rig.character.headPivot?.getObjectByName("scholar-wrapped-cap");
+  const defaultCane = scholarBike.rig.character.traditionalCane;
+  assert.ok(defaultCap, "Scholar rig should have scholar-wrapped-cap");
+  assert.equal(defaultCap.visible, true);
+  assert.equal(defaultCane.visible, true);
+
+  scholarBike.setEquippedGear({
+    head: "gear-head-elephant",
+    weapon: "gear-weapon-tusk-blade",
+  });
+  assert.equal(defaultCap.visible, false, "Equipped helmet should hide scholar default cap");
+  assert.equal(defaultCane.visible, false, "Equipped weapon should hide scholar walking cane");
+
+  // Stance hiding for weapon (fish/bike hide weapon, idle shows weapon)
+  const weaponNodes = scholarBike.rig.equippedGearVisuals.weapon.nodes;
+  assert.equal(weaponNodes[0].visible, true);
+  scholarBike.setActivityStance("fish");
+  scholarBike.update(1 / 60, 0, 0, false);
+  assert.equal(weaponNodes[0].visible, false, "Weapon should hide during fishing stance");
+
+  scholarBike.setActivityStance(null);
+  scholarBike.update(1 / 60, 0, 0, false);
+  assert.equal(weaponNodes[0].visible, true, "Weapon should reappear when returning to idle");
+  assert.equal(defaultCane.visible, false, "Cane stays hidden when weapon is equipped");
+
+  // Switching avatar preserves equipped gear on the new rig
+  scholarBike.setAvatar("buffalo");
+  assert.equal(scholarBike.avatarId, "buffalo");
+  assert.ok(scholarBike.rig.equippedGearVisuals.head, "Buffalo rig inherits equipped helmet");
+  assert.ok(scholarBike.rig.equippedGearVisuals.weapon, "Buffalo rig inherits equipped weapon");
+
+  // Unequipping restores scholar defaults when back on scholar
+  scholarBike.setAvatar("scholar");
+  scholarBike.setEquippedGear(null);
+  assert.equal(
+    scholarBike.rig.character.headPivot.getObjectByName("scholar-wrapped-cap").visible,
+    true,
+    "Unequipping helmet should restore scholar cap",
+  );
+  assert.equal(
+    scholarBike.rig.character.traditionalCane.visible,
+    true,
+    "Unequipping weapon should restore scholar cane",
+  );
+});
+
+test("multiplayer Room broadcasts active avatar gear and RemotePlayers syncs 3D meshes", () => {
+  const region = {
+    path: [
+      [0, 0],
+      [0, 100],
+    ],
+    radius: 10,
+    extensions: [],
+  };
+  const areas = new Map([["quoc-hoc", { spawn: { x: 0, z: 0, heading: 0 }, region }]]);
+  let now = 1000;
+  const room = new Room(areas, { now: () => now });
+  const sentMessages = [];
+  const joined = room.join(
+    {
+      version: PROTOCOL_VERSION,
+      name: "Anh Hùng",
+      avatar: "boy",
+      region: "quoc-hoc",
+    },
+    (msg) => sentMessages.push(msg),
+  );
+  joined.player.accountId = "acc-test-gear";
+  joined.player.accountCharacters = [
+    { avatarId: "boy", level: 20, exp: 0, coins: 1000, unlocked: true },
+    { avatarId: "girl", level: 20, exp: 0, coins: 1000, unlocked: true },
+  ];
+
+  const snapshotsBefore = sentMessages.filter((m) => m.type === "snapshot").length;
+  const changed = room.applyEquipmentChange("acc-test-gear", {
+    avatarId: "boy",
+    equippedGearByAvatar: {
+      boy: {
+        head: "gear-head-tiger-hood",
+        armor: "gear-armor-tiger-cloak",
+        weapon: "gear-weapon-claw",
+        boots: "gear-boots-wind",
+        accessory: "gear-acc-tiger-fang",
+      },
+      girl: {
+        head: "gear-head-straw",
+      },
+    },
+  });
+  assert.equal(changed, true);
+
+  const pubBoy = room.publicPlayer(joined.player);
+  assert.deepEqual(pubBoy.gear, {
+    head: "gear-head-tiger-hood",
+    armor: "gear-armor-tiger-cloak",
+    weapon: "gear-weapon-claw",
+    boots: "gear-boots-wind",
+    accessory: "gear-acc-tiger-fang",
+  });
+  assert.ok(
+    sentMessages.filter((m) => m.type === "snapshot").length > snapshotsBefore,
+    "applyEquipmentChange should trigger an immediate room snapshot broadcast",
+  );
+
+  // Switch avatar -> publicPlayer should reflect girl's gear
+  room.applyCharacterSelection("acc-test-gear", { selectedAvatar: "girl" });
+  const pubGirl = room.publicPlayer(joined.player);
+  assert.equal(pubGirl.avatar, "girl");
+  assert.deepEqual(pubGirl.gear, { head: "gear-head-straw" });
+
+  // RemotePlayers applies player.gear onto remote 3D TouringBike instances
+  const remotePlayers = new RemotePlayers({ mobile: true });
+  remotePlayers.sync(
+    [
+      {
+        id: "remote-1",
+        name: "Khách Huế",
+        color: "#f59e0b",
+        avatar: "girl",
+        stance: "idle",
+        connected: true,
+        ready: true,
+        x: 5,
+        y: 0,
+        z: 5,
+        heading: 0,
+        speed: 0,
+        lean: 0,
+        gear: pubBoy.gear,
+      },
+    ],
+    "local-self",
+  );
+  const remoteEntry = remotePlayers.entries.get("remote-1");
+  assert.ok(remoteEntry, "RemotePlayers should spawn remote player mesh");
+  assert.deepEqual(remoteEntry.bike.getEquippedGear(), pubBoy.gear);
+  assert.ok(remoteEntry.bike.rig.equippedGearVisuals.weapon, "Remote player wears equipped 3D weapon");
+});
