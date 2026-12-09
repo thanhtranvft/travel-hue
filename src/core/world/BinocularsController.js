@@ -57,6 +57,11 @@ export class BinocularsController {
     this.promptNoticeText = "";
     this.promptNoticeUntil = -Infinity;
 
+    this.cursorX = null;
+    this.cursorY = null;
+    this.hasMouseCursor = false;
+    this.cursorOverUi = false;
+
     this._dragPointerId = null;
     this._dragStartX = 0;
     this._dragStartY = 0;
@@ -70,6 +75,30 @@ export class BinocularsController {
     this._projVec = new THREE.Vector3();
     this.ui = null;
 
+    this._onWindowPointerMove = (e) => {
+      if (!this.active) return;
+      if (e.pointerType === "touch") {
+        this.hasMouseCursor = false;
+        return;
+      }
+      if (!Number.isFinite(e.clientX) || !Number.isFinite(e.clientY)) return;
+      this.cursorX = e.clientX;
+      this.cursorY = e.clientY;
+      this.hasMouseCursor = true;
+      const surface = this._boundSurface;
+      const onUiBar = Boolean(
+        e.target &&
+          e.target !== surface &&
+          typeof e.target.closest === "function" &&
+          e.target.closest(".binoculars-topbar, .binoculars-bottom-bar"),
+      );
+      this.cursorOverUi = onUiBar;
+      if (this._dragPointerId === null) {
+        this._evaluateTargetLock();
+        this.refreshUi();
+      }
+    };
+
     this._onPointerDown = (e) => {
       if (!this.active) return;
       if (
@@ -81,6 +110,14 @@ export class BinocularsController {
         return;
       }
       e.preventDefault();
+      e.stopPropagation?.();
+      e.stopImmediatePropagation?.();
+      if (e.pointerType !== "touch") {
+        this.cursorX = e.clientX;
+        this.cursorY = e.clientY;
+        this.hasMouseCursor = true;
+        this.cursorOverUi = false;
+      }
       this._dragPointerId = e.pointerId ?? 0;
       this._dragStartX = e.clientX;
       this._dragStartY = e.clientY;
@@ -93,9 +130,23 @@ export class BinocularsController {
     };
 
     this._onPointerMove = (e) => {
-      if (!this.active || (e.pointerId ?? 0) !== this._dragPointerId) return;
+      if (!this.active) return;
+      if (e.pointerType !== "touch" && Number.isFinite(e.clientX) && Number.isFinite(e.clientY)) {
+        this.cursorX = e.clientX;
+        this.cursorY = e.clientY;
+        this.hasMouseCursor = true;
+        this.cursorOverUi = false;
+      }
+      if ((e.pointerId ?? 0) !== this._dragPointerId) {
+        if (this._dragPointerId === null && e.pointerType !== "touch") {
+          this._evaluateTargetLock();
+          this.refreshUi();
+        }
+        return;
+      }
       if (!Number.isFinite(e.clientX) || !Number.isFinite(e.clientY)) return;
       e.preventDefault();
+      e.stopPropagation?.();
       const dx = e.clientX - this._dragLastX;
       const dy = e.clientY - this._dragLastY;
       this._dragLastX = e.clientX;
@@ -111,10 +162,14 @@ export class BinocularsController {
 
     this._onPointerUp = (e) => {
       if ((e.pointerId ?? 0) !== this._dragPointerId) return;
+      if (this.active) {
+        e.stopPropagation?.();
+        e.stopImmediatePropagation?.();
+      }
       const wasClick =
         this.active &&
         e.type !== "pointercancel" &&
-        this._dragMovedPx < 10 &&
+        this._dragMovedPx < 12 &&
         Number.isFinite(e.clientX) &&
         Number.isFinite(e.clientY);
       this._dragPointerId = null;
@@ -126,6 +181,8 @@ export class BinocularsController {
     this._onWheel = (e) => {
       if (!this.active) return;
       e.preventDefault();
+      e.stopPropagation?.();
+      e.stopImmediatePropagation?.();
       const step = e.deltaY < 0 ? 1.0 : -1.0;
       this.setOpticalZoom(this.opticalZoom + step);
     };
@@ -423,22 +480,28 @@ export class BinocularsController {
       this.game?.renderer?.domElement || document.querySelector("#game");
     if (!surface || surface === this._boundSurface) return;
     this._unbindSurfaceEvents();
-    surface.addEventListener("pointerdown", this._onPointerDown);
-    surface.addEventListener("pointermove", this._onPointerMove);
-    surface.addEventListener("pointerup", this._onPointerUp);
-    surface.addEventListener("pointercancel", this._onPointerUp);
-    surface.addEventListener("wheel", this._onWheel, { passive: false });
+    surface.addEventListener("pointerdown", this._onPointerDown, true);
+    surface.addEventListener("pointermove", this._onPointerMove, true);
+    surface.addEventListener("pointerup", this._onPointerUp, true);
+    surface.addEventListener("pointercancel", this._onPointerUp, true);
+    surface.addEventListener("wheel", this._onWheel, { passive: false, capture: true });
+    if (typeof window !== "undefined") {
+      window.addEventListener("pointermove", this._onWindowPointerMove);
+    }
     this._boundSurface = surface;
   }
 
   _unbindSurfaceEvents() {
     const surface = this._boundSurface;
     if (!surface) return;
-    surface.removeEventListener("pointerdown", this._onPointerDown);
-    surface.removeEventListener("pointermove", this._onPointerMove);
-    surface.removeEventListener("pointerup", this._onPointerUp);
-    surface.removeEventListener("pointercancel", this._onPointerUp);
-    surface.removeEventListener("wheel", this._onWheel);
+    surface.removeEventListener("pointerdown", this._onPointerDown, true);
+    surface.removeEventListener("pointermove", this._onPointerMove, true);
+    surface.removeEventListener("pointerup", this._onPointerUp, true);
+    surface.removeEventListener("pointercancel", this._onPointerUp, true);
+    surface.removeEventListener("wheel", this._onWheel, { capture: true });
+    if (typeof window !== "undefined") {
+      window.removeEventListener("pointermove", this._onWindowPointerMove);
+    }
     this._boundSurface = null;
     this._dragPointerId = null;
   }
@@ -486,8 +549,12 @@ export class BinocularsController {
     this.lockProgress = 0;
     this.lockSpotId = null;
     this.spottedSpotId = null;
+    this.cursorX = null;
+    this.cursorY = null;
+    this.hasMouseCursor = false;
+    this.cursorOverUi = false;
     const rewardExp = this.getCurrentRewardExp();
-    this.bannerText = `🔭 Đã thuê ống nhòm (-${BINOCULARS_RENTAL_COST_COINS} Xu · ${BINOCULARS_DEFAULT_ZOOM}×) · Nhấp chuột vào cặp đôi đang hôn (+${rewardExp} EXP)!`;
+    this.bannerText = `🔭 Đã thuê ống nhòm (-${BINOCULARS_RENTAL_COST_COINS} Xu · ${BINOCULARS_DEFAULT_ZOOM}×) · Di chuyển tâm ngắm tới cặp đôi có trái tim và nhấp chuột (+${rewardExp} EXP)!`;
     this.bannerUntil = (this.game.elapsed || 0) + 4.5;
 
     this.game.auto = false;
@@ -746,6 +813,11 @@ export class BinocularsController {
     return bestSpot;
   }
 
+  _hasValidSurfaceRect() {
+    const rect = this._boundSurface?.getBoundingClientRect?.();
+    return Boolean(rect && rect.width > 0 && rect.height > 0);
+  }
+
   _findScreenClickKissSpot(clientX, clientY) {
     const vista = this.getVista();
     const cam = this.game?.camera;
@@ -762,11 +834,17 @@ export class BinocularsController {
     const rect = surface.getBoundingClientRect();
     if (!rect || rect.width <= 0 || rect.height <= 0) return null;
 
-    this.updateCamera(0.016);
+    if (
+      vista.viewOrigin &&
+      cam.position.distanceToSquared(vista.viewOrigin) > 1e-4
+    ) {
+      this.updateCamera(10);
+    }
     cam.updateMatrixWorld?.(true);
+    cam.updateProjectionMatrix?.();
 
     const activeSpots = vista.getActiveKissSpots?.() || [];
-    const hitRadiusPx = clamp(rect.width * 0.068, 48, 96);
+    const hitRadiusPx = clamp(rect.width * 0.072, 52, 104);
     let bestSpot = null;
     let bestDistPx = hitRadiusPx;
 
@@ -775,8 +853,9 @@ export class BinocularsController {
       if (!spot?.isKissing || !spot.focusWorld) continue;
       if (!this._hasTreeTrunkClearance(spot, vista)) continue;
 
-      // Test both upper-heart focus and seated couple torso so clicking either hits cleanly
-      const heights = [spot.focusWorld.y, (spot.y ?? 0.4) + 1.1];
+      // Test couple torso, kiss focus, and rising romantic hearts so clicking anywhere on them hits cleanly
+      const baseY = spot.y ?? 0.4;
+      const heights = [baseY + 0.9, spot.focusWorld.y, baseY + 2.8, baseY + 3.7];
       for (let hIdx = 0; hIdx < heights.length; hIdx++) {
         this._projVec.set(spot.wx, heights[hIdx], spot.wz).project(cam);
         if (this._projVec.z < -1 || this._projVec.z > 1) continue;
@@ -816,10 +895,21 @@ export class BinocularsController {
   handleViewportClick(clientX = null, clientY = null) {
     if (!this.active || this.timeLeft <= 0) return false;
     let target = null;
-    if (Number.isFinite(clientX) && Number.isFinite(clientY)) {
+    if (
+      Number.isFinite(clientX) &&
+      Number.isFinite(clientY) &&
+      this._hasValidSurfaceRect()
+    ) {
+      // Exact cursor click: only claim a kissing couple actually under the clicked reticle
       target = this._findScreenClickKissSpot(clientX, clientY);
-    }
-    if (!target) {
+    } else if (
+      this.hasMouseCursor &&
+      Number.isFinite(this.cursorX) &&
+      Number.isFinite(this.cursorY) &&
+      this._hasValidSurfaceRect()
+    ) {
+      target = this._findScreenClickKissSpot(this.cursorX, this.cursorY);
+    } else {
       target = this._findCrosshairKissSpot();
     }
     if (!target) return false;
@@ -837,7 +927,13 @@ export class BinocularsController {
       this.lockProgress = 0;
       return;
     }
-    const bestSpot = this._findCrosshairKissSpot();
+    const bestSpot =
+      this.hasMouseCursor &&
+      Number.isFinite(this.cursorX) &&
+      Number.isFinite(this.cursorY) &&
+      this._hasValidSurfaceRect()
+        ? this._findScreenClickKissSpot(this.cursorX, this.cursorY)
+        : this._findCrosshairKissSpot();
     if (bestSpot) {
       this.lockSpotId = bestSpot.id;
       this.spottedSpotId = bestSpot.id;
@@ -962,6 +1058,14 @@ export class BinocularsController {
 
       const isSpotted = Boolean(this.lockSpotId && this.lockProgress > 0.02);
       reticleEl.classList.toggle("is-locking", isSpotted);
+      reticleEl.classList.toggle("is-over-ui", Boolean(this.cursorOverUi));
+      if (this.hasMouseCursor && Number.isFinite(this.cursorX) && Number.isFinite(this.cursorY)) {
+        reticleEl.style.left = `${this.cursorX}px`;
+        reticleEl.style.top = `${this.cursorY}px`;
+      } else {
+        reticleEl.style.left = "";
+        reticleEl.style.top = "";
+      }
       lockCaption.textContent = `💕 Thấy cặp đôi! Nhấp chuột (+${rewardExp} EXP)`;
       lockCaption.hidden = !isSpotted;
       if (progressCircle) {
@@ -980,6 +1084,9 @@ export class BinocularsController {
       return;
     }
 
+    reticleEl.classList.remove("is-over-ui");
+    reticleEl.style.left = "";
+    reticleEl.style.top = "";
     overlayEl.hidden = true;
     const showPrompt = this.isNearNpc() && now >= this.declinedUntil;
     if (showPrompt) {

@@ -66,7 +66,7 @@
 }
 
 body[data-binoculars="active"] #game {
-  cursor: crosshair;
+  cursor: none;
 }
 
 .binoculars-actions {
@@ -176,6 +176,11 @@ body[data-binoculars="active"] #game {
   z-index: 2;
   display: grid;
   place-items: center;
+  transition: opacity 0.12s ease;
+}
+
+.binoculars-reticle.is-over-ui {
+  opacity: 0.2;
 }
 
 .binoculars-reticle svg {

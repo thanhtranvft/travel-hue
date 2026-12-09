@@ -64,13 +64,16 @@ test("BenMeVista builds south-bank NPC kiosk and expanded Bến Me families, swi
   assert.ok(coverTypes.has("behind-bush"));
   assert.ok(coverTypes.has("behind-tree"));
 
-  // Active kissing couples display 3D heart particles
+  // Active kissing couples display 3D heart particles, while idle couples keep hearts hidden
   vista.startRentalTurn(60);
   vista.update(1.2);
   const active = vista.getActiveKissSpots();
-  assert.ok(active.length >= 3);
+  const inactive = vista.kissingSpots.find((s) => !s.isKissing);
+  assert.ok(active.length >= 6);
   assert.equal(active[0].heartGroup.visible, true);
-  assert.ok(active[0].hearts.length >= 4);
+  assert.ok(active[0].hearts.length >= 6);
+  assert.ok(inactive);
+  assert.equal(inactive.heartGroup.visible, false);
 });
 
 test("Binoculars laugh WAV recording exists and has a valid RIFF/WAVE header", async () => {
@@ -255,6 +258,147 @@ test("BinocularsController charges 100 Xu per turn, defaults to 8x (max 12x), pl
   assert.equal(fakeGame.bike.visible, true);
   assert.equal(fakeGame.camera.fov, 57);
   assert.equal(BINOCULARS_RENTAL_COST_COINS, 100);
+});
+
+test("Binoculars reticle follows mouse cursor and only direct clicks on kissing couples award EXP and laugh sound", () => {
+  const biaPark = createMockBiaPark();
+  const vista = createBenMeVista(createFakeWorld(biaPark), biaPark, {
+    rng: () => 0.48,
+  });
+
+  let coins = 200;
+  let laughCount = 0;
+  const awarded = [];
+  const fakeSurface = {
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 1000, height: 600 }),
+  };
+
+  const fakeGame = {
+    elapsed: 1,
+    camera: new THREE.PerspectiveCamera(57, 1000 / 600, 0.2, 1600),
+    renderer: { domElement: fakeSurface },
+    input: { keys: new Set(), drag: { yaw: 0, pitch: 0.38 }, reset() {} },
+    audio: {
+      tryUnlock() {},
+      playBinocularsLaugh() {
+        laughCount += 1;
+        return true;
+      },
+    },
+    bike: {
+      visible: true,
+      position: new THREE.Vector3(vista.standWorld.x + 1.0, 0.14, vista.standWorld.z + 1.0),
+      rotation: new THREE.Euler(0, 0, 0, "YXZ"),
+      motion: { heading: 0, speed: 0, lean: 0 },
+      update() {},
+    },
+    world: {
+      region: { id: "quoc-hoc" },
+      benMeVista: vista,
+      groundAt: () => 0.14,
+      canRide: (x, z) => vista.canRide(x, z) !== false,
+    },
+    getActiveCharacterLevel: () => 9,
+    getActiveCharacterCoins: () => coins,
+    trySpendBinocularsRentalCoins: (cost) => {
+      coins -= cost;
+      return { ok: true, coins, spent: cost };
+    },
+    onBinocularsSpotReward(spotId, spotKind, rewardExp) {
+      awarded.push({ spotId, spotKind, rewardExp });
+    },
+  };
+
+  const ctrl = new BinocularsController(fakeGame);
+  const reticleClasses = new Set();
+  ctrl.ui = {
+    promptEl: { hidden: false },
+    overlayEl: { hidden: true },
+    reticleEl: {
+      style: { left: "", top: "" },
+      classList: {
+        toggle(name, force) {
+          if (force) reticleClasses.add(name);
+          else reticleClasses.delete(name);
+        },
+        remove(name) {
+          reticleClasses.delete(name);
+        },
+      },
+    },
+    progressCircle: { style: { strokeDashoffset: "" } },
+    lockCaption: { textContent: "", hidden: true },
+    zoneEl: { textContent: "" },
+    timerEl: { textContent: "", classList: { toggle() {} } },
+    countEl: { textContent: "" },
+    renewBtn: { hidden: true },
+    bannerEl: { textContent: "", hidden: true },
+    zoomLabelEl: { textContent: "" },
+    presetButtons: [],
+  };
+
+  assert.equal(ctrl.enter(), true);
+  ctrl._boundSurface = fakeSurface;
+
+  const targetSpot = vista.kissingSpots.find((s) => s.coverType === "grass");
+  targetSpot.isKissing = true;
+  targetSpot.kissEndsAt = 50;
+
+  // Center camera on targetSpot so it is right in the middle of the viewport
+  const dx = targetSpot.focusWorld.x - vista.viewOrigin.x;
+  const dy = targetSpot.focusWorld.y - vista.viewOrigin.y;
+  const dz = targetSpot.focusWorld.z - vista.viewOrigin.z;
+  const targetYaw = Math.atan2(dx, dz);
+  ctrl.panYaw = Math.atan2(
+    Math.sin(targetYaw - vista.panCenterYaw),
+    Math.cos(targetYaw - vista.panCenterYaw),
+  );
+  ctrl.pitch = Math.atan2(dy, Math.hypot(dx, dz));
+  ctrl.updateCamera(10);
+  fakeGame.camera.updateMatrixWorld(true);
+
+  const proj = targetSpot.focusWorld.clone().project(fakeGame.camera);
+  const spotScreenX = (proj.x * 0.5 + 0.5) * 1000;
+  const spotScreenY = (-proj.y * 0.5 + 0.5) * 600;
+
+  // 1. Moving mouse into empty sky corner moves reticle there without false spot lock or EXP
+  ctrl._onWindowPointerMove({ pointerType: "mouse", clientX: 80, clientY: 90, target: fakeSurface });
+  assert.equal(ctrl.cursorX, 80);
+  assert.equal(ctrl.cursorY, 90);
+  assert.equal(ctrl.ui.reticleEl.style.left, "80px");
+  assert.equal(ctrl.ui.reticleEl.style.top, "90px");
+  assert.equal(reticleClasses.has("is-locking"), false);
+
+  // 2. Clicking empty space must NOT fall back to claiming the center target
+  assert.equal(ctrl.handleViewportClick(80, 90), false);
+  assert.equal(awarded.length, 0);
+  assert.equal(laughCount, 0);
+
+  // 3. Moving mouse onto the active kissing couple locks the reticle without claiming EXP/sound yet
+  ctrl._onWindowPointerMove({
+    pointerType: "mouse",
+    clientX: spotScreenX,
+    clientY: spotScreenY,
+    target: fakeSurface,
+  });
+  assert.equal(ctrl.ui.reticleEl.style.left, `${spotScreenX}px`);
+  assert.equal(ctrl.ui.reticleEl.style.top, `${spotScreenY}px`);
+  assert.equal(ctrl.spottedSpotId, targetSpot.id);
+  assert.equal(reticleClasses.has("is-locking"), true);
+  assert.equal(awarded.length, 0);
+  assert.equal(laughCount, 0);
+
+  // 4. Clicking directly on the kissing couple awards Lv.9 EXP (+300) and plays Ê Ê laugh sound
+  assert.equal(ctrl.handleViewportClick(spotScreenX, spotScreenY), true);
+  assert.equal(laughCount, 1);
+  assert.equal(awarded.length, 1);
+  assert.equal(awarded[0].spotId, targetSpot.id);
+  assert.equal(awarded[0].rewardExp, 300);
+
+  // 5. Clicking again immediately after claiming returns false (already spotted)
+  assert.equal(ctrl.handleViewportClick(spotScreenX, spotScreenY), false);
+  assert.equal(laughCount, 1);
+  assert.equal(awarded.length, 1);
 });
 
 test("Server Room.binocularsRent charges 100 Xu and Room.binocularsReward awards 100-500 level-scaled EXP", async () => {

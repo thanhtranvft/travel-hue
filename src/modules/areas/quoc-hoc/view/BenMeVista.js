@@ -52,6 +52,60 @@ function getHeartGeometry() {
   return geo;
 }
 
+let cachedHeartSpriteTex = null;
+function getRomanticHeartSpriteTexture() {
+  if (cachedHeartSpriteTex) return cachedHeartSpriteTex;
+  if (typeof document === "undefined") return null;
+  const canvas = document.createElement("canvas");
+  if (!canvas || typeof canvas.getContext !== "function") return null;
+  canvas.width = 128;
+  canvas.height = 128;
+  const ctx = canvas.getContext("2d");
+  if (
+    !ctx ||
+    typeof ctx.createRadialGradient !== "function" ||
+    typeof ctx.createLinearGradient !== "function" ||
+    typeof ctx.bezierCurveTo !== "function"
+  ) {
+    return null;
+  }
+
+  const grad = ctx.createRadialGradient(64, 64, 8, 64, 64, 60);
+  grad.addColorStop(0, "rgba(255, 92, 154, 0.72)");
+  grad.addColorStop(0.55, "rgba(255, 56, 122, 0.28)");
+  grad.addColorStop(1, "rgba(255, 56, 122, 0)");
+  ctx.fillStyle = grad;
+  ctx.fillRect?.(0, 0, 128, 128);
+
+  // Draw crisp glowing romantic heart center
+  ctx.save?.();
+  ctx.beginPath?.();
+  ctx.moveTo?.(64, 48);
+  ctx.bezierCurveTo(64, 34, 34, 30, 30, 52);
+  ctx.bezierCurveTo(26, 72, 48, 86, 64, 102);
+  ctx.bezierCurveTo(80, 86, 102, 72, 98, 52);
+  ctx.bezierCurveTo(94, 30, 64, 34, 64, 48);
+  ctx.closePath?.();
+  ctx.shadowColor = "#ff2e7e";
+  ctx.shadowBlur = 14;
+  const heartGrad = ctx.createLinearGradient(34, 34, 94, 102);
+  heartGrad.addColorStop(0, "#ff9ec4");
+  heartGrad.addColorStop(0.5, "#ff3b82");
+  heartGrad.addColorStop(1, "#d90452");
+  ctx.fillStyle = heartGrad;
+  ctx.fill?.();
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = "#ffe5f0";
+  ctx.stroke?.();
+  ctx.restore?.();
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  markSharedResource(tex);
+  cachedHeartSpriteTex = tex;
+  return tex;
+}
+
 function createSignCanvasTexture(textTop, textBottom) {
   if (typeof document === "undefined") return null;
   const canvas = document.createElement("canvas");
@@ -609,23 +663,23 @@ function createBenMeCoupleSpot({
 
   g.add(manPivot, womanPivot);
 
-  // Floating 3D Pink/Crimson Heart particles visible when spot is actively kissing
+  // Floating 3D Pink/Crimson Heart particles + luminous romantic aura visible when spot is actively kissing
   const heartGroup = new THREE.Group();
   heartGroup.name = "kiss-hearts-vfx";
   heartGroup.visible = false;
   const heartGeo = getHeartGeometry();
   const heartMats = [
     new THREE.MeshStandardMaterial({
-      color: "#ff477e",
-      emissive: "#d91b5c",
-      emissiveIntensity: 0.72,
-      roughness: 0.3,
+      color: "#ff2e79",
+      emissive: "#ff1466",
+      emissiveIntensity: 0.95,
+      roughness: 0.25,
     }),
     new THREE.MeshStandardMaterial({
-      color: "#ff7096",
-      emissive: "#e0316d",
-      emissiveIntensity: 0.65,
-      roughness: 0.32,
+      color: "#ff70a6",
+      emissive: "#ff4788",
+      emissiveIntensity: 0.85,
+      roughness: 0.28,
     }),
   ];
   const hearts = [];
@@ -635,9 +689,27 @@ function createBenMeCoupleSpot({
     hearts.push({
       mesh: hm,
       phase: i * 1.05,
-      radius: 0.24 + (i % 3) * 0.16,
-      speed: 0.75 + (i % 3) * 0.18,
+      radius: 0.28 + (i % 3) * 0.2,
+      speed: 0.72 + (i % 3) * 0.16,
     });
+  }
+
+  const heartSprites = [];
+  const spriteTex = getRomanticHeartSpriteTexture();
+  if (spriteTex) {
+    for (let i = 0; i < 2; i++) {
+      const spMat = new THREE.SpriteMaterial({
+        map: spriteTex,
+        transparent: true,
+        opacity: i === 0 ? 0.95 : 0.78,
+        depthWrite: false,
+      });
+      const sp = new THREE.Sprite(spMat);
+      sp.position.set(i === 0 ? 0 : 0.35, 2.4 + i * 0.7, 0);
+      sp.scale.setScalar(i === 0 ? 1.85 : 1.25);
+      heartGroup.add(sp);
+      heartSprites.push({ sprite: sp, phase: i * 1.8, baseScale: i === 0 ? 1.85 : 1.25 });
+    }
   }
   g.add(heartGroup);
 
@@ -658,12 +730,13 @@ function createBenMeCoupleSpot({
     group: g,
     heartGroup,
     hearts,
+    heartSprites,
     heartMats,
     isKissing: false,
     kissEndsAt: -Infinity,
     cooldownUntil: -Infinity,
     burstUntil: -Infinity,
-    focusWorld: new THREE.Vector3(wx, y + 1.85, wz),
+    focusWorld: new THREE.Vector3(wx, y + 2.15, wz),
     update(time, nowSec) {
       const t = time * 1.7 + variant * 1.1;
       const bursting = nowSec < spotState.burstUntil;
@@ -713,22 +786,33 @@ function createBenMeCoupleSpot({
       }
 
       if (showHearts) {
-        const boostScale = bursting ? 1.55 : 1.0;
+        const boostScale = bursting ? 1.55 : 1.18;
         const speedMult = bursting ? 1.85 : 1.0;
         for (let i = 0; i < hearts.length; i++) {
           const h = hearts[i];
           const progress = ((time * h.speed * speedMult + h.phase) % 2.4) / 2.4;
-          const riseY = 1.45 + progress * 2.45;
+          const riseY = 1.6 + progress * 2.95;
           const angle = time * 1.4 + h.phase;
-          const swayR = h.radius * (0.65 + progress * 0.9);
+          const swayR = h.radius * (0.65 + progress * 0.95);
           h.mesh.position.set(
             Math.cos(angle) * swayR,
             riseY,
             Math.sin(angle) * swayR * 0.4,
           );
           h.mesh.rotation.y = Math.sin(time * 1.8 + h.phase) * 0.55;
-          const s = (0.7 + Math.sin(progress * Math.PI) * 0.65) * boostScale;
+          const s = (0.95 + Math.sin(progress * Math.PI) * 0.72) * boostScale;
           h.mesh.scale.setScalar(s);
+        }
+        for (let i = 0; i < heartSprites.length; i++) {
+          const hs = heartSprites[i];
+          const bob = Math.sin(time * 2.4 + hs.phase) * 0.24;
+          const pulse = (1 + Math.sin(time * 3.8 + hs.phase) * 0.14) * (bursting ? 1.35 : 1.0);
+          hs.sprite.position.set(
+            Math.sin(time * 1.3 + hs.phase) * (i === 0 ? 0.12 : 0.42),
+            (i === 0 ? 2.55 : 3.45) + bob,
+            0,
+          );
+          hs.sprite.scale.setScalar(hs.baseScale * pulse);
         }
       }
     },
@@ -1021,7 +1105,7 @@ export function createBenMeVista(world, biaPark, { rng = Math.random } = {}) {
   world.scene.add(group);
 
   // 3. PROBABILISTIC KISSING COUPLE SCHEDULER + 1-MINUTE TURN GUARANTEE
-  const MIN_CONCURRENT_KISS = 4;
+  const MIN_CONCURRENT_KISS = 6;
   let simClockSec = 0;
   let nextSpawnAt = 0;
   let rentalTurnDeadline = -Infinity;
@@ -1030,7 +1114,7 @@ export function createBenMeVista(world, biaPark, { rng = Math.random } = {}) {
   const activateKissSpot = (spot, nowSec = simClockSec) => {
     if (!spot) return null;
     spot.isKissing = true;
-    spot.kissEndsAt = nowSec + 18 + rng() * 12;
+    spot.kissEndsAt = nowSec + 22 + rng() * 14;
     spot.cooldownUntil = -Infinity;
     rentalTurnSpotsTriggered += 1;
     return spot;
@@ -1057,7 +1141,9 @@ export function createBenMeVista(world, biaPark, { rng = Math.random } = {}) {
   activateKissSpot(pickCandidateSpot(0, { preferredCovers: ["grass"] }), 0);
   activateKissSpot(pickCandidateSpot(0, { preferredCovers: ["behind-bush"] }), 0);
   activateKissSpot(pickCandidateSpot(0, { preferredCovers: ["behind-tree"] }), 0);
-  activateKissSpot(pickCandidateSpot(0, { preferredCovers: ["grass", "behind-bush"] }), 0);
+  activateKissSpot(pickCandidateSpot(0, { preferredCovers: ["grass"] }), 0);
+  activateKissSpot(pickCandidateSpot(0, { preferredCovers: ["behind-bush"] }), 0);
+  activateKissSpot(pickCandidateSpot(0, { preferredCovers: ["behind-tree"] }), 0);
 
   const ensureActiveKissOpportunity = (nowSec = simClockSec, minRemainingSec = 10) => {
     let active = kissingSpots.filter((s) => s.isKissing);

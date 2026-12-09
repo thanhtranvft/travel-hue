@@ -1489,7 +1489,7 @@ export class GamePresenter {
   onBinocularsSpotReward(spotId, spotKind = "grass", _expOverride = null) {
     if (this.sessionActive === false) return;
     const now = Date.now();
-    if (now - this._lastBinocularsRewardAt < 1500) return;
+    if (now - this._lastBinocularsRewardAt < 350) return;
     this._lastBinocularsRewardAt = now;
     if (this.online) {
       this.online.sendBinocularsReward(spotId, spotKind);

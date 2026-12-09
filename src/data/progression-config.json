@@ -98,7 +98,7 @@
       "expPerLevel": 25,
       "rentalCostCoins": 100,
       "coins": 0,
-      "cooldownMs": 3000
+      "cooldownMs": 500
     },
     "tagChase": {
       "minExp": 30,
