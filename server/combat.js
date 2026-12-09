@@ -3,7 +3,13 @@ import {effectiveCombatStats,mergeCombatBuff} from '../src/core/progression/comb
 import { calculateCombatDamage } from "../src/core/progression/statsCatalog.js";
 import { insideBoxed, lineHits, polyHits } from "../src/core/shared/geography/geometry.js";
 import { buildRegionMonsterSpawns } from "../src/core/combat/monsterSpawns.js";
-import { getMonsterSpec, rollMonsterLoot, scaleMonsterExpByPlayerLevel } from "../src/core/combat/monstersCatalog.js";
+import {
+  BOSS_RESPAWN_MS,
+  getMonsterSpec,
+  MONSTER_RESPAWN_MS,
+  rollMonsterLoot,
+  scaleMonsterExpByPlayerLevel,
+} from "../src/core/combat/monstersCatalog.js";
 import { MonsterWorldSim } from "../src/core/combat/monsterAI.js";
 import { carriagewayWithin } from "../src/core/world/streetPlacement.js";
 import { DEFAULT_GAME_MODE_ID } from "../src/modules/game-modes/registry.js";
@@ -210,6 +216,8 @@ function tickCombat(room, now) {
               x: mob.x,
               y: mob.y,
               z: mob.z,
+              respawnMs: mob.respawnMs || (mob.isBoss ? BOSS_RESPAWN_MS : MONSTER_RESPAWN_MS),
+              respawnRemainingMs: Math.max(0, (mob.respawnAt || 0) - now),
               rewards,
             });
           },

@@ -9,6 +9,7 @@ import {
   sweepMove,
 } from "./rules.js";
 import {
+  BOSS_RESPAWN_MS,
   computeMonsterRewards,
   getMonsterSpec,
   MONSTER_RESPAWN_MS,
@@ -85,6 +86,7 @@ export class MonsterWorldSim {
         respawnMs: scaled.respawnMs,
         zoneTag: sp.zoneTag || null,
         zoneLabel: sp.zoneLabel || null,
+        packId: sp.packId || null,
         canOccupy: sp.canOccupy || null,
         habitatContains: sp.habitatContains || null,
         flankSign: index % 2 === 0 ? 1 : -1,
@@ -141,15 +143,18 @@ export class MonsterWorldSim {
 
   _alertPack(sourceMob, targetId, now) {
     if (!targetId) return;
-    const alertRadius = sourceMob.isBoss ? 17 : 12;
-    const alertRadiusSq = alertRadius * alertRadius;
+    const baseRadius = sourceMob.isBoss ? 17 : 12;
+    const baseRadiusSq = baseRadius * baseRadius;
+    const packRadiusSq = 18 * 18;
     for (let i = 0; i < this.monsters.length; i++) {
       const ally = this.monsters[i];
       if (ally === sourceMob || ally.state === "dead" || ally.hp <= 0) continue;
       if (ally.state === "windup" || ally.state === "leash" || ally.targetId) continue;
+      const samePack = Boolean(sourceMob.packId && ally.packId === sourceMob.packId);
       const dx = ally.x - sourceMob.x;
       const dz = ally.z - sourceMob.z;
-      if (dx * dx + dz * dz <= alertRadiusSq) {
+      const maxSq = samePack ? packRadiusSq : baseRadiusSq;
+      if (dx * dx + dz * dz <= maxSq) {
         ally.targetId = targetId;
         ally.state = "chase";
         ally.lastAggro = { at: now, targetId };
@@ -485,6 +490,7 @@ export class MonsterWorldSim {
           mob.damageByPlayer.clear();
           mob.lastDamagedBy = null;
           mob.lastDamagedAt = null;
+          mob.respawnAt = 0;
           mob.nextPatrolAt = now + 800;
         }
         continue;
@@ -773,7 +779,7 @@ export class MonsterWorldSim {
         mob.telegraph = null;
         mob.attackSpec = null;
         mob.hitAt = 0;
-        mob.respawnAt = now + (mob.respawnMs || MONSTER_RESPAWN_MS);
+        mob.respawnAt = now + (mob.respawnMs || (mob.isBoss ? BOSS_RESPAWN_MS : MONSTER_RESPAWN_MS));
         onDefeated?.(mob, rewards, attacker);
       }
     }
@@ -804,6 +810,8 @@ export class MonsterWorldSim {
       }
       const attacking = now < (m.attackAnimUntil || 0);
       const hit = now < (m.hitUntil || 0);
+      const respawnMs = m.respawnMs || (m.isBoss ? BOSS_RESPAWN_MS : MONSTER_RESPAWN_MS);
+      const alive = m.state !== "dead" && m.hp > 0;
       const item = {
         id: m.id,
         kind: m.kind,
@@ -818,18 +826,30 @@ export class MonsterWorldSim {
         x: Math.round(m.x * 100) / 100,
         y: Math.round(m.y * 100) / 100,
         z: Math.round(m.z * 100) / 100,
+        homeX: Math.round(m.homeX * 100) / 100,
+        homeZ: Math.round(m.homeZ * 100) / 100,
         heading: Math.round(m.heading * 1000) / 1000,
         speed: Math.round(m.speed * 100) / 100,
         stance: m.stance,
         hp: m.hp,
         maxHp: m.maxHp,
         state: m.state,
-        alive: m.state !== "dead" && m.hp > 0,
+        alive,
         attacking,
         hit,
         enraged: m.isBoss && m.hp <= m.maxHp * 0.45,
         zoneTag: m.zoneTag,
+        zoneLabel: m.zoneLabel || null,
+        packId: m.packId || null,
+        respawnMs,
+        respawnRemainingMs: alive ? 0 : Math.max(0, (m.respawnAt || 0) - now),
       };
+      if (m.isBoss) {
+        item.atk = m.atk;
+        item.def = m.def;
+        item.expReward = m.expReward;
+        item.coinReward = m.coinReward;
+      }
       if (m.lastAggro) item.lastAggro = m.lastAggro;
       if (m.lastWindup) item.lastWindup = m.lastWindup;
       if (m.lastSkill) item.lastSkill = m.lastSkill;

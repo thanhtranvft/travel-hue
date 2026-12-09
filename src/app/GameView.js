@@ -128,6 +128,7 @@ export class GameView {
       const meta = AVATAR_CATALOG.find((a) => a.id === game.bike.avatarId);
       if (meta) game.hud.avatarBtn.textContent = `🎭 ${meta.label}`;
     }
+    game.onBossHudSync?.();
   }
   updateHud(game) {
     const coords = formatPlayerCoords(game.bike.position, unproject);
@@ -157,6 +158,7 @@ export class GameView {
         game.hud.progress.style.width = pct;
       }
     }
+    game.onBossHudSync?.();
     const soundLocation = this._q("#sound-location");
     if (soundLocation) {
       const soundText =

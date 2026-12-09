@@ -13,6 +13,7 @@ import "./ui/account-settings.css";
 import "./ui/skill-panel.css";
 import "./ui/stats-panel.css";
 import "./ui/inventory-shop.css";
+import "./ui/boss-directory.css";
 import onlineConfig from "./data/online-config.json" with { type: "json" };
 import {
   chooseSession,
@@ -74,6 +75,7 @@ import { initializeAccountSettingsUI } from "./ui/AccountSettingsUI.js";
 import { initializeSkillPanelUI } from "./ui/SkillPanelUI.js";
 import { initializeStatsPanelUI } from "./ui/StatsPanelUI.js";
 import { initializeInventoryShopUI } from "./ui/InventoryShopUI.js";
+import { initializeBossDirectoryUI, renderBossHudIconSvg } from "./ui/BossDirectoryUI.js";
 import { bindMultiTouchAction } from "./core/input/TouchControls.js";
 import { loadGeography } from "./modules/areas/AreaModel.js";
 import { areaIsEnabled, defaultArea } from "./app/catalog.js";
@@ -84,8 +86,24 @@ document.querySelector("#app").innerHTML = `
   <div id="scene-loading" role="status"><div class="loading-box"><span data-loading-text>Đang chuẩn bị hành trình bên sông Hương…</span><span class="loading-track"><i class="loading-fill" data-loading-bar></i></span><small class="loading-pct" data-loading-pct>6%</small><div class="loading-actions" data-loading-actions hidden></div></div></div><div id="asset-notice" role="status" hidden>Một số cảnh vật chưa tải được. Đang dùng mô hình dự phòng.</div>
   <div class="hud">
     <div class="topbar">
-      <div class="brand"><div class="brand-area-head"><small>Huế · City Tour</small><h1 id="brand-area-title">${defaultArea?.title || "Huế · City Tour"}</h1><div class="map-note">Tọa độ OSM · kiến trúc ước lượng</div></div><div class="brand-account" id="brand-account" hidden><div class="brand-user-meta" id="brand-user-meta">${renderHudPlayerProfile()}</div><div class="brand-actions"><button id="stats-panel-open-btn" type="button" title="Xem 6 chỉ số RPG nhân vật">📊 Chỉ số</button><button id="inventory-shop-open-btn" type="button" title="Mở Balo, Trang bị &amp; Phím tắt 1–4 [P]" aria-label="Mở Balo và Cửa hàng [P]"><span class="hud-btn-icon" aria-hidden="true">🎒</span><span class="hud-btn-label">Balo [P]</span></button><button id="home-btn" type="button" title="Về Trang chủ / Đổi chế độ" aria-label="Về Trang chủ / Đổi chế độ"><span class="hud-btn-icon" aria-hidden="true">🏠</span><span class="hud-btn-label">Về Trang chủ / Đổi chế độ</span></button></div></div></div>
+      <div class="topbar-left">
+        <div class="brand"><div class="brand-area-head"><small>Huế · City Tour</small><h1 id="brand-area-title">${defaultArea?.title || "Huế · City Tour"}</h1><div class="map-note">Tọa độ OSM · kiến trúc ước lượng</div></div><div class="brand-account" id="brand-account" hidden><div class="brand-user-meta" id="brand-user-meta">${renderHudPlayerProfile()}</div><div class="brand-actions"><button id="stats-panel-open-btn" type="button" title="Xem 6 chỉ số RPG nhân vật">📊 Chỉ số</button><button id="inventory-shop-open-btn" type="button" title="Mở Balo, Trang bị &amp; Phím tắt 1–4 [P]" aria-label="Mở Balo và Cửa hàng [P]"><span class="hud-btn-icon" aria-hidden="true">🎒</span><span class="hud-btn-label">Balo [P]</span></button><button id="home-btn" type="button" title="Về Trang chủ / Đổi chế độ" aria-label="Về Trang chủ / Đổi chế độ"><span class="hud-btn-icon" aria-hidden="true">🏠</span><span class="hud-btn-label">Về Trang chủ / Đổi chế độ</span></button></div></div></div>
+        <div class="boss-left-hud" id="boss-left-hud" hidden>
+          <button id="boss-directory-open-btn" class="boss-hud-btn" type="button" title="Danh sách Boss quái &amp; tự động dẫn đường" aria-label="Mở danh sách Boss quái">
+            <span class="boss-hud-icon-wrap" aria-hidden="true">${renderBossHudIconSvg()}</span>
+            <span class="boss-hud-text">
+              <strong class="boss-hud-title">BOSS</strong>
+              <span class="boss-hud-count" id="boss-hud-count">0/0</span>
+            </span>
+          </button>
+        </div>
+      </div>
       <div id="hud-top-center" class="hud-top-center">
+        <aside id="boss-nav-banner" class="boss-nav-banner" role="status" hidden>
+          <span class="boss-nav-name" data-boss-nav-name>🧭 Đang đến Boss…</span>
+          <span class="boss-nav-dist" data-boss-nav-dist>0 m</span>
+          <button type="button" class="boss-nav-stop" data-boss-nav-stop>✕ Dừng</button>
+        </aside>
         <aside id="boost-banner" role="status" hidden><span class="boost-label">⚡ +10% TỐC ĐỘ</span><i class="boost-track"><b class="boost-fill"></b></i></aside>
         <aside id="charm-toast" role="status" hidden>✨ Vật phẩm bùa tăng tốc vừa làm mới ngẫu nhiên trên bản đồ!</aside>
         <aside id="collision-toast" role="alert" hidden><strong>⚠ Va chạm giao thông!</strong><p id="collision-message"></p><span>Space để phanh · Quan sát và đi bên phải</span></aside>
@@ -331,6 +349,7 @@ if (game) {
   let skillPanel = null;
   let statsPanel = null;
   let inventoryShop = null;
+  let bossDirectory = null;
   const userAccountEl = document.querySelector("#brand-account");
   const userMetaEl = document.querySelector("#brand-user-meta");
   const syncAccountHud = (
@@ -941,6 +960,8 @@ if (game) {
     skillPanel?.close?.();
     statsPanel?.close?.();
     inventoryShop?.close?.();
+    bossDirectory?.close?.();
+    game.autoNavigate?.stop?.("menu");
     game.sessionActive = false;
     game.input.reset();
     game.bike.motion.speed = 0;
@@ -1053,6 +1074,8 @@ if (game) {
     skillPanel?.close?.();
     statsPanel?.close?.();
     inventoryShop?.close?.();
+    bossDirectory?.close?.();
+    game.autoNavigate?.stop?.("replaced");
     activePanel?.remove?.();
     activePanel = null;
     session = null;
@@ -1657,6 +1680,31 @@ if (game) {
     ?.addEventListener("click", () => {
       inventoryShop?.open();
     });
+  bossDirectory = initializeBossDirectoryUI({
+    getState: () => ({
+      bosses: game.monsters?.getBossDirectory?.() || [],
+      navStatus: game.autoNavigate?.getStatus?.() || { active: false, targetBoss: null, distance: 0 },
+      regionTitle: game.district?.title || game.world?.region?.title || "Khu vực hiện tại",
+      modeId: game.gameMode?.modeId || "free-roam",
+      onOpen: () => game?.input?.reset?.(),
+    }),
+    onNavigateToBoss: (boss) => game.navigateToBoss(boss),
+    onStopNavigate: () => game.autoNavigate?.stop?.("cancelled"),
+  });
+  document
+    .querySelector("#boss-directory-open-btn")
+    ?.addEventListener("click", () => {
+      bossDirectory?.open();
+    });
+  document
+    .querySelector("[data-boss-nav-stop]")
+    ?.addEventListener("click", () => {
+      game.autoNavigate?.stop?.("cancelled");
+      bossDirectory?.syncHud?.();
+    });
+  game.onBossHudSync = () => bossDirectory?.syncHud?.();
+  game.autoNavigate?.onStatusChange?.(() => bossDirectory?.syncHud?.());
+  bossDirectory?.syncHud?.();
   initializeMobileUI();
   initializeCaptureShareUI(game, game.audio);
   accountSettings = initializeAccountSettingsUI({

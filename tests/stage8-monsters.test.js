@@ -10,6 +10,7 @@ import {
   isSafeMonsterPoint,
 } from "../src/core/combat/monsterSpawns.js";
 import {
+  BOSS_RESPAWN_MS,
   computeLevelGapExpMultiplier,
   computeMonsterRewards,
   getMonsterSpec,
@@ -90,10 +91,11 @@ test("Stage 8 monster & boss spawns across all 4 enabled maps avoid buildings, r
     const smalls = spawns.filter((s) => !s.kind.startsWith("boss-"));
     for (const s of spawns) seenKinds.add(s.kind);
 
-    assert.ok(bosses.length >= 2, `${id} should spawn at least 2 bosses, got ${bosses.length}`);
-    assert.ok(
-      id === 'quoc-hoc' ? smalls.length === 263 : smalls.length >= 18 && smalls.length <= 36,
-      `${id} should spawn ${id === 'quoc-hoc' ? '263' : '18-36'} small monsters, got ${smalls.length}`,
+    assert.equal(bosses.length, 50, `${id} should spawn 50 bosses (5 per tier Lv.10..100), got ${bosses.length}`);
+    assert.equal(
+      smalls.length,
+      id === 'quoc-hoc' ? 270 : 30,
+      `${id} should spawn ${id === 'quoc-hoc' ? '270' : '30'} small monsters in packs of 10, got ${smalls.length}`,
     );
     assert.ok(
       smalls.some((s) => s.level >= 1 && s.level <= 10),
@@ -402,10 +404,11 @@ test("Stage 8 fair Boss reward sharing, single-hit per action, wall occlusion, a
     assert.ok(p1Prog.gainedExp > 0 && p1Prog.gainedCoins > 0);
     assert.ok(p2Prog.gainedExp > 0 && p2Prog.gainedCoins > 0);
 
-    // Still dead at 59s, then respawns at home with 100% HP at 60s
+    // Still dead at 179s, then respawns at home with 100% HP at 180s (3 minutes)
     const spec = getMonsterSpec(boss.kind);
-    assert.equal(spec.respawnMs, 60_000);
-    now += 59_000;
+    assert.equal(spec.respawnMs, BOSS_RESPAWN_MS);
+    assert.equal(BOSS_RESPAWN_MS, 180_000);
+    now += 179_000;
     tickRoomMonsters(app.room, now);
     assert.equal(boss.state, "dead");
     now += 1_200;
@@ -833,7 +836,7 @@ test("Stage 8 post-respawn combat: KO player respawns on combatPath-safe ground 
     const player = app.room.players.get(welcome.id);
     const roomKey = roomKeyFor("quoc-hoc", "free-roam");
     const sim = ensureRoomMonsters(app.room, roomKey, "quoc-hoc", "free-roam");
-    const hbtMob = sim.monsters.find((m) => m.zoneTag === "school-hai-ba-trung");
+    const hbtMob = sim.monsters.find((m) => m.zoneTag === "school-hai-ba-trung" && !m.isBoss);
     assert.ok(hbtMob);
 
     // KO player right next to Hai Ba Trung (whose raw landmark point sits inside building!)

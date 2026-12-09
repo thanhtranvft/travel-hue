@@ -21,7 +21,15 @@ import {
   getPointsOf,
 } from "../shared/geography/activeGeography.js";
 import { buildRegionMonsterSpawns } from "../combat/monsterSpawns.js";
-import { getMonsterSpec, rollMonsterLoot, scaleMonsterExpByPlayerLevel } from "../combat/monstersCatalog.js";
+import {
+  BOSS_ARCHETYPE_KINDS,
+  BOSS_RESPAWN_MS,
+  getMonsterSpec,
+  MONSTER_RESPAWN_MS,
+  rollMonsterLoot,
+  scaleMonsterExpByPlayerLevel,
+  scaleMonsterStats,
+} from "../combat/monstersCatalog.js";
 import { RARITY_META } from "../progression/itemsCatalog.js";
 import { MonsterWorldSim } from "../combat/monsterAI.js";
 import { COMBAT, sweepMove } from "../combat/rules.js";
@@ -437,6 +445,23 @@ export class MonsterController {
 
   onServerMonsterDefeated(msg) {
     if (!msg) return;
+    const entry = this.entries.get(msg.monsterId);
+    if (entry) {
+      const rem = Number.isFinite(Number(msg.respawnRemainingMs))
+        ? Math.max(0, Number(msg.respawnRemainingMs))
+        : (Number(msg.respawnMs) || (msg.isBoss ? BOSS_RESPAWN_MS : MONSTER_RESPAWN_MS));
+      entry.respawnUntil = rem > 0 ? Date.now() + rem : 0;
+      if (entry.data) {
+        entry.data = {
+          ...entry.data,
+          alive: false,
+          hp: 0,
+          state: "dead",
+          respawnRemainingMs: rem,
+        };
+      }
+      entry.prevAlive = false;
+    }
     const g = this.game;
     g?.combat?.fx?.impact?.(
       { x: msg.x, y: (msg.y || 0.25) + 0.8, z: msg.z },
@@ -574,6 +599,7 @@ export class MonsterController {
       prevAggroAt: mob.lastAggro?.at || 0,
       prevWindupAt: mob.lastWindup?.at || 0,
       prevSkillAt: mob.lastSkill?.at || 0,
+      respawnUntil: 0,
       data: mob,
       fresh: true,
     };
@@ -637,6 +663,7 @@ export class MonsterController {
 
   _syncEntries(list = [], { partial = false } = {}) {
     const liveIds = partial ? null : new Set();
+    const now = Date.now();
     for (const mob of list) {
       if (liveIds) liveIds.add(mob.id);
       let entry = this.entries.get(mob.id);
@@ -644,7 +671,16 @@ export class MonsterController {
         entry = this._createEntry(mob);
         this.entries.set(mob.id, entry);
       }
-      entry.data = mob;
+      const nextData = partial && entry.data ? { ...entry.data, ...mob } : mob;
+      entry.data = nextData;
+      const rem = Number(nextData.respawnRemainingMs);
+      if (nextData.alive || (nextData.hp > 0 && nextData.state !== "dead")) {
+        entry.respawnUntil = 0;
+      } else if (Number.isFinite(rem) && rem > 0) {
+        entry.respawnUntil = now + rem;
+      } else if (!entry.respawnUntil) {
+        entry.respawnUntil = now + (nextData.respawnMs || (entry.isBoss ? BOSS_RESPAWN_MS : MONSTER_RESPAWN_MS));
+      }
     }
     if (liveIds) {
       for (const [id, entry] of this.entries.entries()) {
@@ -654,6 +690,85 @@ export class MonsterController {
         }
       }
     }
+  }
+
+  _formatBossEntry(entry, playerPos = null, now = Date.now()) {
+    const m = entry?.data;
+    if (!entry || !m || !entry.isBoss) return null;
+    const spec = entry.spec || getMonsterSpec(m.kind);
+    const scaled = scaleMonsterStats(spec, m.level || spec.level);
+    const alive = Boolean(m.alive && m.hp > 0 && m.state !== "dead");
+    const respawnMs = Number(m.respawnMs) || spec.respawnMs || BOSS_RESPAWN_MS;
+    const respawnRemainingMs = alive
+      ? 0
+      : Math.max(
+          0,
+          entry.respawnUntil > 0
+            ? entry.respawnUntil - now
+            : (Number(m.respawnRemainingMs) || 0),
+        );
+    const x = Number.isFinite(m.x) ? m.x : (Number(m.homeX) || 0);
+    const z = Number.isFinite(m.z) ? m.z : (Number(m.homeZ) || 0);
+    const homeX = Number.isFinite(m.homeX) ? m.homeX : x;
+    const homeZ = Number.isFinite(m.homeZ) ? m.homeZ : z;
+    const distance =
+      playerPos && Number.isFinite(playerPos.x) && Number.isFinite(playerPos.z)
+        ? Math.hypot(x - playerPos.x, z - playerPos.z)
+        : null;
+    return {
+      id: entry.id,
+      kind: m.kind,
+      name: m.name || spec.name,
+      avatarId: m.avatarId || spec.avatarId,
+      level: m.level || scaled.level,
+      radius: m.radius || spec.radius || 1.25,
+      hp: alive ? Math.max(0, Number(m.hp) || 0) : 0,
+      maxHp: Math.max(1, Number(m.maxHp) || scaled.maxHp),
+      atk: Number(m.atk) || scaled.atk,
+      def: Number(m.def) || scaled.def,
+      expReward: Number(m.expReward) || scaled.expReward,
+      coinReward: Number(m.coinReward) || scaled.coinReward,
+      lootTable: spec.lootTable || [],
+      alive,
+      enraged: Boolean(m.enraged),
+      x,
+      y: Number.isFinite(m.y) ? m.y : 0.25,
+      z,
+      homeX,
+      homeZ,
+      zoneTag: m.zoneTag || null,
+      zoneLabel: m.zoneLabel || null,
+      distance,
+      respawnMs,
+      respawnRemainingMs,
+    };
+  }
+
+  getBossDirectory(playerPos = null) {
+    const pos = playerPos || this.game?.bike?.position || null;
+    const now = Date.now();
+    const out = [];
+    for (const entry of this.entries.values()) {
+      if (!entry.isBoss) continue;
+      const formatted = this._formatBossEntry(entry, pos, now);
+      if (formatted) out.push(formatted);
+    }
+    const kindOrder = new Map(BOSS_ARCHETYPE_KINDS.map((k, idx) => [k, idx]));
+    out.sort((a, b) => {
+      if (a.level !== b.level) return a.level - b.level;
+      const ka = kindOrder.get(a.kind) ?? 99;
+      const kb = kindOrder.get(b.kind) ?? 99;
+      if (ka !== kb) return ka - kb;
+      return String(a.id).localeCompare(String(b.id));
+    });
+    return out;
+  }
+
+  getBossById(bossId, playerPos = null) {
+    if (!bossId) return null;
+    const entry = this.entries.get(bossId);
+    if (!entry || !entry.isBoss) return null;
+    return this._formatBossEntry(entry, playerPos || this.game?.bike?.position || null, Date.now());
   }
 
   _disposeEntry(entry) {

@@ -7,7 +7,7 @@ export class InputController {
     this.combat = new CombatInput();
     this.combatSurface = canvas;
     const combatAvailable = () => !document.querySelector(
-      '#capture-modal:not([hidden]), #skill-panel-modal:not([hidden]), #stats-panel-modal:not([hidden]), #inventory-shop-modal:not([hidden]), #game-settings-modal:not([hidden]), #session-entry:not([hidden])'
+      '#capture-modal:not([hidden]), #skill-panel-modal:not([hidden]), #stats-panel-modal:not([hidden]), #inventory-shop-modal:not([hidden]), #boss-directory-modal:not([hidden]), #game-settings-modal:not([hidden]), #session-entry:not([hidden])'
     );
     document.querySelector("#app").addEventListener("pointerdown", (event) => {
       if (event.target !== this.combatSurface || !combatAvailable()) return;

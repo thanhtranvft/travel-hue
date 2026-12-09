@@ -112,10 +112,11 @@ export function buildQuocHocMonsterSpawns(area,options={},isSafe){
     };
     const candidates=[];
     const seen=new Set();
+    const gridStep=zone.property?4:5;
     for(const ring of rings){
       const box=polyBox(ring);
       if(!box)continue;
-      for(let x=Math.ceil(box.minX/5)*5;x<=box.maxX;x+=5) for(let z=Math.ceil(box.minZ/5)*5;z<=box.maxZ;z+=5){
+      for(let x=Math.ceil(box.minX/gridStep)*gridStep;x<=box.maxX;x+=gridStep) for(let z=Math.ceil(box.minZ/gridStep)*gridStep;z<=box.maxZ;z+=gridStep){
         const key=x*131072+z;
         if(seen.has(key))continue;
         seen.add(key);
@@ -129,9 +130,11 @@ export function buildQuocHocMonsterSpawns(area,options={},isSafe){
         if(isSafe(area,x,z,safeOpts)) candidates.push({x,z});
       }
     }
-    const add=(p,kind,level)=>spawns.push({id:`qh-${zone.id}-${spawns.length+1}`,kind,level,...p,y:options.groundAt?.(p.x,p.z)??0.25,heading:0,zoneTag:zone.id,zoneLabel:zone.label,canOccupy,habitatContains:contains});
+    const add=(p,kind,level,extra={})=>spawns.push({id:`qh-${zone.id}-${spawns.length+1}`,kind,level,...p,y:options.groundAt?.(p.x,p.z)??0.25,heading:0,zoneTag:zone.id,zoneLabel:zone.label,canOccupy,habitatContains:contains,...extra});
+    const bossCandidates=candidates.filter(c=>isSafe(area,c.x,c.z,{...options,isBoss:true}));
+    const placedBossesInZone=[];
     for(const boss of zone.bosses||[]){
-      let anchor=area.landmarks.find(l=>l.id===boss.landmark);
+      let anchor=boss.landmark?area.landmarks.find(l=>l.id===boss.landmark):null;
       if(boss.anchor==='flagpole'){
         const front=frontage(area,rings);
         if(front){
@@ -141,63 +144,116 @@ export function buildQuocHocMonsterSpawns(area,options={},isSafe){
             anchor={x:statue.x+(statue.x-front.p.x)/d*9.4,z:statue.z+(statue.z-front.p.z)/d*9.4};
           }else anchor={x:front.p.x+vx/len*144-vz/len,z:front.p.z+vz/len*144+vx/len};
         }
-      }
-      if(boss.anchor==='interior'){
+      }else if(boss.anchor==='interior'){
         const entry=frontage(area,rings)?.p||area.landmarks.find(l=>l.id==='hospital');
-        anchor=candidates.slice().sort((a,b)=>distance(b,entry)-distance(a,entry))[0];
+        anchor=bossCandidates.slice().sort((a,b)=>distance(b,entry)-distance(a,entry))[0];
       }
-      if(!anchor)continue;
-      const p=candidates.filter(p=>distSq(p,anchor)<=65*65&&spawns.every(s=>distSq(p,s)>14*14)&&isSafe(area,p.x,p.z,{...options,isBoss:true})).sort((a,b)=>distSq(a,anchor)-distSq(b,anchor))[0];
-      if(p)add(p,boss.kind,boss.level);
-    }
-    // Farthest-point sampling distributes packs across the whole habitat.
-    // Track nearest squared distances and prune depleted candidates with swap-and-pop.
-    const local=spawns.filter(s=>s.zoneTag===zone.id),center=rings[0]&&polygonCenter(rings[0]);
-    const active=[];
-    for(let cIdx=0;cIdx<candidates.length;cIdx++){
-      const p=candidates[cIdx];
-      let clearanceSq=Infinity;
-      for(let sIdx=0;sIdx<spawns.length;sIdx++){
-        const dSq=distSq(p,spawns[sIdx]);
-        if(dSq<clearanceSq)clearanceSq=dSq;
-      }
-      if(clearanceSq<=169)continue;
-      let scoreSq;
-      if(local.length){
-        scoreSq=Infinity;
-        for(let lIdx=0;lIdx<local.length;lIdx++){
-          const dSq=distSq(p,local[lIdx]);
-          if(dSq<scoreSq)scoreSq=dSq;
+      let chosen=null;
+      const bossMinSpacingSq=(minSp)=>minSp*minSp;
+      if(anchor){
+        for(const minSp of [14,10]){
+          chosen=bossCandidates
+            .filter(p=>distSq(p,anchor)<=65*65&&spawns.every(s=>distSq(p,s)>bossMinSpacingSq(minSp)))
+            .sort((a,b)=>distSq(a,anchor)-distSq(b,anchor))[0];
+          if(chosen)break;
         }
-      }else{
-        scoreSq=-distSq(p,center);
       }
-      active.push({p,clearanceSq,scoreSq});
+      if(!chosen){
+        for(const minSp of [22,16,13,10]){
+          const mSq=bossMinSpacingSq(minSp);
+          let best=null;
+          let bestScore=-Infinity;
+          for(let cIdx=0;cIdx<bossCandidates.length;cIdx++){
+            const c=bossCandidates[cIdx];
+            let nearestExisting=Infinity;
+            let clearAll=true;
+            for(let sIdx=0;sIdx<spawns.length;sIdx++){
+              const dSq=distSq(c,spawns[sIdx]);
+              if(dSq<=mSq){clearAll=false;break;}
+              if(dSq<nearestExisting && spawns[sIdx].zoneTag===zone.id) nearestExisting=dSq;
+            }
+            if(!clearAll)continue;
+            const score=placedBossesInZone.length?nearestExisting:-((c.x-(area.spawn?.x||0))**2+(c.z-(area.spawn?.z||0))**2)*0.001;
+            if(score>bestScore){bestScore=score;best=c;}
+          }
+          if(best){chosen=best;break;}
+        }
+      }
+      if(chosen){
+        const added=add(chosen,boss.kind,boss.level);
+        placedBossesInZone.push(added);
+      }
+    }
+
+    // Group small monsters into packs of ~10 around well-spaced pack anchors inside the habitat.
+    const packSize=Math.max(5,Number(zone.packSize)||10);
+    const totalSmall=Math.max(0,Number(zone.count)||0);
+    const packTargets=[];
+    let remaining=totalSmall;
+    while(remaining>0){
+      const size=Math.min(packSize,remaining);
+      packTargets.push(size);
+      remaining-=size;
     }
     const nearRadiusSq=zone.nearSpawn?zone.nearSpawn.radius*zone.nearSpawn.radius:0;
-    for(let i=0;i<zone.count;i++){
-      const nearSpawn=zone.nearSpawn && i<zone.nearSpawn.count;
-      let best=null;
-      for(let cIdx=0;cIdx<active.length;cIdx++){
-        const candidate=active[cIdx];
-        if(nearSpawn&&distSq(candidate.p,area.spawn)>nearRadiusSq)continue;
-        if(!best||candidate.scoreSq>best.scoreSq)best=candidate;
-      }
-      const p=best?.p;
-      if(!p)break;
-      const level=zone.minLevel+Math.round(i*(zone.maxLevel-zone.minLevel)/Math.max(1,zone.count-1));
-      add(p,kinds[i%kinds.length],nearSpawn?Math.min(level,zone.nearSpawn.maxLevel):level);
-      const isFirstLocal=!local.length&&i===0;
-      for(let cIdx=active.length-1;cIdx>=0;cIdx--){
-        const candidate=active[cIdx];
-        const dSq=distSq(candidate.p,p);
-        if(dSq<=169){
-          active[cIdx]=active[active.length-1];
-          active.pop();
-          continue;
+    const nearAnchorRadiusSq=zone.nearSpawn?Math.max(40,zone.nearSpawn.radius-30)**2:0;
+    const nearPackQuota=zone.nearSpawn?Math.min(packTargets.length,Math.max(1,Math.round(zone.nearSpawn.count/packSize))):0;
+    const packAnchors=[];
+    const center=rings[0]&&polygonCenter(rings[0]);
+    const localBosses=spawns.filter(s=>s.zoneTag===zone.id);
+    const smallUsed=[];
+    const anchorPool=candidates.filter(c=>localBosses.every(b=>distSq(c,b)>=10*10));
+    for(let pIdx=0;pIdx<packTargets.length;pIdx++){
+      const wantNear=Boolean(zone.nearSpawn && pIdx<nearPackQuota);
+      let anchor=null;
+      for(const minAnchorDist of [26,18,12,6]){
+        const minASq=minAnchorDist*minAnchorDist;
+        let best=null;
+        let bestScore=-Infinity;
+        for(let cIdx=0;cIdx<anchorPool.length;cIdx++){
+          const c=anchorPool[cIdx];
+          if(wantNear && distSq(c,area.spawn)>nearAnchorRadiusSq)continue;
+          if(packAnchors.some(a=>distSq(c,a)<minASq))continue;
+          let minSq=Infinity;
+          for(let aIdx=0;aIdx<packAnchors.length;aIdx++){
+            const dSq=distSq(c,packAnchors[aIdx]);
+            if(dSq<minSq)minSq=dSq;
+          }
+          for(let bIdx=0;bIdx<localBosses.length;bIdx++){
+            const dSq=distSq(c,localBosses[bIdx]);
+            if(dSq<minSq)minSq=dSq;
+          }
+          const score=Number.isFinite(minSq)?minSq:(center?-distSq(c,center):0);
+          if(score>bestScore){bestScore=score;best=c;}
         }
-        if(dSq<candidate.clearanceSq)candidate.clearanceSq=dSq;
-        if(isFirstLocal||dSq<candidate.scoreSq)candidate.scoreSq=dSq;
+        if(best){anchor=best;break;}
+      }
+      if(!anchor)continue;
+      packAnchors.push(anchor);
+      const packId=`qh-${zone.id}-pack-${pIdx+1}`;
+      const size=packTargets[pIdx];
+      const basePackLevel=zone.minLevel+Math.round((pIdx/Math.max(1,packTargets.length-1))*(zone.maxLevel-zone.minLevel));
+      const packKindBase=pIdx*3;
+      const nearby=candidates
+        .map(c=>({c,dSq:distSq(c,anchor)}))
+        .filter(item=>item.dSq<=32*32 && (!wantNear || distSq(item.c,area.spawn)<=nearRadiusSq))
+        .sort((a,b)=>a.dSq-b.dSq);
+      let placedInPack=0;
+      for(const minSelfDist of [3.2,2.2,1.5]){
+        const minSelfSq=minSelfDist*minSelfDist;
+        const minBossSq=(minSelfDist>=2.2?7:5)**2;
+        for(let nIdx=0;nIdx<nearby.length && placedInPack<size;nIdx++){
+          const p=nearby[nIdx].c;
+          if(localBosses.some(b=>distSq(p,b)<minBossSq))continue;
+          if(smallUsed.some(m=>distSq(p,m)<minSelfSq))continue;
+          const levelSpread=((placedInPack%3)-1);
+          let lvl=Math.max(zone.minLevel,Math.min(zone.maxLevel,basePackLevel+levelSpread));
+          if(wantNear && zone.nearSpawn?.maxLevel) lvl=Math.min(lvl,zone.nearSpawn.maxLevel);
+          const mob=add(p,kinds[(packKindBase+placedInPack)%kinds.length],lvl,{packId});
+          smallUsed.push(mob);
+          placedInPack++;
+        }
+        if(placedInPack>=size)break;
       }
     }
   }

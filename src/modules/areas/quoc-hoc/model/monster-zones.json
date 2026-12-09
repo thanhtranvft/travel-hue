@@ -126,6 +126,7 @@
       "id": "park-riverside",
       "label": "Công viên · bờ sông Hương",
       "count": 150,
+      "packSize": 10,
       "nearSpawn": {
         "count": 30,
         "radius": 180,
@@ -134,44 +135,58 @@
       "minLevel": 1,
       "maxLevel": 10,
       "bosses": [
-        {
-          "kind": "boss-cow",
-          "level": 10,
-          "landmark": "ben-trang-cafe"
-        },
-        {
-          "kind": "boss-tiger",
-          "level": 10,
-          "landmark": "fountain-park"
-        },
-        {
-          "kind": "boss-buffalo",
-          "level": 10,
-          "landmark": "wooden-walk"
-        }
+        { "kind": "boss-cow", "level": 10, "landmark": "ben-trang-cafe" },
+        { "kind": "boss-tiger", "level": 10, "landmark": "fountain-park" },
+        { "kind": "boss-buffalo", "level": 10, "landmark": "wooden-walk" },
+        { "kind": "boss-lion", "level": 10, "anchor": "spread" },
+        { "kind": "boss-elephant", "level": 10, "anchor": "spread" },
+        { "kind": "boss-cow", "level": 20, "anchor": "spread" },
+        { "kind": "boss-tiger", "level": 20, "anchor": "spread" },
+        { "kind": "boss-buffalo", "level": 20, "anchor": "spread" },
+        { "kind": "boss-lion", "level": 20, "anchor": "spread" },
+        { "kind": "boss-elephant", "level": 20, "anchor": "spread" }
       ]
     },
     {
       "id": "youth-center",
       "label": "Công viên Thanh thiếu nhi",
       "property": "youth-center",
-      "count": 15,
+      "count": 20,
+      "packSize": 10,
       "minLevel": 1,
-      "maxLevel": 5
+      "maxLevel": 5,
+      "bosses": [
+        { "kind": "boss-cow", "level": 30, "anchor": "spread" },
+        { "kind": "boss-tiger", "level": 30, "anchor": "spread" },
+        { "kind": "boss-buffalo", "level": 30, "anchor": "spread" },
+        { "kind": "boss-lion", "level": 30, "anchor": "spread" },
+        { "kind": "boss-elephant", "level": 30, "anchor": "spread" },
+        { "kind": "boss-cow", "level": 40, "anchor": "spread" },
+        { "kind": "boss-tiger", "level": 40, "anchor": "spread" },
+        { "kind": "boss-buffalo", "level": 40, "anchor": "spread" },
+        { "kind": "boss-lion", "level": 40, "anchor": "spread" },
+        { "kind": "boss-elephant", "level": 40, "anchor": "spread" }
+      ]
     },
     {
       "id": "school-quoc-hoc",
       "label": "Khuôn viên Quốc Học",
       "property": "quoc-hoc-school",
       "count": 50,
+      "packSize": 10,
       "minLevel": 10,
       "maxLevel": 15,
       "bosses": [
-        {
-          "kind": "boss-tiger",
-          "level": 20,
-          "anchor": "flagpole"
-        }
+        { "kind": "boss-tiger", "level": 50, "anchor": "flagpole" },
+        { "kind": "boss-cow", "level": 50, "anchor": "spread" },
+        { "kind": "boss-buffalo", "level": 50, "anchor": "spread" },
+        { "kind": "boss-lion", "level": 50, "anchor": "spread" },
+        { "kind": "boss-elephant", "level": 50, "anchor": "spread" },
+        { "kind": "boss-cow", "level": 60, "anchor": "spread" },
+        { "kind": "boss-tiger", "level": 60, "anchor": "spread" },
+        { "kind": "boss-buffalo", "level": 60, "anchor": "spread" },
+        { "kind": "boss-lion", "level": 60, "anchor": "spread" },
+        { "kind": "boss-elephant", "level": 60, "anchor": "spread" }
       ]
     },
     {
@@ -179,29 +194,41 @@
       "label": "Khuôn viên Hai Bà Trưng",
       "property": "hai-ba-trung",
       "count": 30,
+      "packSize": 10,
       "minLevel": 16,
       "maxLevel": 20,
       "bosses": [
-        {
-          "kind": "boss-lion",
-          "level": 25,
-          "anchor": "flagpole"
-        }
+        { "kind": "boss-lion", "level": 70, "anchor": "flagpole" },
+        { "kind": "boss-cow", "level": 70, "anchor": "spread" },
+        { "kind": "boss-tiger", "level": 70, "anchor": "spread" },
+        { "kind": "boss-buffalo", "level": 70, "anchor": "spread" },
+        { "kind": "boss-elephant", "level": 70, "anchor": "spread" },
+        { "kind": "boss-cow", "level": 80, "anchor": "spread" },
+        { "kind": "boss-tiger", "level": 80, "anchor": "spread" },
+        { "kind": "boss-buffalo", "level": 80, "anchor": "spread" },
+        { "kind": "boss-lion", "level": 80, "anchor": "spread" },
+        { "kind": "boss-elephant", "level": 80, "anchor": "spread" }
       ]
     },
     {
       "id": "hospital",
       "label": "Bệnh viện Trung ương Huế",
       "property": "hospital",
-      "count": 18,
+      "count": 20,
+      "packSize": 10,
       "minLevel": 21,
       "maxLevel": 25,
       "bosses": [
-        {
-          "kind": "boss-elephant",
-          "level": 30,
-          "anchor": "interior"
-        }
+        { "kind": "boss-elephant", "level": 90, "anchor": "interior" },
+        { "kind": "boss-cow", "level": 90, "anchor": "spread" },
+        { "kind": "boss-tiger", "level": 90, "anchor": "spread" },
+        { "kind": "boss-buffalo", "level": 90, "anchor": "spread" },
+        { "kind": "boss-lion", "level": 90, "anchor": "spread" },
+        { "kind": "boss-cow", "level": 100, "anchor": "spread" },
+        { "kind": "boss-tiger", "level": 100, "anchor": "spread" },
+        { "kind": "boss-buffalo", "level": 100, "anchor": "spread" },
+        { "kind": "boss-lion", "level": 100, "anchor": "spread" },
+        { "kind": "boss-elephant", "level": 100, "anchor": "spread" }
       ]
     }
   ]

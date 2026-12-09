@@ -20,6 +20,7 @@ import { SkillController } from "../core/world/SkillController.js";
 import { CombatStatsController } from "../core/world/CombatStatsController.js";
 import { CombatController } from '../core/world/CombatController.js';
 import { AutoCombatController } from '../core/world/AutoCombatController.js';
+import { AutoNavigateController } from '../core/world/AutoNavigateController.js';
 import { MonsterController } from "../core/world/MonsterController.js";
 import { NpcMerchantController } from "../core/world/NpcMerchantController.js";
 import { SpeedAuraEffect } from "../core/world/CharmSceneFX.js";
@@ -190,6 +191,7 @@ export class GamePresenter {
     this.combatStats = new CombatStatsController(this);
     this.combat = new CombatController(this);
     this.autoCombat = new AutoCombatController(this);
+    this.autoNavigate = new AutoNavigateController(this);
     this.monsters = new MonsterController(this);
     this.npcMerchants = new NpcMerchantController(this);
     this.visitedLandmarks = new Set();
@@ -247,7 +249,7 @@ export class GamePresenter {
         e.metaKey ||
         e.altKey ||
         document.querySelector(
-          "#capture-modal:not([hidden]), #skill-panel-modal:not([hidden]), #stats-panel-modal:not([hidden]), #inventory-shop-modal:not([hidden]), #game-settings-modal:not([hidden]), .session-overlay:not([hidden])",
+          "#capture-modal:not([hidden]), #skill-panel-modal:not([hidden]), #stats-panel-modal:not([hidden]), #inventory-shop-modal:not([hidden]), #boss-directory-modal:not([hidden]), #game-settings-modal:not([hidden]), .session-overlay:not([hidden])",
         ) ||
         e.target.closest?.('input,select,textarea,[contenteditable="true"]')
       )
@@ -443,6 +445,7 @@ export class GamePresenter {
     }
   }
   travelTo(id) {
+    this.autoNavigate?.stop?.("travel");
     this.combat?.reset();
     if (this.isLoadingRegion) {
       this.pendingRegion = id;
@@ -558,6 +561,9 @@ export class GamePresenter {
     if (!Array.isArray(drops) || drops.length === 0) return;
     this.onLocalLootDrop?.(mob, drops);
   }
+  navigateToBoss(bossOrId) {
+    return Boolean(this.autoNavigate?.startToBoss?.(bossOrId));
+  }
   useSkill(slot) {
     if(this.combat?.state.action)return false;
     if (
@@ -567,6 +573,7 @@ export class GamePresenter {
     ) {
       return false;
     }
+    this.autoNavigate?.stop?.("skill");
     const used = Boolean(this.skills?.useSkill?.(slot));
     this.updateHud();
     return used;
@@ -651,6 +658,7 @@ export class GamePresenter {
     if(this.autoCombat?.enabled || this.combat?.state.action)return false;
     if(this.bike.transportMode !== "foot" || this.sessionActive === false || this.isLoadingRegion || this.stun > 0 || this.combatStats?.isKoActive?.() || this.riverActivities?.isActive?.() || this.cafeLounge?.isActive?.() || this.snackStalls?.isActive?.() || this.youthRides?.isActive?.() || this.binoculars?.isActive?.() || (this.online && !this.online.canMove))return false;
     this.auto=false;
+    this.autoNavigate?.stop?.("jump");
     const cdSec = 1.05 * (this.skills?.getJumpCooldownMultiplier?.() || 1);
     const jumped = Boolean(this.bike.jump(cdSec));
     if (jumped) this.skills?.onPlayerJump?.();
@@ -674,6 +682,10 @@ export class GamePresenter {
       return;
     }
     const autoCombatInput = this.autoCombat?.step(dt);
+    if (autoCombatInput && this.autoNavigate?.active) {
+      this.autoNavigate.stop("auto-combat");
+    }
+    const autoNavigateInput = !autoCombatInput ? this.autoNavigate?.step(dt) : null;
     if(this.combat?.step(dt))return;
     let throttle = this.input.throttle,
       steer = this.input.steer,
@@ -709,6 +721,8 @@ export class GamePresenter {
     }
     if (autoCombatInput) {
       ({ throttle, steer, brake, sprint } = autoCombatInput);
+    } else if (autoNavigateInput) {
+      ({ throttle, steer, brake, sprint } = autoNavigateInput);
     }
     if (
       !Number.isFinite(this.bike.position.x) ||

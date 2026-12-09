@@ -1,0 +1,708 @@
+.topbar-left {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+  z-index: 12;
+  pointer-events: none;
+}
+
+.boss-left-hud {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  pointer-events: auto;
+}
+
+.boss-left-hud[hidden] {
+  display: none !important;
+}
+
+.boss-hud-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 44px;
+  min-width: 44px;
+  padding: 5px 12px 5px 7px;
+  border-radius: 14px;
+  border: 1px solid rgba(246, 213, 155, 0.45);
+  background: rgba(16, 36, 31, 0.9);
+  color: #fff3d6;
+  cursor: pointer;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.36);
+  transition: transform 0.14s ease, border-color 0.16s ease, background 0.16s ease;
+  white-space: nowrap;
+}
+
+.boss-hud-btn:hover,
+.boss-hud-btn:focus-visible {
+  border-color: #ffd985;
+  background: rgba(29, 58, 49, 0.96);
+  transform: translateY(-1px);
+  outline: none;
+}
+
+.boss-hud-btn:active {
+  transform: scale(0.96);
+}
+
+.boss-hud-icon-wrap {
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.boss-hud-svg {
+  width: 30px;
+  height: 30px;
+  display: block;
+}
+
+.boss-hud-text {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  line-height: 1.1;
+}
+
+.boss-hud-title {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: #ffe29a;
+}
+
+.boss-hud-count {
+  font-size: 11px;
+  font-weight: 700;
+  color: #bde7d5;
+  font-variant-numeric: tabular-nums;
+  margin-top: 2px;
+}
+
+.boss-nav-banner {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px 6px 12px;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 211, 106, 0.65);
+  background: rgba(16, 40, 34, 0.94);
+  color: #fff6df;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.44);
+  pointer-events: auto;
+  max-width: min(400px, calc(100vw - 24px));
+}
+
+.boss-nav-banner[hidden] {
+  display: none !important;
+}
+
+.boss-nav-name {
+  font-size: 12px;
+  font-weight: 700;
+  color: #ffe49c;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+.boss-nav-dist {
+  font-size: 12px;
+  font-weight: 800;
+  color: #93f3c4;
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+
+.boss-nav-stop {
+  min-height: 32px;
+  padding: 4px 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 134, 108, 0.65);
+  background: rgba(122, 34, 28, 0.85);
+  color: #ffe8e2;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.boss-nav-stop:hover,
+.boss-nav-stop:focus-visible {
+  background: rgba(162, 46, 38, 0.95);
+  border-color: #ffb8a8;
+}
+
+/* Boss Directory Modal */
+#boss-directory-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 124;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: rgba(7, 17, 15, 0.8);
+  backdrop-filter: blur(8px);
+}
+
+#boss-directory-modal[hidden] {
+  display: none !important;
+}
+
+.boss-dir-dialog {
+  width: min(920px, 100%);
+  max-height: min(90dvh, 800px);
+  display: flex;
+  flex-direction: column;
+  border-radius: 20px;
+  background: linear-gradient(180deg, rgba(18, 40, 35, 0.98), rgba(11, 26, 23, 0.98));
+  border: 1px solid rgba(246, 213, 155, 0.38);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.62);
+  color: #fff6e5;
+  overflow: hidden;
+}
+
+.boss-dir-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 18px 12px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  flex-shrink: 0;
+}
+
+.boss-dir-kicker {
+  display: block;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: #e7c683;
+}
+
+.boss-dir-header h2 {
+  margin: 2px 0 0;
+  font: 700 20px/1.2 "Playfair Display", serif;
+  color: #ffe3a3;
+}
+
+.boss-dir-head-meta {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-shrink: 0;
+}
+
+.boss-dir-alive-summary {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #93f3c4;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.boss-dir-close {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff3d6;
+  font-size: 16px;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+}
+
+.boss-dir-close:hover,
+.boss-dir-close:focus-visible {
+  border-color: #ffe29a;
+  background: rgba(255, 255, 255, 0.18);
+}
+
+.boss-dir-body {
+  padding: 14px 18px 18px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  display: grid;
+  gap: 14px;
+}
+
+.boss-dir-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.boss-dir-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  flex: 1 1 auto;
+}
+
+.boss-filter-btn,
+.boss-alive-toggle {
+  min-height: 36px;
+  padding: 6px 11px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.05);
+  color: #d6e6de;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.boss-filter-btn:hover,
+.boss-alive-toggle:hover {
+  border-color: rgba(255, 224, 146, 0.55);
+  color: #fff4da;
+}
+
+.boss-filter-btn.is-active,
+.boss-alive-toggle.is-active {
+  background: #9f7232;
+  border-color: #ffd982;
+  color: #fff9ec;
+}
+
+.boss-card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(148px, 1fr));
+  gap: 10px;
+}
+
+.boss-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 6px;
+  padding: 12px 10px;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.04);
+  color: #fff6e5;
+  cursor: pointer;
+  transition: transform 0.14s ease, border-color 0.14s ease, background 0.14s ease;
+}
+
+.boss-card:hover,
+.boss-card:focus-visible {
+  transform: translateY(-2px);
+  border-color: rgba(255, 214, 118, 0.72);
+  background: rgba(255, 255, 255, 0.09);
+  outline: none;
+}
+
+.boss-card.is-dead {
+  opacity: 0.74;
+  background: rgba(16, 20, 22, 0.55);
+}
+
+.boss-card.is-navigating {
+  border-color: #4ee89e;
+  background: rgba(22, 68, 52, 0.65);
+}
+
+.boss-card-level {
+  font-size: 11.5px;
+  font-weight: 800;
+  color: #ffd778;
+}
+
+.boss-card-icon-wrap {
+  width: 72px;
+  height: 72px;
+  display: grid;
+  place-items: center;
+}
+
+.boss-card-svg {
+  width: 72px;
+  height: 72px;
+  display: block;
+}
+
+.boss-card-name {
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.25;
+  color: #fff6df;
+}
+
+.boss-card-meta {
+  font-size: 11px;
+  color: #b7ccc1;
+  line-height: 1.3;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.boss-card-status {
+  font-size: 11.5px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.boss-card-status.is-alive {
+  color: #7df5b6;
+}
+
+.boss-card-status.is-dead {
+  color: #ffbd8f;
+}
+
+/* Boss Detail View */
+.boss-detail-view {
+  display: grid;
+  gap: 16px;
+}
+
+.boss-detail-navrow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.boss-back-btn {
+  min-height: 40px;
+  padding: 7px 14px;
+  border-radius: 10px;
+  border: 1px solid rgba(246, 213, 155, 0.42);
+  background: rgba(255, 255, 255, 0.06);
+  color: #ffe8b0;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.boss-back-btn:hover,
+.boss-back-btn:focus-visible {
+  background: rgba(255, 255, 255, 0.14);
+  border-color: #ffe29a;
+}
+
+.boss-detail-region {
+  font-size: 12px;
+  color: #bfd3c8;
+  font-weight: 600;
+}
+
+.boss-detail-hero {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.boss-detail-portrait {
+  width: 96px;
+  height: 96px;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  filter: drop-shadow(0 8px 18px var(--tier-glow, rgba(245, 158, 11, 0.3)));
+}
+
+.boss-detail-svg {
+  width: 92px;
+  height: 92px;
+  display: block;
+}
+
+.boss-detail-summary {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.boss-detail-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: #dfc384;
+  font-weight: 600;
+}
+
+.boss-detail-summary h3 {
+  margin: 0;
+  font: 700 22px/1.2 "Playfair Display", serif;
+  color: #fff6dc;
+}
+
+.boss-detail-status {
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.boss-detail-status.is-alive {
+  color: #82f6ba;
+}
+
+.boss-detail-status.is-dead {
+  color: #ffc294;
+}
+
+.boss-detail-hp-track {
+  position: relative;
+  height: 18px;
+  border-radius: 999px;
+  background: rgba(10, 12, 14, 0.88);
+  border: 1px solid rgba(255, 212, 122, 0.45);
+  overflow: hidden;
+  max-width: 420px;
+}
+
+.boss-detail-hp-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #d6362c, #ff8134);
+}
+
+.boss-detail-hp-track span {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: #fffdf5;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.85);
+}
+
+.boss-detail-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: 8px;
+}
+
+.boss-stat-cell {
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.03);
+  display: grid;
+  gap: 3px;
+}
+
+.boss-stat-cell span {
+  font-size: 11px;
+  color: #b7ccc0;
+}
+
+.boss-stat-cell strong {
+  font-size: 15px;
+  font-weight: 800;
+  color: #ffe6a6;
+}
+
+.boss-detail-loot-section {
+  display: grid;
+  gap: 8px;
+  padding-top: 6px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.boss-detail-section-title {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #e7c683;
+}
+
+.boss-detail-loot-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(195px, 1fr));
+  gap: 8px;
+}
+
+.boss-loot-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.boss-loot-icon {
+  width: 36px;
+  height: 36px;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+}
+
+.boss-loot-svg {
+  width: 34px;
+  height: 34px;
+  display: block;
+}
+
+.boss-loot-copy {
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.boss-loot-copy strong {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--loot-color, #fff4d8);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.boss-loot-copy span {
+  font-size: 11px;
+  color: #b8ccc2;
+  font-variant-numeric: tabular-nums;
+}
+
+.boss-detail-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding-top: 12px;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.boss-detail-coords {
+  font-size: 12px;
+  color: #c2d4ca;
+}
+
+.boss-nav-cta {
+  min-height: 46px;
+  padding: 10px 22px;
+  border-radius: 12px;
+  border: 1px solid #ffe08a;
+  background: linear-gradient(135deg, #c28732, #e5a948);
+  color: #16140f;
+  font-size: 14px;
+  font-weight: 800;
+  cursor: pointer;
+  white-space: nowrap;
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.35);
+  transition: transform 0.12s ease, filter 0.14s ease;
+}
+
+.boss-nav-cta:hover,
+.boss-nav-cta:focus-visible {
+  filter: brightness(1.08);
+  transform: translateY(-1px);
+}
+
+.boss-nav-cta.is-stop {
+  background: linear-gradient(135deg, #8b2620, #b8372e);
+  border-color: #ffb09c;
+  color: #fff2ee;
+}
+
+.boss-dir-empty,
+.boss-dir-empty-note {
+  padding: 20px 12px;
+  text-align: center;
+  color: #b9cdc2;
+  font-size: 13px;
+}
+
+@media (pointer: coarse), (max-width: 760px), (max-height: 500px) {
+  .topbar-left {
+    gap: 6px;
+  }
+  .boss-hud-btn {
+    min-height: 44px;
+    padding: 4px 10px 4px 6px;
+    border-radius: 12px;
+  }
+  .boss-hud-icon-wrap,
+  .boss-hud-svg {
+    width: 26px;
+    height: 26px;
+  }
+  .boss-hud-title {
+    font-size: 10.5px;
+  }
+  .boss-hud-count {
+    font-size: 10px;
+  }
+  .boss-nav-banner {
+    padding: 5px 8px 5px 10px;
+    gap: 6px;
+  }
+  .boss-nav-name,
+  .boss-nav-dist {
+    font-size: 11px;
+  }
+  #boss-directory-modal {
+    padding: 8px;
+  }
+  .boss-dir-dialog {
+    max-height: 94dvh;
+    border-radius: 16px;
+  }
+  .boss-dir-header {
+    padding: 12px 14px 10px;
+  }
+  .boss-dir-header h2 {
+    font-size: 17px;
+  }
+  .boss-dir-body {
+    padding: 12px 14px 14px;
+  }
+  .boss-card-grid {
+    grid-template-columns: repeat(auto-fill, minmax(126px, 1fr));
+    gap: 8px;
+  }
+  .boss-card-icon-wrap,
+  .boss-card-svg {
+    width: 60px;
+    height: 60px;
+  }
+  .boss-detail-hero {
+    flex-direction: column;
+    text-align: center;
+  }
+  .boss-detail-meta {
+    justify-content: center;
+  }
+  .boss-detail-hp-track {
+    width: 100%;
+    margin: 0 auto;
+  }
+  .boss-detail-actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .boss-nav-cta {
+    width: 100%;
+  }
+}

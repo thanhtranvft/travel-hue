@@ -11,13 +11,18 @@ import {carriagewayClearance} from '../src/core/world/streetPlacement.js';
 
 const area=createWorkerAreasMap().get('quoc-hoc');
 const spawns=buildRegionMonsterSpawns(area);
-test('Quốc tế – Tràng Tiền: exact habitat populations, levels and six bosses',()=>{
-  assert.equal(spawns.length,269);
+test('Quốc tế – Tràng Tiền: exact habitat populations, 10-monster packs and 50 bosses',()=>{
+  assert.equal(spawns.length,320);
+  const packCounts=new Map();
   for(const zone of config.zones){
     const list=spawns.filter(s=>s.zoneTag===zone.id);
     const smalls=list.filter(s=>!getMonsterSpec(s.kind).isBoss);
     const bosses=list.filter(s=>getMonsterSpec(s.kind).isBoss);
     assert.equal(smalls.length,zone.count,zone.id);
+    for(const s of smalls){
+      assert.ok(s.packId,`${zone.id}: small monster must belong to a pack`);
+      packCounts.set(s.packId,(packCounts.get(s.packId)||0)+1);
+    }
     if(zone.nearSpawn){
       const nearby=smalls.filter(s=>Math.hypot(s.x-area.spawn.x,s.z-area.spawn.z)<=zone.nearSpawn.radius&&s.level<=zone.nearSpawn.maxLevel);
       assert.ok(nearby.length>=zone.nearSpawn.count,'starter riverside park has dense low-level monsters');
@@ -34,8 +39,12 @@ test('Quốc tế – Tràng Tiền: exact habitat populations, levels and six b
       assert.ok(carriagewayClearance(s,area.roads)>=3);
     }
   }
+  assert.equal(packCounts.size,27);
+  for(const [packId,count] of packCounts.entries()){
+    assert.equal(count,10,`${packId} should contain 10 monsters`);
+  }
   for(const [kind,id] of [['boss-cow','ben-trang-cafe'],['boss-tiger','fountain-park'],['boss-buffalo','wooden-walk']]){
-    const boss=spawns.find(s=>s.kind===kind&&s.zoneTag==='park-riverside'),lm=area.landmarks.find(l=>l.id===id);
+    const boss=spawns.find(s=>s.kind===kind&&s.zoneTag==='park-riverside'&&s.level===10),lm=area.landmarks.find(l=>l.id===id);
     assert.ok(Math.hypot(boss.x-lm.x,boss.z-lm.z)<30,id);
   }
 });

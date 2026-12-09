@@ -193,7 +193,7 @@ export class TouchControls {
       "wheel",
       (e) => {
         const modalOpen = document.querySelector(
-          '#capture-modal:not([hidden]), #skill-panel-modal:not([hidden]), #stats-panel-modal:not([hidden]), #inventory-shop-modal:not([hidden]), #game-settings-modal:not([hidden]), #session-entry:not([hidden]), .session-overlay:not([hidden])',
+          '#capture-modal:not([hidden]), #skill-panel-modal:not([hidden]), #stats-panel-modal:not([hidden]), #inventory-shop-modal:not([hidden]), #boss-directory-modal:not([hidden]), #game-settings-modal:not([hidden]), #session-entry:not([hidden]), .session-overlay:not([hidden])',
         );
         if (modalOpen) return;
         if (

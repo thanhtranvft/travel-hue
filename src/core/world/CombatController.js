@@ -79,7 +79,7 @@ class CombatController {
         'input,select,textarea,[contenteditable="true"]',
       ) &&
       !document.querySelector(
-        "#capture-modal:not([hidden]),#skill-panel-modal:not([hidden]),#stats-panel-modal:not([hidden]),#game-settings-modal:not([hidden]),#session-entry:not([hidden])",
+        "#capture-modal:not([hidden]),#skill-panel-modal:not([hidden]),#stats-panel-modal:not([hidden]),#inventory-shop-modal:not([hidden]),#boss-directory-modal:not([hidden]),#game-settings-modal:not([hidden]),#session-entry:not([hidden])",
       )
     );
   }
@@ -151,6 +151,7 @@ class CombatController {
     const seq = ++this.seq;
     this.bufferedAttackUntil = 0;
     g.auto = false;
+    g.autoNavigate?.stop?.("combat");
     const direction = this.direction();
 
     if (kind === "attack" && g.input.touchVector?.active && Number.isFinite(direction)) {

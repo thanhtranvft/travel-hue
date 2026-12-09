@@ -1,5 +1,14 @@
 export const MONSTER_RESPAWN_MS = 60_000;
+export const BOSS_RESPAWN_MS = 180_000;
 export const MONSTER_RECOVERY_DELAY_MS = 30_000;
+export const BOSS_LEVEL_TIERS = Object.freeze([10, 20, 30, 40, 50, 60, 70, 80, 90, 100]);
+export const BOSS_ARCHETYPE_KINDS = Object.freeze([
+  "boss-cow",
+  "boss-tiger",
+  "boss-buffalo",
+  "boss-lion",
+  "boss-elephant",
+]);
 
 export const MONSTER_SPECIES = Object.freeze({
   "wild-cat": Object.freeze({
@@ -356,7 +365,7 @@ export const MONSTER_SPECIES = Object.freeze({
     leashRange: 40,
     attackRange: 3.6,
     attackCooldownMs: 1900,
-    respawnMs: MONSTER_RESPAWN_MS,
+    respawnMs: BOSS_RESPAWN_MS,
     expReward: 620,
     coinReward: 95,
     rageGain: 32,
@@ -424,7 +433,7 @@ export const MONSTER_SPECIES = Object.freeze({
     leashRange: 42,
     attackRange: 3.7,
     attackCooldownMs: 1800,
-    respawnMs: MONSTER_RESPAWN_MS,
+    respawnMs: BOSS_RESPAWN_MS,
     expReward: 780,
     coinReward: 120,
     rageGain: 36,
@@ -491,7 +500,7 @@ export const MONSTER_SPECIES = Object.freeze({
     leashRange: 42,
     attackRange: 3.85,
     attackCooldownMs: 2000,
-    respawnMs: MONSTER_RESPAWN_MS,
+    respawnMs: BOSS_RESPAWN_MS,
     expReward: 860,
     coinReward: 140,
     rageGain: 38,
@@ -558,7 +567,7 @@ export const MONSTER_SPECIES = Object.freeze({
     leashRange: 44,
     attackRange: 3.8,
     attackCooldownMs: 1850,
-    respawnMs: MONSTER_RESPAWN_MS,
+    respawnMs: BOSS_RESPAWN_MS,
     expReward: 1050,
     coinReward: 170,
     rageGain: 42,
@@ -625,7 +634,7 @@ export const MONSTER_SPECIES = Object.freeze({
     leashRange: 45,
     attackRange: 4.1,
     attackCooldownMs: 2150,
-    respawnMs: MONSTER_RESPAWN_MS,
+    respawnMs: BOSS_RESPAWN_MS,
     expReward: 1380,
     coinReward: 215,
     rageGain: 48,
@@ -681,9 +690,10 @@ export function getMonsterSpec(kind) {
 export function scaleMonsterStats(spec, level = null) {
   const baseLevel = Number(spec?.level) || 1;
   const targetLevel = Number.isFinite(level)
-    ? Math.max(1, Math.min(30, Math.round(level)))
+    ? Math.max(1, Math.min(100, Math.round(level)))
     : baseLevel;
   const delta = targetLevel - baseLevel;
+  const fallbackRespawnMs = spec?.isBoss ? BOSS_RESPAWN_MS : MONSTER_RESPAWN_MS;
   if (delta === 0) {
     return {
       level: baseLevel,
@@ -693,25 +703,40 @@ export function scaleMonsterStats(spec, level = null) {
       expReward: spec.expReward,
       coinReward: spec.coinReward,
       rageGain: spec.rageGain,
-      respawnMs: spec.respawnMs || MONSTER_RESPAWN_MS,
+      respawnMs: spec.respawnMs || fallbackRespawnMs,
     };
   }
-  const hpMult = spec.isBoss
-    ? Math.max(0.75, 1 + delta * 0.12)
-    : Math.max(0.75, 1 + delta * 0.14);
-  const atkMult = spec.isBoss
-    ? Math.max(0.8, 1 + delta * 0.06)
-    : Math.max(0.8, 1 + delta * 0.085);
-  const rewardMult = Math.max(0.75, 1 + delta * 0.1);
+  let hpMult;
+  let atkMult;
+  let rewardMult;
+  let defDelta;
+  if (spec.isBoss) {
+    if (delta < 0) {
+      hpMult = Math.max(0.68, 1 + delta * 0.04);
+      atkMult = Math.max(0.75, 1 + delta * 0.025);
+      rewardMult = Math.max(0.7, 1 + delta * 0.03);
+    } else {
+      const highTierBoost = delta > 12 ? Math.pow(delta - 12, 1.32) * 0.035 : 0;
+      hpMult = 1 + delta * 0.12 + highTierBoost;
+      atkMult = 1 + delta * 0.055;
+      rewardMult = 1 + delta * 0.085;
+    }
+    defDelta = delta * 1.85;
+  } else {
+    hpMult = Math.max(0.75, 1 + delta * 0.14);
+    atkMult = Math.max(0.8, 1 + delta * 0.085);
+    rewardMult = Math.max(0.75, 1 + delta * 0.1);
+    defDelta = delta * 1.8;
+  }
   return {
     level: targetLevel,
     maxHp: Math.max(80, Math.round(spec.maxHp * hpMult)),
     atk: Math.max(20, Math.round(spec.atk * atkMult)),
-    def: Math.max(5, Math.round(spec.def + delta * (spec.isBoss ? 1.6 : 1.8))),
+    def: Math.max(5, Math.round(spec.def + defDelta)),
     expReward: Math.max(12, Math.round(spec.expReward * rewardMult)),
     coinReward: Math.max(3, Math.round(spec.coinReward * rewardMult)),
     rageGain: Math.max(8, Math.round((spec.rageGain || 10) + Math.max(0, delta * 0.4))),
-    respawnMs: spec.respawnMs || MONSTER_RESPAWN_MS,
+    respawnMs: spec.respawnMs || fallbackRespawnMs,
   };
 }
 

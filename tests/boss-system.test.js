@@ -1,0 +1,459 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import * as THREE from "three";
+import { createWorkerAreasMap } from "../worker/areasData.js";
+import { buildRegionMonsterSpawns } from "../src/core/combat/monsterSpawns.js";
+import {
+  BOSS_ARCHETYPE_KINDS,
+  BOSS_LEVEL_TIERS,
+  BOSS_RESPAWN_MS,
+  getMonsterSpec,
+  scaleMonsterStats,
+} from "../src/core/combat/monstersCatalog.js";
+import { MonsterWorldSim } from "../src/core/combat/monsterAI.js";
+import { MonsterController } from "../src/core/world/MonsterController.js";
+import { AutoNavigateController } from "../src/core/world/AutoNavigateController.js";
+import {
+  formatCountdownMmSs,
+  initializeBossDirectoryUI,
+  renderBossHudIconSvg,
+  renderBossIconSvg,
+} from "../src/ui/BossDirectoryUI.js";
+
+test("All 4 maps spawn 50 bosses (5 species at each tier Lv.10..100) and scale stats cleanly", () => {
+  const areas = createWorkerAreasMap();
+  assert.deepEqual(BOSS_LEVEL_TIERS, [10, 20, 30, 40, 50, 60, 70, 80, 90, 100]);
+  assert.equal(BOSS_ARCHETYPE_KINDS.length, 5);
+  assert.equal(BOSS_RESPAWN_MS, 180_000);
+
+  for (const [id, area] of areas.entries()) {
+    const spawns = buildRegionMonsterSpawns(area);
+    const bosses = spawns.filter((s) => getMonsterSpec(s.kind).isBoss);
+    assert.equal(bosses.length, 50, `${id}: expected 50 bosses`);
+
+    for (const tier of BOSS_LEVEL_TIERS) {
+      const tierBosses = bosses.filter((b) => b.level === tier);
+      assert.equal(tierBosses.length, 5, `${id}: tier Lv.${tier} must have 5 bosses`);
+      const kinds = new Set(tierBosses.map((b) => b.kind));
+      for (const expectedKind of BOSS_ARCHETYPE_KINDS) {
+        assert.ok(kinds.has(expectedKind), `${id}: tier Lv.${tier} missing ${expectedKind}`);
+      }
+    }
+  }
+
+  for (const kind of BOSS_ARCHETYPE_KINDS) {
+    const spec = getMonsterSpec(kind);
+    assert.equal(spec.respawnMs, 180_000);
+    const lv10 = scaleMonsterStats(spec, 10);
+    const lv100 = scaleMonsterStats(spec, 100);
+    assert.ok(lv100.maxHp > lv10.maxHp * 3);
+    assert.ok(lv100.atk > lv10.atk * 2);
+    assert.ok(lv100.def > lv10.def * 2);
+    assert.ok(lv100.expReward > lv10.expReward * 2);
+  }
+});
+
+test("Small monsters group into packs of ~10 with packId and rally packmates on combat", () => {
+  const areas = createWorkerAreasMap();
+  for (const [id, area] of areas.entries()) {
+    const spawns = buildRegionMonsterSpawns(area);
+    const smalls = spawns.filter((s) => !getMonsterSpec(s.kind).isBoss);
+    const byPack = new Map();
+    for (const s of smalls) {
+      assert.ok(s.packId, `${id}: small monster ${s.id} must have packId`);
+      const arr = byPack.get(s.packId) || [];
+      arr.push(s);
+      byPack.set(s.packId, arr);
+    }
+    assert.ok(byPack.size >= 3, `${id}: expected at least 3 monster packs`);
+    for (const [packId, members] of byPack.entries()) {
+      assert.equal(members.length, 10, `${id}/${packId}: expected pack size 10`);
+      const cx = members.reduce((sum, m) => sum + m.x, 0) / members.length;
+      const cz = members.reduce((sum, m) => sum + m.z, 0) / members.length;
+      for (const m of members) {
+        assert.ok(Math.hypot(m.x - cx, m.z - cz) <= 36, `${id}/${packId}: packmate too far from pack center`);
+      }
+    }
+  }
+
+  // Verify _alertPack alerts packmates sharing the same packId up to 18m while ignoring different packId beyond 12m
+  const sim = new MonsterWorldSim([
+    { id: "m1", kind: "wild-cat", level: 2, x: 0, y: 0.25, z: 0, packId: "pack-a" },
+    { id: "m2", kind: "wild-cat", level: 2, x: 15, y: 0.25, z: 0, packId: "pack-a" },
+    { id: "m3", kind: "wild-cat", level: 2, x: 0, y: 0.25, z: 15, packId: "pack-b" },
+  ], { now: 1000 });
+  const m1 = sim.monsters[0];
+  const m2 = sim.monsters[1];
+  const m3 = sim.monsters[2];
+  sim._alertPack(m1, "player-1", 2000);
+  assert.equal(m2.targetId, "player-1");
+  assert.equal(m2.state, "chase");
+  assert.equal(m3.targetId, null, "Different packId beyond 12m should not be alerted");
+});
+
+test("Boss 3-minute respawn countdown and MonsterController directory sync (solo & online)", () => {
+  let now = 1_000_000;
+  const sim = new MonsterWorldSim([
+    { id: "b10", kind: "boss-cow", level: 10, x: 20, y: 0.25, z: 10, zoneTag: "park", zoneLabel: "Công viên" },
+    { id: "b50", kind: "boss-tiger", level: 50, x: 40, y: 0.25, z: 20, zoneTag: "school", zoneLabel: "Quốc Học" },
+    { id: "s1", kind: "wild-cat", level: 3, x: 5, y: 0.25, z: 5, packId: "p1" },
+  ], { now });
+
+  const b10 = sim.monsters[0];
+  b10.hp = 10;
+  sim.applyPlayerAttack(
+    { id: "slayer", avatar: "boy", x: b10.x, y: 0.25, z: b10.z + 1.5, heading: Math.PI },
+    { combo: 1, heading: Math.PI },
+    { atk: 500, critRate: 0, critDmg: 150 },
+    null,
+    now,
+  );
+  assert.equal(b10.state, "dead");
+  assert.equal(b10.respawnAt, now + BOSS_RESPAWN_MS);
+
+  const listAt90s = sim.publicList(now + 90_000);
+  const b10Snap90 = listAt90s.find((m) => m.id === "b10");
+  assert.equal(b10Snap90.alive, false);
+  assert.equal(b10Snap90.respawnMs, 180_000);
+  assert.equal(b10Snap90.respawnRemainingMs, 90_000);
+  assert.equal(b10Snap90.homeX, 20);
+  assert.equal(b10Snap90.homeZ, 10);
+
+  // Still dead at 179s, revives at 180s
+  sim.tick(now + 179_000, 0.1, []);
+  assert.equal(b10.state, "dead");
+  sim.tick(now + 180_000, 0.1, []);
+  assert.equal(b10.state, "patrol");
+  assert.equal(b10.hp, b10.maxHp);
+
+  // MonsterController directory & online server defeat sync
+  const ctrl = new MonsterController({
+    scene: new THREE.Scene(),
+    bike: { position: { x: 0, y: 0.25, z: 0 } },
+  });
+  ctrl._syncEntries(sim.publicList(now + 180_000));
+  const dir = ctrl.getBossDirectory({ x: 0, z: 0 });
+  assert.equal(dir.length, 2, "Directory must only include Bosses");
+  assert.equal(dir[0].id, "b10");
+  assert.equal(dir[0].level, 10);
+  assert.equal(dir[0].alive, true);
+  assert.equal(dir[1].id, "b50");
+  assert.equal(dir[1].level, 50);
+
+  ctrl.onServerMonsterDefeated({
+    monsterId: "b50",
+    isBoss: true,
+    x: 40,
+    y: 0.25,
+    z: 20,
+    respawnMs: BOSS_RESPAWN_MS,
+    respawnRemainingMs: 180_000,
+  });
+  const deadBoss = ctrl.getBossById("b50", { x: 0, z: 0 });
+  assert.equal(deadBoss.alive, false);
+  assert.ok(deadBoss.respawnRemainingMs > 170_000 && deadBoss.respawnRemainingMs <= 180_000);
+
+  // Partial update revives b50 cleanly
+  ctrl._syncEntries(
+    [{ id: "b50", kind: "boss-tiger", isBoss: true, alive: true, hp: 5000, maxHp: 5000, state: "patrol", respawnRemainingMs: 0 }],
+    { partial: true },
+  );
+  const revivedBoss = ctrl.getBossById("b50", { x: 0, z: 0 });
+  assert.equal(revivedBoss.alive, true);
+  assert.equal(revivedBoss.respawnRemainingMs, 0);
+  ctrl.dispose();
+});
+
+test("AutoNavigateController routes around wall barriers, cancels on manual input, and stops on arrival", () => {
+  // Blocking wall at x in [12, 16], z in [-50, 20] — forcing path to detour around z > 20
+  const canRide = (x, z) => !(x >= 12 && x <= 16 && z >= -50 && z <= 20);
+  const fakeGame = {
+    sessionActive: true,
+    isLoadingRegion: false,
+    auto: false,
+    autoCombat: { enabled: false, setEnabled() {} },
+    world: {
+      region: {
+        id: "test-region",
+        path: [[0, 0], [35, 0]],
+        radius: 80,
+        bounds: { minX: -30, maxX: 60, minZ: -30, maxZ: 60 },
+      },
+      bounds: { minX: -30, maxX: 60, minZ: -30, maxZ: 60 },
+      groundAt: () => 0.25,
+      canRide,
+    },
+    bike: {
+      position: { x: 0, y: 0.25, z: 0 },
+      rotation: { y: 0 },
+      motion: { heading: 0, speed: 0 },
+      transportMode: "foot",
+    },
+    input: { touchVector: { active: false }, throttle: 0, steer: 0, brake: 0 },
+    monsters: {
+      getBossById(id) {
+        if (id !== "boss-wall") return null;
+        return {
+          id: "boss-wall",
+          kind: "boss-cow",
+          name: "Boss Bò",
+          level: 10,
+          alive: true,
+          radius: 1.3,
+          x: 32,
+          y: 0.25,
+          z: 0,
+          homeX: 32,
+          homeZ: 0,
+        };
+      },
+    },
+    syncMode() {},
+  };
+
+  const events = [];
+  const nav = new AutoNavigateController(fakeGame);
+  nav.onStatusChange((status, reason) => events.push({ active: status.active, reason }));
+
+  assert.equal(nav.startToBoss("boss-wall"), true);
+  assert.equal(nav.active, true);
+  // Path must detour around the wall (must contain a waypoint past z > 20)
+  assert.ok(nav.waypoints.length >= 2, "Must generate multi-segment detour around wall");
+  assert.ok(nav.waypoints.some((wp) => wp.z > 19), "Detour waypoints must go around wall end (z > 19)");
+
+  const cmd = nav.step(0.016, Date.now());
+  assert.ok(cmd && cmd.throttle > 0);
+
+  // Manual movement cancels navigation immediately
+  fakeGame.input.throttle = 1;
+  assert.equal(nav.step(0.016, Date.now() + 20), null);
+  assert.equal(nav.active, false);
+  assert.equal(events.at(-1).reason, "manual");
+
+  // Restart and arrive near Boss -> stops cleanly with 'arrived'
+  fakeGame.input.throttle = 0;
+  assert.equal(nav.startToBoss("boss-wall"), true);
+  fakeGame.bike.position.x = 30.2;
+  fakeGame.bike.position.z = 0.5;
+  const stopCmd = nav.step(0.016, Date.now() + 40);
+  assert.equal(nav.active, false);
+  assert.equal(stopCmd?.brake, true);
+  assert.equal(events.at(-1).reason, "arrived");
+});
+
+test("BossDirectoryUI formats countdowns, renders SVG icons, opens detail & triggers auto-navigate", () => {
+  assert.equal(formatCountdownMmSs(180_000), "03:00");
+  assert.equal(formatCountdownMmSs(65_200), "01:06");
+  assert.equal(formatCountdownMmSs(0), "00:00");
+  assert.ok(renderBossHudIconSvg().includes("<svg"));
+  assert.ok(renderBossIconSvg("boss-lion", 80).includes("<svg"));
+
+  // Lightweight DOM harness for BossDirectoryUI
+  const prevDoc = globalThis.document;
+  const registry = new Map();
+  const makeEl = (tag) => {
+    const listeners = new Map();
+    const attrs = new Map();
+    const el = {
+      tagName: tag.toUpperCase(),
+      id: "",
+      className: "",
+      hidden: false,
+      innerHTML: "",
+      textContent: "",
+      scrollTop: 0,
+      children: [],
+      setAttribute(k, v) { attrs.set(k, String(v)); },
+      getAttribute(k) { return attrs.get(k) ?? null; },
+      append(...nodes) {
+        for (const n of nodes) {
+          this.children.push(n);
+          if (n.id) registry.set(`#${n.id}`, n);
+        }
+      },
+      remove() {
+        if (this.id) registry.delete(`#${this.id}`);
+      },
+      addEventListener(type, fn) {
+        const list = listeners.get(type) || [];
+        list.push(fn);
+        listeners.set(type, list);
+      },
+      removeEventListener(type, fn) {
+        const list = listeners.get(type) || [];
+        listeners.set(type, list.filter((f) => f !== fn));
+      },
+      dispatch(type, eventObj = {}) {
+        for (const fn of listeners.get(type) || []) {
+          fn({ target: this, preventDefault() {}, ...eventObj });
+        }
+      },
+      querySelector(sel) {
+        return el._sub?.[sel] || registry.get(sel) || null;
+      },
+      focus() {},
+    };
+    return el;
+  };
+
+  const docListeners = new Map();
+  const leftHud = makeEl("div");
+  leftHud.id = "boss-left-hud";
+  const openBtn = makeEl("button");
+  openBtn.id = "boss-directory-open-btn";
+  const hudCount = makeEl("span");
+  hudCount.id = "boss-hud-count";
+  const navBanner = makeEl("div");
+  navBanner.id = "boss-nav-banner";
+  const navName = makeEl("span");
+  const navDist = makeEl("span");
+  navBanner._sub = { "[data-boss-nav-name]": navName, "[data-boss-nav-dist]": navDist };
+  for (const [sel, node] of [
+    ["#boss-left-hud", leftHud],
+    ["#boss-directory-open-btn", openBtn],
+    ["#boss-hud-count", hudCount],
+    ["#boss-nav-banner", navBanner],
+  ]) {
+    registry.set(sel, node);
+  }
+
+  let createdModal = null;
+  let summaryEl = null;
+  let bodyEl = null;
+  let closeBtn = null;
+  globalThis.document = {
+    body: {
+      append(node) {
+        createdModal = node;
+        if (node.id) registry.set(`#${node.id}`, node);
+      },
+    },
+    createElement(tag) {
+      const el = makeEl(tag);
+      summaryEl = makeEl("span");
+      bodyEl = makeEl("div");
+      closeBtn = makeEl("button");
+      el._sub = {
+        "[data-boss-body]": bodyEl,
+        "[data-boss-alive-summary]": summaryEl,
+        "[data-boss-close]": closeBtn,
+      };
+      return el;
+    },
+    querySelector(sel) {
+      return registry.get(sel) || null;
+    },
+    addEventListener(type, fn) {
+      const list = docListeners.get(type) || [];
+      list.push(fn);
+      docListeners.set(type, list);
+    },
+    removeEventListener(type, fn) {
+      const list = docListeners.get(type) || [];
+      docListeners.set(type, list.filter((f) => f !== fn));
+    },
+  };
+
+  try {
+    const sampleBosses = [
+      {
+        id: "boss-1",
+        kind: "boss-cow",
+        name: "Boss Bò Vàng",
+        level: 10,
+        hp: 6800,
+        maxHp: 6800,
+        atk: 42,
+        def: 20,
+        expReward: 500,
+        coinReward: 120,
+        lootTable: [{ itemId: "gear-head-cow-horns", chance: 0.45 }],
+        alive: true,
+        x: 310,
+        z: -410,
+        zoneLabel: "Công viên bờ sông",
+        distance: 45,
+        respawnMs: 180_000,
+        respawnRemainingMs: 0,
+      },
+      {
+        id: "boss-2",
+        kind: "boss-elephant",
+        name: "Boss Voi Chiến",
+        level: 100,
+        hp: 0,
+        maxHp: 90000,
+        atk: 320,
+        def: 150,
+        expReward: 4200,
+        coinReward: 950,
+        lootTable: [],
+        alive: false,
+        x: 820,
+        z: -710,
+        zoneLabel: "Bệnh viện TW",
+        distance: 320,
+        respawnMs: 180_000,
+        respawnRemainingMs: 125_000,
+      },
+    ];
+    let navTarget = null;
+    let navState = { active: false, targetBoss: null, distance: 0 };
+
+    const ui = initializeBossDirectoryUI({
+      getState: () => ({
+        bosses: sampleBosses,
+        navStatus: navState,
+        regionTitle: "Quốc tế – Tràng Tiền",
+        modeId: "free-roam",
+      }),
+      onNavigateToBoss: (boss) => {
+        navTarget = boss;
+        navState = { active: true, targetBoss: boss, distance: boss.distance };
+        return true;
+      },
+      onStopNavigate: () => {
+        navState = { active: false, targetBoss: null, distance: 0 };
+      },
+    });
+
+    ui.syncHud();
+    assert.equal(leftHud.hidden, false);
+    assert.equal(hudCount.textContent, "1/2");
+    assert.equal(navBanner.hidden, true);
+
+    ui.open();
+    assert.equal(ui.isOpen(), true);
+    assert.equal(summaryEl.textContent, "Đang tồn tại: 1 / 2");
+    assert.ok(bodyEl.innerHTML.includes("Boss Bò Vàng"));
+    assert.ok(bodyEl.innerHTML.includes("Lv.10"));
+    assert.ok(bodyEl.innerHTML.includes("Đang tồn tại"));
+    assert.ok(bodyEl.innerHTML.includes("Lv.100"));
+    assert.ok(bodyEl.innerHTML.includes("02:05"));
+
+    // Click Boss 1 card -> switches to detail view
+    bodyEl.dispatch("click", {
+      target: {
+        closest: (sel) => (sel === "[data-boss-id]" ? { getAttribute: () => "boss-1" } : null),
+      },
+    });
+    assert.ok(bodyEl.innerHTML.includes("Tự động đến Boss"));
+    assert.ok(bodyEl.innerHTML.includes("Vật phẩm có thể rơi"));
+
+    // Click Tự động đến Boss -> triggers callback, closes modal, shows nav banner
+    bodyEl.dispatch("click", {
+      target: {
+        closest: (sel) => (sel === "[data-boss-start-nav]" ? { getAttribute: () => "boss-1" } : null),
+      },
+    });
+    assert.equal(navTarget?.id, "boss-1");
+    assert.equal(ui.isOpen(), false);
+    assert.equal(navBanner.hidden, false);
+    assert.ok(navName.textContent.includes("Boss Bò Vàng"));
+    assert.equal(navDist.textContent, "45 m");
+
+    ui.dispose();
+  } finally {
+    globalThis.document = prevDoc;
+  }
+});

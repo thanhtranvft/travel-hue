@@ -3,6 +3,7 @@ import { buildQuocHocMonsterSpawns } from "../../modules/areas/quoc-hoc/model/mo
 import { regionContains } from "../../modules/areas/AreaModel.js";
 import { isFootway, roadWidth } from "../world/roadProfile.js";
 import { carriagewayClearance, carriagewayWithin } from "../world/streetPlacement.js";
+import { BOSS_ARCHETYPE_KINDS, BOSS_LEVEL_TIERS } from "./monstersCatalog.js";
 
 function polygonCenter(poly) {
   if (!Array.isArray(poly) || poly.length === 0) return null;
@@ -108,15 +109,20 @@ export function isSafeMonsterPoint(
 
 function collectCandidateSpots(area) {
   const candidates = [];
+  const seen = new Set();
   const push = (x, z, priority, zoneTag) => {
-    if (Number.isFinite(x) && Number.isFinite(z)) {
-      candidates.push({
-        x: Number(x.toFixed(2)),
-        z: Number(z.toFixed(2)),
-        priority,
-        zoneTag,
-      });
-    }
+    if (!Number.isFinite(x) || !Number.isFinite(z)) return;
+    const rx = Math.round(x * 2) / 2;
+    const rz = Math.round(z * 2) / 2;
+    const key = `${rx}:${rz}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    candidates.push({
+      x: Number(x.toFixed(2)),
+      z: Number(z.toFixed(2)),
+      priority,
+      zoneTag,
+    });
   };
 
   // 1. Parks & lawns
@@ -177,190 +183,159 @@ function collectCandidateSpots(area) {
     }
   }
 
+  // 5. Dense region-wide grid fill so 50 Bosses & herd clusters always have ample safe grounds
+  const bounds = area.region?.bounds;
+  if (
+    bounds &&
+    Number.isFinite(bounds.minX) &&
+    Number.isFinite(bounds.maxX) &&
+    Number.isFinite(bounds.minZ) &&
+    Number.isFinite(bounds.maxZ)
+  ) {
+    const step = 10;
+    for (let x = Math.ceil(bounds.minX / step) * step; x <= bounds.maxX; x += step) {
+      for (let z = Math.ceil(bounds.minZ / step) * step; z <= bounds.maxZ; z += step) {
+        if (!regionContains(area.region, x, z)) continue;
+        push(x, z, 52, "grounds");
+      }
+    }
+  }
+
   return candidates;
+}
+
+function makePackSmalls(levelsAndKinds) {
+  return levelsAndKinds.map(([kind, level]) => ({ kind, level }));
 }
 
 const AREA_ZONE_PLANS = {
   "truong-tien": [
     {
-      tag: "park-wooden-walk",
-      label: "Công viên Bờ Nam & Cầu Gỗ Lim",
+      tag: "pack-wooden-walk",
+      label: "Bầy Quái Công viên Bờ Nam & Cầu Gỗ Lim",
       landmarkIds: ["wooden-walk"],
       useParks: true,
-      radius: 185,
-      smalls: [
-        { kind: "wild-cat", level: 5 },
-        { kind: "black-cat", level: 6 },
-        { kind: "wild-dog", level: 7 },
-        { kind: "black-dog", level: 8 },
-        { kind: "wolf", level: 9 },
-      ],
+      radius: 210,
+      smalls: makePackSmalls([
+        ["wild-cat", 3], ["black-cat", 4], ["wild-dog", 5], ["black-dog", 5], ["wolf", 6],
+        ["wild-cat", 4], ["black-cat", 6], ["wild-dog", 6], ["black-dog", 7], ["wolf", 8],
+      ]),
     },
     {
-      tag: "park-truong-tien",
-      label: "Công viên Cầu Trường Tiền",
+      tag: "pack-truong-tien",
+      label: "Bầy Quái Công viên Cầu Trường Tiền",
       landmarkIds: ["truong-tien"],
       useParks: true,
-      radius: 215,
-      smalls: [
-        { kind: "black-cat", level: 10 },
-        { kind: "wild-dog", level: 11 },
-        { kind: "black-dog", level: 12 },
-        { kind: "wolf", level: 13 },
-        { kind: "young-buffalo", level: 14 },
-        { kind: "wild-cat", level: 11 },
-      ],
-      boss: { kind: "boss-tiger", level: 13 },
+      radius: 230,
+      smalls: makePackSmalls([
+        ["black-cat", 9], ["wild-dog", 10], ["black-dog", 11], ["wolf", 12], ["young-buffalo", 13],
+        ["wild-cat", 10], ["black-cat", 11], ["wild-dog", 12], ["wolf", 13], ["young-buffalo", 14],
+      ]),
+      boss: { kind: "boss-tiger", level: 10 },
     },
     {
-      tag: "park-phu-xuan",
-      label: "Công viên Bờ Bắc & Cầu Phú Xuân",
+      tag: "pack-phu-xuan",
+      label: "Bầy Quái Công viên Bờ Bắc & Cầu Phú Xuân",
       landmarkIds: ["phu-xuan"],
       useParks: true,
-      radius: 245,
-      smalls: [
-        { kind: "black-dog", level: 14 },
-        { kind: "wolf", level: 15 },
-        { kind: "young-buffalo", level: 17 },
-        { kind: "black-cat", level: 16 },
-        { kind: "wolf", level: 18 },
-      ],
-      boss: { kind: "boss-lion", level: 16 },
+      radius: 260,
+      smalls: makePackSmalls([
+        ["black-dog", 15], ["wolf", 16], ["young-buffalo", 17], ["black-cat", 16], ["wolf", 18],
+        ["black-dog", 16], ["wolf", 18], ["young-buffalo", 19], ["wild-dog", 17], ["young-buffalo", 20],
+      ]),
+      boss: { kind: "boss-lion", level: 20 },
     },
     {
-      tag: "scattered-truong-tien",
-      label: "Quái Rải Rác Đôi Bờ Sông Hương",
+      tag: "zone-riverside-north",
+      label: "Đôi Bờ Sông Hương · Khu Boss Cao Cấp",
       landmarkIds: ["truong-tien", "wooden-walk", "phu-xuan"],
       useParks: true,
-      spread: true,
-      radius: 380,
-      smalls: [
-        { kind: "wild-cat", level: 6 },
-        { kind: "black-cat", level: 9 },
-        { kind: "black-dog", level: 12 },
-        { kind: "young-buffalo", level: 15 },
-      ],
+      radius: 420,
+      smalls: [],
     },
   ],
   "nguyen-chi-dieu": [
     {
       tag: "school-nguyen-chi-dieu",
-      label: "Trường THCS Nguyễn Chí Diểu",
+      label: "Bầy Quái Trường THCS Nguyễn Chí Diểu",
       landmarkIds: ["nguyen-chi-dieu"],
-      radius: 175,
-      smalls: [
-        { kind: "wild-cat", level: 5 },
-        { kind: "black-cat", level: 6 },
-        { kind: "wild-dog", level: 7 },
-        { kind: "black-dog", level: 8 },
-        { kind: "wolf", level: 9 },
-      ],
+      radius: 200,
+      smalls: makePackSmalls([
+        ["wild-cat", 4], ["black-cat", 5], ["wild-dog", 6], ["black-dog", 7], ["wolf", 8],
+        ["wild-cat", 5], ["black-cat", 6], ["wild-dog", 7], ["black-dog", 8], ["wolf", 9],
+      ]),
     },
     {
       tag: "school-cao-thang",
-      label: "Trường THPT Cao Thắng",
+      label: "Bầy Quái Trường THPT Cao Thắng",
       landmarkIds: ["cao-thang"],
-      radius: 185,
-      smalls: [
-        { kind: "black-cat", level: 10 },
-        { kind: "wild-dog", level: 11 },
-        { kind: "black-dog", level: 12 },
-        { kind: "wolf", level: 13 },
-        { kind: "young-buffalo", level: 14 },
-        { kind: "wolf", level: 14 },
-      ],
-      boss: { kind: "boss-lion", level: 15 },
+      radius: 210,
+      smalls: makePackSmalls([
+        ["black-cat", 10], ["wild-dog", 11], ["black-dog", 12], ["wolf", 13], ["young-buffalo", 14],
+        ["black-cat", 11], ["wild-dog", 12], ["black-dog", 13], ["wolf", 14], ["young-buffalo", 15],
+      ]),
+      boss: { kind: "boss-lion", level: 10 },
     },
     {
       tag: "courtyard-vincom",
-      label: "Sân tòa nhà Vincom Plaza Huế",
+      label: "Bầy Quái Sân tòa nhà Vincom Plaza Huế",
       landmarkIds: ["vincom-hue"],
-      radius: 230,
-      smalls: [
-        { kind: "black-dog", level: 15 },
-        { kind: "wolf", level: 16 },
-        { kind: "young-buffalo", level: 17 },
-        { kind: "black-cat", level: 17 },
-        { kind: "wolf", level: 19 },
-        { kind: "young-buffalo", level: 20 },
-      ],
-      boss: { kind: "boss-elephant", level: 18 },
+      radius: 245,
+      smalls: makePackSmalls([
+        ["black-dog", 15], ["wolf", 16], ["young-buffalo", 17], ["black-cat", 17], ["wolf", 18],
+        ["black-dog", 16], ["wolf", 18], ["young-buffalo", 19], ["wild-dog", 17], ["young-buffalo", 20],
+      ]),
+      boss: { kind: "boss-elephant", level: 20 },
     },
     {
-      tag: "scattered-nguyen-chi-dieu",
-      label: "Quái Rải Rác Khu Trung Tâm",
+      tag: "zone-central-hue",
+      label: "Khu Trung Tâm · Bãi Săn Boss",
       landmarkIds: ["nguyen-chi-dieu", "cao-thang", "vincom-hue"],
       useParks: true,
-      spread: true,
-      radius: 380,
-      smalls: [
-        { kind: "wild-cat", level: 6 },
-        { kind: "black-cat", level: 9 },
-        { kind: "wild-dog", level: 11 },
-        { kind: "wolf", level: 14 },
-        { kind: "young-buffalo", level: 16 },
-      ],
+      radius: 420,
+      smalls: [],
     },
   ],
   "quang-trung": [
     {
       tag: "school-quang-trung",
-      label: "Trường Tiểu học Quang Trung",
+      label: "Bầy Quái Trường Tiểu học Quang Trung",
       landmarkIds: ["quang-trung"],
-      radius: 175,
-      smalls: [
-        { kind: "wild-cat", level: 6 },
-        { kind: "black-cat", level: 7 },
-        { kind: "wild-dog", level: 8 },
-        { kind: "black-dog", level: 9 },
-        { kind: "wolf", level: 10 },
-      ],
+      radius: 200,
+      smalls: makePackSmalls([
+        ["wild-cat", 5], ["black-cat", 6], ["wild-dog", 7], ["black-dog", 8], ["wolf", 9],
+        ["wild-cat", 6], ["black-cat", 7], ["wild-dog", 8], ["black-dog", 9], ["wolf", 10],
+      ]),
     },
     {
       tag: "courtyard-hospital-rhm",
-      label: "Sân Bệnh viện Răng Hàm Mặt",
+      label: "Bầy Quái Sân Bệnh viện Răng Hàm Mặt",
       landmarkIds: ["benh-vien-rhm-hue"],
-      radius: 185,
-      smalls: [
-        { kind: "black-cat", level: 11 },
-        { kind: "wild-dog", level: 12 },
-        { kind: "black-dog", level: 13 },
-        { kind: "wolf", level: 14 },
-        { kind: "young-buffalo", level: 15 },
-      ],
-      boss: { kind: "boss-cow", level: 14 },
+      radius: 210,
+      smalls: makePackSmalls([
+        ["black-cat", 11], ["wild-dog", 12], ["black-dog", 13], ["wolf", 14], ["young-buffalo", 15],
+        ["black-cat", 12], ["wild-dog", 13], ["black-dog", 14], ["wolf", 15], ["young-buffalo", 16],
+      ]),
+      boss: { kind: "boss-cow", level: 10 },
     },
     {
       tag: "church-cuu-the",
-      label: "Khuôn viên Nhà thờ Dòng Chúa Cứu Thế",
+      label: "Bầy Quái Khuôn viên Nhà thờ Dòng Chúa Cứu Thế",
       landmarkIds: ["nha-tho-dong-chua-cuu-the"],
-      radius: 145,
-      smalls: [
-        { kind: "wild-dog", level: 15 },
-        { kind: "black-cat", level: 16 },
-        { kind: "black-dog", level: 16 },
-        { kind: "wolf", level: 17 },
-        { kind: "young-buffalo", level: 18 },
-        { kind: "wolf", level: 18 },
-        { kind: "black-dog", level: 19 },
-        { kind: "young-buffalo", level: 20 },
-      ],
+      radius: 170,
+      smalls: makePackSmalls([
+        ["wild-dog", 15], ["black-cat", 16], ["black-dog", 17], ["wolf", 18], ["young-buffalo", 19],
+        ["wild-dog", 16], ["black-cat", 17], ["black-dog", 18], ["wolf", 19], ["young-buffalo", 20],
+      ]),
       boss: { kind: "boss-elephant", level: 20 },
     },
     {
-      tag: "scattered-quang-trung",
-      label: "Quái Rải Rác Khu Quang Trung",
+      tag: "zone-quang-trung-grounds",
+      label: "Khu Quang Trung · Bãi Săn Boss",
       landmarkIds: ["quang-trung", "benh-vien-rhm-hue", "nha-tho-dong-chua-cuu-the"],
       useParks: true,
-      spread: true,
-      radius: 380,
-      smalls: [
-        { kind: "wild-cat", level: 7 },
-        { kind: "black-cat", level: 10 },
-        { kind: "black-dog", level: 13 },
-        { kind: "wolf", level: 15 },
-        { kind: "young-buffalo", level: 17 },
-      ],
+      radius: 420,
+      smalls: [],
     },
   ],
 };
@@ -395,24 +370,29 @@ function minDistanceToAnchors(x, z, anchors) {
   return best;
 }
 
+function buildFullBossDeck() {
+  const deck = [];
+  for (const tier of BOSS_LEVEL_TIERS) {
+    for (const kind of BOSS_ARCHETYPE_KINDS) {
+      deck.push({ kind, level: tier });
+    }
+  }
+  return deck;
+}
+
 export function buildRegionMonsterSpawns(
   area,
   { groundAt = null, extraCanPlace = null } = {},
 ) {
   if (!area?.region) return [];
-  if (area.id === "quoc-hoc") return buildQuocHocMonsterSpawns(area, {groundAt, extraCanPlace}, isSafeMonsterPoint);
+  if (area.id === "quoc-hoc") return buildQuocHocMonsterSpawns(area, { groundAt, extraCanPlace }, isSafeMonsterPoint);
   const areaId = area.id || "quoc-hoc";
   const zonePlan = AREA_ZONE_PLANS[areaId] || null;
-  const bossQuota = zonePlan
-    ? zonePlan.filter((z) => z.boss).length || 1
-    : areaId === "quoc-hoc"
-      ? 2
-      : 1;
+  const fullBossDeck = buildFullBossDeck();
+  const bossQuota = fullBossDeck.length; // 50 bosses (5 per tier Lv.10..100)
   const smallQuota = zonePlan
     ? zonePlan.reduce((sum, z) => sum + (z.smalls?.length || 0), 0)
-    : areaId === "quoc-hoc"
-      ? 14
-      : 12;
+    : 30;
 
   const rawCandidates = collectCandidateSpots(area);
   const spawn = area.spawn || { x: 0, z: 0 };
@@ -481,20 +461,29 @@ export function buildRegionMonsterSpawns(
     return bestCand;
   };
 
+  // Track which deck entries were placed in landmark-specific anchor slots
+  const remainingBossSpecs = [...fullBossDeck];
+  const consumeBossSpec = (kind, level) => {
+    const idx = remainingBossSpecs.findIndex((b) => b.kind === kind && b.level === level);
+    if (idx >= 0) {
+      remainingBossSpecs.splice(idx, 1);
+    }
+  };
+
   if (zonePlan) {
-    // 1. Place themed Bosses near their zone landmarks/parks
+    // 1. Place anchor-featured Bosses near their signature landmarks first
     for (const zone of zonePlan) {
       if (!zone.boss || usedBosses.length >= bossQuota) continue;
       const anchors = resolveZoneAnchors(area, zone);
       const bossSpec = zone.boss;
       const cand =
-        pickNearestToZone(bossPool, anchors, zone.radius * 1.45, usedBosses, 80) ||
-        pickNearestToZone(bossPool, anchors, 420, usedBosses, 65) ||
-        pickNearestToZone(bossPool, anchors, Infinity, usedBosses, 45);
+        pickNearestToZone(bossPool, anchors, zone.radius * 1.45, usedBosses, 45) ||
+        pickNearestToZone(bossPool, anchors, 420, usedBosses, 25) ||
+        pickNearestToZone(bossPool, anchors, Infinity, usedBosses, 16);
       if (!cand) continue;
       const y = typeof groundAt === "function" ? groundAt(cand.x, cand.z) : 0.25;
       const mob = {
-        id: `${areaId}-${bossSpec.kind}-${usedBosses.length + 1}`,
+        id: `${areaId}-${bossSpec.kind}-lv${bossSpec.level}-${usedBosses.length + 1}`,
         kind: bossSpec.kind,
         level: bossSpec.level,
         x: cand.x,
@@ -506,31 +495,124 @@ export function buildRegionMonsterSpawns(
       };
       usedBosses.push(mob);
       selected.push(mob);
+      consumeBossSpec(bossSpec.kind, bossSpec.level);
     }
+  }
 
-    // 2. Place tiered Lv.1-10 and Lv.10-20 small monster packs in each landmark/school/church/park zone
+  // 2. Fill remaining Bosses from the 50-boss deck (5 per tier Lv.10..100) using well-spaced spots
+  const generalBossZone = (zonePlan || []).find((z) => !z.smalls?.length) || null;
+  for (const bossSpec of remainingBossSpecs) {
+    if (usedBosses.length >= bossQuota) break;
+    let cand = null;
+    for (const spacing of [26, 18, 14, 11]) {
+      let best = null;
+      let bestMinDist = -Infinity;
+      for (let i = 0; i < bossPool.length; i++) {
+        const c = bossPool[i];
+        let minD = Infinity;
+        for (let bIdx = 0; bIdx < usedBosses.length; bIdx++) {
+          const d = Math.hypot(usedBosses[bIdx].x - c.x, usedBosses[bIdx].z - c.z);
+          if (d < minD) minD = d;
+        }
+        if (minD < spacing) continue;
+        const score = minD + c.priority * 0.12;
+        if (score > bestMinDist) {
+          bestMinDist = score;
+          best = c;
+        }
+      }
+      if (best) {
+        cand = best;
+        break;
+      }
+    }
+    if (!cand) continue;
+    const y = typeof groundAt === "function" ? groundAt(cand.x, cand.z) : 0.25;
+    const nearestLm = (area.landmarks || [])
+      .map((lm) => ({ lm, d: Math.hypot((lm.x || 0) - cand.x, (lm.z || 0) - cand.z) }))
+      .sort((a, b) => a.d - b.d)[0]?.lm;
+    const mob = {
+      id: `${areaId}-${bossSpec.kind}-lv${bossSpec.level}-${usedBosses.length + 1}`,
+      kind: bossSpec.kind,
+      level: bossSpec.level,
+      x: cand.x,
+      y: Number.isFinite(y) ? y : 0.25,
+      z: cand.z,
+      heading: ((usedBosses.length * 1.7) % (Math.PI * 2)) - Math.PI,
+      zoneTag: generalBossZone?.tag || "boss-grounds",
+      zoneLabel: nearestLm?.title ? `Gần ${nearestLm.title}` : (generalBossZone?.label || area.title || null),
+    };
+    usedBosses.push(mob);
+    selected.push(mob);
+  }
+
+  // 3. Place small monster packs (~10 monsters clustered around each pack anchor)
+  if (zonePlan) {
+    let packNumber = 0;
     for (const zone of zonePlan) {
+      if (!zone.smalls || zone.smalls.length === 0) continue;
+      packNumber++;
+      const packId = `${areaId}-pack-${packNumber}`;
       const anchors = resolveZoneAnchors(area, zone);
-      const minSpacing = zone.spread ? 18 : 9.5;
-      for (const specItem of zone.smalls || []) {
+      const packAnchor =
+        pickNearestToZone(smallPool, anchors, zone.radius, smallUsed, 12, 12) ||
+        pickNearestToZone(smallPool, anchors, Infinity, smallUsed, 8, 8) ||
+        anchors[0];
+      if (!packAnchor) continue;
+      const nearbySpots = smallPool
+        .map((c) => ({ c, d: Math.hypot(c.x - packAnchor.x, c.z - packAnchor.z) }))
+        .filter((e) => e.d <= 24);
+
+      // Build dense micro-offsets around packAnchor so all 10 packmates stay in a compact herd
+      const microSpots = [];
+      for (let r = 3.5; r <= 20; r += 3.2) {
+        for (let a = 0; a < 8; a++) {
+          const ang = (a * Math.PI) / 4 + packNumber * 0.3;
+          const px = Number((packAnchor.x + Math.cos(ang) * r).toFixed(2));
+          const pz = Number((packAnchor.z + Math.sin(ang) * r).toFixed(2));
+          if (
+            isSafeMonsterPoint(area, px, pz, {
+              isBoss: false,
+              groundAt,
+              extraCanPlace,
+            })
+          ) {
+            microSpots.push({
+              c: { x: px, z: pz, zoneTag: zone.tag },
+              d: Math.hypot(px - packAnchor.x, pz - packAnchor.z),
+            });
+          }
+        }
+      }
+      const packCandidates = [...nearbySpots, ...microSpots]
+        .sort((a, b) => a.d - b.d)
+        .map((e) => e.c);
+
+      for (const specItem of zone.smalls) {
         if (smallUsed.length >= smallQuota) break;
-        const cand =
-          pickNearestToZone(smallPool, anchors, zone.radius, smallUsed, minSpacing, 13) ||
-          pickNearestToZone(smallPool, anchors, zone.radius * 1.45, smallUsed, 6.5, 10) ||
-          pickNearestToZone(smallPool, anchors, Infinity, smallUsed, 5.2, 8);
-        if (!cand) continue;
+        let chosen = null;
+        for (const minSelf of [3.2, 2.2, 1.5]) {
+          chosen = packCandidates.find(
+            (c) =>
+              !smallUsed.some((m) => Math.hypot(m.x - c.x, m.z - c.z) < minSelf) &&
+              !usedBosses.some((b) => Math.hypot(b.x - c.x, b.z - c.z) < 7),
+          );
+          if (chosen) break;
+        }
+        if (!chosen) continue;
         const idx = smallUsed.length;
-        const y = typeof groundAt === "function" ? groundAt(cand.x, cand.z) : 0.25;
+        const y = typeof groundAt === "function" ? groundAt(chosen.x, chosen.z) : 0.25;
         const mob = {
           id: `${areaId}-${specItem.kind}-${idx + 1}`,
           kind: specItem.kind,
           level: specItem.level,
-          x: cand.x,
+          x: chosen.x,
           y: Number.isFinite(y) ? y : 0.25,
-          z: cand.z,
+          z: chosen.z,
           heading: ((idx * 2.1) % (Math.PI * 2)) - Math.PI,
-          zoneTag: zone.tag || cand.zoneTag,
+          zoneTag: zone.tag || chosen.zoneTag,
           zoneLabel: zone.label || null,
+          packId,
         };
         smallUsed.push(mob);
         selected.push(mob);
@@ -538,96 +620,60 @@ export function buildRegionMonsterSpawns(
     }
   }
 
-  // Fallback for Boss if clearance was very tight or unknown areaId
-  const bossKinds = ["boss-tiger", "boss-cow", "boss-lion", "boss-buffalo", "boss-elephant"];
-
-  if (usedBosses.length < bossQuota) {
-    for (const c of bossPool) {
-      if (usedBosses.length >= bossQuota) break;
-      if (usedBosses.some((b) => Math.hypot(b.x - c.x, b.z - c.z) < 75)) continue;
-      const kind = bossKinds[usedBosses.length % bossKinds.length];
-      const y = typeof groundAt === "function" ? groundAt(c.x, c.z) : 0.25;
-      const mob = {
-        id: `${areaId}-${kind}-${usedBosses.length + 1}`,
-        kind,
-        level: usedBosses.length === 0 ? 10 : 18,
-        x: c.x,
-        y: Number.isFinite(y) ? y : 0.25,
-        z: c.z,
-        heading: ((usedBosses.length * 1.7) % (Math.PI * 2)) - Math.PI,
-        zoneTag: c.zoneTag,
-      };
-      usedBosses.push(mob);
-      selected.push(mob);
+  // Fallback fill for remaining small quota in 10-monster packs if an unknown region uses default
+  const smallKinds = ["wild-cat", "black-cat", "wild-dog", "black-dog", "wolf", "young-buffalo"];
+  if (smallUsed.length < smallQuota) {
+    let fallbackPackIdx = 0;
+    while (smallUsed.length < smallQuota && fallbackPackIdx < 6) {
+      fallbackPackIdx++;
+      const packAnchor = smallPool.find(
+        (c) =>
+          !usedBosses.some((b) => Math.hypot(b.x - c.x, b.z - c.z) < 12) &&
+          !smallUsed.some((m) => Math.hypot(m.x - c.x, m.z - c.z) < 20),
+      ) || smallPool[0];
+      if (!packAnchor) break;
+      const packId = `${areaId}-fallback-pack-${fallbackPackIdx}`;
+      const need = Math.min(10, smallQuota - smallUsed.length);
+      const localSpots = [];
+      for (let r = 0; r <= 18; r += 3.2) {
+        const count = r === 0 ? 1 : 8;
+        for (let k = 0; k < count; k++) {
+          const ang = (k * Math.PI * 2) / count;
+          const px = Number((packAnchor.x + Math.cos(ang) * r).toFixed(2));
+          const pz = Number((packAnchor.z + Math.sin(ang) * r).toFixed(2));
+          if (isSafeMonsterPoint(area, px, pz, { isBoss: false, groundAt, extraCanPlace })) {
+            localSpots.push({ x: px, z: pz });
+          }
+        }
+      }
+      let placed = 0;
+      for (const sp of localSpots) {
+        if (placed >= need) break;
+        if (smallUsed.some((m) => Math.hypot(m.x - sp.x, m.z - sp.z) < 2.2)) continue;
+        if (usedBosses.some((b) => Math.hypot(b.x - sp.x, b.z - sp.z) < 7)) continue;
+        const idx = smallUsed.length;
+        const kind = smallKinds[idx % smallKinds.length];
+        const tierLevel = Math.min(20, 2 + Math.floor((idx / Math.max(1, smallQuota)) * 18));
+        const y = typeof groundAt === "function" ? groundAt(sp.x, sp.z) : 0.25;
+        const mob = {
+          id: `${areaId}-${kind}-${idx + 1}`,
+          kind,
+          level: tierLevel,
+          x: sp.x,
+          y: Number.isFinite(y) ? y : 0.25,
+          z: sp.z,
+          heading: ((idx * 2.1) % (Math.PI * 2)) - Math.PI,
+          zoneTag: packId,
+          packId,
+        };
+        smallUsed.push(mob);
+        selected.push(mob);
+        placed++;
+      }
+      if (placed === 0) break;
     }
   }
-
-  if (usedBosses.length < bossQuota) {
-    for (const c of rawCandidates) {
-      if (usedBosses.length >= bossQuota) break;
-      if (
-        !isSafeMonsterPoint(area, c.x, c.z, {
-          isBoss: true,
-          roadClearance: 2.2,
-          buildingClearance: 1.8,
-          spawnClearance: 20,
-          groundAt,
-          extraCanPlace,
-        })
-      ) {
-        continue;
-      }
-      if (usedBosses.some((b) => Math.hypot(b.x - c.x, b.z - c.z) < 55)) continue;
-      const kind = bossKinds[usedBosses.length % bossKinds.length];
-      const y = typeof groundAt === "function" ? groundAt(c.x, c.z) : 0.25;
-      const mob = {
-        id: `${areaId}-${kind}-${usedBosses.length + 1}`,
-        kind,
-        level: 10,
-        x: c.x,
-        y: Number.isFinite(y) ? y : 0.25,
-        z: c.z,
-        heading: 0,
-        zoneTag: c.zoneTag,
-      };
-      usedBosses.push(mob);
-      selected.push(mob);
-    }
-  }
-
-  // Fallback fill for remaining small quota if any zone lacked spots
-  const fillSmallPool = (minSelfSpacing, minBossSpacing) => {
-    for (const c of smallPool) {
-      if (smallUsed.length >= smallQuota) break;
-      if (usedBosses.some((b) => Math.hypot(b.x - c.x, b.z - c.z) < minBossSpacing)) {
-        continue;
-      }
-      if (smallUsed.some((m) => Math.hypot(m.x - c.x, m.z - c.z) < minSelfSpacing)) {
-        continue;
-      }
-      const idx = smallUsed.length;
-      const smallKinds = ["wild-cat", "black-cat", "wild-dog", "black-dog", "wolf", "young-buffalo"];
-      const kind = smallKinds[idx % smallKinds.length];
-      const tierLevel = Math.min(20, 2 + Math.floor((idx / Math.max(1, smallQuota)) * 16));
-      const y = typeof groundAt === "function" ? groundAt(c.x, c.z) : 0.25;
-      const mob = {
-        id: `${areaId}-${kind}-${idx + 1}`,
-        kind,
-        level: tierLevel,
-        x: c.x,
-        y: Number.isFinite(y) ? y : 0.25,
-        z: c.z,
-        heading: ((idx * 2.1) % (Math.PI * 2)) - Math.PI,
-        zoneTag: c.zoneTag,
-      };
-      smallUsed.push(mob);
-      selected.push(mob);
-    }
-  };
-
-  if (smallUsed.length < smallQuota) fillSmallPool(22, 14);
-  if (smallUsed.length < smallQuota) fillSmallPool(10, 10);
-  if (smallUsed.length < smallQuota) fillSmallPool(5.5, 8);
 
   return selected;
 }
+
