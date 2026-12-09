@@ -23,7 +23,7 @@ import {
 test("All 4 maps spawn 50 bosses (5 species at each tier Lv.10..100) and scale stats cleanly", () => {
   const areas = createWorkerAreasMap();
   assert.deepEqual(BOSS_LEVEL_TIERS, [10, 20, 30, 40, 50, 60, 70, 80, 90, 100]);
-  assert.equal(BOSS_ARCHETYPE_KINDS.length, 5);
+  assert.equal(BOSS_ARCHETYPE_KINDS.length, 12);
   assert.equal(BOSS_RESPAWN_MS, 180_000);
 
   for (const [id, area] of areas.entries()) {
@@ -31,13 +31,16 @@ test("All 4 maps spawn 50 bosses (5 species at each tier Lv.10..100) and scale s
     const bosses = spawns.filter((s) => getMonsterSpec(s.kind).isBoss);
     assert.equal(bosses.length, 50, `${id}: expected 50 bosses`);
 
+    const mapKinds = new Set(bosses.map((b) => b.kind));
+    for (const expectedKind of BOSS_ARCHETYPE_KINDS) {
+      assert.ok(mapKinds.has(expectedKind), `${id}: map missing boss species ${expectedKind}`);
+    }
+
     for (const tier of BOSS_LEVEL_TIERS) {
       const tierBosses = bosses.filter((b) => b.level === tier);
       assert.equal(tierBosses.length, 5, `${id}: tier Lv.${tier} must have 5 bosses`);
       const kinds = new Set(tierBosses.map((b) => b.kind));
-      for (const expectedKind of BOSS_ARCHETYPE_KINDS) {
-        assert.ok(kinds.has(expectedKind), `${id}: tier Lv.${tier} missing ${expectedKind}`);
-      }
+      assert.equal(kinds.size, 5, `${id}: tier Lv.${tier} must have 5 distinct boss species`);
     }
   }
 
@@ -246,6 +249,10 @@ test("BossDirectoryUI formats countdowns, renders SVG icons, opens detail & trig
   assert.equal(formatCountdownMmSs(65_200), "01:06");
   assert.equal(formatCountdownMmSs(0), "00:00");
   assert.ok(renderBossHudIconSvg().includes("<svg"));
+  const renderedBossIcons = new Set(
+    BOSS_ARCHETYPE_KINDS.map((kind) => renderBossIconSvg(kind, 80)),
+  );
+  assert.equal(renderedBossIcons.size, BOSS_ARCHETYPE_KINDS.length, "Every Boss archetype must have a distinct SVG icon");
   assert.ok(renderBossIconSvg("boss-lion", 80).includes("<svg"));
 
   // Lightweight DOM harness for BossDirectoryUI

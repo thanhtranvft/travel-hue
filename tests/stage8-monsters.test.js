@@ -134,6 +134,13 @@ test("Stage 8 monster & boss spawns across all 4 enabled maps avoid buildings, r
     "boss-buffalo",
     "boss-lion",
     "boss-elephant",
+    "boss-crocodile",
+    "boss-dinosaur",
+    "boss-rhino",
+    "boss-market-king",
+    "boss-blacksmith",
+    "boss-dong-ba",
+    "boss-ngu-binh",
   ]) {
     assert.ok(seenKinds.has(expectedKind), `Expected monster/boss species '${expectedKind}' across maps`);
   }
@@ -719,6 +726,13 @@ test("Stage 8 small monsters execute pounce/lunge skills, respawn in 60s, and Ci
     "boss-buffalo",
     "boss-lion",
     "boss-elephant",
+    "boss-crocodile",
+    "boss-dinosaur",
+    "boss-rhino",
+    "boss-market-king",
+    "boss-blacksmith",
+    "boss-dong-ba",
+    "boss-ngu-binh",
   ]) {
     audio.playMonsterSkill({ kind, skillId: "cat-pounce", phase: "windup", pan: 0.2, gainScale: 0.9 });
     audio.playMonsterSkill({ kind, skillId: "earth-quake", phase: "impact", pan: -0.2, gainScale: 0.9 });
@@ -978,7 +992,20 @@ test("Stage 8 compact player scale, active skill attack poses, new small & Boss 
   assert.ok(bike.rig.character.bodyPivot.position.z > 0, "Skill attack should lunge forward");
 
   const smallKinds = ["wild-cat", "black-cat", "wild-dog", "black-dog", "wolf", "young-buffalo"];
-  const bossKinds = ["boss-cow", "boss-tiger", "boss-buffalo", "boss-lion", "boss-elephant"];
+  const bossKinds = [
+    "boss-cow",
+    "boss-tiger",
+    "boss-buffalo",
+    "boss-lion",
+    "boss-elephant",
+    "boss-crocodile",
+    "boss-dinosaur",
+    "boss-rhino",
+    "boss-market-king",
+    "boss-blacksmith",
+    "boss-dong-ba",
+    "boss-ngu-binh",
+  ];
   const maxSmallHp = Math.max(...smallKinds.map((k) => getMonsterSpec(k).maxHp));
   const maxSmallAtk = Math.max(...smallKinds.map((k) => getMonsterSpec(k).atk));
 
@@ -995,6 +1022,10 @@ test("Stage 8 compact player scale, active skill attack poses, new small & Boss 
     assert.ok(spec.atk >= 195 && spec.atk > maxSmallAtk * 1.7, `${kind} ATK (${spec.atk}) must far exceed small mobs`);
     const rig = createMonsterVisualRig(spec);
     assert.ok(rig?.actor && Math.abs(rig.actor.scale.x - spec.scale) < 1e-6);
+    if (rig.character.kind === "human") {
+      const bp = rig.character.torsoPivot?.getObjectByName("chibi-backpack");
+      assert.equal(bp?.visible, false, `${kind} human boss must hide school backpack`);
+    }
     const aura = createBossAuraVisual(spec);
     assert.ok(aura?.root && aura?.haloRing && aura?.outerRing, `${kind} must have glowing Boss aura & halo`);
     updateBossAuraVisual(aura, 1.5, { telegraphing: true });

@@ -91,6 +91,87 @@ export function renderBossIconSvg(kind, level = 10, className = "boss-portrait-s
         <path d="M27 16l5-4 5 4-2 4h-6z" fill="#fde047"/>
       `;
       break;
+    case "boss-crocodile":
+      body = `
+        <path d="M12 31c0-11 9-18 20-18s20 7 20 18l-4 17c-2 5-8 8-16 8s-14-3-16-8l-4-17z" fill="#166534" stroke="#86efac" stroke-width="2"/>
+        <ellipse cx="23" cy="23" rx="5.5" ry="4.5" fill="#14532d" stroke="#86efac" stroke-width="1.4"/>
+        <ellipse cx="41" cy="23" rx="5.5" ry="4.5" fill="#14532d" stroke="#86efac" stroke-width="1.4"/>
+        <circle cx="23" cy="23.5" r="2.7" fill="#fde047"/><rect x="22.4" y="21" width="1.2" height="5" fill="#090b08"/>
+        <circle cx="41" cy="23.5" r="2.7" fill="#fde047"/><rect x="40.4" y="21" width="1.2" height="5" fill="#090b08"/>
+        <path d="M18 35h28l-3 12c-2 4-6 6-11 6s-9-2-11-6z" fill="#4d7c0f" stroke="#bef264" stroke-width="1.6"/>
+        <polygon points="21,42 23.5,48 26,42" fill="#fff"/><polygon points="28,42 30.5,48 33,42" fill="#fff"/>
+        <polygon points="35,42 37.5,48 40,42" fill="#fff"/><polygon points="41,42 43,47 45,42" fill="#fff"/>
+        <circle cx="26" cy="37" r="1.6" fill="#090b08"/><circle cx="38" cy="37" r="1.6" fill="#090b08"/>
+      `;
+      break;
+    case "boss-dinosaur":
+      body = `
+        <path d="M15 22l5-10 7 5 5-7 5 7 7-5 5 10v18c0 9-7 16-17 16s-17-7-17-16z" fill="#991b1b" stroke="#fca5a5" stroke-width="2" stroke-linejoin="round"/>
+        <path d="M20 17l7 5-5 3zM44 17l-7 5 5 3z" fill="#450a0a"/>
+        <circle cx="24" cy="27" r="3" fill="#fde047"/><circle cx="24" cy="27" r="1.4" fill="#1c0909"/>
+        <circle cx="40" cy="27" r="3" fill="#fde047"/><circle cx="40" cy="27" r="1.4" fill="#1c0909"/>
+        <path d="M21 38h22l-3 11c-2 4-5 5-8 5s-6-1-8-5z" fill="#5c1212" stroke="#f87171" stroke-width="1.5"/>
+        <polygon points="23,38 25.5,45 28,38" fill="#fefce8"/><polygon points="30,38 32,46 34,38" fill="#fefce8"/><polygon points="36,38 38.5,45 41,38" fill="#fefce8"/>
+      `;
+      break;
+    case "boss-rhino":
+      body = `
+        <path d="M15 26c0-11 7-15 17-15s17 4 17 15l-3 18c-1 5-6 8-14 8s-13-3-14-8z" fill="#475569" stroke="#94a3b8" stroke-width="2"/>
+        <path d="M19 21h26l-2 7H21z" fill="#334155" stroke="#38bdf8" stroke-width="1.5"/>
+        <circle cx="23.5" cy="30" r="2.6" fill="#38bdf8"/><circle cx="40.5" cy="30" r="2.6" fill="#38bdf8"/>
+        <polygon points="32,12 36,28 28,28" fill="#cbd5e1" stroke="#64748b" stroke-width="1.4"/>
+        <polygon points="32,27 38,47 26,47" fill="#f8fafc" stroke="#38bdf8" stroke-width="1.8" stroke-linejoin="round"/>
+      `;
+      break;
+    case "boss-market-king":
+      body = `
+        <circle cx="32" cy="36" r="14" fill="#e6b08a" stroke="#fbbf24" stroke-width="2"/>
+        <ellipse cx="32" cy="23" rx="22" ry="4.5" fill="#1f2937" stroke="#fbbf24" stroke-width="1.6"/>
+        <path d="M20 22l2-11h20l2 11z" fill="#1f2937" stroke="#fbbf24" stroke-width="1.6"/>
+        <path d="M21 19h22" stroke="#f59e0b" stroke-width="2.6"/>
+        <rect x="20" y="30" width="10.5" height="6.5" rx="1.5" fill="#111827" stroke="#fbbf24" stroke-width="1.4"/>
+        <rect x="33.5" y="30" width="10.5" height="6.5" rx="1.5" fill="#111827" stroke="#fbbf24" stroke-width="1.4"/>
+        <path d="M30.5 32.5h3" stroke="#fbbf24" stroke-width="1.5"/>
+        <path d="M26 42c3 2 9 1 12-1" stroke="#7c2d12" stroke-width="2.2" stroke-linecap="round"/>
+        <path d="M22 49c4 4 16 4 20 0" stroke="#fbbf24" stroke-width="3" stroke-linecap="round"/>
+      `;
+      break;
+    case "boss-blacksmith":
+      body = `
+        <circle cx="32" cy="35" r="14.5" fill="#d99468" stroke="#f97316" stroke-width="2"/>
+        <rect x="17.5" y="21" width="29" height="5.5" rx="2" fill="#b91c1c"/>
+        <circle cx="25" cy="23.5" r="5" fill="#334155" stroke="#f59e0b" stroke-width="1.8"/>
+        <circle cx="39" cy="23.5" r="5" fill="#334155" stroke="#f59e0b" stroke-width="1.8"/>
+        <circle cx="25" cy="23.5" r="2.2" fill="#ff6b1a"/><circle cx="39" cy="23.5" r="2.2" fill="#ff6b1a"/>
+        <circle cx="25.5" cy="34" r="2.6" fill="#fff"/><circle cx="25.5" cy="34" r="1.4" fill="#ea580c"/>
+        <circle cx="38.5" cy="34" r="2.6" fill="#fff"/><circle cx="38.5" cy="34" r="1.4" fill="#ea580c"/>
+        <path d="M21 29l7 2M43 29l-7 2" stroke="#1c1917" stroke-width="2.6" stroke-linecap="round"/>
+        <path d="M24 42l8 11 8-11c-4-2-12-2-16 0z" fill="#231915" stroke="#451a03" stroke-width="1.4"/>
+      `;
+      break;
+    case "boss-dong-ba":
+      body = `
+        <circle cx="32" cy="14" r="6.5" fill="#1e1b24" stroke="#ec4899" stroke-width="1.6"/>
+        <line x1="21" y1="16" x2="43" y2="11" stroke="#fde047" stroke-width="2.4" stroke-linecap="round"/>
+        <circle cx="43.5" cy="11" r="2.2" fill="#f43f5e"/>
+        <circle cx="32" cy="34" r="14.5" fill="#f7d1b4" stroke="#ec4899" stroke-width="2"/>
+        <path d="M17.5 32c0-10 6.5-15 14.5-15s14.5 5 14.5 15c-4-6-10-8-14.5-8s-10.5 2-14.5 8z" fill="#1e1b24"/>
+        <path d="M19 29l11 2-2 6H20zM45 29l-11 2 2 6h8z" fill="#180d1e" stroke="#f472b6" stroke-width="1.4"/>
+        <path d="M27 41.5c3 2.5 7 2.5 10 0" fill="#dc2626" stroke="#991b1b" stroke-width="1.5" stroke-linecap="round"/>
+      `;
+      break;
+    case "boss-ngu-binh":
+      body = `
+        <circle cx="32" cy="37" r="14" fill="#e2ae86" stroke="#10b981" stroke-width="2"/>
+        <polygon points="32,8 10,27 54,27" fill="#a16207" stroke="#fbbf24" stroke-width="2" stroke-linejoin="round"/>
+        <path d="M21 24h22" stroke="#10b981" stroke-width="2.2"/>
+        <line x1="38" y1="29" x2="43" y2="41" stroke="#991b1b" stroke-width="2" stroke-linecap="round"/>
+        <circle cx="25.5" cy="35" r="2.6" fill="#fff"/><circle cx="25.5" cy="35" r="1.4" fill="#10b981"/>
+        <circle cx="38.5" cy="35" r="2.6" fill="#fff"/><circle cx="38.5" cy="35" r="1.4" fill="#10b981"/>
+        <path d="M21 30l7 2M43 30l-7 2" stroke="#1c1917" stroke-width="2.4" stroke-linecap="round"/>
+        <path d="M27 44h10" stroke="#7c2d12" stroke-width="2.4" stroke-linecap="round"/>
+      `;
+      break;
     case "boss-elephant":
     default:
       body = `

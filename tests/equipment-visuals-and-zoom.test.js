@@ -14,6 +14,7 @@ import {
   getItemDefinition,
 } from "../src/core/progression/itemsCatalog.js";
 import {
+  BOSS_ARCHETYPE_KINDS,
   MONSTER_SPECIES,
   getMonsterSpec,
   rollMonsterLoot,
@@ -140,7 +141,7 @@ test("all equipment items define wearable skin descriptors across all 5 slots", 
 
 test("boss loot tables drop rich multi-slot equipment while honoring probability contracts", () => {
   const bosses = Object.values(MONSTER_SPECIES).filter((m) => m.isBoss);
-  assert.equal(bosses.length, 5);
+  assert.equal(bosses.length, BOSS_ARCHETYPE_KINDS.length);
 
   for (const boss of bosses) {
     const gearDrops = boss.lootTable.filter((entry) => getItemDefinition(entry.itemId)?.category === "equipment");

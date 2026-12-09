@@ -273,9 +273,232 @@ function addBackArmorSpikes(spinePivot, plateColor = "#421c1c", spikeColor = "#f
   }
 }
 
+function drawCtxOval(ctx, x, y, rx, ry, rot = 0) {
+  if (typeof ctx?.beginPath !== "function") return false;
+  if (typeof ctx.ellipse === "function") {
+    ctx.beginPath();
+    ctx.ellipse(x, y, rx, ry, rot, 0, Math.PI * 2);
+    return true;
+  }
+  if (typeof ctx.arc === "function") {
+    ctx.beginPath();
+    ctx.arc(x, y, (rx + ry) * 0.5, 0, Math.PI * 2);
+    return true;
+  }
+  return false;
+}
+
+function createHumanBossFaceMat(
+  skinColor = "#eab38f",
+  {
+    eyeColor = "#ff453a",
+    browColor = "#1b1412",
+    shades = false,
+    shadesColor = "#111827",
+    shadesRim = "#facc15",
+    scar = false,
+    goatee = false,
+    lipstick = null,
+    smudge = false,
+  } = {},
+) {
+  const key = `human-boss-face|${skinColor}|${eyeColor}|${browColor}|${shades}|${shadesColor}|${shadesRim}|${scar}|${goatee}|${lipstick}|${smudge}`;
+  if (monsterMatCache.has(key)) return monsterMatCache.get(key);
+  if (typeof document === "undefined" || typeof document.createElement !== "function") {
+    const m = getMonsterMat(skinColor, 0.68, 0.02);
+    monsterMatCache.set(key, m);
+    return m;
+  }
+  const canvas = document.createElement("canvas");
+  canvas.width = 512;
+  canvas.height = 256;
+  const ctx = canvas.getContext?.("2d");
+  if (!ctx) {
+    const m = getMonsterMat(skinColor, 0.68, 0.02);
+    monsterMatCache.set(key, m);
+    return m;
+  }
+  ctx.fillStyle = skinColor;
+  ctx.fillRect?.(0, 0, 512, 256);
+
+  if (smudge) {
+    ctx.fillStyle = "rgba(42, 30, 24, 0.28)";
+    if (drawCtxOval(ctx, 195, 162, 26, 15, -0.25)) ctx.fill?.();
+    if (drawCtxOval(ctx, 316, 158, 22, 13, 0.2)) ctx.fill?.();
+  }
+
+  const canStroke =
+    typeof ctx.beginPath === "function" &&
+    typeof ctx.moveTo === "function" &&
+    typeof ctx.lineTo === "function" &&
+    typeof ctx.stroke === "function";
+
+  for (const [ex, sx] of [
+    [214, -1],
+    [298, 1],
+  ]) {
+    if (shades) {
+      ctx.fillStyle = shadesRim;
+      ctx.fillRect?.(ex - 26, 114, 52, 34);
+      ctx.fillStyle = shadesColor;
+      ctx.fillRect?.(ex - 23, 117, 46, 28);
+      ctx.fillStyle = "rgba(255,255,255,0.28)";
+      ctx.fillRect?.(ex - 18, 120, 14, 6);
+    } else {
+      ctx.fillStyle = "#ffffff";
+      if (drawCtxOval(ctx, ex, 132, 19, 18)) ctx.fill?.();
+      ctx.fillStyle = "#180b0b";
+      if (drawCtxOval(ctx, ex, 133, 13, 15)) ctx.fill?.();
+      ctx.fillStyle = eyeColor;
+      if (drawCtxOval(ctx, ex, 134, 9, 11)) ctx.fill?.();
+      ctx.fillStyle = "#ffffff";
+      if (drawCtxOval(ctx, ex - 4, 127, 4, 4)) ctx.fill?.();
+    }
+
+    if (canStroke) {
+      ctx.strokeStyle = browColor;
+      ctx.lineWidth = 6;
+      ctx.beginPath();
+      ctx.moveTo(ex - sx * 18, 102);
+      ctx.lineTo(ex + sx * 18, 111);
+      ctx.stroke();
+    }
+  }
+
+  if (shades) {
+    ctx.fillStyle = shadesRim;
+    ctx.fillRect?.(240, 124, 32, 6);
+  }
+
+  if (scar && canStroke) {
+    ctx.strokeStyle = "#8f2d2d";
+    ctx.lineWidth = 4.5;
+    ctx.beginPath();
+    ctx.moveTo(286, 104);
+    ctx.lineTo(312, 166);
+    ctx.stroke();
+  }
+
+  ctx.fillStyle = "rgba(180, 105, 80, 0.55)";
+  if (drawCtxOval(ctx, 256, 158, 5, 3)) ctx.fill?.();
+
+  if (lipstick) {
+    ctx.fillStyle = lipstick;
+    if (drawCtxOval(ctx, 256, 182, 18, 7)) ctx.fill?.();
+  } else if (canStroke) {
+    ctx.strokeStyle = "#5c271d";
+    ctx.lineWidth = 4.5;
+    ctx.beginPath();
+    ctx.moveTo(238, 184);
+    ctx.lineTo(258, 183);
+    ctx.lineTo(274, 177);
+    ctx.stroke();
+  }
+
+  if (goatee) {
+    ctx.fillStyle = browColor;
+    if (drawCtxOval(ctx, 256, 204, 18, 14)) ctx.fill?.();
+    ctx.fillRect?.(238, 186, 36, 10);
+  }
+
+  const tex = markSharedResource(new THREE.CanvasTexture(canvas));
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const mat = markSharedResource(
+    new THREE.MeshStandardMaterial({
+      color: "#ffffff",
+      map: tex,
+      roughness: 0.66,
+      metalness: 0.03,
+    }),
+  );
+  monsterMatCache.set(key, mat);
+  return mat;
+}
+
+function recolorHumanBoss(
+  character,
+  {
+    skinColor = "#eab38f",
+    hairColor = "#1f1614",
+    shirtColor = "#3b1d26",
+    pantsColor = "#1e2430",
+    shoeColor = "#161922",
+    soleColor = "#333945",
+    beltColor = "#f59e0b",
+    hidePigtails = false,
+    hideHairSpikes = false,
+    faceOpts = {},
+  } = {},
+) {
+  if (!character?.bodyPivot || !character?.torsoPivot) return;
+  const skinMat = getMonsterMat(skinColor, 0.66, 0.02);
+  const hairMat = getMonsterMat(hairColor, 0.72, 0.05);
+  const shirtMat = getMonsterMat(shirtColor, 0.68, 0.08);
+  const pantsMat = getMonsterMat(pantsColor, 0.74, 0.05);
+  const shoeMat = getMonsterMat(shoeColor, 0.55, 0.14);
+  const soleMat = getMonsterMat(soleColor, 0.75, 0.08);
+  const faceMat = createHumanBossFaceMat(skinColor, { ...faceOpts, browColor: hairColor });
+
+  const backpack = character.torsoPivot.getObjectByName("chibi-backpack");
+  if (backpack) backpack.visible = false;
+  if (character.scarfTailL) character.scarfTailL.visible = false;
+  if (character.scarfTailR) character.scarfTailR.visible = false;
+  if (hidePigtails) {
+    if (character.hairPigtailL) character.hairPigtailL.visible = false;
+    if (character.hairPigtailR) character.hairPigtailR.visible = false;
+  }
+
+  character.bodyPivot.traverse((child) => {
+    if (!child.isMesh || !child.material) return;
+    if (child.name === "chibi-head-face") {
+      child.material = faceMat;
+      return;
+    }
+    if (child.name === "chibi-snack-mouth") return;
+    const hex = child.material.color?.getHex?.() ?? 0;
+    if (hex === 0xdc2f2f) {
+      child.visible = false;
+      return;
+    }
+    if (hideHairSpikes && child.geometry?.type === "ConeGeometry" && character.headPivot) {
+      let cur = child.parent;
+      while (cur) {
+        if (cur === character.headPivot) {
+          child.visible = false;
+          return;
+        }
+        cur = cur.parent;
+      }
+    }
+    if (hex === 0xffd9be || hex === 0xffe0c8) {
+      child.material = skinMat;
+    } else if (hex === 0xf8fafc) {
+      child.material = shirtMat;
+    } else if (hex === 0x22324c || hex === 0x2b3854) {
+      child.material = pantsMat;
+    } else if (hex === 0x3a2820 || hex === 0x3b2318) {
+      child.material = hairMat;
+    } else if (hex === 0xeb678e) {
+      child.material = getMonsterMat(beltColor, 0.35, 0.55);
+    } else if (hex === 0x2b2f38 || hex === 0x323845) {
+      child.material = shoeMat;
+    } else if (hex === 0xeceef2) {
+      child.material = soleMat;
+    } else if (hex === 0xffffff) {
+      child.material = pantsMat;
+    }
+  });
+
+  // Heavy boss belt + gold buckle around waist
+  const beltMat = getMonsterMat("#1c1917", 0.55, 0.25);
+  const buckleMat = getMonsterMat(beltColor, 0.28, 0.78);
+  addDecor(character.torsoPivot, new THREE.CylinderGeometry(0.172, 0.174, 0.055, 16), beltMat, 0, 0.045, 0, 0, 0, 0, 1.08, 1, 0.88);
+  addDecor(character.torsoPivot, new THREE.BoxGeometry(0.085, 0.058, 0.032), buckleMat, 0, 0.045, 0.155);
+}
+
 function decorateKindRig(character, kind) {
   const { spinePivot, headPivot, earL, earR, tailPivot } = character;
-  if (!headPivot || !spinePivot) return;
+  if (!headPivot || (!spinePivot && !character.torsoPivot)) return;
 
   if (kind === "black-cat") {
     recolorBodyParts(character, { coatColor: "#1f222d", darkCoatColor: "#151720", muzzleColor: "#2d3240", irisColor: "#ffcc33" });
@@ -448,6 +671,249 @@ function decorateKindRig(character, kind) {
     addDecor(headPivot, new THREE.ConeGeometry(0.034, 0.11, 6), trimMat, 0, 0.34, 0.2, 0.25, 0, 0);
     addDecor(spinePivot, new THREE.BoxGeometry(0.38, 0.06, 0.34), armorMat, 0, 0.21, 0.01);
     addDecor(spinePivot, new THREE.BoxGeometry(0.4, 0.025, 0.36), trimMat, 0, 0.19, 0.01);
+    return;
+  }
+
+  if (kind === "boss-crocodile") {
+    recolorBodyParts(character, { coatColor: "#236339", darkCoatColor: "#143d23", muzzleColor: "#8fb359", irisColor: "#fde047", isBoss: true });
+    if (earL) earL.visible = false;
+    if (earR) earR.visible = false;
+    if (character.bell) character.bell.visible = false;
+    for (const leg of [character.frontLeftLeg, character.frontRightLeg, character.backLeftLeg, character.backRightLeg]) {
+      leg?.scale?.set(1.26, 0.72, 1.24);
+    }
+    const crocScaleMat = getMonsterMat("#164628", 0.72, 0.08);
+    const crocBellyMat = getMonsterMat("#a8c468", 0.8, 0.02);
+    const toothMat = getMonsterMat("#fffef5", 0.32, 0.05);
+    const eyeMat = getMonsterGlowMat("#fde047", 1);
+    const slitMat = getMonsterMat("#090b08", 0.4, 0.1);
+    // Armored crocodile snout + lower jaw + interlocking zig-zag fangs
+    addDecor(headPivot, new THREE.BoxGeometry(0.22, 0.1, 0.36), crocScaleMat, 0, 0.145, 0.31);
+    addDecor(headPivot, new THREE.BoxGeometry(0.19, 0.06, 0.33), crocBellyMat, 0, 0.065, 0.295);
+    for (const sx of [-1, 1]) {
+      // Raised eye & nostril ridges
+      addDecor(headPivot, new THREE.SphereGeometry(0.052, 10, 8), crocScaleMat, sx * 0.095, 0.265, 0.12);
+      addDecor(headPivot, new THREE.SphereGeometry(0.028, 8, 6), crocScaleMat, sx * 0.055, 0.2, 0.44);
+      addDecor(headPivot, new THREE.SphereGeometry(0.032, 8, 6), eyeMat, sx * 0.1, 0.255, 0.17, 0, 0, 0, 1.05, 0.76, 0.6);
+      addDecor(headPivot, new THREE.BoxGeometry(0.012, 0.038, 0.02), slitMat, sx * 0.1, 0.255, 0.195);
+      // Jagged crocodile teeth
+      for (const tz of [0.22, 0.29, 0.36, 0.43]) {
+        addDecor(headPivot, new THREE.ConeGeometry(0.016, 0.048, 5), toothMat, sx * 0.085, 0.09, tz, Math.PI, 0, 0);
+        addDecor(headPivot, new THREE.ConeGeometry(0.014, 0.042, 5), toothMat, sx * 0.078, 0.105, tz - 0.03);
+      }
+    }
+    // Dorsal twin scute ridges along spine & thick serrated swimming tail
+    for (const sx of [-0.075, 0.075]) {
+      for (const sz of [0.16, 0.05, -0.06, -0.17]) {
+        addDecor(spinePivot, new THREE.ConeGeometry(0.034, 0.11, 5), crocScaleMat, sx, 0.22, sz, -0.22, 0, 0);
+      }
+    }
+    addBackArmorSpikes(spinePivot, "#133620", "#84cc16");
+    if (tailPivot) {
+      addDecor(tailPivot, new THREE.ConeGeometry(0.115, 0.64, 7), crocScaleMat, 0, -0.02, -0.32, -Math.PI / 2, 0, 0);
+      for (const tz of [-0.14, -0.26, -0.38, -0.5]) {
+        addDecor(tailPivot, new THREE.ConeGeometry(0.028, 0.1, 5), crocScaleMat, 0, 0.08, tz, -0.28, 0, 0);
+      }
+    }
+    return;
+  }
+
+  if (kind === "boss-dinosaur") {
+    recolorBodyParts(character, { coatColor: "#991b1b", darkCoatColor: "#570d0d", muzzleColor: "#d97757", irisColor: "#fde047", isBoss: true });
+    if (earL) earL.visible = false;
+    if (earR) earR.visible = false;
+    if (character.bell) character.bell.visible = false;
+    // Iconic T-Rex proportions: tiny clawed forelimbs, towering muscular hind legs
+    character.frontLeftLeg?.scale?.set(0.54, 0.52, 0.62);
+    character.frontRightLeg?.scale?.set(0.54, 0.52, 0.62);
+    character.backLeftLeg?.scale?.set(1.36, 1.08, 1.36);
+    character.backRightLeg?.scale?.set(1.36, 1.08, 1.36);
+    const hideMat = getMonsterMat("#881616", 0.72, 0.08);
+    const plateMat = getMonsterMat("#3d0b0b", 0.58, 0.22);
+    const toothMat = getMonsterMat("#fffef0", 0.3, 0.06);
+    // Boxy towering T-Rex skull + fierce gaping lower jaw + brow horns
+    addDecor(headPivot, new THREE.BoxGeometry(0.27, 0.16, 0.34), hideMat, 0, 0.2, 0.25);
+    addDecor(headPivot, new THREE.BoxGeometry(0.22, 0.08, 0.3), plateMat, 0, 0.075, 0.23, 0.22, 0, 0);
+    for (const sx of [-1, 1]) {
+      addDecor(headPivot, new THREE.ConeGeometry(0.036, 0.13, 6), plateMat, sx * 0.115, 0.32, 0.16, 0.35, 0, sx * -0.25);
+      for (const tz of [0.18, 0.25, 0.32, 0.38]) {
+        addDecor(headPivot, new THREE.ConeGeometry(0.019, 0.062, 5), toothMat, sx * 0.1, 0.115, tz, Math.PI, 0, 0);
+      }
+    }
+    addFierceBossFace(headPivot, "#fde047", "#230707");
+    addBackArmorSpikes(spinePivot, "#3d0b0b", "#f59e0b");
+    if (tailPivot) {
+      addDecor(tailPivot, new THREE.ConeGeometry(0.135, 0.72, 8), hideMat, 0, 0.04, -0.34, -Math.PI / 2 + 0.14, 0, 0);
+      for (const tz of [-0.15, -0.3, -0.45]) {
+        addDecor(tailPivot, new THREE.ConeGeometry(0.032, 0.11, 5), plateMat, 0, 0.12, tz, -0.25, 0, 0);
+      }
+    }
+    return;
+  }
+
+  if (kind === "boss-rhino") {
+    recolorBodyParts(character, { coatColor: "#526072", darkCoatColor: "#2f3947", muzzleColor: "#3c4756", irisColor: "#38bdf8", isBoss: true });
+    if (character.bell) character.bell.visible = false;
+    // Hide default curved buffalo horns so rhino nasal horns take center stage
+    headPivot.traverse((obj) => {
+      if (obj.isMesh && obj.geometry?.type === "TorusGeometry") {
+        obj.visible = false;
+      }
+    });
+    const armorMat = getMonsterMat("#334155", 0.42, 0.48);
+    const hornMat = getMonsterMat("#f1f5f9", 0.28, 0.42);
+    const trimMat = getMonsterMat("#38bdf8", 0.32, 0.65, "#0284c7", 0.25);
+    addFierceBossFace(headPivot, "#38bdf8", "#0f172a");
+    addBackArmorSpikes(spinePivot, "#1e293b", "#38bdf8");
+    // Armored forehead crest + heavy jaw plate
+    addDecor(headPivot, new THREE.BoxGeometry(0.28, 0.14, 0.2), armorMat, 0, 0.28, 0.1, -0.2, 0, 0);
+    // Iconic dual rhino horns on snout (large curved front horn + secondary rear horn)
+    addDecor(headPivot, new THREE.ConeGeometry(0.068, 0.28, 10), hornMat, 0, 0.23, 0.31, 0.42, 0, 0);
+    addDecor(headPivot, new THREE.ConeGeometry(0.046, 0.15, 8), hornMat, 0, 0.26, 0.21, 0.24, 0, 0);
+    // Heavy flank & chest steel armor plates
+    for (const sx of [-1, 1]) {
+      addDecor(spinePivot, new THREE.BoxGeometry(0.06, 0.22, 0.38), armorMat, sx * 0.205, 0.05, 0.02);
+      addDecor(spinePivot, new THREE.BoxGeometry(0.02, 0.05, 0.34), trimMat, sx * 0.238, 0.09, 0.02);
+    }
+    return;
+  }
+
+  if (kind === "boss-market-king") {
+    recolorHumanBoss(character, {
+      skinColor: "#e6b08a",
+      hairColor: "#1f1614",
+      shirtColor: "#6d1d2b",
+      pantsColor: "#1f2430",
+      shoeColor: "#14161f",
+      beltColor: "#fbbf24",
+      faceOpts: { shades: true, shadesRim: "#fbbf24", scar: true },
+    });
+    const fedoraMat = getMonsterMat("#222633", 0.55, 0.22);
+    const goldMat = getMonsterMat("#fbbf24", 0.24, 0.82);
+    const steelMat = getMonsterMat("#e2e8f0", 0.22, 0.88);
+    const woodMat = getMonsterMat("#78350f", 0.72, 0.05);
+    // Boss fedora hat tilted rakishly
+    addDecor(headPivot, new THREE.CylinderGeometry(0.32, 0.34, 0.025, 22), fedoraMat, 0, 0.45, 0.01, -0.1, 0, 0.06);
+    addDecor(headPivot, new THREE.CylinderGeometry(0.18, 0.21, 0.14, 18), fedoraMat, 0, 0.52, 0, -0.1, 0, 0.06);
+    addDecor(headPivot, new THREE.CylinderGeometry(0.205, 0.212, 0.032, 18), goldMat, 0, 0.475, 0, -0.1, 0, 0.06);
+    // Heavy gold mob-boss chain & coin pouch
+    addDecor(character.torsoPivot, new THREE.TorusGeometry(0.125, 0.022, 8, 18), goldMat, 0, 0.275, 0.03, Math.PI / 2 + 0.28, 0, 0);
+    addDecor(character.torsoPivot, new THREE.SphereGeometry(0.058, 10, 8), goldMat, -0.155, 0.04, 0.07);
+    // Market butcher cleaver in right hand
+    const cleaver = new THREE.Group();
+    cleaver.position.set(0, -0.135, 0.028);
+    cleaver.rotation.set(Math.PI / 2 - 0.12, 0, 0);
+    addDecor(cleaver, new THREE.CylinderGeometry(0.018, 0.02, 0.16, 8), woodMat, 0, 0.05, 0);
+    addDecor(cleaver, new THREE.BoxGeometry(0.022, 0.36, 0.13), steelMat, 0, 0.29, 0.03);
+    addDecor(cleaver, new THREE.BoxGeometry(0.026, 0.36, 0.022), goldMat, 0, 0.29, -0.028);
+    character.rightArm?.forearm?.add(cleaver);
+    return;
+  }
+
+  if (kind === "boss-blacksmith") {
+    recolorHumanBoss(character, {
+      skinColor: "#d99468",
+      hairColor: "#231915",
+      shirtColor: "#2b2524",
+      pantsColor: "#29303b",
+      shoeColor: "#1a1d24",
+      beltColor: "#f97316",
+      faceOpts: { eyeColor: "#fb923c", goatee: true, smudge: true },
+    });
+    const apronMat = getMonsterMat("#572914", 0.78, 0.08);
+    const bandMat = getMonsterMat("#b91c1c", 0.6, 0.1);
+    const brassMat = getMonsterMat("#f59e0b", 0.28, 0.78);
+    const ironMat = getMonsterMat("#334155", 0.35, 0.72);
+    const emberMat = getMonsterMat("#ff6b1a", 0.3, 0.2, "#ff5a00", 0.9);
+    // Heavy blacksmith leather apron
+    addDecor(character.torsoPivot, new THREE.BoxGeometry(0.24, 0.34, 0.05), apronMat, 0, 0.09, 0.142);
+    for (const sx of [-1, 1]) {
+      addDecor(character.torsoPivot, new THREE.BoxGeometry(0.05, 0.26, 0.04), apronMat, sx * 0.095, 0.22, 0.11, 0, 0, sx * -0.14);
+    }
+    // Red forge headband + brass welding goggles on forehead
+    addDecor(headPivot, new THREE.TorusGeometry(0.238, 0.028, 8, 22), bandMat, 0, 0.37, 0.01, Math.PI / 2 - 0.12, 0, 0);
+    for (const sx of [-1, 1]) {
+      addDecor(headPivot, new THREE.CylinderGeometry(0.055, 0.055, 0.045, 14), brassMat, sx * 0.085, 0.38, 0.22, Math.PI / 2, 0, 0);
+      addDecor(headPivot, new THREE.CylinderGeometry(0.038, 0.038, 0.05, 12), emberMat, sx * 0.085, 0.38, 0.225, Math.PI / 2, 0, 0);
+    }
+    // Giant molten-core anvil warhammer in right hand
+    const hammer = new THREE.Group();
+    hammer.position.set(0, -0.135, 0.03);
+    hammer.rotation.set(Math.PI / 2 - 0.1, 0, 0);
+    addDecor(hammer, new THREE.CylinderGeometry(0.024, 0.028, 0.56, 10), ironMat, 0, 0.2, 0);
+    addDecor(hammer, new THREE.BoxGeometry(0.22, 0.18, 0.28), ironMat, 0, 0.48, 0);
+    addDecor(hammer, new THREE.BoxGeometry(0.235, 0.075, 0.18), emberMat, 0, 0.48, 0);
+    character.rightArm?.forearm?.add(hammer);
+    return;
+  }
+
+  if (kind === "boss-dong-ba") {
+    recolorHumanBoss(character, {
+      skinColor: "#f7d1b4",
+      hairColor: "#171117",
+      shirtColor: "#9f1239",
+      pantsColor: "#261626",
+      shoeColor: "#1a1019",
+      beltColor: "#fde047",
+      hidePigtails: true,
+      faceOpts: { shades: true, shadesColor: "#180d1e", shadesRim: "#ec4899", lipstick: "#dc2626" },
+    });
+    const coatMat = getMonsterMat("#881337", 0.62, 0.16);
+    const goldMat = getMonsterMat("#fde047", 0.24, 0.85);
+    const bladeMat = getMonsterMat("#f8fafc", 0.2, 0.9);
+    const hairBunMat = getMonsterMat("#171117", 0.68, 0.08);
+    // Regal top hair bun + golden phoenix hairpin
+    addDecor(headPivot, new THREE.SphereGeometry(0.105, 14, 12), hairBunMat, 0, 0.54, -0.05);
+    addDecor(headPivot, new THREE.CylinderGeometry(0.01, 0.01, 0.34, 8), goldMat, 0.01, 0.54, -0.05, 0, 0, Math.PI / 2 + 0.18);
+    addDecor(headPivot, new THREE.SphereGeometry(0.028, 8, 6), getMonsterGlowMat("#f43f5e", 1), 0.17, 0.57, -0.05);
+    // High velvet collar + crimson boss coat skirt
+    addDecor(character.torsoPivot, new THREE.CylinderGeometry(0.14, 0.14, 0.07, 16, 1, true), coatMat, 0, 0.31, 0);
+    addDecor(character.bodyPivot, new THREE.CylinderGeometry(0.18, 0.26, 0.22, 16), coatMat, 0, -0.02, 0);
+    // Dual curved crescent golden blades (Song Đao Chị Đại)
+    for (const arm of [character.rightArm, character.leftArm]) {
+      const blade = new THREE.Group();
+      blade.position.set(0, -0.135, 0.028);
+      blade.rotation.set(Math.PI / 2 - 0.15, 0, 0);
+      addDecor(blade, new THREE.CylinderGeometry(0.016, 0.016, 0.14, 8), goldMat, 0, 0.04, 0);
+      addDecor(blade, new THREE.TorusGeometry(0.16, 0.024, 8, 16, Math.PI * 0.85), bladeMat, 0, 0.24, 0.03, 0, Math.PI / 2, -0.35);
+      arm?.forearm?.add(blade);
+    }
+    return;
+  }
+
+  if (kind === "boss-ngu-binh") {
+    recolorHumanBoss(character, {
+      skinColor: "#e2ae86",
+      hairColor: "#1b1a1c",
+      shirtColor: "#0f4c3a",
+      pantsColor: "#152320",
+      shoeColor: "#121a18",
+      beltColor: "#fbbf24",
+      hideHairSpikes: true,
+      faceOpts: { eyeColor: "#34d399", scar: true },
+    });
+    const hatMat = getMonsterMat("#92642a", 0.72, 0.12);
+    const hatBandMat = getMonsterMat("#fbbf24", 0.3, 0.78);
+    const coatMat = getMonsterMat("#0b3b2d", 0.65, 0.15);
+    const woodMat = getMonsterMat("#7c2d12", 0.68, 0.08);
+    const jadeGlowMat = getMonsterMat("#10b981", 0.3, 0.3, "#10b981", 0.75);
+    // Traditional conical martial hat (Nón lá võ sư) tilted heroically
+    addDecor(headPivot, new THREE.ConeGeometry(0.36, 0.19, 24), hatMat, 0, 0.47, 0.03, 0.16, 0, 0);
+    addDecor(headPivot, new THREE.TorusGeometry(0.24, 0.016, 8, 22), hatBandMat, 0, 0.43, 0.03, Math.PI / 2 + 0.16, 0, 0);
+    // Martial shoulder mantle + emerald sash
+    for (const sx of [-1, 1]) {
+      addDecor(character.torsoPivot, new THREE.SphereGeometry(0.082, 10, 8), coatMat, sx * 0.185, 0.28, 0, 0, 0, sx * 0.28, 1.15, 0.68, 1.0);
+    }
+    addDecor(character.bodyPivot, new THREE.CylinderGeometry(0.175, 0.25, 0.21, 16), coatMat, 0, -0.02, 0);
+    // Tall dragon martial staff (Trường Côn Ngự Bình) in right hand
+    const staff = new THREE.Group();
+    staff.position.set(0, -0.135, 0.03);
+    staff.rotation.set(Math.PI / 2 - 0.18, 0, 0);
+    addDecor(staff, new THREE.CylinderGeometry(0.022, 0.024, 1.12, 10), woodMat, 0, 0.28, 0);
+    addDecor(staff, new THREE.CylinderGeometry(0.032, 0.026, 0.12, 10), hatBandMat, 0, 0.78, 0);
+    addDecor(staff, new THREE.ConeGeometry(0.036, 0.14, 8), jadeGlowMat, 0, 0.9, 0);
+    addDecor(staff, new THREE.CylinderGeometry(0.028, 0.028, 0.08, 10), hatBandMat, 0, -0.25, 0);
+    character.rightArm?.forearm?.add(staff);
   }
 }
 

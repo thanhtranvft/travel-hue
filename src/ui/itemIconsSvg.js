@@ -319,6 +319,40 @@ const ITEM_ARTWORK = {
     <path d="M17 48C14 31 24 16 48 12c-8 14-14 25-18 37l-13-1z" fill="#fff6db" stroke="#38d9ff" stroke-width="2.2" stroke-linejoin="round"/>
     <path d="M24 37l11-11M28 42l8-8" stroke="#0ea5e9" stroke-width="2.2" stroke-linecap="round"/>
   `,
+  "loot-croc-scale": `
+    <path d="M16 44L22 18l10-6 10 6 6 26-16 8z" fill="#15803d" stroke="#86efac" stroke-width="2.2" stroke-linejoin="round"/>
+    <path d="M23 26l9-5 9 5M21 36l11-5 11 5" stroke="#4ade80" stroke-width="2.2" stroke-linecap="round"/>
+    <circle cx="32" cy="40" r="3" fill="#fde047"/>
+  `,
+  "loot-dino-fang": `
+    <path d="M19 14c12 4 21 15 24 37-13-7-22-19-24-37z" fill="#fef3c7" stroke="#ef4444" stroke-width="2.2" stroke-linejoin="round"/>
+    <path d="M23 20c5 5 9 12 11 20" stroke="#fca5a5" stroke-width="2" stroke-linecap="round"/>
+    <rect x="15" y="12" width="16" height="6" rx="2.5" fill="#991b1b"/>
+  `,
+  "loot-rhino-horn": `
+    <path d="M18 48C19 28 29 14 49 12c-7 13-11 25-13 37z" fill="#94a3b8" stroke="#e2e8f0" stroke-width="2.2" stroke-linejoin="round"/>
+    <path d="M22 39h13M25 30h10" stroke="#38bdf8" stroke-width="2.4" stroke-linecap="round"/>
+  `,
+  "loot-market-ledger": `
+    <rect x="17" y="13" width="30" height="38" rx="4" fill="#7c2d12" stroke="#fbbf24" stroke-width="2.2"/>
+    <rect x="22" y="19" width="20" height="6" rx="2" fill="#fde047"/>
+    <path d="M23 31h18M23 37h14M23 43h16" stroke="#fed7aa" stroke-width="2.2" stroke-linecap="round"/>
+  `,
+  "loot-forge-ember": `
+    <polygon points="32,11 49,24 44,47 20,47 15,24" fill="#27272a" stroke="#fb923c" stroke-width="2.2" stroke-linejoin="round"/>
+    <polygon points="32,20 40,30 35,42 26,40 24,29" fill="#f97316" stroke="#fde047" stroke-width="1.6"/>
+  `,
+  "loot-dong-ba-hairpin": `
+    <line x1="15" y1="49" x2="46" y2="18" stroke="#f59e0b" stroke-width="4" stroke-linecap="round"/>
+    <circle cx="44" cy="20" r="8" fill="#e11d48" stroke="#fde047" stroke-width="2"/>
+    <circle cx="44" cy="20" r="3" fill="#fef08a"/>
+    <path d="M40 28l-2 10M48 26l2 10" stroke="#fb7185" stroke-width="2" stroke-linecap="round"/>
+  `,
+  "loot-ngu-binh-badge": `
+    <polygon points="32,10 50,20 46,44 32,54 18,44 14,20" fill="#065f46" stroke="#fbbf24" stroke-width="2.4" stroke-linejoin="round"/>
+    <path d="M32 19l7 12H25z" fill="#34d399" stroke="#fde047" stroke-width="1.4"/>
+    <rect x="30" y="31" width="4" height="10" rx="1.5" fill="#fde047"/>
+  `,
 };
 
 const EMPTY_SLOT_ART = {

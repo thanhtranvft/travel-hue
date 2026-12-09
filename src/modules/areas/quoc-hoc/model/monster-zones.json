@@ -138,13 +138,13 @@
         { "kind": "boss-cow", "level": 10, "landmark": "ben-trang-cafe" },
         { "kind": "boss-tiger", "level": 10, "landmark": "fountain-park" },
         { "kind": "boss-buffalo", "level": 10, "landmark": "wooden-walk" },
-        { "kind": "boss-lion", "level": 10, "anchor": "spread" },
-        { "kind": "boss-elephant", "level": 10, "anchor": "spread" },
-        { "kind": "boss-cow", "level": 20, "anchor": "spread" },
-        { "kind": "boss-tiger", "level": 20, "anchor": "spread" },
-        { "kind": "boss-buffalo", "level": 20, "anchor": "spread" },
+        { "kind": "boss-crocodile", "level": 10, "anchor": "spread" },
+        { "kind": "boss-market-king", "level": 10, "anchor": "spread" },
         { "kind": "boss-lion", "level": 20, "anchor": "spread" },
-        { "kind": "boss-elephant", "level": 20, "anchor": "spread" }
+        { "kind": "boss-elephant", "level": 20, "anchor": "spread" },
+        { "kind": "boss-rhino", "level": 20, "anchor": "spread" },
+        { "kind": "boss-blacksmith", "level": 20, "anchor": "spread" },
+        { "kind": "boss-dong-ba", "level": 20, "anchor": "spread" }
       ]
     },
     {
@@ -156,16 +156,16 @@
       "minLevel": 1,
       "maxLevel": 5,
       "bosses": [
+        { "kind": "boss-ngu-binh", "level": 30, "anchor": "spread" },
+        { "kind": "boss-dinosaur", "level": 30, "anchor": "spread" },
+        { "kind": "boss-crocodile", "level": 30, "anchor": "spread" },
+        { "kind": "boss-market-king", "level": 30, "anchor": "spread" },
         { "kind": "boss-cow", "level": 30, "anchor": "spread" },
-        { "kind": "boss-tiger", "level": 30, "anchor": "spread" },
-        { "kind": "boss-buffalo", "level": 30, "anchor": "spread" },
-        { "kind": "boss-lion", "level": 30, "anchor": "spread" },
-        { "kind": "boss-elephant", "level": 30, "anchor": "spread" },
-        { "kind": "boss-cow", "level": 40, "anchor": "spread" },
         { "kind": "boss-tiger", "level": 40, "anchor": "spread" },
         { "kind": "boss-buffalo", "level": 40, "anchor": "spread" },
         { "kind": "boss-lion", "level": 40, "anchor": "spread" },
-        { "kind": "boss-elephant", "level": 40, "anchor": "spread" }
+        { "kind": "boss-blacksmith", "level": 40, "anchor": "spread" },
+        { "kind": "boss-dong-ba", "level": 40, "anchor": "spread" }
       ]
     },
     {
@@ -177,16 +177,16 @@
       "minLevel": 10,
       "maxLevel": 15,
       "bosses": [
-        { "kind": "boss-tiger", "level": 50, "anchor": "flagpole" },
-        { "kind": "boss-cow", "level": 50, "anchor": "spread" },
-        { "kind": "boss-buffalo", "level": 50, "anchor": "spread" },
-        { "kind": "boss-lion", "level": 50, "anchor": "spread" },
+        { "kind": "boss-ngu-binh", "level": 50, "anchor": "flagpole" },
+        { "kind": "boss-rhino", "level": 50, "anchor": "spread" },
+        { "kind": "boss-dinosaur", "level": 50, "anchor": "spread" },
         { "kind": "boss-elephant", "level": 50, "anchor": "spread" },
+        { "kind": "boss-crocodile", "level": 50, "anchor": "spread" },
+        { "kind": "boss-market-king", "level": 60, "anchor": "spread" },
+        { "kind": "boss-blacksmith", "level": 60, "anchor": "spread" },
+        { "kind": "boss-dong-ba", "level": 60, "anchor": "spread" },
         { "kind": "boss-cow", "level": 60, "anchor": "spread" },
-        { "kind": "boss-tiger", "level": 60, "anchor": "spread" },
-        { "kind": "boss-buffalo", "level": 60, "anchor": "spread" },
-        { "kind": "boss-lion", "level": 60, "anchor": "spread" },
-        { "kind": "boss-elephant", "level": 60, "anchor": "spread" }
+        { "kind": "boss-tiger", "level": 60, "anchor": "spread" }
       ]
     },
     {
@@ -198,16 +198,16 @@
       "minLevel": 16,
       "maxLevel": 20,
       "bosses": [
-        { "kind": "boss-lion", "level": 70, "anchor": "flagpole" },
-        { "kind": "boss-cow", "level": 70, "anchor": "spread" },
-        { "kind": "boss-tiger", "level": 70, "anchor": "spread" },
+        { "kind": "boss-dong-ba", "level": 70, "anchor": "flagpole" },
+        { "kind": "boss-ngu-binh", "level": 70, "anchor": "spread" },
         { "kind": "boss-buffalo", "level": 70, "anchor": "spread" },
-        { "kind": "boss-elephant", "level": 70, "anchor": "spread" },
-        { "kind": "boss-cow", "level": 80, "anchor": "spread" },
-        { "kind": "boss-tiger", "level": 80, "anchor": "spread" },
-        { "kind": "boss-buffalo", "level": 80, "anchor": "spread" },
-        { "kind": "boss-lion", "level": 80, "anchor": "spread" },
-        { "kind": "boss-elephant", "level": 80, "anchor": "spread" }
+        { "kind": "boss-lion", "level": 70, "anchor": "spread" },
+        { "kind": "boss-rhino", "level": 70, "anchor": "spread" },
+        { "kind": "boss-dinosaur", "level": 80, "anchor": "spread" },
+        { "kind": "boss-elephant", "level": 80, "anchor": "spread" },
+        { "kind": "boss-crocodile", "level": 80, "anchor": "spread" },
+        { "kind": "boss-market-king", "level": 80, "anchor": "spread" },
+        { "kind": "boss-blacksmith", "level": 80, "anchor": "spread" }
       ]
     },
     {
@@ -219,16 +219,16 @@
       "minLevel": 21,
       "maxLevel": 25,
       "bosses": [
-        { "kind": "boss-elephant", "level": 90, "anchor": "interior" },
-        { "kind": "boss-cow", "level": 90, "anchor": "spread" },
-        { "kind": "boss-tiger", "level": 90, "anchor": "spread" },
-        { "kind": "boss-buffalo", "level": 90, "anchor": "spread" },
-        { "kind": "boss-lion", "level": 90, "anchor": "spread" },
-        { "kind": "boss-cow", "level": 100, "anchor": "spread" },
+        { "kind": "boss-dinosaur", "level": 90, "anchor": "interior" },
+        { "kind": "boss-ngu-binh", "level": 90, "anchor": "spread" },
+        { "kind": "boss-dong-ba", "level": 90, "anchor": "spread" },
+        { "kind": "boss-rhino", "level": 90, "anchor": "spread" },
+        { "kind": "boss-elephant", "level": 90, "anchor": "spread" },
+        { "kind": "boss-lion", "level": 100, "anchor": "spread" },
         { "kind": "boss-tiger", "level": 100, "anchor": "spread" },
         { "kind": "boss-buffalo", "level": 100, "anchor": "spread" },
-        { "kind": "boss-lion", "level": 100, "anchor": "spread" },
-        { "kind": "boss-elephant", "level": 100, "anchor": "spread" }
+        { "kind": "boss-cow", "level": 100, "anchor": "spread" },
+        { "kind": "boss-ngu-binh", "level": 100, "anchor": "spread" }
       ]
     }
   ]

@@ -231,7 +231,7 @@ const AREA_ZONE_PLANS = {
         ["black-cat", 9], ["wild-dog", 10], ["black-dog", 11], ["wolf", 12], ["young-buffalo", 13],
         ["wild-cat", 10], ["black-cat", 11], ["wild-dog", 12], ["wolf", 13], ["young-buffalo", 14],
       ]),
-      boss: { kind: "boss-tiger", level: 10 },
+      boss: { kind: "boss-crocodile", level: 10 },
     },
     {
       tag: "pack-phu-xuan",
@@ -243,7 +243,7 @@ const AREA_ZONE_PLANS = {
         ["black-dog", 15], ["wolf", 16], ["young-buffalo", 17], ["black-cat", 16], ["wolf", 18],
         ["black-dog", 16], ["wolf", 18], ["young-buffalo", 19], ["wild-dog", 17], ["young-buffalo", 20],
       ]),
-      boss: { kind: "boss-lion", level: 20 },
+      boss: { kind: "boss-dong-ba", level: 20 },
     },
     {
       tag: "zone-riverside-north",
@@ -274,7 +274,7 @@ const AREA_ZONE_PLANS = {
         ["black-cat", 10], ["wild-dog", 11], ["black-dog", 12], ["wolf", 13], ["young-buffalo", 14],
         ["black-cat", 11], ["wild-dog", 12], ["black-dog", 13], ["wolf", 14], ["young-buffalo", 15],
       ]),
-      boss: { kind: "boss-lion", level: 10 },
+      boss: { kind: "boss-market-king", level: 10 },
     },
     {
       tag: "courtyard-vincom",
@@ -285,7 +285,7 @@ const AREA_ZONE_PLANS = {
         ["black-dog", 15], ["wolf", 16], ["young-buffalo", 17], ["black-cat", 17], ["wolf", 18],
         ["black-dog", 16], ["wolf", 18], ["young-buffalo", 19], ["wild-dog", 17], ["young-buffalo", 20],
       ]),
-      boss: { kind: "boss-elephant", level: 20 },
+      boss: { kind: "boss-ngu-binh", level: 20 },
     },
     {
       tag: "zone-central-hue",
@@ -316,7 +316,7 @@ const AREA_ZONE_PLANS = {
         ["black-cat", 11], ["wild-dog", 12], ["black-dog", 13], ["wolf", 14], ["young-buffalo", 15],
         ["black-cat", 12], ["wild-dog", 13], ["black-dog", 14], ["wolf", 15], ["young-buffalo", 16],
       ]),
-      boss: { kind: "boss-cow", level: 10 },
+      boss: { kind: "boss-blacksmith", level: 10 },
     },
     {
       tag: "church-cuu-the",
@@ -327,7 +327,7 @@ const AREA_ZONE_PLANS = {
         ["wild-dog", 15], ["black-cat", 16], ["black-dog", 17], ["wolf", 18], ["young-buffalo", 19],
         ["wild-dog", 16], ["black-cat", 17], ["black-dog", 18], ["wolf", 19], ["young-buffalo", 20],
       ]),
-      boss: { kind: "boss-elephant", level: 20 },
+      boss: { kind: "boss-dinosaur", level: 20 },
     },
     {
       tag: "zone-quang-trung-grounds",
@@ -370,10 +370,40 @@ function minDistanceToAnchors(x, z, anchors) {
   return best;
 }
 
-function buildFullBossDeck() {
+function buildFullBossDeck(zonePlan = null) {
+  const perTierCount = 5;
   const deck = [];
-  for (const tier of BOSS_LEVEL_TIERS) {
-    for (const kind of BOSS_ARCHETYPE_KINDS) {
+  const usageCount = new Map(BOSS_ARCHETYPE_KINDS.map((k) => [k, 0]));
+  const anchoredByTier = new Map(BOSS_LEVEL_TIERS.map((tier) => [tier, []]));
+
+  for (const zone of zonePlan || []) {
+    if (zone?.boss?.kind && Number.isFinite(zone?.boss?.level)) {
+      const list = anchoredByTier.get(zone.boss.level);
+      if (list && !list.includes(zone.boss.kind)) {
+        list.push(zone.boss.kind);
+        usageCount.set(zone.boss.kind, (usageCount.get(zone.boss.kind) || 0) + 1);
+      }
+    }
+  }
+
+  for (let tierIdx = 0; tierIdx < BOSS_LEVEL_TIERS.length; tierIdx++) {
+    const tier = BOSS_LEVEL_TIERS[tierIdx];
+    const picked = [...(anchoredByTier.get(tier) || [])];
+    while (picked.length < perTierCount) {
+      const candidates = BOSS_ARCHETYPE_KINDS
+        .filter((k) => !picked.includes(k))
+        .map((k, idx) => ({
+          k,
+          count: usageCount.get(k) || 0,
+          tie: (idx + tierIdx * 5) % BOSS_ARCHETYPE_KINDS.length,
+        }))
+        .sort((a, b) => a.count - b.count || a.tie - b.tie);
+      if (candidates.length === 0) break;
+      const chosen = candidates[0].k;
+      picked.push(chosen);
+      usageCount.set(chosen, (usageCount.get(chosen) || 0) + 1);
+    }
+    for (const kind of picked) {
       deck.push({ kind, level: tier });
     }
   }
@@ -388,7 +418,7 @@ export function buildRegionMonsterSpawns(
   if (area.id === "quoc-hoc") return buildQuocHocMonsterSpawns(area, { groundAt, extraCanPlace }, isSafeMonsterPoint);
   const areaId = area.id || "quoc-hoc";
   const zonePlan = AREA_ZONE_PLANS[areaId] || null;
-  const fullBossDeck = buildFullBossDeck();
+  const fullBossDeck = buildFullBossDeck(zonePlan);
   const bossQuota = fullBossDeck.length; // 50 bosses (5 per tier Lv.10..100)
   const smallQuota = zonePlan
     ? zonePlan.reduce((sum, z) => sum + (z.smalls?.length || 0), 0)

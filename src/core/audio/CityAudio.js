@@ -2003,18 +2003,64 @@ export class CityAudio {
           g.disconnect();
         };
         pluck(ctx, dest, 50, t + 0.06, 0.16, 0.35);
+      } else if (kind === "boss-blacksmith") {
+        // Sharp ringing forge anvil clang + ember grunt
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = "triangle";
+        osc.frequency.setValueAtTime(980, t);
+        osc.frequency.exponentialRampToValueAtTime(620, t + 0.35);
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.linearRampToValueAtTime(0.16, t + 0.015);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + 0.38);
+        osc.connect(g).connect(dest);
+        osc.start(t);
+        osc.stop(t + 0.4);
+        osc.onended = () => {
+          osc.disconnect();
+          g.disconnect();
+        };
+        pluck(ctx, dest, 69, t + 0.02, 0.18, 0.42);
+      } else if (kind === "boss-market-king" || kind === "boss-dong-ba" || kind === "boss-ngu-binh") {
+        // Martial boss weapon unsheathe / gong windup
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = kind === "boss-dong-ba" ? "triangle" : "sawtooth";
+        const base = kind === "boss-dong-ba" ? 390 : kind === "boss-ngu-binh" ? 210 : 250;
+        osc.frequency.setValueAtTime(base, t);
+        osc.frequency.exponentialRampToValueAtTime(base * 1.48, t + 0.24);
+        const bp = ctx.createBiquadFilter();
+        bp.type = "bandpass";
+        bp.frequency.value = kind === "boss-dong-ba" ? 1400 : 900;
+        bp.Q.value = 1.4;
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.linearRampToValueAtTime(0.145, t + 0.025);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + 0.32);
+        osc.connect(bp).connect(g).connect(dest);
+        osc.start(t);
+        osc.stop(t + 0.35);
+        osc.onended = () => {
+          osc.disconnect();
+          bp.disconnect();
+          g.disconnect();
+        };
+        this._noiseInto(dest, t + 0.04, 0.18, 0.09, 2200, 1.4);
       } else {
-        // Boss tiger / lion / cow / buffalo & young buffalo roar / grunt
+        // Boss roar / grunt (tiger, lion, cow, buffalo, crocodile, dinosaur, rhino, young-buffalo)
         const base =
-          kind === "boss-buffalo"
-            ? 76
-            : kind === "boss-lion"
-              ? 112
-              : kind === "boss-tiger"
-                ? 142
-                : kind === "young-buffalo"
-                  ? 115
-                  : 98;
+          kind === "boss-buffalo" || kind === "boss-rhino"
+            ? 74
+            : kind === "boss-dinosaur"
+              ? 64
+              : kind === "boss-crocodile"
+                ? 88
+                : kind === "boss-lion"
+                  ? 112
+                  : kind === "boss-tiger"
+                    ? 142
+                    : kind === "young-buffalo"
+                      ? 115
+                      : 98;
         const dur = isBoss ? 0.44 : 0.24;
         const osc = ctx.createOscillator();
         const g = ctx.createGain();
@@ -2036,7 +2082,13 @@ export class CityAudio {
           lp.disconnect();
           g.disconnect();
         };
-        if (skillId === "slam" || skillId === "tiger-roar" || skillId === "lion-roar") {
+        if (
+          skillId === "slam" ||
+          skillId === "tiger-roar" ||
+          skillId === "lion-roar" ||
+          skillId === "rex-stomp" ||
+          skillId === "rhino-crash"
+        ) {
           pluck(ctx, dest, 55, t + 0.04, 0.14, 0.35);
         }
       }
@@ -2045,8 +2097,21 @@ export class CityAudio {
 
     // phase === "impact"
     const felineSkills = new Set(["cat-pounce", "scratch", "night-pounce", "shadow-claw"]);
-    const canineSkills = new Set(["dog-lunge", "bite", "black-dash", "dark-bite", "wolf-hunt", "wolf-fang"]);
-    const circleSkills = new Set(["slam", "tiger-roar", "lion-roar", "earth-quake"]);
+    const canineSkills = new Set(["dog-lunge", "bite", "black-dash", "dark-bite", "wolf-hunt", "wolf-fang", "croc-chomp", "croc-lunge"]);
+    const bladeSkills = new Set(["market-cleaver", "market-dash", "dongba-slash", "dongba-dash", "ngubinh-staff", "ngubinh-pierce"]);
+    const forgeSkills = new Set(["forge-hammer", "forge-rush", "forge-quake"]);
+    const circleSkills = new Set([
+      "slam",
+      "tiger-roar",
+      "lion-roar",
+      "earth-quake",
+      "croc-roll",
+      "rex-stomp",
+      "rhino-crash",
+      "market-slam",
+      "dongba-storm",
+      "ngubinh-shatter",
+    ]);
 
     if (
       felineSkills.has(skillId) ||
@@ -2066,6 +2131,40 @@ export class CityAudio {
       osc.connect(g).connect(dest);
       osc.start(t);
       osc.stop(t + 0.17);
+      osc.onended = () => {
+        osc.disconnect();
+        g.disconnect();
+      };
+    } else if (forgeSkills.has(skillId)) {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = "triangle";
+      osc.frequency.setValueAtTime(760, t);
+      osc.frequency.exponentialRampToValueAtTime(140, t + 0.28);
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime(0.22, t + 0.012);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.3);
+      osc.connect(g).connect(dest);
+      osc.start(t);
+      osc.stop(t + 0.32);
+      osc.onended = () => {
+        osc.disconnect();
+        g.disconnect();
+      };
+      this._noiseInto(dest, t, 0.24, 0.17, 680, 0.9);
+    } else if (bladeSkills.has(skillId)) {
+      this._noiseInto(dest, t, 0.16, 0.16, 2300, 1.4);
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = "triangle";
+      osc.frequency.setValueAtTime(kind === "boss-dong-ba" ? 680 : 420, t);
+      osc.frequency.exponentialRampToValueAtTime(125, t + 0.18);
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime(0.16, t + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.2);
+      osc.connect(g).connect(dest);
+      osc.start(t);
+      osc.stop(t + 0.22);
       osc.onended = () => {
         osc.disconnect();
         g.disconnect();
@@ -2100,7 +2199,7 @@ export class CityAudio {
       const osc = ctx.createOscillator();
       const g = ctx.createGain();
       osc.type = "sine";
-      osc.frequency.setValueAtTime(kind === "boss-elephant" ? 96 : 118, t);
+      osc.frequency.setValueAtTime(kind === "boss-elephant" || kind === "boss-dinosaur" ? 96 : 118, t);
       osc.frequency.exponentialRampToValueAtTime(28, t + 0.36);
       g.gain.setValueAtTime(0.0001, t);
       g.gain.linearRampToValueAtTime(0.25, t + 0.015);
@@ -2114,7 +2213,7 @@ export class CityAudio {
       };
       this._noiseInto(dest, t, 0.3, 0.18, 460, 0.8);
     } else {
-      // Boss charge / cleave / tusk-sweep / tiger-claw / lion-fang impact
+      // Boss charge / cleave / tusk-sweep / tiger-claw / lion-fang / rex-bite / rhino-gore impact
       const osc = ctx.createOscillator();
       const g = ctx.createGain();
       osc.type = "sawtooth";
@@ -2139,7 +2238,7 @@ export class CityAudio {
         t,
         0.22,
         0.15,
-        skillId === "charge" || skillId === "stampede" ? 720 : 1280,
+        skillId === "charge" || skillId === "stampede" || skillId === "rex-charge" || skillId === "rhino-charge" ? 720 : 1280,
         1.0,
       );
     }
