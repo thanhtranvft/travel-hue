@@ -788,6 +788,7 @@ export class GamePresenter {
       !Number.isFinite(nextZ) ||
       !this.world.canRide(nextX, nextZ, this.bike.position.y)
     ) {
+      let slid = false;
       if (
         Number.isFinite(nextX) &&
         Number.isFinite(nextZ) &&
@@ -807,23 +808,61 @@ export class GamePresenter {
         this.bike.position.x = this._slideOut.x;
         this.bike.position.z = this._slideOut.z;
         this.bike.motion.speed *= 0.96;
-      } else if (
-        Number.isFinite(nextX) &&
-        Number.isFinite(nextZ) &&
-        this.world.canRide(nextX, curZ, this.bike.position.y)
-      ) {
-        this.bike.position.x = nextX;
-        this.bike.position.z = curZ;
-        this.bike.motion.speed *= 0.92;
-      } else if (
-        Number.isFinite(nextX) &&
-        Number.isFinite(nextZ) &&
-        this.world.canRide(curX, nextZ, this.bike.position.y)
-      ) {
-        this.bike.position.x = curX;
-        this.bike.position.z = nextZ;
-        this.bike.motion.speed *= 0.92;
-      } else {
+        slid = true;
+      } else if (Number.isFinite(nextX) && Number.isFinite(nextZ)) {
+        const dx = nextX - curX;
+        const dz = nextZ - curZ;
+        const stepDist = Math.hypot(dx, dz);
+        const curY = this.bike.position.y;
+        const axisXOk = this.world.canRide(nextX, curZ, curY);
+        const axisZOk = this.world.canRide(curX, nextZ, curY);
+        let bestX = curX;
+        let bestZ = curZ;
+        let bestMove = 0;
+        let bestScale = 0.92;
+
+        if (axisXOk && Math.abs(dx) > bestMove) {
+          bestX = nextX;
+          bestZ = curZ;
+          bestMove = Math.abs(dx);
+        }
+        if (axisZOk && Math.abs(dz) > bestMove) {
+          bestX = curX;
+          bestZ = nextZ;
+          bestMove = Math.abs(dz);
+        }
+
+        // Fallback to angular tangent slide for rotated Hue walls (~45 deg) and circular trees
+        if (stepDist > 1e-4 && bestMove < stepDist * 0.55) {
+          const moveAngle = Math.atan2(dx, dz);
+          const offsets = [0.38, -0.38, 0.72, -0.72, 1.06, -1.06, 1.36, -1.36];
+          for (let i = 0; i < offsets.length; i++) {
+            const off = offsets[i];
+            const slideScale = Math.max(0.45, Math.cos(off) * 0.92);
+            const moveLen = stepDist * slideScale;
+            if (moveLen <= bestMove) continue;
+            const candAngle = moveAngle + off;
+            const cx = curX + Math.sin(candAngle) * moveLen;
+            const cz = curZ + Math.cos(candAngle) * moveLen;
+            if (this.world.canRide(cx, cz, curY)) {
+              bestX = cx;
+              bestZ = cz;
+              bestMove = moveLen;
+              bestScale = Math.max(0.75, slideScale);
+              break;
+            }
+          }
+        }
+
+        if (bestMove > 1e-5) {
+          this.bike.position.x = bestX;
+          this.bike.position.z = bestZ;
+          this.bike.motion.speed *= bestScale;
+          slid = true;
+        }
+      }
+
+      if (!slid) {
         if (
           Number.isFinite(nextX) &&
           Number.isFinite(nextZ) &&

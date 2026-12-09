@@ -13,6 +13,7 @@ import {
 import { MonsterWorldSim } from "../src/core/combat/monsterAI.js";
 import { MonsterController } from "../src/core/world/MonsterController.js";
 import { AutoNavigateController } from "../src/core/world/AutoNavigateController.js";
+import { BicycleMotion } from "../src/core/vehicle/BicycleMotion.js";
 import {
   formatCountdownMmSs,
   initializeBossDirectoryUI,
@@ -464,3 +465,132 @@ test("BossDirectoryUI formats countdowns, renders SVG icons, opens detail & trig
     globalThis.document = prevDoc;
   }
 });
+
+test("AutoNavigateController clears thin walls, 45-deg barriers, unwalkable goal edges, and transient stun in both foot and bike modes", () => {
+  const simulateRun = ({ mode, canRide, start, goal, injectStunAtStep = -1 }) => {
+    const motion = new BicycleMotion(mode);
+    const game = {
+      sessionActive: true,
+      isLoadingRegion: false,
+      auto: false,
+      stun: 0,
+      autoCombat: { enabled: false, setEnabled() {} },
+      world: {
+        region: {
+          id: "sim-region",
+          path: [[0, 0], [50, 0]],
+          radius: 120,
+          bounds: { minX: -20, maxX: 80, minZ: -50, maxZ: 50 },
+        },
+        bounds: { minX: -20, maxX: 80, minZ: -50, maxZ: 50 },
+        groundAt: () => 0.25,
+        canRide,
+      },
+      bike: {
+        position: { x: start.x, y: 0.25, z: start.z },
+        rotation: { y: 0 },
+        motion,
+        transportMode: mode,
+      },
+      input: { touchVector: { active: false }, throttle: 0, steer: 0, brake: 0 },
+      monsters: {
+        getBossById: () => ({
+          id: "boss-sim",
+          kind: "boss-crocodile",
+          name: "Boss Cá Sấu",
+          level: 20,
+          alive: true,
+          radius: 1.4,
+          x: goal.x,
+          y: 0.25,
+          z: goal.z,
+          homeX: goal.x,
+          homeZ: goal.z,
+        }),
+      },
+      syncMode() {},
+    };
+
+    const events = [];
+    const nav = new AutoNavigateController(game);
+    nav.onStatusChange((_, reason) => events.push(reason));
+    assert.equal(nav.startToBoss("boss-sim"), true);
+
+    let now = 1_000_000;
+    const dt = 0.05;
+    for (let step = 0; step < 900; step++) {
+      if (step === injectStunAtStep) {
+        game.stun = 0.5;
+      }
+      if (game.stun > 0) {
+        game.stun = Math.max(0, game.stun - dt);
+      }
+      const cmd = nav.step(dt, now);
+      if (!nav.active) break;
+      const disp = motion.step(
+        dt,
+        cmd?.throttle || 0,
+        cmd?.steer || 0,
+        Boolean(cmd?.brake),
+        Boolean(cmd?.sprint),
+        1,
+      );
+      const nx = game.bike.position.x + disp.dx;
+      const nz = game.bike.position.z + disp.dz;
+      if (canRide(nx, nz)) {
+        game.bike.position.x = nx;
+        game.bike.position.z = nz;
+      } else if (canRide(nx, game.bike.position.z)) {
+        game.bike.position.x = nx;
+        motion.speed *= 0.92;
+      } else if (canRide(game.bike.position.x, nz)) {
+        game.bike.position.z = nz;
+        motion.speed *= 0.92;
+      } else {
+        motion.speed = 0;
+      }
+      now += Math.round(dt * 1000);
+    }
+
+    return { active: nav.active, lastReason: events.at(-1), pos: game.bike.position };
+  };
+
+  // Scenario 1: Thin 0.9m campus wall + circular tree trunks + 45-degree fence (foot & bike)
+  const thinAndDiagonalCanRide = (x, z) => {
+    // 0.9m wall across x in [10.0, 10.9], z in [-14, 14]
+    if (x >= 10.0 && x <= 10.9 && z >= -14 && z <= 14) return false;
+    // 45-deg rotated barrier near (24, 0)
+    if (Math.abs((x - 24) + z) < 1.0 && Math.abs((x - 24) - z) < 11) return false;
+    // Tree trunk in front of start
+    if (Math.hypot(x - 4.5, z - 0.1) < 1.1) return false;
+    return true;
+  };
+
+  const footRes = simulateRun({
+    mode: "foot",
+    canRide: thinAndDiagonalCanRide,
+    start: { x: 0, z: 0 },
+    goal: { x: 38, z: 0 },
+    injectStunAtStep: 35,
+  });
+  assert.equal(footRes.lastReason, "arrived", `Foot nav should arrive around thin/45-deg walls, got ${footRes.lastReason}`);
+
+  const bikeRes = simulateRun({
+    mode: "bike",
+    canRide: thinAndDiagonalCanRide,
+    start: { x: 0, z: 0 },
+    goal: { x: 38, z: 0 },
+  });
+  assert.equal(bikeRes.lastReason, "arrived", `Bike nav should arrive around thin/45-deg walls, got ${bikeRes.lastReason}`);
+
+  // Scenario 2: Boss center sits right inside an unwalkable planter circle (radius 2.2m)
+  const planterCanRide = (x, z) => Math.hypot(x - 26, z - 0) > 2.2;
+  const snapRes = simulateRun({
+    mode: "foot",
+    canRide: planterCanRide,
+    start: { x: 0, z: 0 },
+    goal: { x: 26, z: 0 },
+  });
+  assert.equal(snapRes.lastReason, "arrived", "Nav must snap goal to walkable perimeter around Boss");
+});
+
