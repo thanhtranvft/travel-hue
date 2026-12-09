@@ -1082,6 +1082,14 @@ export function chooseSession(
         localStatsPanel = null;
         window.removeEventListener("keydown", onOverlayKeyDown);
         overlay.remove();
+        const canvasEl = document.querySelector("#game");
+        if (canvasEl) {
+          if (canvasEl.getAttribute?.("tabindex") === null) {
+            canvasEl.setAttribute("tabindex", "-1");
+          }
+          canvasEl.focus?.({ preventScroll: true });
+        }
+        window.focus?.();
         resolve({ cancelled: true });
       }
     };
@@ -1501,6 +1509,14 @@ export function chooseSession(
       saveAvatar(selectedAvatar);
       onStart();
       overlay.remove();
+      const canvasEl = document.querySelector("#game");
+      if (canvasEl) {
+        if (canvasEl.getAttribute?.("tabindex") === null) {
+          canvasEl.setAttribute("tabindex", "-1");
+        }
+        canvasEl.focus?.({ preventScroll: true });
+      }
+      window.focus?.();
       resolve({
         name,
         mode,

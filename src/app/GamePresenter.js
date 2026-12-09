@@ -403,6 +403,7 @@ export class GamePresenter {
     if (!oldCanvas || !oldCanvas.parentNode) return;
     const newCanvas = document.createElement("canvas");
     newCanvas.id = "game";
+    newCanvas.tabIndex = -1;
     oldCanvas.replaceWith(newCanvas);
     try {
       this.renderer?.setAnimationLoop(null);

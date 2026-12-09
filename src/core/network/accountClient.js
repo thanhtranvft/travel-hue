@@ -624,11 +624,15 @@ export async function createCharacterAccount({
   };
 
   for (let attempt = 0; attempt < 3; attempt++) {
+    const controller =
+      typeof AbortController === "function" ? new AbortController() : null;
+    const timer = controller ? setTimeout(() => controller.abort(), 5000) : null;
     try {
       const res = await fetchImpl(`${apiBaseUrl}/api/account/guest`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ name: cleanName, selectedAvatar: avatarId }),
+        ...(controller ? { signal: controller.signal } : {}),
       });
       const ct = String(res.headers?.get?.("content-type") || "").toLowerCase();
       let isHtmlFallback = false;
@@ -734,6 +738,8 @@ export async function createCharacterAccount({
         continue;
       }
       return saveLocalFallback();
+    } finally {
+      if (timer) clearTimeout(timer);
     }
   }
   return saveLocalFallback();
@@ -864,11 +870,15 @@ export async function fetchCurrentAccount({
   if (!sessionToken || typeof fetchImpl !== "function") {
     return { ok: false, offline: true };
   }
+  const controller =
+    typeof AbortController === "function" ? new AbortController() : null;
+  const timer = controller ? setTimeout(() => controller.abort(), 5000) : null;
   try {
     const res = await fetchImpl(`${apiBaseUrl}/api/account/me`, {
       method: "GET",
       headers: { Authorization: `Bearer ${sessionToken}` },
       cache: "no-store",
+      ...(controller ? { signal: controller.signal } : {}),
     });
     const { isHtmlFallback, data } = await readJsonSafe(res);
     if (isHtmlFallback || res.status === 404 || res.status === 405 || res.status >= 500) {
@@ -954,6 +964,8 @@ export async function fetchCurrentAccount({
     };
   } catch {
     return { ok: false, offline: true };
+  } finally {
+    if (timer) clearTimeout(timer);
   }
 }
 

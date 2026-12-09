@@ -66,6 +66,7 @@ export class OnlineSession {
     });
     this.client.addEventListener("welcome", ({ detail }) => {
       this.awaitingRegion = false;
+      this.awaitingRegionSince = 0;
       game.onlineResetRequested = false;
       this.onToken?.(detail.token, detail.player, Boolean(detail.reconnected));
       if (detail?.profile) {
@@ -118,6 +119,7 @@ export class OnlineSession {
     });
     this.client.addEventListener("relocate", ({ detail }) => {
       this.awaitingRegion = false;
+      this.awaitingRegionSince = 0;
       this.applyPose(detail.player, true);
       if (detail?.reason === "pve_respawn") {
         game.combatStats?.onServerRespawn?.();
@@ -331,6 +333,8 @@ export class OnlineSession {
       game.riverActivities?.onServerEvent?.(detail);
     });
     this.client.addEventListener("error", ({ detail }) => {
+      this.awaitingRegion = false;
+      this.awaitingRegionSince = 0;
       if (detail?.code === "SESSION_REPLACED") {
         if (!this.disposed) {
           this.dispose({ keepPanel: false });
@@ -341,6 +345,12 @@ export class OnlineSession {
       if (detail?.code === "UNAVAILABLE") {
         this.fallbackToSolo(
           "Máy chủ Online chưa sẵn sàng · Đang chơi chế độ Một mình.",
+        );
+        return;
+      }
+      if (this.client.hasJoined && (detail?.code === "FULL" || detail?.code === "AREA")) {
+        this.fallbackToSolo(
+          `${detail.message || "Phòng khu vực đã đầy"} · Đang chơi chế độ Một mình.`,
         );
         return;
       }
@@ -423,11 +433,23 @@ export class OnlineSession {
     if (this.client.region !== region || game.onlineResetRequested) {
       this.client.region = region;
       this.awaitingRegion = true;
+      this.awaitingRegionSince = performance.now();
       game.onlineResetRequested = false;
       this.client.send({ type: "region", region });
       return;
     }
-    if (this.awaitingRegion || performance.now() < this.nextSend) return;
+    if (this.awaitingRegion) {
+      if (
+        this.awaitingRegionSince > 0 &&
+        performance.now() - this.awaitingRegionSince > 6000
+      ) {
+        this.awaitingRegion = false;
+        this.awaitingRegionSince = 0;
+      } else {
+        return;
+      }
+    }
+    if (performance.now() < this.nextSend) return;
     this.nextSend = performance.now() + 50;
     const p = game.bike.position,
       m = game.bike.motion;
@@ -483,11 +505,14 @@ export class OnlineSession {
   }
   pauseRegion() {
     this.awaitingRegion = true;
+    this.awaitingRegionSince = performance.now();
     this.client.send({ type: "pause", reason: "region" });
   }
   fallbackToSolo(message = "Đang chơi chế độ Một mình.") {
     if (this.disposed) return;
     const { game, panel } = this;
+    this.awaitingRegion = false;
+    this.awaitingRegionSince = 0;
     this.dispose({ keepPanel: true });
     if (game.online === this) {
       game.online = null;

@@ -102,6 +102,7 @@ export class TouchControls {
         const bounds = this.stick.getBoundingClientRect();
         if (!(bounds.width > 0)) return;
         e.preventDefault();
+        if (typeof window !== "undefined") window.focus?.();
         this.moveId = e.pointerId;
         try {
           this.stick.setPointerCapture(e.pointerId);
@@ -180,6 +181,14 @@ export class TouchControls {
   bindCamera(surface) {
     if (!surface || surface.__hueCameraBound) return;
     surface.__hueCameraBound = true;
+    if (
+      typeof surface.getAttribute === "function" &&
+      surface.getAttribute("tabindex") === null
+    ) {
+      surface.setAttribute("tabindex", "-1");
+    } else if (typeof surface.tabIndex !== "number") {
+      surface.tabIndex = -1;
+    }
     surface.addEventListener(
       "wheel",
       (e) => {
@@ -208,6 +217,14 @@ export class TouchControls {
       )
         return;
       e.preventDefault();
+      if (
+        typeof surface.getAttribute === "function" &&
+        surface.getAttribute("tabindex") === null
+      ) {
+        surface.setAttribute("tabindex", "-1");
+      }
+      surface.focus?.({ preventScroll: true });
+      if (typeof window !== "undefined") window.focus?.();
       this.cameraId = e.pointerId;
       this._camDownX = e.clientX;
       this._camDownY = e.clientY;

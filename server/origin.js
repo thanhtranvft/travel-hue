@@ -65,6 +65,26 @@ function matchesOriginRule(originUrl, rule) {
   return normalizeHostPort(originUrl.host, originUrl.protocol) === hostPattern;
 }
 
+function expandAiStudioSiblingOrigins(origins) {
+  const expanded = [];
+  for (const raw of origins) {
+    expanded.push(raw);
+    try {
+      const parsed = new URL(String(raw).trim());
+      const match = /^ais-(dev|pre)-([a-z0-9-]+)\.([a-z0-9.-]+\.run\.app)$/i.exec(
+        parsed.hostname,
+      );
+      if (match) {
+        const siblingPrefix = match[1].toLowerCase() === "dev" ? "pre" : "dev";
+        const siblingHost = `ais-${siblingPrefix}-${match[2]}.${match[3]}`;
+        const portSuffix = parsed.port ? `:${parsed.port}` : "";
+        expanded.push(`${parsed.protocol}//${siblingHost}${portSuffix}`);
+      }
+    } catch {}
+  }
+  return expanded;
+}
+
 export function isAllowedOrigin(req, config = {}, env = {}) {
   const headers = req?.headers || {};
   const origin =
@@ -94,11 +114,9 @@ export function isAllowedOrigin(req, config = {}, env = {}) {
   const envRules = String(env?.ALLOWED_ORIGINS || "")
     .split(/[,\s]+/)
     .filter(Boolean);
-  const extraEnvOrigins = [
-    env?.PUBLIC_ORIGIN,
-    env?.APP_URL,
-    env?.FRONTEND_URL,
-  ].filter(Boolean);
+  const extraEnvOrigins = expandAiStudioSiblingOrigins(
+    [env?.PUBLIC_ORIGIN, env?.APP_URL, env?.FRONTEND_URL].filter(Boolean),
+  );
   const configRules = Array.isArray(config?.allowedOrigins)
     ? config.allowedOrigins
     : [];

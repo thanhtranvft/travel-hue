@@ -19,6 +19,8 @@ import {
   resetOnlineProbeCache,
   resolveOnlineEndpoints,
 } from "../src/core/network/endpoint.js";
+import { OnlineClient } from "../src/core/network/OnlineClient.js";
+import { OnlineSession } from "../src/core/network/OnlineSession.js";
 import {
   HueOnlineRoomController,
   handleWorkerRequest,
@@ -976,5 +978,157 @@ test("probeOnlineAvailability never poisons cache on warmup HTML/503 and /api/ac
   } finally {
     await app.close();
     db.close();
+  }
+});
+
+test("isAllowedOrigin allows matching AI Studio ais-pre/ais-dev sibling while rejecting unrelated run.app origins", () => {
+  const env = {
+    APP_URL:
+      "https://ais-dev-kxeaidwcnwdup6iyjnhp52-145972611485.asia-northeast1.run.app",
+  };
+  assert.equal(
+    isAllowedOrigin(
+      {
+        headers: {
+          host: "localhost:3000",
+          origin:
+            "https://ais-pre-kxeaidwcnwdup6iyjnhp52-145972611485.asia-northeast1.run.app",
+        },
+      },
+      {},
+      env,
+    ),
+    true,
+  );
+  assert.equal(
+    isAllowedOrigin(
+      {
+        headers: {
+          host: "localhost:3000",
+          origin:
+            "https://ais-pre-otherapp123-999999999999.asia-northeast1.run.app",
+        },
+      },
+      {},
+      env,
+    ),
+    false,
+  );
+});
+
+test("OnlineClient emits UNAVAILABLE even with a saved token after retry exhaustion so solo movement is never locked", async () => {
+  const prevWebSocket = globalThis.WebSocket;
+  const prevFetch = globalThis.fetch;
+  const prevLocation = globalThis.location;
+  const prevDocument = globalThis.document;
+  const prevAddEventListener = globalThis.addEventListener;
+  const prevRemoveEventListener = globalThis.removeEventListener;
+
+  class FailingWebSocket {
+    static OPEN = 1;
+    constructor() {
+      this.readyState = 0;
+      setTimeout(() => {
+        this.readyState = 3;
+        this.onclose?.({ code: 1006, reason: "" });
+      }, 10);
+    }
+    send() {}
+    close() {
+      this.readyState = 3;
+    }
+  }
+
+  globalThis.WebSocket = FailingWebSocket;
+  globalThis.fetch = async () =>
+    new Response(JSON.stringify({ ok: true, players: 0 }), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    });
+  globalThis.location = {
+    protocol: "https:",
+    host: "ais-pre-test-123.asia-northeast1.run.app",
+  };
+  globalThis.document = {
+    hidden: false,
+    addEventListener() {},
+    removeEventListener() {},
+  };
+  globalThis.addEventListener = () => {};
+  globalThis.removeEventListener = () => {};
+
+  try {
+    const client = new OnlineClient("Cún", "quoc-hoc", "boy", "saved-token-123");
+    const unavailablePromise = new Promise((resolve) => {
+      client.addEventListener("error", (ev) => {
+        if (ev.detail?.code === "UNAVAILABLE") resolve(ev.detail);
+      });
+    });
+    await client.connect();
+    const err = await unavailablePromise;
+    assert.equal(err.code, "UNAVAILABLE");
+    assert.equal(client.status, "error");
+    assert.equal(client.stopped, true);
+  } finally {
+    globalThis.WebSocket = prevWebSocket;
+    globalThis.fetch = prevFetch;
+    globalThis.location = prevLocation;
+    globalThis.document = prevDocument;
+    globalThis.addEventListener = prevAddEventListener;
+    globalThis.removeEventListener = prevRemoveEventListener;
+  }
+});
+
+test("OnlineSession unlocks awaitingRegion and switches to solo cleanly on error or fallbackToSolo", () => {
+  const prevDocument = globalThis.document;
+  const prevAddEventListener = globalThis.addEventListener;
+  const prevRemoveEventListener = globalThis.removeEventListener;
+  const prevConnect = OnlineClient.prototype.connect;
+
+  globalThis.document = {
+    hidden: false,
+    addEventListener() {},
+    removeEventListener() {},
+  };
+  globalThis.addEventListener = () => {};
+  globalThis.removeEventListener = () => {};
+  OnlineClient.prototype.connect = function () {
+    this.status = "connected";
+    this.hasJoined = true;
+  };
+
+  try {
+    const mockGame = {
+      scene: { add() {} },
+      world: { region: { id: "quoc-hoc" } },
+      bike: { avatarId: "boy", motion: { speed: 0 } },
+      input: { reset() {} },
+      combat: { reset() {} },
+      monsters: { onRegionChanged() {} },
+      charms: { onRegionChanged() {} },
+      expOrbs: { onRegionChanged() {} },
+      session: { mode: "online" },
+      onlinePending: true,
+    };
+    const panel = { status() {}, snapshot() {}, fallback() {}, remove() {} };
+    const session = new OnlineSession(mockGame, "Tester", panel, []);
+    mockGame.online = session;
+    session.pauseRegion();
+    assert.equal(session.canMove, false);
+
+    session.client.emit("error", {
+      type: "error",
+      code: "FULL",
+      message: "Khu vực này đã đủ 10 người.",
+    });
+    assert.equal(session.awaitingRegion, false);
+    assert.equal(mockGame.online, null);
+    assert.equal(mockGame.onlinePending, false);
+    assert.equal(mockGame.session.mode, "explore");
+  } finally {
+    OnlineClient.prototype.connect = prevConnect;
+    globalThis.document = prevDocument;
+    globalThis.addEventListener = prevAddEventListener;
+    globalThis.removeEventListener = prevRemoveEventListener;
   }
 });

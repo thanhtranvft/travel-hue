@@ -79,7 +79,7 @@ import { loadGeography } from "./modules/areas/AreaModel.js";
 import { areaIsEnabled, defaultArea } from "./app/catalog.js";
 
 document.querySelector("#app").innerHTML = `
-  <canvas id="game"></canvas>
+  <canvas id="game" tabindex="-1"></canvas>
   <div id="speed-vignette" aria-hidden="true"></div>
   <div id="scene-loading" role="status"><div class="loading-box"><span data-loading-text>Đang chuẩn bị hành trình bên sông Hương…</span><span class="loading-track"><i class="loading-fill" data-loading-bar></i></span><small class="loading-pct" data-loading-pct>6%</small><div class="loading-actions" data-loading-actions hidden></div></div></div><div id="asset-notice" role="status" hidden>Một số cảnh vật chưa tải được. Đang dùng mô hình dự phòng.</div>
   <div class="hud">
@@ -1216,7 +1216,13 @@ if (game) {
           game.online = onlineSession;
         } catch {
           game.onlinePending = false;
+          if (game.online) game.online = null;
           if (game.session === session) {
+            session.mode = "explore";
+            game.charms?.onRegionChanged?.();
+            game.expOrbs?.onRegionChanged?.();
+            game.monsters?.onRegionChanged?.();
+            game.input?.reset?.();
             panel?.fallback?.(
               "Không thể khởi tạo kết nối Online · Đang chơi chế độ Một mình.",
             );
@@ -1252,6 +1258,10 @@ if (game) {
     game.input.reset();
     game.sessionActive = true;
     game.updateHud();
+    const gameCanvas = document.querySelector("#game");
+    if (gameCanvas && !document.querySelector("#session-entry:not([hidden])")) {
+      gameCanvas.focus?.({ preventScroll: true });
+    }
   };
 
   document.querySelector("#home-btn").addEventListener("click", async () => {

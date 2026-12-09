@@ -100,11 +100,11 @@ export class OnlineClient extends EventTarget {
       });
       return;
     }
-    let timeout = setTimeout(() => socket.close(), 15000);
+    let timeout = setTimeout(() => socket.close(), 6000);
     socket.onopen = () => {
       clearTimeout(timeout);
       if (socket !== this.socket || this.stopped) return;
-      timeout = setTimeout(() => socket.close(), 8000);
+      timeout = setTimeout(() => socket.close(), 6000);
       this.send({
         type: "join",
         version: PROTOCOL_VERSION,
@@ -135,8 +135,14 @@ export class OnlineClient extends EventTarget {
         this.setStatus("connected");
       }
       if (message.type === "error") {
-        this.stopped = true;
-        this.setStatus("error");
+        const fatalAfterJoin =
+          message.code === "SESSION_REPLACED" ||
+          message.code === "SESSION" ||
+          message.code === "ACCOUNT";
+        if (!this.hasJoined || fatalAfterJoin) {
+          this.stopped = true;
+          this.setStatus("error");
+        }
       }
       this.emit(message.type, message);
     };
@@ -156,7 +162,7 @@ export class OnlineClient extends EventTarget {
         });
         return;
       }
-      if (!this.token && this.attempt >= 3) {
+      if (this.attempt >= 3) {
         this.stopped = true;
         this.setStatus("error");
         this.emit("error", {
@@ -169,7 +175,7 @@ export class OnlineClient extends EventTarget {
       this.setStatus("reconnecting");
       this.retry = setTimeout(
         () => this.connect(),
-        Math.min(4000, 500 * 2 ** Math.min(this.attempt++, 3)),
+        Math.min(2000, 350 * 2 ** Math.min(this.attempt++, 3)),
       );
     };
   }

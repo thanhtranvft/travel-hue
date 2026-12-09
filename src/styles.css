@@ -10,7 +10,7 @@
 @media(max-width:720px){.destinations{width:170px;padding:10px;margin-top:12px}.destinations button{padding:9px 2px;font-size:11px}.destinations p{display:none}}
 body { margin: 0; overflow: hidden; background: #102522; color: #fff8e8; }
 button { font: inherit; }
-#game { position: fixed; inset: 0; touch-action: none; background: #102522; }
+#game { position: fixed; inset: 0; touch-action: none; background: #102522; outline: none; }
 .hud { position: fixed; inset: 0; pointer-events: none; display: grid; grid-template-rows: auto 1fr auto; padding: 22px; }
 .topbar { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 12px; align-items: start; }
 .hud-top-center { display: flex; flex-direction: column; align-items: center; gap: 6px; min-width: 0; width: 100%; max-width: 440px; justify-self: center; pointer-events: none; z-index: 14; }
