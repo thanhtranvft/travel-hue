@@ -226,6 +226,10 @@ export class OnlineSession {
       });
       game.updateHud?.();
     });
+    this.client.addEventListener("binoculars_rent_ack", ({ detail }) => {
+      if (!detail || detail.ok) return;
+      game.binoculars?.handleServerRentRejected?.(detail);
+    });
     this.client.addEventListener("quick_item_ack", ({ detail }) => {
       if (!detail) return;
       game.charms?.applyQuickItemAck?.(detail);
@@ -480,6 +484,9 @@ export class OnlineSession {
   }
   sendYouthReward(rideId) {
     this.client.send({ type: "youth_reward", rideId });
+  }
+  sendBinocularsRent() {
+    this.client.send({ type: "binoculars_rent" });
   }
   sendBinocularsReward(spotId, spotKind = "grass") {
     this.client.send({ type: "binoculars_reward", spotId, spotKind });

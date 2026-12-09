@@ -18,6 +18,11 @@ import { musicTracks, defaultMusicTrack } from "../../app/catalog.js";
 import { CollisionVoice } from "./CollisionVoice.js";
 import { PoemPreloader } from "./PoemPreloader.js";
 
+export const BINOCULARS_LAUGH_URL = new URL(
+  "../../assets/audio/collisions/Ê Ê Ê Ê Ê Ê [cười] (2026-12-08 20-42-41).wav",
+  import.meta.url,
+).href;
+
 export class CityAudio {
   constructor() {
     this.enabled = true;
@@ -60,6 +65,10 @@ export class CityAudio {
     this.poemSource = null;
     this.poemPlaying = false;
     this.poemPreloader = new PoemPreloader({ getContext: () => this.ctx });
+    this.binocularsLaughBuffer = null;
+    this.binocularsLaughPromise = null;
+    this.binocularsLaughSource = null;
+    this.binocularsLaughEl = null;
     this.captureDestination = null;
     this.keepAliveInBackground = false;
     this.onStatus = () => {};
@@ -309,7 +318,10 @@ export class CityAudio {
   scheduleCollisionPreload() {
     if (globalThis.navigator?.connection?.saveData) return;
     const run = () => {
-      if (this.ctx) void this.collisionVoice?.preload({ sequential: true });
+      if (this.ctx) {
+        void this.collisionVoice?.preload({ sequential: true });
+        void this.preloadBinocularsLaugh?.();
+      }
     };
     if (typeof requestIdleCallback === "function") {
       this.preloadIdleId = requestIdleCallback(
@@ -346,6 +358,7 @@ export class CityAudio {
       this.enabled = false;
       this.stopCaHueMedia(true);
       this.stopPoemVerse();
+      this.stopBinocularsLaugh();
       this.collisionVoice?.stop();
       if (this.ctx) await this.ctx.suspend();
       this.onStateChange?.();
@@ -2223,10 +2236,99 @@ export class CityAudio {
       pluck(ctx, this.master, 88, t + 0.01, 0.11, 0.28);
     }
   }
+  async preloadBinocularsLaugh() {
+    if (this.binocularsLaughBuffer) return this.binocularsLaughBuffer;
+    if (this.binocularsLaughPromise) return this.binocularsLaughPromise;
+    if (!this.ctx || typeof fetch !== "function") return null;
+    this.binocularsLaughPromise = (async () => {
+      try {
+        const res = await fetch(BINOCULARS_LAUGH_URL);
+        if (!res?.ok) return null;
+        const arr = await res.arrayBuffer();
+        if (!this.ctx) return null;
+        const decoded = await this.ctx.decodeAudioData(arr);
+        this.binocularsLaughBuffer = decoded;
+        return decoded;
+      } catch {
+        return null;
+      } finally {
+        this.binocularsLaughPromise = null;
+      }
+    })();
+    return this.binocularsLaughPromise;
+  }
+  stopBinocularsLaugh() {
+    if (this.binocularsLaughSource) {
+      try {
+        this.binocularsLaughSource.stop();
+      } catch {}
+      try {
+        this.binocularsLaughSource.disconnect();
+      } catch {}
+      this.binocularsLaughSource = null;
+    }
+    if (this.binocularsLaughEl) {
+      try {
+        this.binocularsLaughEl.pause();
+        this.binocularsLaughEl.currentTime = 0;
+      } catch {}
+      this.binocularsLaughEl = null;
+    }
+  }
+  async playBinocularsLaugh() {
+    if (!this.enabled) return false;
+    try {
+      await this.tryUnlock?.();
+    } catch {}
+    if (!this.enabled) return false;
+
+    if (this.ctx && this.ctx.state === "running" && this.master) {
+      const buffer = await this.preloadBinocularsLaugh();
+      if (!this.enabled || !this.ctx || this.ctx.state !== "running") return false;
+      if (buffer) {
+        this.stopBinocularsLaugh();
+        const src = this.ctx.createBufferSource();
+        src.buffer = buffer;
+        const g = this.ctx.createGain();
+        g.gain.value = 1.05;
+        src.connect(g).connect(this.master);
+        src.onended = () => {
+          if (this.binocularsLaughSource === src) {
+            this.binocularsLaughSource = null;
+          }
+          try {
+            src.disconnect();
+            g.disconnect();
+          } catch {}
+        };
+        this.binocularsLaughSource = src;
+        src.start(0);
+        return true;
+      }
+    }
+
+    if (typeof Audio === "function") {
+      try {
+        this.stopBinocularsLaugh();
+        const el = new Audio(BINOCULARS_LAUGH_URL);
+        el.volume = Math.min(1, Math.max(0.15, (this.volume ?? 0.45) * 1.4));
+        this.binocularsLaughEl = el;
+        el.onended = () => {
+          if (this.binocularsLaughEl === el) this.binocularsLaughEl = null;
+        };
+        await el.play?.();
+        return true;
+      } catch {
+        return false;
+      }
+    }
+    return false;
+  }
   dispose() {
     clearInterval(this.timer);
     this.stopCaHueMedia(true);
     this.stopPoemVerse();
+    this.stopBinocularsLaugh();
     this.poemPreloader?.dispose();
     if (this.preloadIdleId != null && typeof cancelIdleCallback === "function") {
       cancelIdleCallback(this.preloadIdleId);

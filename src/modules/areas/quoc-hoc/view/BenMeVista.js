@@ -406,10 +406,12 @@ function createBenMeFamilyGroup({ x, y = 0.39, z, yaw = 0, variant = 0 }) {
   g.rotation.y = yaw;
   g.scale.setScalar(1.26);
 
-  // Woven picnic mat + snack basket
-  const matColors = ["#e3a962", "#6ab39b", "#df8a7e", "#7ea9cf", "#d4b45c"];
+  const styleKind = variant % 4;
+
+  // Woven picnic mat + snack basket / tea tray
+  const matColors = ["#e3a962", "#6ab39b", "#df8a7e", "#7ea9cf", "#d4b45c", "#d892c2"];
   const picnicMat = new THREE.Mesh(
-    new THREE.BoxGeometry(2.6, 0.03, 2.1),
+    new THREE.BoxGeometry(2.8, 0.03, 2.25),
     mat(matColors[variant % matColors.length], 0.9),
   );
   picnicMat.position.y = 0.015;
@@ -419,15 +421,73 @@ function createBenMeFamilyGroup({ x, y = 0.39, z, yaw = 0, variant = 0 }) {
   const basket = box([0.36, 0.22, 0.26], "#a66d38", [0, 0.13, -0.1]);
   g.add(basket);
 
+  if (styleKind === 1) {
+    // Tea pot + cups on small tray for multi-generation picnic
+    const tray = box([0.46, 0.04, 0.34], "#6f4e37", [0.46, 0.05, 0.08]);
+    const teapot = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.08, 0.1, 0.14, 10),
+      mat("#e7ecee", 0.45),
+    );
+    teapot.position.set(0.46, 0.14, 0.08);
+    g.add(tray, teapot);
+  } else if (styleKind === 3) {
+    // Warm glowing Hue picnic lantern on mat
+    const lantern = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.11, 0.09, 0.28, 10),
+      new THREE.MeshStandardMaterial({
+        color: "#ffd166",
+        emissive: "#ff9f1c",
+        emissiveIntensity: 0.72,
+        roughness: 0.4,
+      }),
+    );
+    lantern.position.set(-0.48, 0.17, 0.12);
+    g.add(lantern);
+  }
+
   const mPreset = MALE_PRESETS[variant % MALE_PRESETS.length];
   const fPreset = FEMALE_PRESETS[variant % FEMALE_PRESETS.length];
-  const dad = makePerson({ ...mPreset, role: "man", accessory: undefined, seated: true, onMat: true });
-  dad.position.set(-0.62, 0.03, -0.45);
-  dad.rotation.y = 0.55;
-  const mom = makePerson({ ...fPreset, role: "woman", accessory: undefined, seated: true, onMat: true });
-  mom.position.set(0.62, 0.03, -0.42);
-  mom.rotation.y = -0.55;
-  g.add(dad, mom);
+  const elderPreset =
+    SOCIETY_PRESETS.find((p) => p.role === (variant % 2 === 0 ? "elder-woman" : "elder-man")) ||
+    mPreset;
+
+  const leftAdult = makePerson({
+    ...(styleKind === 1 ? elderPreset : mPreset),
+    role: styleKind === 1 ? elderPreset.role : "man",
+    accessory: undefined,
+    seated: true,
+    onMat: true,
+  });
+  leftAdult.position.set(-0.68, 0.03, -0.45);
+  leftAdult.rotation.y = 0.52;
+
+  const rightAdult = makePerson({
+    ...fPreset,
+    role: "woman",
+    accessory: undefined,
+    seated: true,
+    onMat: true,
+  });
+  rightAdult.position.set(0.66, 0.03, -0.42);
+  rightAdult.rotation.y = -0.52;
+  g.add(leftAdult, rightAdult);
+
+  // Add a third standing/chatting elder or parent on multi-generation outings
+  let thirdAdult = null;
+  let thirdHead = null;
+  if (styleKind === 1 || styleKind === 2) {
+    thirdAdult = makePerson({
+      ...mPreset,
+      role: styleKind === 1 ? "man" : "elder-man",
+      accessory: undefined,
+      seated: true,
+      onMat: true,
+    });
+    thirdAdult.position.set(0.02, 0.03, -0.78);
+    thirdAdult.rotation.y = 0.08;
+    thirdHead = thirdAdult.getObjectByName("head-group");
+    g.add(thirdAdult);
+  }
 
   const boyPreset = SOCIETY_PRESETS.find((p) => p.role === "boy") || { role: "boy", shirt: "#f0b643" };
   const girlPreset = SOCIETY_PRESETS.find((p) => p.role === "girl") || { role: "girl", shirt: "#f5e6ea" };
@@ -444,8 +504,24 @@ function createBenMeFamilyGroup({ x, y = 0.39, z, yaw = 0, variant = 0 }) {
   ball.position.set(0, 0.18, 0.95);
   g.add(ball);
 
-  const dadHead = dad.getObjectByName("head-group");
-  const momHead = mom.getObjectByName("head-group");
+  // Floating festive balloon on styleKind === 2 so children chase a colorful prop visible from afar
+  let balloonGroup = null;
+  if (styleKind === 2) {
+    balloonGroup = new THREE.Group();
+    const balloon = new THREE.Mesh(
+      new THREE.SphereGeometry(0.24, 12, 10),
+      mat(variant % 2 === 0 ? "#ff6b9d" : "#4ea8de", 0.35),
+    );
+    balloon.scale.set(0.9, 1.15, 0.9);
+    balloon.position.y = 1.65;
+    const cord = box([0.02, 1.3, 0.02], "#fff8e7", [0, 0.95, 0]);
+    balloonGroup.add(balloon, cord);
+    balloonGroup.position.set(0.45, 0.25, 1.1);
+    g.add(balloonGroup);
+  }
+
+  const dadHead = leftAdult.getObjectByName("head-group");
+  const momHead = rightAdult.getObjectByName("head-group");
   const boyLegs = boy.userData.limbs?.legs || [];
   const boyArms = boy.userData.limbs?.arms || [];
   const girlLegs = girl.userData.limbs?.legs || [];
@@ -455,6 +531,7 @@ function createBenMeFamilyGroup({ x, y = 0.39, z, yaw = 0, variant = 0 }) {
     const t = time + variant * 1.3;
     if (dadHead) dadHead.rotation.y = Math.sin(t * 1.1) * 0.22;
     if (momHead) momHead.rotation.y = -Math.cos(t * 1.05) * 0.22;
+    if (thirdHead) thirdHead.rotation.y = Math.sin(t * 0.85 + 0.7) * 0.2;
 
     // Two kids playfully running/skipping around the grass in front of parents
     const angleA = t * 1.45;
@@ -475,6 +552,14 @@ function createBenMeFamilyGroup({ x, y = 0.39, z, yaw = 0, variant = 0 }) {
     if (girlArms[1]) girlArms[1].rotation.x = -stride * 0.8;
 
     ball.position.set(Math.sin(t * 2.2) * 0.55, 0.22 + Math.abs(Math.sin(t * 4.4)) * 0.55, 1.25 + Math.cos(t * 2.2) * 0.32);
+    if (balloonGroup) {
+      balloonGroup.position.set(
+        Math.sin(t * 1.45) * 0.55,
+        0.2 + Math.sin(t * 2.4) * 0.16,
+        1.25 + Math.cos(t * 1.45) * 0.35,
+      );
+      balloonGroup.rotation.z = Math.sin(t * 2.1) * 0.12;
+    }
   };
 
   return { group: g, update };
@@ -774,14 +859,16 @@ export function createBenMeVista(world, biaPark, { rng = Math.random } = {}) {
 
   // 2A. Swimmers near Bến Me shore ("người bơi gần bờ")
   const swimmerCoords = [
-    { lx: -108, waterOffset: 4.5, yawBias: 0.5 },
+    { lx: -126, waterOffset: 5.2, yawBias: 0.7, hasFloat: true },
+    { lx: -102, waterOffset: 4.4, yawBias: 0.5 },
     { lx: -64, waterOffset: 6.2, yawBias: -0.4, hasFloat: true },
     { lx: -22, waterOffset: 3.8, yawBias: 1.1 },
     { lx: 18, waterOffset: 7.4, yawBias: -0.9, hasFloat: true },
     { lx: 62, waterOffset: 4.6, yawBias: 0.2 },
     { lx: 108, waterOffset: 6.8, yawBias: -0.6, hasFloat: true },
     { lx: 152, waterOffset: 4.2, yawBias: 0.8 },
-    { lx: 252, waterOffset: 5.8, yawBias: -0.5, hasFloat: true },
+    { lx: 204, waterOffset: 6.5, yawBias: -0.7, hasFloat: true },
+    { lx: 256, waterOffset: 5.6, yawBias: -0.5, hasFloat: true },
   ];
   const swimmers = swimmerCoords.map((spec, idx) => {
     const lz = sampleNorthShoreZ(spec.lx) + spec.waterOffset;
@@ -798,13 +885,20 @@ export function createBenMeVista(world, biaPark, { rng = Math.random } = {}) {
     return swimmer;
   });
 
-  // 2B. Families with young children playing on Bến Me lawns ("gia đình trẻ nhỏ ngồi chơi")
+  // 2B. Families with young children playing on Bến Me lawns (12 diverse family scenes)
   const familySpecs = [
-    { lx: -94, depth: 11.5 },
-    { lx: -24, depth: 14.0 },
-    { lx: 46, depth: 10.5 },
-    { lx: 124, depth: 13.5 },
-    { lx: 244, depth: 12.0 },
+    { lx: -128, depth: 11.2 },
+    { lx: -96, depth: 14.5 },
+    { lx: -62, depth: 9.8 },
+    { lx: -28, depth: 16.2 },
+    { lx: 4, depth: 11.4 },
+    { lx: 38, depth: 17.5 },
+    { lx: 56, depth: 10.2 },
+    { lx: 92, depth: 13.8 },
+    { lx: 126, depth: 10.6 },
+    { lx: 164, depth: 15.6 },
+    { lx: 212, depth: 11.8 },
+    { lx: 262, depth: 13.4 },
   ];
   const families = familySpecs.map((spec, idx) => {
     const lz = sampleNorthShoreZ(spec.lx) - spec.depth;
@@ -823,12 +917,16 @@ export function createBenMeVista(world, biaPark, { rng = Math.random } = {}) {
 
   // 2C. Extra ambient Bến Me bushes & shade trees (outside the kissing spots)
   const decorativeBushes = [
-    { lx: -124, depth: 9.0, scale: 1.05, blossomColor: "#ff758f" },
-    { lx: -50, depth: 16.5, scale: 1.12, blossomColor: "#ffd166" },
-    { lx: 2, depth: 20.5, scale: 1.0, blossomColor: "#ff8fab" },
-    { lx: 84, depth: 15.0, scale: 1.15, blossomColor: "#ff758f" },
+    { lx: -136, depth: 10.0, scale: 1.05, blossomColor: "#ff758f" },
+    { lx: -84, depth: 18.0, scale: 1.1, blossomColor: "#ffd166" },
+    { lx: -48, depth: 16.5, scale: 1.12, blossomColor: "#ffd166" },
+    { lx: -10, depth: 21.0, scale: 1.0, blossomColor: "#ff8fab" },
+    { lx: 30, depth: 12.2, scale: 0.96, blossomColor: "#ff758f" },
+    { lx: 84, depth: 17.8, scale: 1.15, blossomColor: "#ff758f" },
     { lx: 138, depth: 9.2, scale: 0.95, blossomColor: "#ffd166" },
+    { lx: 182, depth: 19.2, scale: 1.08, blossomColor: "#ff8fab" },
     { lx: 236, depth: 19.5, scale: 1.08, blossomColor: "#ff8fab" },
+    { lx: 280, depth: 11.2, scale: 1.04, blossomColor: "#ffd166" },
   ];
   for (const bSpec of decorativeBushes) {
     const bp = biaPark.toWorld(bSpec.lx, sampleNorthShoreZ(bSpec.lx) - bSpec.depth);
@@ -843,18 +941,28 @@ export function createBenMeVista(world, biaPark, { rng = Math.random } = {}) {
     );
   }
 
-  // 2D. 10 Romantic Couple Spots on Bến Me: Open Grass ("bãi cỏ"), Behind Bushes ("sau lùm cây"), Behind Tree Trunks ("sau thân cây")
+  // 2D. 20 Romantic Couple Spots on Bến Me: Open Grass ("bãi cỏ"), Behind Bushes ("sau lùm cây"), Behind Tree Trunks ("sau thân cây")
   const coupleSpecs = [
-    { id: "grass-west", lx: -112, depth: 10.5, coverType: "grass" },
-    { id: "bush-west", lx: -74, depth: 13.5, coverType: "behind-bush" },
+    { id: "grass-farwest", lx: -124, depth: 9.2, coverType: "grass" },
+    { id: "grass-west", lx: -110, depth: 13.8, coverType: "grass" },
+    { id: "tree-west", lx: -88, depth: 15.6, coverType: "behind-tree" },
+    { id: "bush-west", lx: -72, depth: 12.8, coverType: "behind-bush" },
+    { id: "bush-midwest", lx: -54, depth: 9.6, coverType: "behind-bush" },
     { id: "grass-midwest", lx: -38, depth: 9.5, coverType: "grass" },
-    { id: "tree-midwest", lx: -5, depth: 15.5, coverType: "behind-tree" },
+    { id: "tree-midwest", lx: -16, depth: 16.8, coverType: "behind-tree" },
+    { id: "grass-innerwest", lx: -2, depth: 10.4, coverType: "grass" },
     { id: "bush-center", lx: 16, depth: 14.2, coverType: "behind-bush" },
+    { id: "tree-center", lx: 34, depth: 14.8, coverType: "behind-tree" },
     { id: "grass-center", lx: 60, depth: 9.2, coverType: "grass" },
-    { id: "tree-centereast", lx: 96, depth: 15.8, coverType: "behind-tree" },
+    { id: "bush-centereast", lx: 76, depth: 15.2, coverType: "behind-bush" },
+    { id: "tree-centereast", lx: 96, depth: 16.4, coverType: "behind-tree" },
+    { id: "grass-innereast", lx: 116, depth: 9.6, coverType: "grass" },
+    { id: "bush-eastlawn", lx: 134, depth: 15.8, coverType: "behind-bush" },
     { id: "grass-east", lx: 148, depth: 10.8, coverType: "grass" },
+    { id: "tree-east", lx: 176, depth: 14.6, coverType: "behind-tree" },
+    { id: "grass-fareast-lawn", lx: 198, depth: 10.2, coverType: "grass" },
     { id: "bush-east", lx: 224, depth: 13.8, coverType: "behind-bush" },
-    { id: "tree-fareast", lx: 268, depth: 15.2, coverType: "behind-tree" },
+    { id: "tree-fareast", lx: 274, depth: 15.2, coverType: "behind-tree" },
   ];
 
   const occluders = [];
@@ -913,7 +1021,7 @@ export function createBenMeVista(world, biaPark, { rng = Math.random } = {}) {
   world.scene.add(group);
 
   // 3. PROBABILISTIC KISSING COUPLE SCHEDULER + 1-MINUTE TURN GUARANTEE
-  const MIN_CONCURRENT_KISS = 2;
+  const MIN_CONCURRENT_KISS = 4;
   let simClockSec = 0;
   let nextSpawnAt = 0;
   let rentalTurnDeadline = -Infinity;
@@ -922,7 +1030,7 @@ export function createBenMeVista(world, biaPark, { rng = Math.random } = {}) {
   const activateKissSpot = (spot, nowSec = simClockSec) => {
     if (!spot) return null;
     spot.isKissing = true;
-    spot.kissEndsAt = nowSec + 18 + rng() * 10;
+    spot.kissEndsAt = nowSec + 18 + rng() * 12;
     spot.cooldownUntil = -Infinity;
     rentalTurnSpotsTriggered += 1;
     return spot;
@@ -946,8 +1054,10 @@ export function createBenMeVista(world, biaPark, { rng = Math.random } = {}) {
   };
 
   // Seed initial active spots across varied cover types right away
+  activateKissSpot(pickCandidateSpot(0, { preferredCovers: ["grass"] }), 0);
+  activateKissSpot(pickCandidateSpot(0, { preferredCovers: ["behind-bush"] }), 0);
+  activateKissSpot(pickCandidateSpot(0, { preferredCovers: ["behind-tree"] }), 0);
   activateKissSpot(pickCandidateSpot(0, { preferredCovers: ["grass", "behind-bush"] }), 0);
-  activateKissSpot(pickCandidateSpot(0, { preferredCovers: ["behind-tree", "behind-bush"] }), 0);
 
   const ensureActiveKissOpportunity = (nowSec = simClockSec, minRemainingSec = 10) => {
     let active = kissingSpots.filter((s) => s.isKissing);
@@ -968,15 +1078,19 @@ export function createBenMeVista(world, biaPark, { rng = Math.random } = {}) {
     rentalTurnDeadline = simClockSec + durationSec;
     rentalTurnSpotsTriggered = 0;
     ensureActiveKissOpportunity(simClockSec, 15);
-    // Keep at least 2 varied cover spots active when a fresh 1-minute turn begins
-    const active = kissingSpots.filter((s) => s.isKissing);
-    if (active.length < MIN_CONCURRENT_KISS) {
-      const existingCovers = new Set(active.map((s) => s.coverType));
+    // Keep at least MIN_CONCURRENT_KISS varied cover spots active when a fresh 1-minute turn begins
+    while (kissingSpots.filter((s) => s.isKissing).length < MIN_CONCURRENT_KISS) {
+      const existingCovers = new Set(
+        kissingSpots.filter((s) => s.isKissing).map((s) => s.coverType),
+      );
       const desiredCovers = ["grass", "behind-bush", "behind-tree"].filter(
         (c) => !existingCovers.has(c),
       );
-      const next = pickCandidateSpot(simClockSec, { preferredCovers: desiredCovers });
-      if (next) activateKissSpot(next, simClockSec);
+      const next = pickCandidateSpot(simClockSec, {
+        preferredCovers: desiredCovers.length ? desiredCovers : null,
+      });
+      if (!next) break;
+      activateKissSpot(next, simClockSec);
     }
     return getActiveKissSpots();
   };
@@ -986,13 +1100,13 @@ export function createBenMeVista(world, biaPark, { rng = Math.random } = {}) {
     if (!spot || !spot.isKissing) return false;
     spot.isKissing = false;
     spot.kissEndsAt = -Infinity;
-    spot.cooldownUntil = simClockSec + 22;
+    spot.cooldownUntil = simClockSec + 20;
     spot.burstUntil = simClockSec + 2.4;
     // Schedule quick replacement so active 1-minute turns never sit dry
-    nextSpawnAt = Math.min(nextSpawnAt || Infinity, simClockSec + 1.4 + rng() * 1.4);
+    nextSpawnAt = Math.min(nextSpawnAt || Infinity, simClockSec + 1.0 + rng() * 1.2);
     if (simClockSec <= rentalTurnDeadline) {
       const activeCount = kissingSpots.filter((s) => s.isKissing).length;
-      if (activeCount === 0) {
+      if (activeCount < 2) {
         const replacement = pickCandidateSpot(simClockSec);
         if (replacement) activateKissSpot(replacement, simClockSec);
       }
@@ -1016,7 +1130,7 @@ export function createBenMeVista(world, biaPark, { rng = Math.random } = {}) {
       }
     }
 
-    // Replenish active spots (guarantee >= 1 active at all times, target 2)
+    // Replenish active spots (guarantee >= 1 active at all times, target MIN_CONCURRENT_KISS)
     let activeCount = 0;
     for (let i = 0; i < kissingSpots.length; i++) {
       if (kissingSpots[i].isKissing) activeCount++;
@@ -1024,11 +1138,11 @@ export function createBenMeVista(world, biaPark, { rng = Math.random } = {}) {
     if (activeCount === 0) {
       const picked = pickCandidateSpot(simClockSec);
       if (picked) activateKissSpot(picked, simClockSec);
-      nextSpawnAt = simClockSec + 2.5 + rng() * 2.5;
+      nextSpawnAt = simClockSec + 1.8 + rng() * 1.8;
     } else if (activeCount < MIN_CONCURRENT_KISS && simClockSec >= nextSpawnAt) {
       const picked = pickCandidateSpot(simClockSec);
       if (picked) activateKissSpot(picked, simClockSec);
-      nextSpawnAt = simClockSec + 3.5 + rng() * 3.5;
+      nextSpawnAt = simClockSec + 2.2 + rng() * 2.5;
     }
 
     // Animate vendor NPC at south-bank stand

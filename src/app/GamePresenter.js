@@ -35,6 +35,8 @@ import { HUE_POEMS } from "../data/world/hue-poems.js";
 import { AVATAR_CATALOG } from "../core/network/protocol.js";
 import {
   applyExpGain,
+  BINOCULARS_RENTAL_COST_COINS,
+  computeBinocularsKissExp,
   getLevelTitle,
 } from "../core/progression/progressionCatalog.js";
 const getDistrict = (id) => districts.find((d) => d.id === id);
@@ -305,6 +307,7 @@ export class GamePresenter {
       }
       if (e.code === "Space" || key === " ") {
         if (
+          this.binoculars?.handleSpaceAction?.() ||
           this.youthRides?.handleSpaceAction?.() ||
           this.snackStalls?.handleSpaceAction?.() ||
           this.riverActivities?.handleSpaceAction?.() ||
@@ -1432,7 +1435,58 @@ export class GamePresenter {
     });
     this.skills?.onInteractionReward?.("youth_ride");
   }
-  onBinocularsSpotReward(spotId, spotKind = "grass") {
+  getActiveCharacterLevel() {
+    if (typeof this.getActiveCharacterSummary === "function") {
+      return Math.max(1, Math.floor(Number(this.getActiveCharacterSummary()?.level) || 1));
+    }
+    const activeAv = this.bike?.avatarId || this.session?.account?.selectedAvatar || "boy";
+    const activeChar = Array.isArray(this.session?.account?.characters)
+      ? this.session.account.characters.find((c) => c.avatarId === activeAv) || null
+      : null;
+    return Math.max(1, Math.floor(Number(activeChar?.level ?? this.session?.account?.level) || 1));
+  }
+  getActiveCharacterCoins() {
+    if (typeof this.getActiveCharacterSummary === "function") {
+      return Math.max(0, Math.floor(Number(this.getActiveCharacterSummary()?.coins) || 0));
+    }
+    const activeAv = this.bike?.avatarId || this.session?.account?.selectedAvatar || "boy";
+    const activeChar = Array.isArray(this.session?.account?.characters)
+      ? this.session.account.characters.find((c) => c.avatarId === activeAv) || null
+      : null;
+    return Math.max(0, Math.floor(Number(activeChar?.coins ?? this.session?.account?.coins) || 0));
+  }
+  getBinocularsRewardExp() {
+    return computeBinocularsKissExp(this.getActiveCharacterLevel());
+  }
+  trySpendBinocularsRentalCoins(cost = BINOCULARS_RENTAL_COST_COINS) {
+    const safeCost = Math.max(0, Math.floor(Number(cost) || BINOCULARS_RENTAL_COST_COINS));
+    const curCoins = this.getActiveCharacterCoins();
+    if (curCoins < safeCost) {
+      return { ok: false, coins: curCoins, required: safeCost };
+    }
+    if (this.online) {
+      const res =
+        typeof this.onLocalSpendCoins === "function"
+          ? this.onLocalSpendCoins({
+              amount: safeCost,
+              source: "binoculars_rent",
+              label: "Thuê ống nhòm Bến Me",
+            })
+          : { ok: true, coins: curCoins - safeCost, spent: safeCost };
+      if (!res?.ok) return res;
+      this.online.sendBinocularsRent?.();
+      return res;
+    }
+    if (typeof this.onLocalSpendCoins === "function") {
+      return this.onLocalSpendCoins({
+        amount: safeCost,
+        source: "binoculars_rent",
+        label: "Thuê ống nhòm Bến Me",
+      });
+    }
+    return { ok: true, coins: curCoins - safeCost, spent: safeCost };
+  }
+  onBinocularsSpotReward(spotId, spotKind = "grass", _expOverride = null) {
     if (this.sessionActive === false) return;
     const now = Date.now();
     if (now - this._lastBinocularsRewardAt < 1500) return;
@@ -1441,8 +1495,9 @@ export class GamePresenter {
       this.online.sendBinocularsReward(spotId, spotKind);
       return;
     }
+    const rewardExp = this.getBinocularsRewardExp();
     this.handleLocalProgressionGain({
-      exp: 100,
+      exp: rewardExp,
       coins: 0,
       source: "binoculars",
       label: "Ống nhòm Bến Me",

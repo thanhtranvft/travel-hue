@@ -51,6 +51,24 @@
   line-height: 1.38;
 }
 
+.binoculars-prompt-head .binoculars-prompt-error {
+  margin-top: 5px;
+  color: #ffb4a2;
+  font-weight: 700;
+}
+
+.binoculars-prompt-head .binoculars-prompt-error[hidden] {
+  display: none !important;
+}
+
+.bino-btn.is-insufficient {
+  opacity: 0.72;
+}
+
+body[data-binoculars="active"] #game {
+  cursor: crosshair;
+}
+
 .binoculars-actions {
   display: flex;
   gap: 8px;

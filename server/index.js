@@ -480,6 +480,7 @@ export async function attachOnlineServer(
       else if (m.type === "pickup_orb") room.pickupOrb(player, m.orbId);
       else if (m.type === "visit_landmark") room.visitLandmark(player, m.landmarkId);
       else if (m.type === "youth_reward") room.youthRideReward(player, m.rideId);
+      else if (m.type === "binoculars_rent") room.binocularsRent(player);
       else if (m.type === "binoculars_reward") room.binocularsReward(player, m.spotId, m.spotKind);
       else if (m.type === "use_charm") room.useCharm(player, m.tier);
       else if (m.type === "use_quick_item") room.useQuickItem?.(player, m);

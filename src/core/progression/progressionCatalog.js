@@ -11,6 +11,22 @@ export const AVATAR_UNLOCK_COINS = Object.freeze({
   ...progressionConfig.avatarUnlockCoins,
 });
 
+export const BINOCULARS_RENTAL_COST_COINS =
+  Number(progressionConfig?.rewards?.binocularsKiss?.rentalCostCoins) || 100;
+
+export function computeBinocularsKissExp(level = 1) {
+  const cfg = progressionConfig?.rewards?.binocularsKiss || {};
+  const minExp = Number.isFinite(cfg.minExp)
+    ? cfg.minExp
+    : Number.isFinite(cfg.exp)
+      ? cfg.exp
+      : 100;
+  const maxExp = Number.isFinite(cfg.maxExp) ? cfg.maxExp : 500;
+  const step = Number.isFinite(cfg.expPerLevel) ? cfg.expPerLevel : 25;
+  const lvl = Math.max(1, Math.floor(Number(level) || 1));
+  return Math.min(maxExp, Math.max(minExp, Math.round(minExp + (lvl - 1) * step)));
+}
+
 export function expRequiredForLevel(level = 1) {
   const lvl = Math.max(1, Math.floor(Number(level) || 1));
   const base = Number(progressionConfig?.expFormula?.base) || 100;

@@ -635,6 +635,118 @@ if (game) {
     });
   };
 
+  game.getActiveCharacterSummary = () => {
+    const stored = loadStoredAccount();
+    const base = session?.account || stored?.account || null;
+    const activeAvatarId = cleanAvatarId(
+      game.bike?.avatarId || base?.selectedAvatar || session?.avatar || getSavedAvatar(),
+    );
+    const charList = Array.isArray(base?.characters) && base.characters.length > 0
+      ? base.characters
+      : stored?.characters;
+    const activeChar = Array.isArray(charList)
+      ? charList.find((c) => c.avatarId === activeAvatarId) || null
+      : null;
+    return {
+      avatarId: activeAvatarId,
+      level: Math.max(1, Math.floor(Number(activeChar?.level ?? base?.level) || 1)),
+      coins: Math.max(0, Math.floor(Number(activeChar?.coins ?? base?.coins) || 0)),
+    };
+  };
+
+  game.onLocalSpendCoins = ({
+    amount = 0,
+    source = "spend",
+    label = "",
+  } = {}) => {
+    const cost = Math.max(0, Math.floor(Number(amount) || 0));
+    const stored = loadStoredAccount();
+    const base = session?.account || stored?.account || {
+      name: session?.name || "Khách Huế",
+      level: 1,
+      exp: 0,
+      coins: 0,
+      visitedLandmarks: [],
+      selectedAvatar: game.bike?.avatarId || session?.avatar || getSavedAvatar(),
+    };
+    const activeAvatarId = cleanAvatarId(
+      game.bike?.avatarId || base.selectedAvatar || session?.avatar || getSavedAvatar(),
+    );
+    const charList = Array.isArray(base.characters) && base.characters.length > 0
+      ? base.characters
+      : stored?.characters;
+    const activeChar = Array.isArray(charList)
+      ? charList.find((c) => c.avatarId === activeAvatarId) || null
+      : null;
+    const currentCoins = activeChar
+      ? Math.max(0, Math.floor(Number(activeChar.coins) || 0))
+      : Math.max(0, Math.floor(Number(base.coins) || 0));
+    if (currentCoins < cost) {
+      return { ok: false, coins: currentCoins, required: cost };
+    }
+    const nextCoins = currentCoins - cost;
+    if (game.online) {
+      if (session?.account) {
+        const nextChars = Array.isArray(session.account.characters)
+          ? session.account.characters.map((c) =>
+              c.avatarId === activeAvatarId ? { ...c, coins: nextCoins } : c,
+            )
+          : session.account.characters;
+        session.account = {
+          ...session.account,
+          coins: nextCoins,
+          ...(nextChars ? { characters: nextChars } : {}),
+        };
+        syncAccountHud(session.account, {
+          name: session?.name,
+          avatarId: activeAvatarId,
+          inventoryOnly: true,
+        });
+      }
+      return { ok: true, coins: nextCoins, spent: cost };
+    }
+
+    const nextChars = buildAccountCharacters({
+      selectedAvatar: activeAvatarId,
+      legacyLevel: base.level || 1,
+      legacyExp: base.exp || 0,
+      legacyCoins: nextCoins,
+      existing: Array.isArray(charList)
+        ? charList.map((c) =>
+            c.avatarId === activeAvatarId ? { ...c, coins: nextCoins } : c,
+          )
+        : null,
+      isMigration: !Array.isArray(charList) || charList.length === 0,
+    });
+    const nextProfile = {
+      ...base,
+      coins: nextCoins,
+      characters: nextChars,
+      selectedAvatar: activeAvatarId,
+    };
+    if (session) session.account = nextProfile;
+    saveStoredAccount({
+      account: nextProfile,
+      characters: nextChars,
+    });
+    syncAccountHud(nextProfile, {
+      name: session?.name,
+      avatarId: activeAvatarId,
+      inventoryOnly: true,
+    });
+    accountSettings?.sync?.({
+      name: session?.name || nextProfile.name,
+      avatarId: nextProfile.selectedAvatar,
+      account: nextProfile,
+    });
+    if (source && label && game.expNotice) {
+      game.expNotice.textContent = `${label}: -${cost} Xu`;
+      game.expNotice.hidden = false;
+      game.expNoticeUntil = (game.elapsed || 0) + 3.2;
+    }
+    return { ok: true, coins: nextCoins, spent: cost };
+  };
+
   game.onLocalInventoryChanged = ({
     avatarId,
     inventory,

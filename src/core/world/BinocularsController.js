@@ -1,10 +1,15 @@
 import * as THREE from "three";
 import { bindMultiTouchAction } from "../input/TouchControls.js";
+import {
+  BINOCULARS_RENTAL_COST_COINS,
+  computeBinocularsKissExp,
+} from "../progression/progressionCatalog.js";
 
 export const BINOCULARS_RENTAL_DURATION_SEC = 60;
+export { BINOCULARS_RENTAL_COST_COINS };
 export const BINOCULARS_ZOOM_MIN = 2.0;
-export const BINOCULARS_ZOOM_MAX = 6.0;
-export const BINOCULARS_DEFAULT_ZOOM = 2.5;
+export const BINOCULARS_ZOOM_MAX = 12.0;
+export const BINOCULARS_DEFAULT_ZOOM = 8.0;
 export const BINOCULARS_DEFAULT_FOV = 57;
 
 function clamp(v, min, max) {
@@ -46,16 +51,23 @@ export class BinocularsController {
     this.totalSpottedCount = 0;
     this.lockProgress = 0;
     this.lockSpotId = null;
+    this.spottedSpotId = null;
     this.bannerText = "";
     this.bannerUntil = -Infinity;
+    this.promptNoticeText = "";
+    this.promptNoticeUntil = -Infinity;
 
     this._dragPointerId = null;
+    this._dragStartX = 0;
+    this._dragStartY = 0;
     this._dragLastX = 0;
     this._dragLastY = 0;
+    this._dragMovedPx = 0;
     this._boundSurface = null;
     this._rayDir = new THREE.Vector3();
     this._toSpot = new THREE.Vector3();
     this._lookTarget = new THREE.Vector3();
+    this._projVec = new THREE.Vector3();
     this.ui = null;
 
     this._onPointerDown = (e) => {
@@ -70,8 +82,11 @@ export class BinocularsController {
       }
       e.preventDefault();
       this._dragPointerId = e.pointerId ?? 0;
+      this._dragStartX = e.clientX;
+      this._dragStartY = e.clientY;
       this._dragLastX = e.clientX;
       this._dragLastY = e.clientY;
+      this._dragMovedPx = 0;
       try {
         this._boundSurface?.setPointerCapture?.(e.pointerId);
       } catch {}
@@ -85,21 +100,33 @@ export class BinocularsController {
       const dy = e.clientY - this._dragLastY;
       this._dragLastX = e.clientX;
       this._dragLastY = e.clientY;
+      this._dragMovedPx = Math.max(
+        this._dragMovedPx,
+        Math.hypot(e.clientX - this._dragStartX, e.clientY - this._dragStartY),
+      );
       const sens = 0.0034 / Math.max(1, this.opticalZoom * 0.62);
       // Dragging right pans view right (East); dragging up tilts view up:
       this.panBy(-dx * sens, -dy * sens * 0.72);
     };
 
     this._onPointerUp = (e) => {
-      if ((e.pointerId ?? 0) === this._dragPointerId) {
-        this._dragPointerId = null;
+      if ((e.pointerId ?? 0) !== this._dragPointerId) return;
+      const wasClick =
+        this.active &&
+        e.type !== "pointercancel" &&
+        this._dragMovedPx < 10 &&
+        Number.isFinite(e.clientX) &&
+        Number.isFinite(e.clientY);
+      this._dragPointerId = null;
+      if (wasClick) {
+        this.handleViewportClick(e.clientX, e.clientY);
       }
     };
 
     this._onWheel = (e) => {
       if (!this.active) return;
       e.preventDefault();
-      const step = e.deltaY < 0 ? 0.55 : -0.55;
+      const step = e.deltaY < 0 ? 1.0 : -1.0;
       this.setOpticalZoom(this.opticalZoom + step);
     };
 
@@ -123,11 +150,12 @@ export class BinocularsController {
         <span class="binoculars-prompt-icon" aria-hidden="true">🔭</span>
         <div>
           <strong>NPC Cho thuê ống nhòm · Ven sông Hương</strong>
-          <p>Thuê ống nhòm 1 phút ngắm bờ Bắc Bến Me, tìm cặp đôi hôn nhau để nhận +100 EXP.</p>
+          <p data-bino-prompt-desc>Thuê 1 lượt (${BINOCULARS_RENTAL_COST_COINS} Xu / 1 phút) ngắm bờ Bắc Bến Me, nhấp chuột vào cặp tình nhân để nhận 100–500 EXP theo cấp độ.</p>
+          <p class="binoculars-prompt-error" data-bino-prompt-error hidden></p>
         </div>
       </div>
       <div class="binoculars-actions">
-        <button type="button" class="bino-btn bino-btn-primary" data-bino-action="rent">Thuê ống nhòm [G]</button>
+        <button type="button" class="bino-btn bino-btn-primary" data-bino-action="rent">Thuê ống nhòm · ${BINOCULARS_RENTAL_COST_COINS} Xu [G]</button>
         <button type="button" class="bino-btn bino-btn-ghost" data-bino-action="dismiss">Để sau</button>
       </div>
     `;
@@ -146,7 +174,7 @@ export class BinocularsController {
         <span class="binoculars-crosshair-h"></span>
         <span class="binoculars-crosshair-v"></span>
         <span class="binoculars-crosshair-dot"></span>
-        <span class="binoculars-lock-caption" data-bino-lock-caption hidden>💕 Đang lấy nét...</span>
+        <span class="binoculars-lock-caption" data-bino-lock-caption hidden>💕 Nhấp chuột để bắt gặp!</span>
       </div>
       <header class="binoculars-topbar">
         <div class="binoculars-meta">
@@ -155,20 +183,21 @@ export class BinocularsController {
           <span class="binoculars-count" data-bino-count>💕 Đã thấy: 0</span>
         </div>
         <div class="binoculars-top-actions">
-          <button type="button" class="bino-btn bino-btn-primary binoculars-renew-btn" data-bino-action="renew" hidden>Thuê tiếp 1 phút</button>
+          <button type="button" class="bino-btn bino-btn-primary binoculars-renew-btn" data-bino-action="renew" hidden>Thuê tiếp 1 phút (${BINOCULARS_RENTAL_COST_COINS} Xu)</button>
           <button type="button" class="bino-btn bino-btn-ghost" data-bino-action="exit">Trả ống nhòm [Esc]</button>
         </div>
       </header>
       <div class="binoculars-banner" data-bino-banner hidden></div>
       <footer class="binoculars-bottom-bar">
-        <span class="binoculars-hint">Rê màn hình / phím mũi tên để lia dọc Bến Me · Cuộn hoặc bấm nút để phóng to</span>
+        <span class="binoculars-hint">Rê màn hình / mũi tên để lia · Cuộn để zoom (tối đa 12×) · Nhấp chuột vào cặp đôi để ghi điểm</span>
         <div class="binoculars-zoom-controls">
-          <button type="button" class="bino-btn bino-btn-zoom" data-bino-zoom-step="-0.5" aria-label="Thu nhỏ">−</button>
-          <button type="button" class="bino-btn bino-btn-zoom" data-bino-zoom-preset="2">2×</button>
+          <button type="button" class="bino-btn bino-btn-zoom" data-bino-zoom-step="-1" aria-label="Thu nhỏ">−</button>
           <button type="button" class="bino-btn bino-btn-zoom" data-bino-zoom-preset="4">4×</button>
-          <button type="button" class="bino-btn bino-btn-zoom" data-bino-zoom-preset="6">6×</button>
-          <span class="binoculars-zoom-label" data-bino-zoom-label>2.5×</span>
-          <button type="button" class="bino-btn bino-btn-zoom" data-bino-zoom-step="0.5" aria-label="Phóng to">+</button>
+          <button type="button" class="bino-btn bino-btn-zoom" data-bino-zoom-preset="8">8×</button>
+          <button type="button" class="bino-btn bino-btn-zoom" data-bino-zoom-preset="10">10×</button>
+          <button type="button" class="bino-btn bino-btn-zoom" data-bino-zoom-preset="12">12×</button>
+          <span class="binoculars-zoom-label" data-bino-zoom-label>8.0×</span>
+          <button type="button" class="bino-btn bino-btn-zoom" data-bino-zoom-step="1" aria-label="Phóng to">+</button>
         </div>
       </footer>
     `;
@@ -200,13 +229,18 @@ export class BinocularsController {
     });
     overlayEl.querySelectorAll("[data-bino-zoom-preset]").forEach((btn) => {
       bindMultiTouchAction(btn, () => {
-        const val = Number(btn.getAttribute("data-bino-zoom-preset")) || BINOCULARS_DEFAULT_ZOOM;
+        const val =
+          Number(btn.getAttribute("data-bino-zoom-preset")) ||
+          BINOCULARS_DEFAULT_ZOOM;
         this.setOpticalZoom(val);
       });
     });
 
     this.ui = {
       promptEl,
+      promptDescEl: promptEl.querySelector("[data-bino-prompt-desc]"),
+      promptErrorEl: promptEl.querySelector("[data-bino-prompt-error]"),
+      rentBtn: promptEl.querySelector('[data-bino-action="rent"]'),
       overlayEl,
       reticleEl: overlayEl.querySelector("[data-bino-reticle]"),
       progressCircle: overlayEl.querySelector("[data-bino-progress]"),
@@ -217,7 +251,9 @@ export class BinocularsController {
       renewBtn: overlayEl.querySelector('[data-bino-action="renew"]'),
       bannerEl: overlayEl.querySelector("[data-bino-banner]"),
       zoomLabelEl: overlayEl.querySelector("[data-bino-zoom-label]"),
-      presetButtons: Array.from(overlayEl.querySelectorAll("[data-bino-zoom-preset]")),
+      presetButtons: Array.from(
+        overlayEl.querySelectorAll("[data-bino-zoom-preset]"),
+      ),
     };
   }
 
@@ -227,6 +263,69 @@ export class BinocularsController {
 
   isActive() {
     return Boolean(this.active);
+  }
+
+  getCharacterLevel() {
+    if (typeof this.game?.getActiveCharacterLevel === "function") {
+      return Math.max(1, Math.floor(Number(this.game.getActiveCharacterLevel()) || 1));
+    }
+    const acct = this.game?.session?.account;
+    if (acct) {
+      const av = this.game?.bike?.avatarId || acct.selectedAvatar || "boy";
+      const ch = Array.isArray(acct.characters)
+        ? acct.characters.find((c) => c.avatarId === av)
+        : null;
+      return Math.max(1, Math.floor(Number(ch?.level ?? acct.level) || 1));
+    }
+    return 1;
+  }
+
+  getCurrentRewardExp() {
+    if (typeof this.game?.getBinocularsRewardExp === "function") {
+      return this.game.getBinocularsRewardExp();
+    }
+    return computeBinocularsKissExp(this.getCharacterLevel());
+  }
+
+  getCurrentCoins() {
+    if (typeof this.game?.getActiveCharacterCoins === "function") {
+      const val = Number(this.game.getActiveCharacterCoins());
+      if (Number.isFinite(val)) return Math.max(0, Math.floor(val));
+    }
+    const acct = this.game?.session?.account;
+    if (acct) {
+      const av = this.game?.bike?.avatarId || acct.selectedAvatar || "boy";
+      const ch = Array.isArray(acct.characters)
+        ? acct.characters.find((c) => c.avatarId === av)
+        : null;
+      const raw = Number(ch?.coins ?? acct.coins);
+      if (Number.isFinite(raw)) return Math.max(0, Math.floor(raw));
+    }
+    return null;
+  }
+
+  _tryPayRentalTurn() {
+    const cost = BINOCULARS_RENTAL_COST_COINS;
+    if (typeof this.game?.trySpendBinocularsRentalCoins === "function") {
+      return this.game.trySpendBinocularsRentalCoins(cost);
+    }
+    const acct = this.game?.session?.account;
+    if (acct) {
+      const av = this.game?.bike?.avatarId || acct.selectedAvatar || "boy";
+      const ch = Array.isArray(acct.characters)
+        ? acct.characters.find((c) => c.avatarId === av)
+        : null;
+      const curCoins = Math.max(0, Math.floor(Number(ch?.coins ?? acct.coins) || 0));
+      if (curCoins < cost) {
+        return { ok: false, coins: curCoins, required: cost };
+      }
+      const nextCoins = curCoins - cost;
+      acct.coins = nextCoins;
+      if (ch) ch.coins = nextCoins;
+      this.game?.updateHud?.();
+      return { ok: true, coins: nextCoins, spent: cost };
+    }
+    return { ok: true, coins: null, spent: 0 };
   }
 
   hasOtherActivityActive() {
@@ -252,6 +351,8 @@ export class BinocularsController {
 
   dismissPrompt() {
     this.declinedUntil = (this.game?.elapsed || 0) + 5;
+    this.promptNoticeText = "";
+    this.promptNoticeUntil = -Infinity;
     this.refreshUi();
   }
 
@@ -266,9 +367,29 @@ export class BinocularsController {
     return false;
   }
 
+  handleSpaceAction() {
+    if (!this.active || this.timeLeft <= 0) return false;
+    return this.clickTarget();
+  }
+
   handleEscape() {
     if (!this.active) return false;
     return this.exit();
+  }
+
+  handleServerRentRejected(detail = {}) {
+    const curCoins = Number.isFinite(detail?.coins)
+      ? Math.max(0, Math.floor(detail.coins))
+      : this.getCurrentCoins();
+    const coinsHint =
+      curCoins !== null ? ` (hiện có ${curCoins} Xu)` : "";
+    const msg = `⚠ Không đủ ${BINOCULARS_RENTAL_COST_COINS} Xu để thuê ống nhòm${coinsHint}.`;
+    if (this.active) {
+      this.exit({ silent: true });
+    }
+    this.promptNoticeText = msg;
+    this.promptNoticeUntil = (this.game?.elapsed || 0) + 5;
+    this.refreshUi();
   }
 
   panBy(dYaw = 0, dPitch = 0) {
@@ -287,7 +408,11 @@ export class BinocularsController {
   setOpticalZoom(value) {
     const num = Number(value);
     if (!Number.isFinite(num)) return this.opticalZoom;
-    this.opticalZoom = clamp(Math.round(num * 10) / 10, BINOCULARS_ZOOM_MIN, BINOCULARS_ZOOM_MAX);
+    this.opticalZoom = clamp(
+      Math.round(num * 10) / 10,
+      BINOCULARS_ZOOM_MIN,
+      BINOCULARS_ZOOM_MAX,
+    );
     this.refreshUi();
     return this.opticalZoom;
   }
@@ -326,6 +451,21 @@ export class BinocularsController {
     const bike = this.game.bike;
     if (!bike) return false;
 
+    const payment = this._tryPayRentalTurn();
+    if (!payment?.ok) {
+      const curCoins = Number.isFinite(payment?.coins)
+        ? Math.max(0, Math.floor(payment.coins))
+        : this.getCurrentCoins();
+      const coinsHint =
+        curCoins !== null ? ` (hiện có ${curCoins} Xu)` : "";
+      this.promptNoticeText = `⚠ Cần ${BINOCULARS_RENTAL_COST_COINS} Xu cho mỗi lượt thuê${coinsHint}. Hãy nhặt Ngọc hoặc thăm địa danh để kiếm Xu!`;
+      this.promptNoticeUntil = (this.game?.elapsed || 0) + 5;
+      this.refreshUi();
+      return false;
+    }
+
+    this.promptNoticeText = "";
+    this.promptNoticeUntil = -Infinity;
     this.previousPose = {
       x: bike.position.x,
       y: bike.position.y,
@@ -345,8 +485,10 @@ export class BinocularsController {
     this.turnSpottedCount = 0;
     this.lockProgress = 0;
     this.lockSpotId = null;
-    this.bannerText = "🔭 Nhìn dọc bờ Bắc Bến Me · Tìm cặp đôi hôn nhau có trái tim (+100 EXP)!";
-    this.bannerUntil = (this.game.elapsed || 0) + 4.2;
+    this.spottedSpotId = null;
+    const rewardExp = this.getCurrentRewardExp();
+    this.bannerText = `🔭 Đã thuê ống nhòm (-${BINOCULARS_RENTAL_COST_COINS} Xu · ${BINOCULARS_DEFAULT_ZOOM}×) · Nhấp chuột vào cặp đôi đang hôn (+${rewardExp} EXP)!`;
+    this.bannerUntil = (this.game.elapsed || 0) + 4.5;
 
     this.game.auto = false;
     if (bike.motion) {
@@ -369,6 +511,11 @@ export class BinocularsController {
     vista.startRentalTurn?.(BINOCULARS_RENTAL_DURATION_SEC);
     this._bindSurfaceEvents();
 
+    if (this.game.camera) {
+      this.game.camera.fov = BINOCULARS_DEFAULT_FOV / this.opticalZoom;
+      this.game.camera.updateProjectionMatrix?.();
+    }
+
     if (typeof document !== "undefined") {
       document.body.dataset.binoculars = "active";
     }
@@ -381,12 +528,25 @@ export class BinocularsController {
 
   renewRental() {
     if (!this.active) return false;
+    const payment = this._tryPayRentalTurn();
+    if (!payment?.ok) {
+      const curCoins = Number.isFinite(payment?.coins)
+        ? Math.max(0, Math.floor(payment.coins))
+        : this.getCurrentCoins();
+      const coinsHint =
+        curCoins !== null ? ` (hiện có ${curCoins} Xu)` : "";
+      this.bannerText = `⚠ Không đủ ${BINOCULARS_RENTAL_COST_COINS} Xu để thuê tiếp${coinsHint}!`;
+      this.bannerUntil = (this.game?.elapsed || 0) + 4.0;
+      this.refreshUi();
+      return false;
+    }
     const vista = this.getVista();
     this.timeLeft = BINOCULARS_RENTAL_DURATION_SEC;
     this.turnSpottedCount = 0;
     this.lockProgress = 0;
     this.lockSpotId = null;
-    this.bannerText = "🔭 Đã gia hạn thêm 1 phút ngắm Bến Me!";
+    this.spottedSpotId = null;
+    this.bannerText = `🔭 Đã thuê tiếp 1 phút (-${BINOCULARS_RENTAL_COST_COINS} Xu)!`;
     this.bannerUntil = (this.game.elapsed || 0) + 3.2;
     vista?.startRentalTurn?.(BINOCULARS_RENTAL_DURATION_SEC);
     this.refreshUi();
@@ -423,7 +583,9 @@ export class BinocularsController {
     if (exitWorld && canWalk(exitWorld.x, exitWorld.z, exitWorld.y)) {
       return {
         x: exitWorld.x,
-        y: world?.groundAt?.(exitWorld.x, exitWorld.z, exitWorld.y) ?? exitWorld.y,
+        y:
+          world?.groundAt?.(exitWorld.x, exitWorld.z, exitWorld.y) ??
+          exitWorld.y,
         z: exitWorld.z,
         heading: exitWorld.heading ?? 0,
       };
@@ -479,6 +641,7 @@ export class BinocularsController {
     }
     this.lockProgress = 0;
     this.lockSpotId = null;
+    this.spottedSpotId = null;
     this.refreshUi();
     return true;
   }
@@ -494,8 +657,11 @@ export class BinocularsController {
     this.turnSpottedCount = 0;
     this.lockProgress = 0;
     this.lockSpotId = null;
+    this.spottedSpotId = null;
     this.bannerText = "";
     this.bannerUntil = -Infinity;
+    this.promptNoticeText = "";
+    this.promptNoticeUntil = -Infinity;
     if (this.game?.bike) {
       this.game.bike.visible = true;
     }
@@ -545,18 +711,17 @@ export class BinocularsController {
     return true;
   }
 
-  _evaluateTargetLock(dt) {
+  _findCrosshairKissSpot() {
     const vista = this.getVista();
-    if (!vista || this.timeLeft <= 0) {
-      this.lockSpotId = null;
-      this.lockProgress = 0;
-      return;
-    }
-
+    if (!vista?.viewOrigin || this.timeLeft <= 0) return null;
     const origin = vista.viewOrigin;
     const activeSpots = vista.getActiveKissSpots?.() || [];
     const ray = this.computeViewRay();
-    const maxAngleRad = clamp(0.052 / Math.sqrt(this.opticalZoom * 0.45), 0.024, 0.056);
+    const maxAngleRad = clamp(
+      0.06 / Math.sqrt(this.opticalZoom * 0.35),
+      0.022,
+      0.068,
+    );
 
     let bestSpot = null;
     let bestAngle = maxAngleRad;
@@ -578,30 +743,109 @@ export class BinocularsController {
         bestSpot = spot;
       }
     }
+    return bestSpot;
+  }
 
-    if (bestSpot) {
-      if (this.lockSpotId !== bestSpot.id) {
-        this.lockSpotId = bestSpot.id;
-        this.lockProgress = 0;
-      }
-      // Faster lock-on when player zooms in with higher optical magnification
-      const lockTimeSec = clamp(0.72 - (this.opticalZoom - 2) * 0.09, 0.34, 0.68);
-      this.lockProgress = Math.min(1, this.lockProgress + Math.max(0.01, dt) / lockTimeSec);
-      if (this.lockProgress >= 1) {
-        const claimed = vista.claimKissSpot?.(bestSpot.id);
-        this.lockSpotId = null;
-        this.lockProgress = 0;
-        if (claimed) {
-          this.turnSpottedCount += 1;
-          this.totalSpottedCount += 1;
-          this.bannerText = `💕 Đã tìm thấy cặp đôi hôn nhau tại ${bestSpot.coverLabel || "Bến Me"}! +100 EXP`;
-          this.bannerUntil = (this.game.elapsed || 0) + 4.0;
-          this.game.onBinocularsSpotReward?.(bestSpot.id, bestSpot.coverType);
+  _findScreenClickKissSpot(clientX, clientY) {
+    const vista = this.getVista();
+    const cam = this.game?.camera;
+    const surface = this._boundSurface;
+    if (
+      !vista ||
+      !cam ||
+      !surface?.getBoundingClientRect ||
+      !Number.isFinite(clientX) ||
+      !Number.isFinite(clientY)
+    ) {
+      return null;
+    }
+    const rect = surface.getBoundingClientRect();
+    if (!rect || rect.width <= 0 || rect.height <= 0) return null;
+
+    this.updateCamera(0.016);
+    cam.updateMatrixWorld?.(true);
+
+    const activeSpots = vista.getActiveKissSpots?.() || [];
+    const hitRadiusPx = clamp(rect.width * 0.068, 48, 96);
+    let bestSpot = null;
+    let bestDistPx = hitRadiusPx;
+
+    for (let i = 0; i < activeSpots.length; i++) {
+      const spot = activeSpots[i];
+      if (!spot?.isKissing || !spot.focusWorld) continue;
+      if (!this._hasTreeTrunkClearance(spot, vista)) continue;
+
+      // Test both upper-heart focus and seated couple torso so clicking either hits cleanly
+      const heights = [spot.focusWorld.y, (spot.y ?? 0.4) + 1.1];
+      for (let hIdx = 0; hIdx < heights.length; hIdx++) {
+        this._projVec.set(spot.wx, heights[hIdx], spot.wz).project(cam);
+        if (this._projVec.z < -1 || this._projVec.z > 1) continue;
+        const sx = rect.left + (this._projVec.x * 0.5 + 0.5) * rect.width;
+        const sy = rect.top + (-this._projVec.y * 0.5 + 0.5) * rect.height;
+        const distPx = Math.hypot(clientX - sx, clientY - sy);
+        if (distPx <= bestDistPx) {
+          bestDistPx = distPx;
+          bestSpot = spot;
         }
       }
+    }
+
+    return bestSpot;
+  }
+
+  _claimSpottedCouple(spot) {
+    const vista = this.getVista();
+    if (!spot || !vista) return false;
+    const claimed = vista.claimKissSpot?.(spot.id);
+    this.lockSpotId = null;
+    this.spottedSpotId = null;
+    this.lockProgress = 0;
+    if (!claimed) return false;
+
+    const rewardExp = this.getCurrentRewardExp();
+    this.turnSpottedCount += 1;
+    this.totalSpottedCount += 1;
+    this.bannerText = `💕 Bắt gặp cặp đôi tại ${spot.coverLabel || "Bến Me"}! +${rewardExp} EXP`;
+    this.bannerUntil = (this.game.elapsed || 0) + 4.0;
+    void this.game.audio?.playBinocularsLaugh?.();
+    this.game.onBinocularsSpotReward?.(spot.id, spot.coverType, rewardExp);
+    this.refreshUi();
+    return true;
+  }
+
+  handleViewportClick(clientX = null, clientY = null) {
+    if (!this.active || this.timeLeft <= 0) return false;
+    let target = null;
+    if (Number.isFinite(clientX) && Number.isFinite(clientY)) {
+      target = this._findScreenClickKissSpot(clientX, clientY);
+    }
+    if (!target) {
+      target = this._findCrosshairKissSpot();
+    }
+    if (!target) return false;
+    return this._claimSpottedCouple(target);
+  }
+
+  clickTarget() {
+    return this.handleViewportClick(null, null);
+  }
+
+  _evaluateTargetLock() {
+    if (this.timeLeft <= 0) {
+      this.lockSpotId = null;
+      this.spottedSpotId = null;
+      this.lockProgress = 0;
+      return;
+    }
+    const bestSpot = this._findCrosshairKissSpot();
+    if (bestSpot) {
+      this.lockSpotId = bestSpot.id;
+      this.spottedSpotId = bestSpot.id;
+      this.lockProgress = 1;
     } else {
       this.lockSpotId = null;
-      this.lockProgress = Math.max(0, this.lockProgress - Math.max(0.01, dt) * 2.4);
+      this.spottedSpotId = null;
+      this.lockProgress = 0;
     }
   }
 
@@ -624,7 +868,8 @@ export class BinocularsController {
         const pitchInput =
           (keys.has("w") || keys.has("arrowup") ? 1 : 0) -
           (keys.has("s") || keys.has("arrowdown") ? 1 : 0);
-        const keySpeed = (0.55 / Math.max(1, this.opticalZoom * 0.52)) * safeDt;
+        const keySpeed =
+          (0.55 / Math.max(1, this.opticalZoom * 0.52)) * safeDt;
         if (yawInput !== 0 || pitchInput !== 0) {
           this.panBy(-yawInput * keySpeed, pitchInput * keySpeed * 0.55);
         }
@@ -637,9 +882,10 @@ export class BinocularsController {
         if (this.turnSpottedCount === 0 && vista?.ensureActiveKissOpportunity) {
           vista.ensureActiveKissOpportunity(undefined, Math.min(8, this.timeLeft));
         }
-        this._evaluateTargetLock(safeDt);
+        this._evaluateTargetLock();
       } else {
         this.lockSpotId = null;
+        this.spottedSpotId = null;
         this.lockProgress = 0;
       }
     }
@@ -663,7 +909,9 @@ export class BinocularsController {
     const targetFov = BINOCULARS_DEFAULT_FOV / this.opticalZoom;
     if (Math.abs((cam.fov || BINOCULARS_DEFAULT_FOV) - targetFov) > 0.03) {
       const alpha = 1 - Math.exp(-12 * Math.max(0.001, dt));
-      cam.fov = (cam.fov || BINOCULARS_DEFAULT_FOV) + (targetFov - (cam.fov || BINOCULARS_DEFAULT_FOV)) * alpha;
+      cam.fov =
+        (cam.fov || BINOCULARS_DEFAULT_FOV) +
+        (targetFov - (cam.fov || BINOCULARS_DEFAULT_FOV)) * alpha;
       cam.updateProjectionMatrix?.();
     }
     cam.lookAt(this._lookTarget);
@@ -674,6 +922,9 @@ export class BinocularsController {
     if (!this.ui) return;
     const {
       promptEl,
+      promptDescEl,
+      promptErrorEl,
+      rentBtn,
       overlayEl,
       reticleEl,
       progressCircle,
@@ -688,13 +939,18 @@ export class BinocularsController {
     } = this.ui;
 
     const now = this.game?.elapsed || 0;
+    const rewardExp = this.getCurrentRewardExp();
+    const level = this.getCharacterLevel();
+    const curCoins = this.getCurrentCoins();
 
     if (this.active) {
       promptEl.hidden = true;
       overlayEl.hidden = false;
       zoneEl.textContent = this.getSectorLabel();
       const ended = this.timeLeft <= 0;
-      timerEl.textContent = ended ? "⏱ Hết lượt 1 phút" : `⏱ ${formatTimer(this.timeLeft)}`;
+      timerEl.textContent = ended
+        ? "⏱ Hết lượt 1 phút"
+        : `⏱ ${formatTimer(this.timeLeft)}`;
       timerEl.classList.toggle("is-ended", ended);
       renewBtn.hidden = !ended;
       countEl.textContent = `💕 Đã thấy: ${this.turnSpottedCount}`;
@@ -704,9 +960,10 @@ export class BinocularsController {
         btn.classList.toggle("active", Math.abs(p - this.opticalZoom) < 0.25);
       });
 
-      const isLocking = Boolean(this.lockSpotId && this.lockProgress > 0.02);
-      reticleEl.classList.toggle("is-locking", isLocking);
-      lockCaption.hidden = !isLocking;
+      const isSpotted = Boolean(this.lockSpotId && this.lockProgress > 0.02);
+      reticleEl.classList.toggle("is-locking", isSpotted);
+      lockCaption.textContent = `💕 Thấy cặp đôi! Nhấp chuột (+${rewardExp} EXP)`;
+      lockCaption.hidden = !isSpotted;
       if (progressCircle) {
         const circumference = 226.19;
         progressCircle.style.strokeDashoffset = String(
@@ -725,6 +982,30 @@ export class BinocularsController {
 
     overlayEl.hidden = true;
     const showPrompt = this.isNearNpc() && now >= this.declinedUntil;
+    if (showPrompt) {
+      if (promptDescEl) {
+        const coinsText =
+          curCoins !== null ? ` · Bạn có ${curCoins} Xu` : "";
+        promptDescEl.textContent = `Thuê 1 lượt (${BINOCULARS_RENTAL_COST_COINS} Xu / 1 phút${coinsText}) ngắm Bến Me, nhấp chuột vào cặp đôi đang hôn để nhận +${rewardExp} EXP (Lv.${level}).`;
+      }
+      if (promptErrorEl) {
+        if (this.promptNoticeText && now <= this.promptNoticeUntil) {
+          promptErrorEl.textContent = this.promptNoticeText;
+          promptErrorEl.hidden = false;
+        } else if (curCoins !== null && curCoins < BINOCULARS_RENTAL_COST_COINS) {
+          promptErrorEl.textContent = `Chưa đủ ${BINOCULARS_RENTAL_COST_COINS} Xu để thuê ống nhòm.`;
+          promptErrorEl.hidden = false;
+        } else {
+          promptErrorEl.hidden = true;
+        }
+      }
+      if (rentBtn) {
+        rentBtn.classList.toggle(
+          "is-insufficient",
+          curCoins !== null && curCoins < BINOCULARS_RENTAL_COST_COINS,
+        );
+      }
+    }
     promptEl.hidden = !showPrompt;
   }
 }

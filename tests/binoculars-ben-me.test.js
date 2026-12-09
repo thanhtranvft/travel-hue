@@ -1,8 +1,16 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import * as THREE from "three";
 import { createBenMeVista } from "../src/modules/areas/quoc-hoc/view/BenMeVista.js";
-import { BinocularsController } from "../src/core/world/BinocularsController.js";
+import {
+  BINOCULARS_DEFAULT_ZOOM,
+  BINOCULARS_RENTAL_COST_COINS,
+  BINOCULARS_ZOOM_MAX,
+  BinocularsController,
+} from "../src/core/world/BinocularsController.js";
+import { computeBinocularsKissExp } from "../src/core/progression/progressionCatalog.js";
+import { BINOCULARS_LAUGH_URL } from "../src/core/audio/CityAudio.js";
 import { Room } from "../server/Room.js";
 import { MemoryAccountStore } from "../server/progression/AccountStore.js";
 import { PROTOCOL_VERSION } from "../src/core/network/protocol.js";
@@ -32,7 +40,7 @@ function createFakeWorld(biaPark) {
   };
 }
 
-test("BenMeVista builds south-bank NPC kiosk at Bia/Firefly deck junction and rich Bến Me north-bank life", () => {
+test("BenMeVista builds south-bank NPC kiosk and expanded Bến Me families, swimmers, and couple spots", () => {
   const biaPark = createMockBiaPark();
   const world = createFakeWorld(biaPark);
   const vista = createBenMeVista(world, biaPark, { rng: () => 0.42 });
@@ -46,32 +54,53 @@ test("BenMeVista builds south-bank NPC kiosk at Bia/Firefly deck junction and ri
   assert.equal(vista.canRide(vista.standWorld.x, vista.standWorld.z), false);
   assert.notEqual(vista.canRide(vista.exitWorld.x, vista.exitWorld.z), false);
 
-  // Opposite riverbank Bến Me actors & kissing spots across all 3 cover types
-  assert.ok(vista.swimmers.length >= 6);
-  assert.ok(vista.families.length >= 4);
-  assert.ok(vista.kissingSpots.length >= 9);
+  // Expanded opposite riverbank Bến Me actors & kissing spots across all 3 cover types
+  assert.ok(vista.swimmers.length >= 10);
+  assert.ok(vista.families.length >= 12);
+  assert.ok(vista.kissingSpots.length >= 20);
 
   const coverTypes = new Set(vista.kissingSpots.map((s) => s.coverType));
   assert.ok(coverTypes.has("grass"));
   assert.ok(coverTypes.has("behind-bush"));
   assert.ok(coverTypes.has("behind-tree"));
 
-  // Active kissing couple displays 3D heart particles
+  // Active kissing couples display 3D heart particles
   vista.startRentalTurn(60);
   vista.update(1.2);
   const active = vista.getActiveKissSpots();
-  assert.ok(active.length >= 1);
+  assert.ok(active.length >= 3);
   assert.equal(active[0].heartGroup.visible, true);
   assert.ok(active[0].hearts.length >= 4);
 });
 
-test("BinocularsController enters first-person opposite-bank clamped view, locks onto kissing couple for +100 EXP, and restores state on exit", () => {
+test("Binoculars laugh WAV recording exists and has a valid RIFF/WAVE header", async () => {
+  const bytes = await readFile(new URL(BINOCULARS_LAUGH_URL));
+  assert.equal(bytes.toString("ascii", 0, 4), "RIFF");
+  assert.equal(bytes.toString("ascii", 8, 12), "WAVE");
+  assert.ok(bytes.length > 1000);
+  assert.ok(decodeURIComponent(BINOCULARS_LAUGH_URL).includes("2026-12-08 20-42-41"));
+});
+
+test("computeBinocularsKissExp scales smoothly from 100 to 500 EXP with character level", () => {
+  assert.equal(computeBinocularsKissExp(1), 100);
+  assert.equal(computeBinocularsKissExp(2), 125);
+  assert.equal(computeBinocularsKissExp(5), 200);
+  assert.equal(computeBinocularsKissExp(9), 300);
+  assert.equal(computeBinocularsKissExp(17), 500);
+  assert.equal(computeBinocularsKissExp(40), 500);
+});
+
+test("BinocularsController charges 100 Xu per turn, defaults to 8x (max 12x), plays laugh sound on click, and scales EXP by level", () => {
   const biaPark = createMockBiaPark();
   const vista = createBenMeVista(createFakeWorld(biaPark), biaPark, {
     rng: () => 0.35,
   });
 
+  let coins = 50;
+  let level = 5;
+  let laughCount = 0;
   const awarded = [];
+
   const fakeGame = {
     elapsed: 10,
     sessionActive: true,
@@ -84,6 +113,13 @@ test("BinocularsController enters first-person opposite-bank clamped view, locks
       keys: new Set(),
       drag: { yaw: 0, pitch: 0.38 },
       reset() {},
+    },
+    audio: {
+      tryUnlock() {},
+      playBinocularsLaugh() {
+        laughCount += 1;
+        return true;
+      },
     },
     bike: {
       visible: true,
@@ -109,15 +145,34 @@ test("BinocularsController enters first-person opposite-bank clamped view, locks
     },
     syncMode() {},
     updateHud() {},
-    onBinocularsSpotReward(spotId, spotKind) {
-      awarded.push({ spotId, spotKind });
+    getActiveCharacterLevel: () => level,
+    getActiveCharacterCoins: () => coins,
+    trySpendBinocularsRentalCoins: (cost) => {
+      if (coins < cost) return { ok: false, coins, required: cost };
+      coins -= cost;
+      return { ok: true, coins, spent: cost };
+    },
+    onBinocularsSpotReward(spotId, spotKind, rewardExp) {
+      awarded.push({ spotId, spotKind, rewardExp });
     },
   };
 
   const ctrl = new BinocularsController(fakeGame);
   assert.equal(ctrl.isNearNpc(), true);
+
+  // Insufficient Xu (< 100) prevents entering
+  assert.equal(ctrl.enter(), false);
+  assert.equal(ctrl.isActive(), false);
+  assert.equal(coins, 50);
+
+  // With 250 Xu, entering deducts 100 Xu and sets default zoom +8 (max +12)
+  coins = 250;
   assert.equal(ctrl.enter(), true);
+  assert.equal(coins, 150);
   assert.equal(ctrl.isActive(), true);
+  assert.equal(BINOCULARS_DEFAULT_ZOOM, 8);
+  assert.equal(BINOCULARS_ZOOM_MAX, 12);
+  assert.equal(ctrl.opticalZoom, 8);
   assert.equal(fakeGame.bike.visible, false);
   assert.equal(fakeGame.auto, false);
   assert.equal(ctrl.timeLeft, 60);
@@ -130,13 +185,14 @@ test("BinocularsController enters first-person opposite-bank clamped view, locks
   assert.equal(ctrl.panYaw, -vista.panLimit);
   assert.equal(ctrl.pitch, vista.pitchMin);
 
-  // Optical zoom clamps within 2.0x .. 6.0x
-  ctrl.setOpticalZoom(9);
-  assert.equal(ctrl.opticalZoom, 6);
+  // Optical zoom clamps within 2.0x .. 12.0x
+  ctrl.setOpticalZoom(18);
+  assert.equal(ctrl.opticalZoom, 12);
   ctrl.setOpticalZoom(1);
   assert.equal(ctrl.opticalZoom, 2);
+  ctrl.setOpticalZoom(8);
 
-  // Aim directly at an unobstructed active kissing spot (e.g. a grass spot) and step update
+  // Aim directly at an unobstructed active kissing spot
   const active = vista.ensureActiveKissOpportunity(0, 20);
   let targetSpot = active.find((s) => s.coverType !== "behind-tree");
   if (!targetSpot) {
@@ -158,16 +214,30 @@ test("BinocularsController enters first-person opposite-bank clamped view, locks
   ctrl.panYaw = deltaPan;
   ctrl.pitch = targetPitch;
 
-  for (let i = 0; i < 12; i++) {
+  // Simply aiming without clicking spots the target in the reticle, without auto-claiming
+  for (let i = 0; i < 6; i++) {
     fakeGame.elapsed += 0.1;
     vista.update(fakeGame.elapsed);
     ctrl.update(0.1, fakeGame.elapsed);
     ctrl.updateCamera(0.1);
   }
+  assert.equal(ctrl.spottedSpotId, targetSpot.id);
+  assert.equal(awarded.length, 0);
+  assert.equal(laughCount, 0);
 
-  assert.ok(awarded.length >= 1);
+  // Clicking on the spotted couple triggers the laugh WAV & awards level-scaled EXP (Lv.5 = 200 EXP)
+  assert.equal(ctrl.clickTarget(), true);
+  assert.equal(laughCount, 1);
+  assert.equal(awarded.length, 1);
   assert.equal(awarded[0].spotId, targetSpot.id);
-  assert.ok(ctrl.turnSpottedCount >= 1);
+  assert.equal(awarded[0].rewardExp, 200);
+  assert.equal(ctrl.turnSpottedCount, 1);
+
+  // Renewing rental deducts another 100 Xu, then rejects if < 100 Xu
+  assert.equal(ctrl.renewRental(), true);
+  assert.equal(coins, 50);
+  assert.equal(ctrl.renewRental(), false);
+  assert.equal(coins, 50);
 
   // Guaranteed kissing opportunity persists across a 60s turn
   for (let sec = 12; sec <= 60; sec += 4) {
@@ -184,9 +254,10 @@ test("BinocularsController enters first-person opposite-bank clamped view, locks
   assert.equal(ctrl.isActive(), false);
   assert.equal(fakeGame.bike.visible, true);
   assert.equal(fakeGame.camera.fov, 57);
+  assert.equal(BINOCULARS_RENTAL_COST_COINS, 100);
 });
 
-test("Server Room.binocularsReward awards +100 EXP in quoc-hoc near Bia stand and rejects abuse", async () => {
+test("Server Room.binocularsRent charges 100 Xu and Room.binocularsReward awards 100-500 level-scaled EXP", async () => {
   const store = new MemoryAccountStore({ pepper: "test-pepper" });
   const created = await store.createGuestAccount({
     name: "Thính Giả Huế",
@@ -217,6 +288,24 @@ test("Server Room.binocularsReward awards +100 EXP in quoc-hoc near Bia stand an
   player.x = 532;
   player.z = -504;
 
+  // Rejects rental with < 100 Xu and rejects reward without active rental
+  player.accountCoins = 40;
+  assert.equal(room.binocularsRent(player), false);
+  assert.equal(room.binocularsReward(player, "grass-center", "grass"), false);
+
+  // Renting deducts 100 Xu and syncs inventory
+  player.accountCoins = 250;
+  assert.equal(room.binocularsRent(player), true);
+  assert.equal(player.accountCoins, 150);
+  const rentAcks = msgs.filter((m) => m.type === "binoculars_rent_ack");
+  assert.equal(rentAcks.length, 2);
+  assert.equal(rentAcks[0].ok, false);
+  assert.equal(rentAcks[0].error, "INSUFFICIENT_COINS");
+  assert.equal(rentAcks[1].ok, true);
+  assert.equal(rentAcks[1].coins, 150);
+  assert.equal(rentAcks[1].spent, 100);
+
+  // Lv.1 spot reward = +100 EXP -> levels player to Lv.2
   assert.equal(room.binocularsReward(player, "grass-center", "grass"), true);
   let progMsgs = msgs.filter((m) => m.type === "progression");
   assert.equal(progMsgs.length, 1);
@@ -230,15 +319,22 @@ test("Server Room.binocularsReward awards +100 EXP in quoc-hoc near Bia stand an
   now += 5000;
   assert.equal(room.binocularsReward(player, "grass-center", "grass"), false);
 
-  // Different spot after global cooldown succeeds for another +100 EXP
+  // Different spot at Lv.2 after global cooldown awards +125 EXP
   assert.equal(
     room.binocularsReward(player, "behind-tree-center", "behind-tree"),
     true,
   );
   progMsgs = msgs.filter((m) => m.type === "progression");
   assert.equal(progMsgs.length, 2);
-  assert.equal(progMsgs[1].gainedExp, 100);
+  assert.equal(progMsgs[1].gainedExp, 125);
   assert.equal(progMsgs[1].source, "binoculars");
+
+  // High-level character (Lv.20) hits capped +500 EXP
+  now += 10000;
+  player.accountLevel = 20;
+  assert.equal(room.binocularsReward(player, "grass-east", "grass"), true);
+  progMsgs = msgs.filter((m) => m.type === "progression");
+  assert.equal(progMsgs[2].gainedExp, 500);
 
   // Reject when player is far away or in another region
   now += 10000;
