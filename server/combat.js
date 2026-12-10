@@ -1,4 +1,4 @@
-import { CombatState, combatPose, footStance, inStrikeCone, sweepMove, COMBAT,meleeReach,strikeContact } from "../src/core/combat/rules.js";
+import { CombatState, combatPose, footStance, inStrikeCone, sweepMove, COMBAT, meleeReach, resolveRangedAimTarget, strikeContact } from "../src/core/combat/rules.js";
 import {effectiveCombatStats,mergeCombatBuff} from '../src/core/progression/combatSkills.js';
 import { calculateCombatDamage } from "../src/core/progression/statsCatalog.js";
 import { insideBoxed, lineHits, polyHits } from "../src/core/shared/geography/geometry.js";
@@ -94,6 +94,43 @@ function tickRoomMonsters(room, now) {
     });
   }
 }
+function gatherCombatTargetsForPlayer(room, p, sim) {
+  const targets = [];
+  if (sim?.monsters) {
+    for (const mob of sim.monsters) {
+      if (mob && mob.alive !== false && (mob.hp || 0) > 0) {
+        targets.push(mob);
+      }
+    }
+  }
+  if (p.combatDummy && p.combatDummy.region === p.region && (p.combatDummy.hp || 0) > 0) {
+    targets.push(p.combatDummy);
+  }
+  return targets;
+}
+
+function validateClientTargetPoint(p, rawPoint, maxRange, canStand) {
+  if (!rawPoint || !Number.isFinite(rawPoint.x) || !Number.isFinite(rawPoint.z)) {
+    return null;
+  }
+  const dx = rawPoint.x - (p.x || 0);
+  const dz = rawPoint.z - (p.z || 0);
+  const dist = Math.hypot(dx, dz);
+  if (dist <= 0.1 || dist > maxRange + 2.2) return null;
+  const targetY = Number.isFinite(rawPoint.y) ? rawPoint.y : (p.y || 0.25);
+  if (typeof canStand === "function") {
+    const end = sweepMove(
+      { x: p.x || 0, y: p.y || 0.25, z: p.z || 0 },
+      { x: rawPoint.x, y: targetY, z: rawPoint.z },
+      canStand,
+    );
+    if (Math.hypot(end.x - rawPoint.x, end.z - rawPoint.z) > 1.8) {
+      return null;
+    }
+  }
+  return { x: rawPoint.x, y: targetY, z: rawPoint.z };
+}
+
 function handleCombat(room, p, m) {
   const now = room.now();
   if (!combatAllowed(p, now)) return room.send(p, { type: "combat_reject", seq: m.seq, reason: !p.ready ? "NOT_READY" : p.paused ? "PAUSED" : !footStance(p.stance) ? "ACTIVITY" : now < (p.koUntil || 0) ? "KO" : now < (p.stunnedUntil || 0) ? "STUNNED" : p.jumpHeight > 0.03 ? "AIRBORNE" : "UNAVAILABLE" });
@@ -110,8 +147,31 @@ function handleCombat(room, p, m) {
     return;
   }
   const stats = p.rpgStats || room.syncPlayerCombatStats(p);
-  const action = p.combatState.request(m.action, m.seq, now, stats, p, canStand, Number.isFinite(m.direction) ? m.direction : p.heading,m.distanceCap);
+  const baseHeading = Number.isFinite(m.direction) ? m.direction : p.heading;
+  const action = p.combatState.request(m.action, m.seq, now, stats, p, canStand, baseHeading, m.distanceCap);
   if (!action) return room.send(p, { type: "combat_reject", seq: m.seq, reason: "COOLDOWN_OR_SEQUENCE" });
+  if (action.kind === "attack" && (p.avatar === "scholar" || p.avatar === "ao-dai-woman")) {
+    const roomKey = room.roomKeyForPlayer(p);
+    const sim = (p.gameMode || DEFAULT_GAME_MODE_ID) === "free-roam" ? room.roomMonsters?.get(roomKey) : null;
+    const range = meleeReach(p.avatar, action.combo);
+    const targets = gatherCombatTargetsForPlayer(room, p, sim);
+    const aim = resolveRangedAimTarget(p, baseHeading, targets, range, COMBAT.arc, canStand);
+    const clientPoint = validateClientTargetPoint(p, m.targetPoint, range, canStand);
+    if (aim?.target) {
+      p.heading = aim.heading;
+      action.heading = aim.heading;
+      action.targetPoint = aim.targetPoint;
+    } else if (clientPoint) {
+      const cHeading = Math.atan2(clientPoint.x - (p.x || 0), clientPoint.z - (p.z || 0));
+      p.heading = cHeading;
+      action.heading = cHeading;
+      action.targetPoint = clientPoint;
+    } else {
+      action.heading = baseHeading;
+      action.targetPoint = aim?.targetPoint || null;
+    }
+    action.rangedCast = true;
+  }
   if (p.stance === "bike") {
     p.stance = "idle";
     p.speed = 0;
@@ -255,23 +315,23 @@ function publicCombat(p, now) {
 export function castCombatSkill(room, p, ctx, now, effectiveCdMs, slotKey = ctx.def.slot, options = {}) {
   p.combatState ||= new CombatState();
   const stats = ctx.stats || {};
+  const canStand = combatPath(room, p);
   let relocate = null;
+  let castHeading = Number.isFinite(options?.heading) ? options.heading : (p.heading || 0);
   if (stats.dashMeters > 0) {
-    const heading = Number.isFinite(options?.heading) ? options.heading : (p.heading || 0);
-    const canStand = combatPath(room, p);
     const target = {
-      x: (p.x || 0) + Math.sin(heading) * stats.dashMeters,
-      z: (p.z || 0) + Math.cos(heading) * stats.dashMeters,
+      x: (p.x || 0) + Math.sin(castHeading) * stats.dashMeters,
+      z: (p.z || 0) + Math.cos(castHeading) * stats.dashMeters,
       y: p.y || 0.25,
     };
     const swept = sweepMove({ x: p.x || 0, y: p.y || 0.25, z: p.z || 0 }, target, canStand);
     const landed = Math.hypot(swept.x - (p.x || 0), swept.z - (p.z || 0)) >= 0.15
       ? swept
-      : room.safeDashTarget?.(p, stats.dashMeters, heading, false, 0);
+      : room.safeDashTarget?.(p, stats.dashMeters, castHeading, false, 0);
     if (landed) {
       p.x = landed.x;
       p.z = landed.z;
-      p.heading = heading;
+      p.heading = castHeading;
       p.credit = Math.max(p.credit || 0, stats.dashMeters + 2.5);
       relocate = { x: p.x, z: p.z, heading: p.heading };
     }
@@ -283,10 +343,35 @@ export function castCombatSkill(room, p, ctx, now, effectiveCdMs, slotKey = ctx.
   p.jumpHeight = 0;
   p.speed = 0;
 
+  const pRoomKey = room.roomKeyForPlayer(p);
+  const sim = (p.gameMode || DEFAULT_GAME_MODE_ID) === "free-roam" ? room.roomMonsters?.get(pRoomKey) : null;
+  const isRangedSkill =
+    !stats.selfAura &&
+    (Boolean(stats.rangedCast) || p.avatar === "scholar" || p.avatar === "ao-dai-woman");
+  let targetPoint = null;
+  if (isRangedSkill) {
+    const skillRange = Math.max(3, Number(stats.range) || 12);
+    const skillArcRad = ((Number(stats.arc) || 105) * Math.PI) / 180;
+    const targets = gatherCombatTargetsForPlayer(room, p, sim);
+    const aim = resolveRangedAimTarget(p, castHeading, targets, skillRange, skillArcRad, canStand);
+    const clientPoint = validateClientTargetPoint(p, options?.targetPoint, skillRange, canStand);
+    if (aim?.target) {
+      castHeading = aim.heading;
+      p.heading = castHeading;
+      targetPoint = aim.targetPoint;
+    } else if (clientPoint) {
+      castHeading = Math.atan2(clientPoint.x - (p.x || 0), clientPoint.z - (p.z || 0));
+      p.heading = castHeading;
+      targetPoint = clientPoint;
+    } else {
+      targetPoint = aim?.targetPoint || null;
+    }
+  }
+
   const action = p.combatState.beginSkill(
     `skill-${ctx.def.id}-${now}`,
     now,
-    p,
+    { ...p, heading: castHeading },
     {
       ...stats,
       fxType: ctx.def.fxType,
@@ -294,6 +379,9 @@ export function castCombatSkill(room, p, ctx, now, effectiveCdMs, slotKey = ctx.
       martialStyle: stats.martialStyle || ctx.def.martialStyle || "",
       martialFormName: stats.martialFormName || ctx.def.martialFormName || "",
       skillTier: stats.skillTier || ctx.def.skillTier || 1,
+      rangedCast: isRangedSkill,
+      selfAura: Boolean(stats.selfAura),
+      targetPoint,
     },
     ctx.def.id,
   );
@@ -330,7 +418,6 @@ export function castCombatSkill(room, p, ctx, now, effectiveCdMs, slotKey = ctx.
     room.sendStatsSync(p, "skill_heal");
   }
 
-  const pRoomKey = room.roomKeyForPlayer(p);
   if (stats.allyRadius > 0) {
     for (const other of room.roomPlayers(pRoomKey, p)) {
       if (!other.send) continue;
@@ -353,9 +440,17 @@ export function castCombatSkill(room, p, ctx, now, effectiveCdMs, slotKey = ctx.
     }
   }
 
-  p.skillActiveFxType = ctx.def.fxType;
-  p.skillActiveFxUntil = now + Math.max(1200, Math.min(durationMs, 9000));
+  const showCasterAura = Boolean(stats.selfAura || stats.shieldHits > 0 || !isRangedSkill);
+  if (showCasterAura) {
+    p.skillActiveFxType = ctx.def.fxType;
+    p.skillActiveFxUntil = now + Math.max(1200, Math.min(durationMs, 9000));
+  }
   p.lastCombatAt = now;
+
+  const destX = Number.isFinite(targetPoint?.x) ? targetPoint.x : p.x;
+  const destY = Number.isFinite(targetPoint?.y) ? targetPoint.y : p.y;
+  const destZ = Number.isFinite(targetPoint?.z) ? targetPoint.z : p.z;
+  const burstRadius = stats.aoeRadius || (isRangedSkill ? 4.2 : stats.range || 3.5);
 
   room.send(p, {
     type: "skill_ack",
@@ -374,6 +469,16 @@ export function castCombatSkill(room, p, ctx, now, effectiveCdMs, slotKey = ctx.
     rageActiveRemainingMs: Math.max(0, (p.skillRageUntil || 0) - now),
     combatBuff: p.combatBuff,
     relocate,
+    originX: p.x,
+    originY: p.y,
+    originZ: p.z,
+    destX,
+    destY,
+    destZ,
+    heading: castHeading,
+    rangedCast: isRangedSkill,
+    selfAura: Boolean(stats.selfAura),
+    zoneRadius: burstRadius,
     cooldowns: room.buildClientCooldownSnapshot?.(p, now),
     serverTime: now,
   });
@@ -400,9 +505,17 @@ export function castCombatSkill(room, p, ctx, now, effectiveCdMs, slotKey = ctx.
     x: p.x,
     y: p.y,
     z: p.z,
-    heading: p.heading || 0,
+    originX: p.x,
+    originY: p.y,
+    originZ: p.z,
+    destX,
+    destY,
+    destZ,
+    rangedCast: isRangedSkill,
+    selfAura: Boolean(stats.selfAura),
+    heading: castHeading,
     durationMs,
-    zoneRadius: stats.range || 3.5,
+    zoneRadius: burstRadius,
     arc: stats.arc || 90,
     relocate,
   });

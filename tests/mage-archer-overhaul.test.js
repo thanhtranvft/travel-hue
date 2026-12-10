@@ -10,13 +10,23 @@ import {
 import {
   SKILL_DEFINITIONS,
   computeEffectiveCooldownMs,
+  getDefaultLoadoutForAvatar,
 } from "../src/core/progression/skillsCatalog.js";
 import {
   asCombatSkill,
   combatSkillStats,
   getSkillMartialMeta,
 } from "../src/core/progression/combatSkills.js";
-import { meleeReach } from "../src/core/combat/rules.js";
+import {
+  CombatState,
+  meleeReach,
+  resolveRangedAimTarget,
+} from "../src/core/combat/rules.js";
+import { MonsterWorldSim } from "../src/core/combat/monsterAI.js";
+import { Room } from "../server/Room.js";
+import { tickCombat } from "../server/combat.js";
+import { SkillController } from "../src/core/world/SkillController.js";
+import { SkillSceneFX } from "../src/core/world/SkillSceneFX.js";
 import {
   getItemDefinition,
   getWeaponEffectKind,
@@ -327,3 +337,296 @@ test("Ranged combat poses and weapon-specific CombatFx impact/punch work across 
     assert.ok(lastItem.waveSpeed >= 5, `${kind} punch launches ranged projectile (${lastItem.waveSpeed})`);
   }
 });
+
+test("Scholar (Thầy Đồ) ranged attacks and spells hit Boss at 11-14m and send FX to target without caster buff aura", () => {
+  const origin = { x: 0, y: 0.25, z: 0, heading: 0 };
+  const bossMob = {
+    id: "boss-tiger-1",
+    kind: "boss-tiger-king",
+    name: "Boss Hổ Vằn Chúa Sơn Lâm",
+    isBoss: true,
+    level: 60,
+    x: 0.8,
+    y: 0.25,
+    z: 11.5,
+    radius: 1.45,
+    hp: 120000,
+    maxHp: 120000,
+    def: 40,
+    alive: true,
+    damageByPlayer: new Map(),
+  };
+
+  // 1. Both basic J attack and Mage skills target and damage the Boss at 11.5m
+  const sim = new MonsterWorldSim([], { now: 1000 });
+  sim.monsters = [bossMob];
+  const scholarStats = computeCharacterStats({ avatarId: "scholar", level: 60 });
+  const alwaysStand = () => true;
+
+  const basicAim = resolveRangedAimTarget(
+    origin,
+    0,
+    [bossMob],
+    meleeReach("scholar", 1),
+    (115 * Math.PI) / 180,
+    alwaysStand,
+  );
+  assert.equal(basicAim.target?.id, bossMob.id);
+  const basicHits = [];
+  sim.applyPlayerAttack(
+    { id: "p-scholar", avatar: "scholar", x: origin.x, y: origin.y, z: origin.z, heading: basicAim.heading },
+    {
+      combo: 1,
+      heading: basicAim.heading,
+      rangedCast: true,
+      targetPoint: basicAim.targetPoint,
+    },
+    scholarStats,
+    null,
+    1200,
+    alwaysStand,
+    { onHit: (_mob, info) => basicHits.push(info) },
+  );
+  assert.equal(basicHits.length, 1, "Scholar J attack should hit Boss at 11.5m");
+
+  for (const slot of ["active1", "active2", "rage", "skill15", "skill30"]) {
+    const skillStats = combatSkillStats("scholar", slot, 5);
+    assert.ok(skillStats.rangedCast, `${slot} should be flagged rangedCast`);
+    assert.ok(!skillStats.selfAura, `${slot} offensive mage skill should not be selfAura`);
+    assert.ok(skillStats.range >= 12.5, `${slot} range (${skillStats.range}) must reach >= 12.5m`);
+
+    const aim = resolveRangedAimTarget(
+      origin,
+      0,
+      [bossMob],
+      skillStats.range,
+      ((skillStats.arc || 105) * Math.PI) / 180,
+      alwaysStand,
+    );
+    assert.equal(aim.target?.id, bossMob.id, `${slot} resolves Boss target at 11.5m`);
+    const cs = new CombatState();
+    const action = cs.beginSkill(
+      `sk-${slot}`,
+      2000,
+      { ...origin, heading: aim.heading },
+      { ...skillStats, targetPoint: aim.targetPoint },
+      `scholar-${slot}`,
+    );
+    const skillHits = [];
+    sim.applyPlayerAttack(
+      { id: "p-scholar", avatar: "scholar", x: origin.x, y: origin.y, z: origin.z, heading: aim.heading },
+      action,
+      scholarStats,
+      null,
+      2300,
+      alwaysStand,
+      { onHit: (_mob, info) => skillHits.push(info) },
+    );
+    assert.equal(skillHits.length, 1, `Scholar ${slot} hits Boss at 11.5m`);
+  }
+
+  // 2. SkillSceneFX + SkillController fire projectile to destination and suppress caster aura ring on active2
+  const scene = new THREE.Scene();
+  const skillFx = new SkillSceneFX(scene);
+  const combatFx = new CombatFx(scene);
+  const spawnedBursts = [];
+  const origSpawnBurst = skillFx.spawnSkillBurst.bind(skillFx);
+  skillFx.spawnSkillBurst = (detail) => {
+    spawnedBursts.push({ x: detail.x, z: detail.z, skillId: detail.skillId });
+    return origSpawnBurst(detail);
+  };
+
+  const fakeGame = {
+    scene,
+    bike: {
+      avatarId: "scholar",
+      stance: "idle",
+      transportMode: "foot",
+      position: new THREE.Vector3(0, 0.25, 0),
+      rotation: { y: 0 },
+      motion: { heading: 0, speed: 0, jumpHeight: 0, resetJump() {} },
+      setTransportMode() {},
+      getEquippedGear: () => ({ weapon: "gear-weapon-brush" }),
+    },
+    world: {
+      region: { id: "quoc-hoc" },
+      groundAt: () => 0.25,
+      canRide: () => true,
+    },
+    monsters: {
+      entries: new Map([[bossMob.id, { mob: bossMob }]]),
+      applyPlayerAttack: () => {},
+    },
+    combatStats: {
+      hp: 8000,
+      maxHp: 8000,
+      stats: scholarStats,
+      isKoActive: () => false,
+    },
+  };
+  const skillCtrl = new SkillController(fakeGame);
+  skillCtrl.fx = skillFx;
+  skillCtrl.syncAccountSkills([
+    { skillId: "scholar-active-2", rank: 5 },
+    { skillId: "scholar-skill-20", rank: 5 },
+  ]);
+  skillCtrl.syncAccountLoadouts(
+    { scholar: getDefaultLoadoutForAvatar("scholar") },
+    [{ avatarId: "scholar", level: 60, unlocked: true }],
+  );
+  skillCtrl.applyServerSkillAck({
+    rejected: false,
+    slot: "slot2",
+    skillId: "scholar-active-2",
+    rank: 5,
+    fxType: "burst-dash",
+    durationMs: 2500,
+    cooldownMs: 7000,
+    destX: bossMob.x,
+    destZ: bossMob.z,
+    destY: bossMob.y,
+    heading: Math.atan2(bossMob.x, bossMob.z),
+    rangedCast: true,
+    selfAura: false,
+    serverTime: Date.now(),
+  });
+  // Caster buff aura stays hidden for ranged offensive cast while projectile flies to Boss
+  skillCtrl.update(0.016, 0.1);
+  assert.equal(skillFx.auraGroup.visible, false, "Offensive mage spell must not draw caster aura ring");
+  assert.ok(skillFx.projectilePool.some((p) => p.active), "Projectile should launch toward Boss");
+  // Advance until projectile arrives at Boss
+  for (let i = 0; i < 20; i++) {
+    skillFx.update(0.03, fakeGame.bike.position, { elapsed: 0.1 + i * 0.03 });
+  }
+  assert.ok(spawnedBursts.length >= 1, "Projectile impact spawns skill burst");
+  const lastBurst = spawnedBursts.at(-1);
+  assert.ok(Math.hypot(lastBurst.x - bossMob.x, lastBurst.z - bossMob.z) < 0.2, "Burst explodes at Boss coordinates, not caster feet");
+
+  // 3. CombatFx.punch sends sigil/slash/shock to target distance instead of keeping ring on caster's back
+  const a2Stats = combatSkillStats("scholar", "active2", 5);
+  combatFx.punch(
+    { x: 0, y: 0.25, z: 0 },
+    Math.atan2(bossMob.x, bossMob.z),
+    a2Stats.range,
+    {
+      combo: 3,
+      avatarId: "scholar",
+      weaponId: "gear-weapon-brush",
+      isSkill: true,
+      skillId: "scholar-active-2",
+      arc: a2Stats.arc,
+      fxType: "burst-dash",
+      animStyle: a2Stats.animStyle,
+      rangedCast: true,
+      selfAura: false,
+      targetPoint: { x: bossMob.x, y: bossMob.y, z: bossMob.z },
+    },
+  );
+  const punchItem = combatFx.items[(combatFx.index - 1 + combatFx.items.length) % combatFx.items.length];
+  assert.equal(punchItem.isWhirlwind, false);
+  assert.equal(punchItem.ring.visible, false);
+  assert.ok(punchItem.waveSpeed >= 10, `Projectile flight distance (${punchItem.waveSpeed}) should target Boss`);
+  for (let i = 0; i < 16; i++) {
+    combatFx.update(0.025, fakeGame.bike.position);
+  }
+  assert.ok(punchItem.sigilRing.position.z >= 9, `Sigil travels to Boss (${punchItem.sigilRing.position.z})`);
+  assert.ok(punchItem.slashGroup.position.z >= 9, `Slash arc travels to Boss (${punchItem.slashGroup.position.z})`);
+  assert.ok(punchItem.shockRing.position.z >= 10, `Shock ring bursts at Boss (${punchItem.shockRing.position.z})`);
+
+  // 4. Protective shield skill (skill20) still keeps selfAura caster protection ring
+  const shieldStats = combatSkillStats("scholar", "skill20", 3);
+  assert.equal(shieldStats.selfAura, true);
+  skillCtrl.applyServerSkillAck({
+    rejected: false,
+    slot: "slot4",
+    skillId: "scholar-skill-20",
+    rank: 3,
+    fxType: "cleanse",
+    durationMs: 5000,
+    cooldownMs: 14000,
+    destX: 0,
+    destZ: 0,
+    rangedCast: false,
+    selfAura: true,
+    serverTime: Date.now(),
+  });
+  skillCtrl.update(0.016, 0.2);
+  assert.equal(skillFx.auraGroup.visible, true, "Shield/cleanse selfAura shows caster aura");
+
+  // 5. Server Room online skill cast broadcasts destination coordinates and hits Boss at 11.5m
+  let now = 50_000;
+  const sent = [];
+  const published = [];
+  const area = {
+    region: { path: [[-40, 0], [40, 0]], radius: 60 },
+    roads: [],
+    riverRings: [],
+  };
+  const room = new Room(new Map([["quoc-hoc", area]]), { now: () => now });
+  const player = {
+    id: "p-online-scholar",
+    name: "Thầy Đồ",
+    avatar: "scholar",
+    accountId: "acc-scholar",
+    accountLevel: 60,
+    accountExp: 0,
+    accountCoins: 0,
+    accountCharacters: [{ avatarId: "scholar", level: 60, exp: 0, unlocked: true, unlockedVia: "starter" }],
+    accountLoadouts: { scholar: getDefaultLoadoutForAvatar("scholar") },
+    accountSkills: [{ skillId: "scholar-active-2", rank: 5 }],
+    region: "quoc-hoc",
+    gameMode: "free-roam",
+    ready: true,
+    stance: "idle",
+    x: 0,
+    y: 0.25,
+    z: 0,
+    heading: 0,
+    speed: 0,
+    send: (m) => sent.push(m),
+    rpgStats: scholarStats,
+    hp: scholarStats.maxHp,
+    maxHp: scholarStats.maxHp,
+    rage: 100,
+  };
+  room.players.set(player.id, player);
+  const origPublish = room.publishToRoom.bind(room);
+  room.publishToRoom = (key, msg) => {
+    published.push(msg);
+    return origPublish(key, msg);
+  };
+  const serverBoss = { ...bossMob, hp: 120000, damageByPlayer: new Map() };
+  const serverSim = new MonsterWorldSim([], { now });
+  serverSim.monsters = [serverBoss];
+  serverSim.regionId = "quoc-hoc";
+  room.roomMonsters.set(room.roomKeyForPlayer(player), serverSim);
+
+  const ok = room.useSkill(player, "slot2", { heading: 0 });
+  assert.equal(ok, true);
+  const ack = sent.find((m) => m.type === "skill_ack");
+  const fxMsg = published.find((m) => m.type === "skill_fx");
+  assert.equal(ack.rangedCast, true);
+  assert.ok(Math.hypot(ack.destX - serverBoss.x, ack.destZ - serverBoss.z) < 1.5, "Server skill_ack dest points to Boss");
+  assert.ok(Math.hypot(fxMsg.destX - serverBoss.x, fxMsg.destZ - serverBoss.z) < 1.5, "Server skill_fx dest points to Boss");
+  assert.equal(player.skillActiveFxType, undefined, "Server skips persistent caster aura on offensive mage cast");
+
+  now += 400;
+  tickCombat(room, now);
+  assert.ok(serverBoss.hp < 120000, "Server skill tick damages Boss at 11.5m range");
+
+  // 6. Server Room online basic J attack also resolves Boss at 11.5m and damages Boss
+  const bossHpAfterSkill = serverBoss.hp;
+  now += 1500;
+  player.combatState.action = null;
+  room.combatAction(player, { type: "combat", action: "attack", seq: 101, direction: 0 });
+  const basicActionMsg = published.findLast((m) => m.type === "combat_action");
+  assert.equal(basicActionMsg.action.rangedCast, true);
+  assert.ok(
+    Math.hypot(basicActionMsg.action.targetPoint.x - serverBoss.x, basicActionMsg.action.targetPoint.z - serverBoss.z) < 1.6,
+    "Server basic combat_action broadcasts Boss targetPoint",
+  );
+  now += 350;
+  tickCombat(room, now);
+  assert.ok(serverBoss.hp < bossHpAfterSkill, "Server basic J attack damages Boss at 11.5m range");
+});
+

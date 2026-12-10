@@ -692,29 +692,40 @@ export class MonsterWorldSim {
     if (!attacker || !action) return [];
     action.hitIds ||= new Set();
     const skill = action.skillStats;
-    const range = skill?.range || meleeReach(attacker.avatar, action.combo || 1);
+    const range = skill?.range || action.range || meleeReach(attacker.avatar || attacker.avatarId, action.combo || 1);
     const arc = skill ? ((skill.arc || 90) * Math.PI) / 180 : COMBAT.arc;
+    const targetPoint = action.targetPoint || skill?.targetPoint || null;
+    const aoeRadius = Number(action.aoeRadius || skill?.aoeRadius) || 0;
     const effectiveAttacker = effectiveCombatStats(attackerStats, attackerBuff, now);
     const hits = [];
 
     for (const mob of this.monsters) {
       if (mob.state === "dead" || mob.hp <= 0) continue;
       if (action.hitIds.has(mob.id)) continue;
-      if (
-        !inStrikeCone(
-          {
-            x: attacker.x,
-            y: attacker.y || 0,
-            z: attacker.z,
-            heading: Number.isFinite(action.heading)
-              ? action.heading
-              : attacker.heading || 0,
-          },
-          mob,
-          range,
-          arc,
-        )
-      ) {
+      const inCone = inStrikeCone(
+        {
+          x: attacker.x,
+          y: attacker.y || 0,
+          z: attacker.z,
+          heading: Number.isFinite(action.heading)
+            ? action.heading
+            : attacker.heading || 0,
+        },
+        mob,
+        range,
+        arc,
+      );
+      const inDestAoe =
+        !inCone &&
+        aoeRadius > 0 &&
+        targetPoint &&
+        Number.isFinite(targetPoint.x) &&
+        Number.isFinite(targetPoint.z) &&
+        Math.hypot(mob.x - attacker.x, mob.z - attacker.z) <= range + 2.0 &&
+        Math.hypot(mob.x - targetPoint.x, mob.z - targetPoint.z) <=
+          aoeRadius + Math.max(0.35, Math.min(1.6, Number(mob.radius) || 0.35)) &&
+        Math.abs((mob.y || 0) - (attacker.y || 0)) < 1.35;
+      if (!inCone && !inDestAoe) {
         continue;
       }
       if (typeof canStand === "function") {

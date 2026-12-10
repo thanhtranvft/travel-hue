@@ -385,7 +385,17 @@ class CombatFx {
     const tierScale = 1 + (skillTier - 1) * 0.08;
     const isJumpSlam = animStyle === "jump-slam";
     const isThrust = animStyle === "thrust";
-    const isWhirlwind = isSkill && !isJumpSlam && (animStyle === "spin" || (Number(options?.arc) || 0) >= 360);
+    const isRanged =
+      !options?.selfAura &&
+      (options?.avatarId === "scholar" ||
+        options?.avatarId === "ao-dai-woman" ||
+        Boolean(options?.rangedCast) ||
+        Boolean(weaponKind));
+    const isWhirlwind =
+      isSkill &&
+      !isJumpSlam &&
+      (!isRanged || Boolean(options?.selfAura)) &&
+      (animStyle === "spin" || (Number(options?.arc) || 0) >= 360);
     const fxPal = isSkill && options?.fxType ? getSkillFxPalette(options.fxType) : null;
     const weaponPal = weaponKind ? WEAPON_HIT_PALETTES[weaponKind] || null : null;
     const hexStr = (num) => `#${(Number(num) >>> 0).toString(16).padStart(6, "0")}`;
@@ -394,23 +404,35 @@ class CombatFx {
       : weaponPal
         ? { main: weaponPal.main, core: weaponPal.core }
         : getCombatPalette(options?.avatarId);
-    const safeRange = Math.max(1.8, Math.min(9.5, Number(range) || 2.6));
-    const isRanged =
-      options?.avatarId === "scholar" ||
-      options?.avatarId === "ao-dai-woman" ||
-      Boolean(weaponKind);
+    const safeRange = Math.max(1.8, Math.min(18, Number(range) || 2.6));
+    let aimHeading = heading;
+    let travelDist = safeRange;
+    if (
+      options?.targetPoint &&
+      Number.isFinite(options.targetPoint.x) &&
+      Number.isFinite(options.targetPoint.z)
+    ) {
+      const dx = options.targetPoint.x - point.x;
+      const dz = options.targetPoint.z - point.z;
+      const d = Math.hypot(dx, dz);
+      if (d > 0.2) {
+        aimHeading = Math.atan2(dx, dz);
+        travelDist = Math.max(2.0, Math.min(18, d));
+      }
+    }
     const item = this.show(" ", { x: point.x, y: (point.y || 0) + 0.78, z: point.z }, pal.main);
 
-    item.ring.visible = isWhirlwind || isJumpSlam;
+    item.ring.visible = isWhirlwind || (isJumpSlam && !isRanged);
     if (item.ring.visible) {
       item.ring.material.color.set(pal.core);
       item.ring.material.opacity = 0.9;
     }
-    item.group.rotation.y = heading;
+    item.group.rotation.y = aimHeading;
 
     const isFinisher = combo === 3 || isSkill;
     item.isFinisher = isFinisher;
     item.isSkill = isSkill;
+    item.isRanged = isRanged;
     item.isWhirlwind = isWhirlwind;
     item.animStyle = animStyle;
     item.martialStyle = martialStyle;
@@ -418,19 +440,21 @@ class CombatFx {
     item.skillTier = skillTier;
     item.waveSpeed =
       !isWhirlwind && (isSkill || isRanged)
-        ? Math.max(isRanged ? 1.15 : 0.6, safeRange - (isRanged ? 0.55 : 0.75))
+        ? Math.max(isRanged ? 2.2 : 0.6, travelDist - (isRanged ? 0.25 : 0.75))
         : 0;
     item.swingDir = combo === 2 ? -1 : 1;
     item.baseSlashScale = isWhirlwind
       ? Math.max(1.35, safeRange * 0.56) * tierScale
-      : (safeRange / 2.2) * (isSkill ? 1.32 * tierScale : isFinisher ? 1.15 : 0.95);
+      : isRanged
+        ? (1.1 + (isSkill ? 0.25 * tierScale : 0))
+        : (safeRange / 2.2) * (isSkill ? 1.32 * tierScale : isFinisher ? 1.15 : 0.95);
 
     item.slashGroup.visible = !isThrust;
-    item.slashGroup.position.set(0, isJumpSlam ? 0.65 : 0, 0);
+    item.slashGroup.position.set(0, isJumpSlam && !isRanged ? 0.65 : 0, 0);
     item.slashGroup.rotation.set(
-      isWhirlwind ? 0 : isJumpSlam ? 0.16 : combo === 3 ? -0.14 : 0.08,
-      isJumpSlam ? 0 : -item.swingDir * 0.48,
-      isWhirlwind ? 0 : isJumpSlam ? Math.PI * 0.44 : combo === 2 ? -0.34 : combo === 3 ? 0.06 : 0.28,
+      isWhirlwind ? 0 : isJumpSlam && !isRanged ? 0.16 : combo === 3 ? -0.14 : 0.08,
+      isJumpSlam && !isRanged ? 0 : -item.swingDir * 0.48,
+      isWhirlwind ? 0 : isJumpSlam && !isRanged ? Math.PI * 0.44 : combo === 2 ? -0.34 : combo === 3 ? 0.06 : 0.28,
     );
     item.slashGroup.scale.setScalar(item.baseSlashScale * 0.75);
     item.slashMat.color.set(pal.main);
@@ -444,22 +468,39 @@ class CombatFx {
     if (showTwin) {
       item.twinArcMat.color.set(pal.core);
       item.twinArcMat.opacity = 0.86;
-      item.twinArc.rotation.set(isJumpSlam ? -0.25 : 0.12, Math.PI * 0.35, isJumpSlam ? 0 : -0.32);
+      item.twinArc.rotation.set(isJumpSlam && !isRanged ? -0.25 : 0.12, Math.PI * 0.35, isJumpSlam ? 0 : -0.32);
     }
 
     item.streak.visible = !isWhirlwind;
     item.streakMat.color.set(pal.core);
     item.streakMat.opacity = isFinisher ? 0.92 : 0.75;
-    const streakThick = isThrust ? 1.95 * tierScale : isSkill ? 1.55 * tierScale : isFinisher ? 1.35 : 0.95;
-    const streakLen = isThrust ? safeRange * 1.2 : safeRange * 0.9;
+    const streakThick = isRanged
+      ? (isSkill ? 1.35 * tierScale : 1.05)
+      : isThrust
+        ? 1.95 * tierScale
+        : isSkill
+          ? 1.55 * tierScale
+          : isFinisher
+            ? 1.35
+            : 0.95;
+    const streakLen = isRanged
+      ? Math.min(3.2, Math.max(1.4, travelDist * 0.26))
+      : isThrust
+        ? safeRange * 1.2
+        : safeRange * 0.9;
     item.streak.scale.set(streakThick, streakLen, streakThick);
-    item.streak.position.set(0, isJumpSlam ? 0.28 : 0.05, safeRange * (isThrust ? 0.56 : 0.44));
+    item.streak.position.set(
+      0,
+      isJumpSlam && !isRanged ? 0.28 : 0.05,
+      isRanged ? 0.7 : safeRange * (isThrust ? 0.56 : 0.44),
+    );
 
     item.shockRing.visible = isFinisher;
     if (isFinisher) {
       item.shockMat.color.set(pal.main);
       item.shockMat.opacity = isSkill ? 0.92 : 0.82;
-      item.shockRing.scale.setScalar(isWhirlwind || isJumpSlam ? 0.82 : 0.55);
+      item.shockRing.scale.setScalar(isRanged ? 0.4 : isWhirlwind || isJumpSlam ? 0.82 : 0.55);
+      item.shockRing.position.set(0, -0.58, isRanged ? item.waveSpeed : 0);
     }
 
     const showSigil = isSkill && (skillTier >= 3 || isWhirlwind || isJumpSlam || martialStyle === "bagua-ward" || weaponKind === "brush" || weaponKind === "inkstone");
@@ -468,9 +509,10 @@ class CombatFx {
       item.sigilMat.color.set(pal.core);
       item.sigilMat.opacity = 0.82;
       item.sigilRing.scale.setScalar(0.75 * tierScale);
+      item.sigilRing.position.set(0, isRanged ? 0.04 : -0.56, isRanged ? 0 : 0);
     }
 
-    item.life = item.duration = isSkill ? 0.48 + (skillTier - 1) * 0.03 : isFinisher ? 0.32 : 0.24;
+    item.life = item.duration = isSkill ? 0.48 + (skillTier - 1) * 0.03 : isFinisher ? 0.34 : 0.26;
   }
 
   update(dt, position) {
@@ -484,6 +526,7 @@ class CombatFx {
           Math.hypot(i.group.position.x - position.x, i.group.position.z - position.z) < 100);
       const p = 1 - Math.max(0, i.life) / i.duration;
       const ease = 1 - Math.pow(1 - p, 2);
+      const flightZ = i.waveSpeed > 0 ? Math.min(1, p / 0.72) * i.waveSpeed : 0;
 
       if (i.ring.visible) {
         i.ring.scale.setScalar(1 + p);
@@ -507,16 +550,16 @@ class CombatFx {
       if (i.slashGroup.visible) {
         if (i.isWhirlwind) {
           i.slashGroup.rotation.y = i.swingDir * (-0.5 + ease * Math.PI * 2);
-        } else if (i.animStyle === "jump-slam") {
+        } else if (i.animStyle === "jump-slam" && !i.isRanged) {
           i.slashGroup.rotation.x = -0.35 + ease * 1.15;
           i.slashGroup.position.y = Math.max(-0.35, 0.65 - ease * 0.95);
           if (i.waveSpeed > 0) {
-            i.slashGroup.position.z = ease * i.waveSpeed * 0.75;
+            i.slashGroup.position.z = flightZ * 0.75;
           }
         } else {
           i.slashGroup.rotation.y = i.swingDir * (-0.48 + ease * 0.98);
           if (i.waveSpeed > 0) {
-            i.slashGroup.position.z = ease * i.waveSpeed;
+            i.slashGroup.position.z = flightZ;
           }
         }
         i.slashGroup.scale.setScalar(i.baseSlashScale * (0.76 + ease * (i.isSkill ? 0.58 : 0.36)));
@@ -530,26 +573,44 @@ class CombatFx {
       }
 
       if (i.streak.visible) {
-        i.streakMat.opacity = (i.isFinisher ? 0.9 : 0.75) * (1 - p);
-        const w = Math.max(0.2, (i.animStyle === "thrust" ? 1.95 : i.isSkill ? 1.55 : i.isFinisher ? 1.35 : 0.95) * (1 - p * 0.65));
+        i.streakMat.opacity = (i.isFinisher ? 0.92 : 0.78) * (1 - p);
+        const w = Math.max(0.2, (i.animStyle === "thrust" ? 1.85 : i.isSkill ? 1.45 : i.isFinisher ? 1.25 : 0.95) * (1 - p * 0.55));
         i.streak.scale.x = w;
         i.streak.scale.z = w;
-        if (i.animStyle === "thrust" && i.waveSpeed > 0) {
+        if (i.isRanged && i.waveSpeed > 0) {
+          i.streak.position.z = flightZ;
+          if (i.animStyle === "jump-slam") {
+            i.streak.position.y = 0.1 + Math.sin(Math.min(1, p / 0.72) * Math.PI) * 1.1;
+          }
+        } else if (i.animStyle === "thrust" && i.waveSpeed > 0) {
           i.streak.position.z = i.waveSpeed * (0.35 + ease * 0.45);
         }
       }
 
       if (i.shockRing.visible) {
-        const isSlamOrSpin = i.isWhirlwind || i.animStyle === "jump-slam";
-        i.shockRing.scale.setScalar(
-          (isSlamOrSpin ? 0.82 : 0.55) + ease * (i.baseSlashScale * (isSlamOrSpin ? 1.95 : 1.45)),
-        );
-        i.shockMat.opacity = (i.isSkill ? 0.9 : 0.82) * (1 - p);
+        if (i.isRanged && i.waveSpeed > 0) {
+          const arrivalP = Math.max(0, (p - 0.52) / 0.48);
+          i.shockRing.position.z = i.waveSpeed;
+          i.shockRing.scale.setScalar(0.35 + arrivalP * 2.15);
+          i.shockMat.opacity = p < 0.52 ? 0 : (i.isSkill ? 0.92 : 0.82) * (1 - arrivalP);
+        } else {
+          const isSlamOrSpin = i.isWhirlwind || i.animStyle === "jump-slam";
+          i.shockRing.scale.setScalar(
+            (isSlamOrSpin ? 0.82 : 0.55) + ease * (i.baseSlashScale * (isSlamOrSpin ? 1.95 : 1.45)),
+          );
+          i.shockMat.opacity = (i.isSkill ? 0.9 : 0.82) * (1 - p);
+        }
       }
 
       if (i.sigilRing.visible) {
         i.sigilRing.rotation.y = ease * Math.PI * 0.75;
-        i.sigilRing.scale.setScalar((0.8 + ease * 1.65) * (1 + (i.skillTier - 1) * 0.08));
+        if (i.isRanged && i.waveSpeed > 0) {
+          i.sigilRing.position.z = flightZ;
+          i.sigilRing.scale.setScalar((0.52 + ease * 1.15) * (1 + (i.skillTier - 1) * 0.08));
+        } else {
+          i.sigilRing.position.z = 0;
+          i.sigilRing.scale.setScalar((0.8 + ease * 1.65) * (1 + (i.skillTier - 1) * 0.08));
+        }
         i.sigilMat.opacity = 0.82 * Math.pow(1 - p, 1.15);
       }
 

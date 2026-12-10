@@ -73,7 +73,12 @@ export class SkillSceneFX {
     this.glyphGeo = new THREE.RingGeometry(0.42, 0.62, 8);
     this.glyphGeo.rotateX(-Math.PI / 2);
     this.pillarGeo = new THREE.CylinderGeometry(0.65, 0.88, 1.8, 24, 1, true);
+    this.projCoreGeo = new THREE.SphereGeometry(0.24, 10, 8);
+    this.projTrailGeo = new THREE.ConeGeometry(0.18, 1.15, 8);
+    this.projTrailGeo.rotateX(-Math.PI / 2);
+    this.projHaloGeo = new THREE.RingGeometry(0.32, 0.48, 8);
     this.burstPool = [];
+    this.projectilePool = [];
 
     this.auraGroup = new THREE.Group();
     this.auraGroup.visible = false;
@@ -113,6 +118,109 @@ export class SkillSceneFX {
     this.scene = scene;
     this.root.removeFromParent();
     scene?.add(this.root);
+  }
+
+  spawnSkillProjectile(detail = {}) {
+    if (this.disposed) return null;
+    const ox = Number.isFinite(detail.originX) ? Number(detail.originX) : Number(detail.x);
+    const oz = Number.isFinite(detail.originZ) ? Number(detail.originZ) : Number(detail.z);
+    const dx = Number(detail.destX);
+    const dz = Number(detail.destZ);
+    if (!Number.isFinite(ox) || !Number.isFinite(oz) || !Number.isFinite(dx) || !Number.isFinite(dz)) {
+      return null;
+    }
+    const oy = (Number.isFinite(detail.originY) ? Number(detail.originY) : Number(detail.y) || 0.25) + 0.95;
+    const dy = (Number.isFinite(detail.destY) ? Number(detail.destY) : Number(detail.y) || 0.25) + 0.78;
+    const pal = getSkillFxPalette(detail.fxType);
+    const skillTier = Math.max(1, Math.min(6, Number(detail.skillTier) || 1));
+    const dist = Math.hypot(dx - ox, dz - oz);
+    const travelSec = Math.max(0.18, Math.min(0.36, 0.14 + dist * 0.015));
+
+    let proj = this.projectilePool.find((p) => !p.active);
+    if (!proj) {
+      if (this.projectilePool.length < MAX_BURSTS) {
+        const coreMat = new THREE.MeshBasicMaterial({
+          color: pal.sub,
+          transparent: true,
+          opacity: 0.96,
+          depthWrite: false,
+        });
+        const core = new THREE.Mesh(this.projCoreGeo, coreMat);
+        const trailMat = new THREE.MeshBasicMaterial({
+          color: pal.main,
+          transparent: true,
+          opacity: 0.84,
+          depthWrite: false,
+        });
+        const trail = new THREE.Mesh(this.projTrailGeo, trailMat);
+        trail.position.z = -0.62;
+        const haloMat = new THREE.MeshBasicMaterial({
+          color: pal.main,
+          transparent: true,
+          opacity: 0.85,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+        });
+        const halo = new THREE.Mesh(this.projHaloGeo, haloMat);
+        const group = new THREE.Group();
+        group.visible = false;
+        group.add(core, trail, halo);
+        this.root.add(group);
+        proj = {
+          group,
+          core,
+          coreMat,
+          trail,
+          trailMat,
+          halo,
+          haloMat,
+          active: false,
+          age: 0,
+          duration: travelSec,
+          ox,
+          oy,
+          oz,
+          dx,
+          dy,
+          dz,
+          arcHeight: 0.45,
+          detail: null,
+        };
+        this.projectilePool.push(proj);
+      } else {
+        proj = this.projectilePool[0];
+      }
+    }
+
+    proj.active = true;
+    proj.age = 0;
+    proj.duration = travelSec;
+    proj.ox = ox;
+    proj.oy = oy;
+    proj.oz = oz;
+    proj.dx = dx;
+    proj.dy = dy;
+    proj.dz = dz;
+    proj.arcHeight = detail.animStyle === "jump-slam" ? Math.min(2.2, 0.55 + dist * 0.1) : 0.3;
+    proj.detail = {
+      ...detail,
+      x: dx,
+      y: (Number.isFinite(detail.destY) ? Number(detail.destY) : Number(detail.y) || 0.25),
+      z: dz,
+      zoneRadius: Number(detail.burstRadius || detail.aoeRadius) || (detail.isRage ? 4.6 : 3.2),
+    };
+    proj.coreMat.color.set(pal.sub);
+    proj.coreMat.opacity = 0.96;
+    proj.trailMat.color.set(pal.main);
+    proj.trailMat.opacity = 0.84;
+    proj.haloMat.color.set(pal.main);
+    proj.haloMat.opacity = 0.86;
+    const scale = 0.92 + (skillTier - 1) * 0.1;
+    proj.group.scale.setScalar(scale);
+    proj.group.position.set(ox, oy, oz);
+    proj.group.rotation.set(0, Math.atan2(dx - ox, dz - oz), 0);
+    proj.group.visible = true;
+    return proj;
   }
 
   spawnSkillBurst(detail = {}) {
@@ -212,7 +320,7 @@ export class SkillSceneFX {
       hasPos &&
       (Boolean(state.rageActive) ||
         Boolean(state.shielded) ||
-        Boolean(state.activeFxType));
+        Boolean(state.showCasterAura && state.activeFxType));
 
     if (showAura) {
       const pal = getSkillFxPalette(state.activeFxType);
@@ -222,7 +330,7 @@ export class SkillSceneFX {
         Number.isFinite(playerPos.y) ? playerPos.y : 0.25,
         playerPos.z,
       );
-      this.auraRing.visible = Boolean(state.rageActive || state.activeFxType);
+      this.auraRing.visible = Boolean(state.rageActive || (state.showCasterAura && state.activeFxType));
       this.auraRingMat.color.set(pal.main);
       const pulse = state.rageActive
         ? 1.18 + Math.sin(elapsed * 8.5) * 0.12
@@ -239,6 +347,27 @@ export class SkillSceneFX {
       }
     } else {
       this.auraGroup.visible = false;
+    }
+
+    for (let i = 0; i < this.projectilePool.length; i++) {
+      const pr = this.projectilePool[i];
+      if (!pr.active) continue;
+      pr.age += dt;
+      const t = Math.min(1, pr.age / pr.duration);
+      const arcLift = Math.sin(t * Math.PI) * pr.arcHeight;
+      pr.group.position.set(
+        pr.ox + (pr.dx - pr.ox) * t,
+        pr.oy + (pr.dy - pr.oy) * t + arcLift,
+        pr.oz + (pr.dz - pr.oz) * t,
+      );
+      pr.halo.rotation.z = pr.age * 12;
+      if (t >= 1) {
+        pr.active = false;
+        pr.group.visible = false;
+        if (pr.detail) {
+          this.spawnSkillBurst(pr.detail);
+        }
+      }
     }
 
     for (let i = 0; i < this.burstPool.length; i++) {
@@ -269,10 +398,20 @@ export class SkillSceneFX {
     this.burstGeo.dispose();
     this.glyphGeo.dispose();
     this.pillarGeo.dispose();
+    this.projCoreGeo.dispose();
+    this.projTrailGeo.dispose();
+    this.projHaloGeo.dispose();
     this.auraRing.geometry?.dispose?.();
     this.auraRingMat.dispose();
     this.shieldHalo.geometry?.dispose?.();
     this.shieldHaloMat.dispose();
+    for (const pr of this.projectilePool) {
+      pr.coreMat.dispose();
+      pr.trailMat.dispose();
+      pr.haloMat.dispose();
+      pr.group.removeFromParent();
+    }
+    this.projectilePool.length = 0;
     for (const b of this.burstPool) {
       b.ringMat.dispose();
       b.glyphMat.dispose();

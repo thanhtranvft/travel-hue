@@ -301,7 +301,16 @@ export class OnlineSession {
     for(const type of ['combat_action','combat_training','combat_evade','combat_contact'])this.client.addEventListener(type,({detail})=>game.combat?.receive({type,...detail}));
     this.client.addEventListener("skill_fx", ({ detail }) => {
       if (detail?.casterId && detail.casterId !== this.client.id) {
-        game.skillFx?.spawnSkillBurst?.(detail);
+        if (
+          detail.rangedCast &&
+          !detail.selfAura &&
+          Number.isFinite(detail.destX) &&
+          Number.isFinite(detail.destZ)
+        ) {
+          game.skillFx?.spawnSkillProjectile?.(detail);
+        } else {
+          game.skillFx?.spawnSkillBurst?.(detail);
+        }
         const p = game.bike?.position;
         if (p && Number.isFinite(detail.x) && Number.isFinite(detail.z)) {
           const dist = Math.hypot(detail.x - p.x, detail.z - p.z);

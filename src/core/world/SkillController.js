@@ -16,6 +16,7 @@ import {
   resolveSkillSlotAlias,
   sanitizeAccountLoadouts,
 } from "../progression/skillsCatalog.js";
+import { resolveRangedAimTarget } from "../combat/rules.js";
 import { SkillSceneFX } from "./SkillSceneFX.js";
 
 const BUSY_STANCES = new Set(["cafe", "snack", "fish", "ride"]);
@@ -371,9 +372,33 @@ export class SkillController {
     this._addLocalRage(RAGE_CONFIG.interactionGain);
   }
 
-  _applyEffectsLocally({ slot, def, stats, durationMs }, now = Date.now()) {
+  _resolveSkillDestination(pos, heading, stats) {
+    if (!pos) return null;
+    const range = Math.max(3, Number(stats?.range) || 12);
+    const arcRad = ((Number(stats?.arc) || 105) * Math.PI) / 180;
+    const game = this.game;
+    const targets = [];
+    for (const entry of game?.monsters?.entries?.values?.() || []) {
+      if (entry?.data && entry.data.alive !== false && (entry.data.hp || 0) > 0) {
+        targets.push(entry.data);
+      }
+    }
+    if (game?.combat?.dummy && game.combat.dummy.hp > 0) {
+      targets.push(game.combat.dummy);
+    }
+    const canStand = game?.combat?.canStand
+      ? (x, z, y) => game.combat.canStand(x, z, y)
+      : null;
+    return resolveRangedAimTarget(pos, heading, targets, range, arcRad, canStand);
+  }
+
+  _applyEffectsLocally({ slot, def, stats, durationMs, dest = null, heading = null }, now = Date.now()) {
     if (!def || !stats) return;
     const isRage = def.category === "rage" || slot === "rage";
+    const isRangedSpell =
+      !stats.selfAura &&
+      (Boolean(stats.rangedCast) ||
+        ["scholar", "ao-dai-woman"].includes(this.avatarId));
 
     const speedBonus = Math.max(
       Number(stats.speedPct) || 0,
@@ -412,32 +437,74 @@ export class SkillController {
       this.trafficImmuneUntil = Math.max(this.trafficImmuneUntil, now + durationMs);
     }
 
-    this.activeFxType = def.fxType;
-    this.activeFxUntil = Math.max(
-      this.activeFxUntil,
-      now + Math.max(1200, Math.min(durationMs, 9000)),
-    );
+    const showCasterAura =
+      isRage ||
+      Boolean(stats.shieldHits > 0) ||
+      Boolean(stats.selfAura) ||
+      (!isRangedSpell &&
+        Boolean(stats.defPct > 0 || stats.atkPct > 0 || stats.speedPct > 0 || stats.allySpeedPct > 0));
+    if (showCasterAura) {
+      this.activeFxType = def.fxType;
+      this.activeFxUntil = Math.max(
+        this.activeFxUntil,
+        now + Math.max(1200, Math.min(durationMs, 9000)),
+      );
+    } else if (now >= (this.activeFxUntil || 0)) {
+      this.activeFxType = null;
+      this.activeFxUntil = 0;
+    }
 
     const pos = this.game?.bike?.position;
     if (pos) {
-      this.fx.spawnSkillBurst({
-        slot,
-        category: def.category,
-        isRage,
-        fxType: def.fxType,
-        animStyle: stats.animStyle,
-        martialStyle: stats.martialStyle || def.martialStyle,
-        skillTier: stats.skillTier || def.skillTier || 1,
-        x: pos.x,
-        y: pos.y,
-        z: pos.z,
-        zoneRadius:
-          stats.zoneRadius ||
-          stats.shockwaveRadius ||
-          stats.allyRadius ||
-          stats.range ||
-          3.4,
-      });
+      const targetPt =
+        dest ||
+        (isRangedSpell
+          ? this._resolveSkillDestination(
+              pos,
+              Number.isFinite(heading) ? heading : (this.game?.bike?.motion?.heading || 0),
+              stats,
+            )?.targetPoint
+          : null);
+      if (isRangedSpell && targetPt && Number.isFinite(targetPt.x) && Number.isFinite(targetPt.z)) {
+          const destGroundY = this.game?.world?.groundAt?.(targetPt.x, targetPt.z, pos.y);
+          this.fx.spawnSkillProjectile({
+            slot,
+            category: def.category,
+            isRage,
+            fxType: def.fxType,
+            animStyle: stats.animStyle,
+            martialStyle: stats.martialStyle || def.martialStyle,
+            skillTier: stats.skillTier || def.skillTier || 1,
+            originX: pos.x,
+            originY: pos.y,
+            originZ: pos.z,
+            destX: targetPt.x,
+            destY: Number.isFinite(destGroundY) ? destGroundY : pos.y,
+            destZ: targetPt.z,
+            burstRadius:
+              Number(stats.aoeRadius) ||
+              (isRage ? 4.8 : 3.0),
+          });
+      } else {
+        this.fx.spawnSkillBurst({
+          slot,
+          category: def.category,
+          isRage,
+          fxType: def.fxType,
+          animStyle: stats.animStyle,
+          martialStyle: stats.martialStyle || def.martialStyle,
+          skillTier: stats.skillTier || def.skillTier || 1,
+          x: pos.x,
+          y: pos.y,
+          z: pos.z,
+          zoneRadius:
+            stats.zoneRadius ||
+            stats.shockwaveRadius ||
+            stats.allyRadius ||
+            stats.range ||
+            3.4,
+        });
+      }
     }
     this.game?.audio?.playSkillCast?.(isRage ? "rage" : slot, def.fxType, this.avatarId);
     const formTitle = stats.martialFormName || def.martialFormName;
@@ -557,6 +624,20 @@ export class SkillController {
       }
     }
 
+    const rawHeading = game?.bike?.motion?.heading || 0;
+    const isRangedSkill =
+      !stats.selfAura &&
+      (Boolean(stats.rangedCast) ||
+        ["scholar", "ao-dai-woman"].includes(this.avatarId));
+    const aim = isRangedSkill && game?.bike?.position
+      ? this._resolveSkillDestination(game.bike.position, rawHeading, stats)
+      : null;
+    const castHeading = aim && Number.isFinite(aim.heading) ? aim.heading : rawHeading;
+    if (aim?.target && game?.bike) {
+      game.bike.motion.heading = castHeading;
+      game.bike.rotation.y = castHeading;
+    }
+
     if (game?.online) {
       if (this.pendingSlot === uiSlot && now < this.pendingUntil) {
         return false;
@@ -564,16 +645,35 @@ export class SkillController {
       this.pendingSlot = uiSlot;
       this.pendingUntil = now + 400;
       game.online.sendUseSkill(uiSlot, {
-        heading: game.bike?.motion?.heading || 0,
+        heading: castHeading,
         steerDir: game.input?.steer || 0,
+        targetPoint: aim?.targetPoint || null,
       });
       return true;
     }
 
     // Offline / Solo simulation
     this._performLocalDash(stats);
+    const postDashAim = isRangedSkill && game?.bike?.position
+      ? this._resolveSkillDestination(game.bike.position, castHeading, stats)
+      : aim;
+    const targetPoint = postDashAim?.targetPoint || aim?.targetPoint || null;
     if (stats.combatSkill && game?.combat) {
-      if (!game.combat.beginSkill({ ...stats, fxType: def.fxType, martialStyle: stats.martialStyle || def.martialStyle, martialFormName: stats.martialFormName || def.martialFormName, skillTier: stats.skillTier || def.skillTier || 1 }, def.id)) return false;
+      if (
+        !game.combat.beginSkill(
+          {
+            ...stats,
+            fxType: def.fxType,
+            martialStyle: stats.martialStyle || def.martialStyle,
+            martialFormName: stats.martialFormName || def.martialFormName,
+            skillTier: stats.skillTier || def.skillTier || 1,
+            targetPoint,
+          },
+          def.id,
+        )
+      ) {
+        return false;
+      }
     } else if (stats.healPct > 0 && game?.combatStats) {
       game.combatStats.hp = Math.min(
         game.combatStats.maxHp,
@@ -603,7 +703,7 @@ export class SkillController {
     }
 
     this._applyEffectsLocally(
-      { slot: uiSlot, def, rank, stats, durationMs },
+      { slot: uiSlot, def, rank, stats, durationMs, dest: targetPoint, heading: castHeading },
       now,
     );
     return true;
@@ -723,7 +823,15 @@ export class SkillController {
       }
     }
 
-    this._applyEffectsLocally({ slot, def, rank, stats, durationMs }, now);
+    const dest =
+      Number.isFinite(detail.destX) && Number.isFinite(detail.destZ)
+        ? {
+            x: Number(detail.destX),
+            y: Number.isFinite(detail.destY) ? Number(detail.destY) : undefined,
+            z: Number(detail.destZ),
+          }
+        : null;
+    this._applyEffectsLocally({ slot, def, rank, stats, durationMs, dest, heading: detail.heading }, now);
   }
 
   applyServerRageSync(detail) {
@@ -790,9 +898,11 @@ export class SkillController {
         ? this.activeFxType
         : null;
 
+    const shielded = this.shieldHits > 0 && now < this.shieldUntil;
     this.fx.update(dt, elapsed, this.game?.bike?.position, {
       rageActive,
-      shielded: this.shieldHits > 0 && now < this.shieldUntil,
+      shielded,
+      showCasterAura: rageActive || shielded || now < this.activeFxUntil,
       activeFxType,
     });
   }

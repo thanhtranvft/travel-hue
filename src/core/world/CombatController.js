@@ -7,6 +7,7 @@ import {
   sweepMove,
   COMBAT,
   meleeReach,
+  resolveRangedAimTarget,
   strikeContact,
 } from "../combat/rules.js";
 import { effectiveCombatStats, mergeCombatBuff } from "../progression/combatSkills.js";
@@ -129,6 +130,29 @@ class CombatController {
     return x || z ? h + Math.atan2(x, z) : h;
   }
 
+  _resolveAttackTarget(origin, heading, range, arcRad = COMBAT.arc) {
+    const g = this.game;
+    const targets = [];
+    if (g.monsters?.entries) {
+      for (const entry of g.monsters.entries.values()) {
+        if (entry?.mob && entry.mob.alive !== false && (entry.mob.hp || 0) > 0) {
+          targets.push(entry.mob);
+        }
+      }
+    }
+    if (this.dummy && (this.dummy.hp || 0) > 0) {
+      targets.push(this.dummy);
+    }
+    return resolveRangedAimTarget(
+      origin,
+      heading,
+      targets,
+      range,
+      arcRad,
+      (x, z, y) => this.canStand(x, z, y),
+    );
+  }
+
   request(kind) {
     if (kind === "dodge" && this.game.autoCombat?.enabled) {
       return false;
@@ -168,13 +192,29 @@ class CombatController {
       g.bike.rotation.y = direction;
     }
 
+    const isRangedAvatar = ["scholar", "ao-dai-woman"].includes(g.bike.avatarId);
+    const nextCombo =
+      this.state.combo && now < this.state.comboUntil ? (this.state.combo % 3) + 1 : 1;
+    const basicRange = meleeReach(g.bike.avatarId, nextCombo);
+    const rangedAim =
+      kind === "attack" && isRangedAvatar
+        ? this._resolveAttackTarget(g.bike.position, direction, basicRange, COMBAT.arc)
+        : null;
+    const attackDirection =
+      rangedAim?.target && Number.isFinite(rangedAim.heading) ? rangedAim.heading : direction;
+    if (rangedAim?.target) {
+      g.bike.motion.heading = attackDirection;
+      g.bike.rotation.y = attackDirection;
+    }
+    const attackTargetPoint = rangedAim?.targetPoint || null;
+
     if (g.online) {
       const p = g.bike.position;
       const localEnd = sweepMove(
         p,
         {
-          x: p.x + Math.sin(direction) * COMBAT.dodgeDistance,
-          z: p.z + Math.cos(direction) * COMBAT.dodgeDistance,
+          x: p.x + Math.sin(attackDirection) * COMBAT.dodgeDistance,
+          z: p.z + Math.cos(attackDirection) * COMBAT.dodgeDistance,
         },
         (x, z, y) => this.canStand(x, z, y),
       );
@@ -183,13 +223,14 @@ class CombatController {
         type: "combat",
         action: kind,
         seq,
-        direction,
+        direction: attackDirection,
         distanceCap,
+        ...(attackTargetPoint ? { targetPoint: attackTargetPoint } : {}),
       });
       return true;
     }
 
-    const p = { ...g.bike.position, heading: g.bike.motion.heading };
+    const p = { ...g.bike.position, heading: attackDirection };
     const a = this.state.request(
       kind,
       seq,
@@ -197,14 +238,18 @@ class CombatController {
       g.combatStats.stats,
       p,
       (x, z, y) => this.canStand(x, z, y),
-      direction,
+      attackDirection,
     );
     if (!a) return false;
     if (kind === "attack") {
+      if (isRangedAvatar) a.rangedCast = true;
+      if (attackTargetPoint) a.targetPoint = attackTargetPoint;
       this.fx.punch(p, a.heading, meleeReach(g.bike.avatarId, a.combo), {
         combo: a.combo,
         avatarId: g.bike.avatarId,
         weaponId: equippedWeaponId(g),
+        rangedCast: isRangedAvatar,
+        targetPoint: attackTargetPoint,
       });
       g.audio?.playMeleeSwing?.(a.combo, g.bike.avatarId);
     }
@@ -242,6 +287,9 @@ class CombatController {
             animStyle: message.action.animStyle ?? message.action.skillStats?.animStyle,
             martialStyle: message.action.martialStyle ?? message.action.skillStats?.martialStyle,
             skillTier: message.action.skillTier ?? message.action.skillStats?.skillTier,
+            rangedCast: Boolean(message.action.rangedCast ?? message.action.skillStats?.rangedCast),
+            selfAura: Boolean(message.action.selfAura ?? message.action.skillStats?.selfAura),
+            targetPoint: message.action.targetPoint || null,
           },
         );
         if (!message.action.skillId) {
@@ -400,6 +448,9 @@ class CombatController {
       animStyle: stats.animStyle,
       martialStyle: stats.martialStyle,
       skillTier: stats.skillTier,
+      rangedCast: Boolean(stats.rangedCast),
+      selfAura: Boolean(stats.selfAura),
+      targetPoint: stats.targetPoint || null,
     });
     return true;
   }
