@@ -229,11 +229,54 @@ const ITEM_ARTWORK = {
     <path d="M12 50l7-7" stroke="#6b3e26" stroke-width="4.5" stroke-linecap="round"/>
     <circle cx="32" cy="27" r="3.5" fill="#ffd770"/>
   `,
+  "gear-weapon-nonla": `
+    <path d="M10 38L32 14l22 24c-14 5-30 5-44 0z" fill="#e7ca88" stroke="#8c5a2b" stroke-width="2.2" stroke-linejoin="round"/>
+    <path d="M17 31c10 3 20 3 30 0" stroke="#b98a47" stroke-width="1.8" fill="none"/>
+    <path d="M12 46c8-3 14-5 20-5s12 2 20 5" stroke="#f6cf6b" stroke-width="2.2" stroke-dasharray="4 3" fill="none"/>
+    <circle cx="32" cy="14" r="3" fill="#f6cf6b"/>
+  `,
+  "gear-weapon-beercan": `
+    <rect x="21" y="13" width="22" height="38" rx="4" fill="#15803d" stroke="#e2e8f0" stroke-width="2.2"/>
+    <rect x="21" y="23" width="22" height="14" fill="#facc15"/>
+    <ellipse cx="32" cy="13" rx="11" ry="3.2" fill="#cbd5e1" stroke="#64748b" stroke-width="1.4"/>
+    <polygon points="32,25 36,30 32,35 28,30" fill="#dc2626"/>
+    <circle cx="47" cy="15" r="2.5" fill="#fde047"/>
+    <circle cx="51" cy="22" r="1.8" fill="#fef08a"/>
+  `,
+  "gear-weapon-inkstone": `
+    <rect x="14" y="18" width="36" height="28" rx="6" fill="#1e293b" stroke="#38bdf8" stroke-width="2.2"/>
+    <ellipse cx="32" cy="31" rx="11" ry="8" fill="#020617" stroke="#60a5fa" stroke-width="1.6"/>
+    <circle cx="30" cy="29" r="3" fill="#38bdf8" opacity="0.7"/>
+    <path d="M46 12l5 5-10 10-5-5z" fill="#e2e8f0" stroke="#38bdf8" stroke-width="1.4"/>
+  `,
   "gear-weapon-brush": `
     <line x1="14" y1="50" x2="41" y2="23" stroke="#3b2316" stroke-width="5.5" stroke-linecap="round"/>
     <rect x="37" y="18" width="9" height="9" rx="2" transform="rotate(45 41.5 22.5)" fill="#2c8c7c" stroke="#99f6e4" stroke-width="1.6"/>
     <path d="M41 18c6-7 13-8 14-7 1 1 0 8-7 14l-7-7z" fill="#6bf2e0" stroke="#ecfeff" stroke-width="1.6"/>
     <circle cx="14" cy="50" r="3.5" fill="#2c8c7c"/>
+  `,
+  "gear-weapon-bow": `
+    <path d="M18 12c19 8 24 32 10 42" fill="none" stroke="#0f766e" stroke-width="4.5" stroke-linecap="round"/>
+    <line x1="18" y1="12" x2="28" y2="54" stroke="#fde047" stroke-width="1.6"/>
+    <line x1="12" y1="44" x2="49" y2="20" stroke="#78350f" stroke-width="3" stroke-linecap="round"/>
+    <polygon points="44,17 54,16 49,26" fill="#2dd4bf" stroke="#fde047" stroke-width="1.4"/>
+  `,
+  "gear-weapon-scholar-fan": `
+    <path d="M12 49L23 13c15-3 26 5 29 19L12 49z" fill="#1d4ed8" stroke="#fde047" stroke-width="2.2" stroke-linejoin="round"/>
+    <path d="M12 49l22-27M12 49l32-15" stroke="#60a5fa" stroke-width="1.8" stroke-linecap="round"/>
+    <polygon points="32,25 36,30 32,35 28,30" fill="#fde047"/>
+  `,
+  "gear-weapon-scholar-inkstone": `
+    <circle cx="32" cy="32" r="24" fill="#38bdf8" opacity="0.16"/>
+    <rect x="13" y="17" width="38" height="30" rx="7" fill="#1e3a5f" stroke="#38bdf8" stroke-width="2.4"/>
+    <ellipse cx="32" cy="31" rx="12" ry="9" fill="#020617" stroke="#fde047" stroke-width="1.8"/>
+    <polygon points="32,24 37,31 32,38 27,31" fill="#38bdf8"/>
+  `,
+  "gear-weapon-aodai-nonla": `
+    <circle cx="32" cy="32" r="24" fill="#2dd4bf" opacity="0.16"/>
+    <path d="M9 39L32 13l23 26c-15 6-31 6-46 0z" fill="#0f766e" stroke="#fde047" stroke-width="2.4" stroke-linejoin="round"/>
+    <path d="M17 31c10 3 20 3 30 0" stroke="#f8fafc" stroke-width="2" fill="none"/>
+    <circle cx="32" cy="14" r="3.5" fill="#fde047"/>
   `,
   "gear-weapon-cow-mace": `
     <line x1="13" y1="51" x2="38" y2="26" stroke="#4f3222" stroke-width="5.5" stroke-linecap="round"/>
@@ -535,7 +578,23 @@ function renderDynamicEquipmentSvg(def) {
         shape = `<line x1="12" y1="52" x2="45" y2="19" stroke="${s}" stroke-width="5" stroke-linecap="round"/><polygon points="41,17 55,9 47,23" fill="${p}" stroke="${a}" stroke-width="2"/><path d="M36 16c8-1 13 4 13 13-6-3-10-7-13-13z" fill="${a}"/><circle cx="40" cy="24" r="3.5" fill="${p}" stroke="${a}" stroke-width="1.2"/>`;
         break;
       case "phoenix-fan":
+      case "scholar-fan":
         shape = `<path d="M12 46L21 15c12-3 22 4 25 16L12 46z" fill="${p}" stroke="${a}" stroke-width="2.2" stroke-linejoin="round"/><path d="M24 52L33 21c12-3 21 4 24 16L24 52z" fill="${s}" opacity="0.9" stroke="${a}" stroke-width="2" stroke-linejoin="round"/><circle cx="32" cy="30" r="3.5" fill="${a}"/>`;
+        break;
+      case "nonla-weapon":
+      case "gilded-nonla-weapon":
+        shape = `<path d="M9 39L32 13l23 26c-15 6-31 6-46 0z" fill="${p}" stroke="${a}" stroke-width="2.4" stroke-linejoin="round"/><path d="M17 31c10 3 20 3 30 0" stroke="${s}" stroke-width="2" fill="none"/><circle cx="32" cy="14" r="3.5" fill="${a}"/>`;
+        break;
+      case "beercan-weapon":
+        shape = `<rect x="21" y="13" width="22" height="38" rx="4" fill="${p}" stroke="${s}" stroke-width="2.2"/><rect x="21" y="23" width="22" height="14" fill="${a}"/><ellipse cx="32" cy="13" rx="11" ry="3.2" fill="${s}"/>`;
+        break;
+      case "inkstone":
+      case "imperial-inkstone":
+        shape = `<rect x="13" y="17" width="38" height="30" rx="7" fill="${p}" stroke="${a}" stroke-width="2.4"/><ellipse cx="32" cy="31" rx="12" ry="9" fill="#020617" stroke="${a}" stroke-width="1.8"/><polygon points="32,24 37,31 32,38 27,31" fill="${a}"/>`;
+        break;
+      case "bamboo-bow":
+      case "lotus-bow":
+        shape = `<path d="M17 11c20 8 25 33 11 43" fill="none" stroke="${p}" stroke-width="4.8" stroke-linecap="round"/><line x1="17" y1="11" x2="28" y2="54" stroke="${a}" stroke-width="1.8"/><line x1="12" y1="45" x2="50" y2="19" stroke="${s}" stroke-width="3.2" stroke-linecap="round"/><polygon points="44,16 55,15 49,26" fill="${a}" stroke="${p}" stroke-width="1.4"/>`;
         break;
       case "celestial-silk-ribbon":
         shape = `<path d="M14 48C14 26 28 16 49 14c-4 14-14 20-26 22 10 4 19 3 27-3-7 11-18 16-36 15z" fill="${p}" stroke="${a}" stroke-width="2" stroke-linejoin="round"/><circle cx="15" cy="48" r="4" fill="${a}"/>`;

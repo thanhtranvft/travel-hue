@@ -61,7 +61,7 @@ export const CLASS_ARCHETYPES = Object.freeze({
     label: "Tiên phong Phòng thủ",
     badge: "Phòng thủ",
     summary: "Giáp và HP tăng vững vàng, tấn công và nhanh nhẹn cân đối — trụ giao tranh bền bỉ trước quái và Boss.",
-    avatars: Object.freeze(["boy", "ao-dai-woman"]),
+    avatars: Object.freeze(["boy"]),
   }),
   agile: Object.freeze({
     id: "agile",
@@ -74,51 +74,65 @@ export const CLASS_ARCHETYPES = Object.freeze({
     id: "tactician",
     label: "Chiến thuật Kỹ năng",
     badge: "Kỹ năng",
-    summary: "Cân đối công và bùng nổ sát thương chí mạng, cường hóa sức mạnh kỹ năng và khả năng khống chế.",
-    avatars: Object.freeze(["girl", "scholar"]),
+    summary: "Cân đối công thủ và bùng nổ sát thương kỹ năng, cường hóa khả năng khống chế và hỗ trợ đồng đội.",
+    avatars: Object.freeze(["girl"]),
+  }),
+  mage: Object.freeze({
+    id: "mage",
+    label: "Pháp sư Cổ Tự",
+    badge: "Pháp sư",
+    summary: "Đánh xa với sức mạnh phép thuật và kỹ năng cực cao, hồi chiêu nhanh; bù lại máu, phòng thủ và nhanh nhẹn rất thấp.",
+    avatars: Object.freeze(["scholar"]),
+  }),
+  archer: Object.freeze({
+    id: "archer",
+    label: "Cung thủ Cố Đô",
+    badge: "Cung thủ",
+    summary: "Đánh xa linh hoạt với sức mạnh vừa phải, máu và thủ thấp nhưng nhanh nhẹn cao cùng tỉ lệ và sát thương chí mạng vượt trội.",
+    avatars: Object.freeze(["ao-dai-woman"]),
   }),
 });
 
 export const AVATAR_STAT_PROFILES = Object.freeze({
   buffalo: Object.freeze({
     classId: "heavy",
-    base: Object.freeze({ hp: 220, atk: 28, def: 12, agi: 8, critRate: 5, critDmg: 150, skillPowerPct: 0 }),
-    growth: Object.freeze({ hp: 34, atk: 5.5, def: 1.6, agi: 0.5, critRate: 0.25, critDmg: 2, skillPowerPct: 0.5 }),
+    base: Object.freeze({ hp: 220, atk: 27, def: 13, agi: 11, critRate: 5, critDmg: 150, skillPowerPct: 0 }),
+    growth: Object.freeze({ hp: 33, atk: 5.2, def: 1.7, agi: 0.7, critRate: 0.22, critDmg: 1.4, skillPowerPct: 0.4 }),
   }),
   cow: Object.freeze({
     classId: "heavy",
-    base: Object.freeze({ hp: 200, atk: 25, def: 14, agi: 10, critRate: 6, critDmg: 150, skillPowerPct: 0 }),
-    growth: Object.freeze({ hp: 30, atk: 5.0, def: 1.9, agi: 0.7, critRate: 0.3, critDmg: 2.5, skillPowerPct: 0.5 }),
+    base: Object.freeze({ hp: 202, atk: 25, def: 15, agi: 12, critRate: 6, critDmg: 150, skillPowerPct: 0 }),
+    growth: Object.freeze({ hp: 30, atk: 4.9, def: 2.0, agi: 0.8, critRate: 0.25, critDmg: 1.5, skillPowerPct: 0.4 }),
   }),
   boy: Object.freeze({
     classId: "vanguard",
-    base: Object.freeze({ hp: 150, atk: 18, def: 20, agi: 15, critRate: 8, critDmg: 155, skillPowerPct: 2 }),
-    growth: Object.freeze({ hp: 21, atk: 3.2, def: 4.2, agi: 1.5, critRate: 0.5, critDmg: 3, skillPowerPct: 0.8 }),
+    base: Object.freeze({ hp: 164, atk: 20, def: 22, agi: 16, critRate: 8, critDmg: 155, skillPowerPct: 3 }),
+    growth: Object.freeze({ hp: 23, atk: 3.6, def: 4.1, agi: 1.4, critRate: 0.38, critDmg: 1.6, skillPowerPct: 0.7 }),
   }),
   "ao-dai-woman": Object.freeze({
-    classId: "vanguard",
-    base: Object.freeze({ hp: 155, atk: 17, def: 22, agi: 15, critRate: 8, critDmg: 155, skillPowerPct: 4 }),
-    growth: Object.freeze({ hp: 22, atk: 3.0, def: 4.4, agi: 1.4, critRate: 0.5, critDmg: 3, skillPowerPct: 1.0 }),
+    classId: "archer",
+    base: Object.freeze({ hp: 126, atk: 19, def: 9, agi: 25, critRate: 17, critDmg: 172, skillPowerPct: 6 }),
+    growth: Object.freeze({ hp: 17.0, atk: 3.55, def: 1.1, agi: 3.2, critRate: 0.7, critDmg: 2.1, skillPowerPct: 0.85 }),
   }),
   cat: Object.freeze({
     classId: "agile",
-    base: Object.freeze({ hp: 120, atk: 22, def: 8, agi: 26, critRate: 18, critDmg: 175, skillPowerPct: 2 }),
-    growth: Object.freeze({ hp: 14, atk: 4.3, def: 1.0, agi: 4.2, critRate: 1.8, critDmg: 6.5, skillPowerPct: 0.8 }),
+    base: Object.freeze({ hp: 130, atk: 21, def: 10, agi: 28, critRate: 18, critDmg: 170, skillPowerPct: 2 }),
+    growth: Object.freeze({ hp: 16.5, atk: 3.9, def: 1.2, agi: 3.4, critRate: 0.72, critDmg: 2.05, skillPowerPct: 0.6 }),
   }),
   dog: Object.freeze({
     classId: "agile",
-    base: Object.freeze({ hp: 132, atk: 21, def: 10, agi: 24, critRate: 15, critDmg: 168, skillPowerPct: 2 }),
-    growth: Object.freeze({ hp: 16, atk: 4.0, def: 1.3, agi: 3.8, critRate: 1.4, critDmg: 5.5, skillPowerPct: 0.8 }),
+    base: Object.freeze({ hp: 140, atk: 20, def: 12, agi: 25, critRate: 15, critDmg: 165, skillPowerPct: 2 }),
+    growth: Object.freeze({ hp: 18.0, atk: 3.8, def: 1.5, agi: 3.0, critRate: 0.62, critDmg: 1.9, skillPowerPct: 0.6 }),
   }),
   girl: Object.freeze({
     classId: "tactician",
-    base: Object.freeze({ hp: 138, atk: 20, def: 13, agi: 19, critRate: 11, critDmg: 165, skillPowerPct: 10 }),
-    growth: Object.freeze({ hp: 18, atk: 3.9, def: 2.2, agi: 2.3, critRate: 0.9, critDmg: 5.0, skillPowerPct: 2.0 }),
+    base: Object.freeze({ hp: 146, atk: 21, def: 15, agi: 20, critRate: 11, critDmg: 162, skillPowerPct: 12 }),
+    growth: Object.freeze({ hp: 19.5, atk: 3.9, def: 2.3, agi: 2.0, critRate: 0.55, critDmg: 1.85, skillPowerPct: 1.45 }),
   }),
   scholar: Object.freeze({
-    classId: "tactician",
-    base: Object.freeze({ hp: 142, atk: 22, def: 14, agi: 17, critRate: 12, critDmg: 170, skillPowerPct: 14 }),
-    growth: Object.freeze({ hp: 18.5, atk: 4.2, def: 2.4, agi: 2.0, critRate: 1.0, critDmg: 5.5, skillPowerPct: 2.5 }),
+    classId: "mage",
+    base: Object.freeze({ hp: 114, atk: 28, def: 6, agi: 7, critRate: 7, critDmg: 148, skillPowerPct: 18 }),
+    growth: Object.freeze({ hp: 15.8, atk: 5.1, def: 0.8, agi: 0.45, critRate: 0.25, critDmg: 1.55, skillPowerPct: 1.8 }),
   }),
 });
 
@@ -184,7 +198,14 @@ export function computeCharacterStats({
       critRate += rankSteps * 0.8;
     } else if (profile.classId === "tactician") {
       skillPowerPct += rankSteps * 3;
-      critDmg += rankSteps * 4;
+      critDmg += rankSteps * 3;
+    } else if (profile.classId === "mage") {
+      skillPowerPct += rankSteps * 4;
+      atk += rankSteps * 3;
+    } else if (profile.classId === "archer") {
+      agi += rankSteps * 2;
+      critRate += rankSteps * 0.8;
+      critDmg += rankSteps * 5;
     }
     if (Number.isFinite(passiveStats.speedBonusPct)) {
       agi += Math.round(passiveStats.speedBonusPct * 0.15);

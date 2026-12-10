@@ -118,7 +118,8 @@ function handleCombat(room, p, m) {
   }
   p.jumpHeight = 0;
   p.speed = 0;
-  room.publishToRoom(room.roomKeyForPlayer(p), { type: "combat_action", playerId: p.id,avatarId:p.avatar, time: now, action });
+  const weaponId = p.accountGearByAvatar?.[p.avatar]?.weapon || null;
+  room.publishToRoom(room.roomKeyForPlayer(p), { type: "combat_action", playerId: p.id, avatarId: p.avatar, weaponId, time: now, action });
 }
 function tickCombat(room, now) {
   for (const p of room.players.values()) {
@@ -142,8 +143,10 @@ function tickCombat(room, now) {
           dummy.hp = Math.max(0, dummy.hp - hit.damage);
           dummy.replyAt ||= now + COMBAT.trainingReplyMs;
           const contact = strikeContact(p, dummy);
-          room.send(p, { type: "combat_training", dummy: { ...dummy }, hit: { ...hit, x: dummy.x, y: dummy.y, z: dummy.z, contact, combo: action.combo } });
-          room.publishToRoom(roomKey, { type: "combat_contact", playerId: p.id, actionId: action.id, contact, isCrit: hit.isCrit, combo: action.combo });
+          const weaponId = p.accountGearByAvatar?.[p.avatar]?.weapon || null;
+          const isSkill = Boolean(skill || action.skillId || action.isSkill);
+          room.send(p, { type: "combat_training", dummy: { ...dummy }, hit: { ...hit, x: dummy.x, y: dummy.y, z: dummy.z, contact, combo: action.combo, weaponId, isSkill } });
+          room.publishToRoom(roomKey, { type: "combat_contact", playerId: p.id, actionId: action.id, contact, isCrit: hit.isCrit, combo: action.combo, weaponId, isSkill });
           room.addRage(p, 8, "combat", { now, forceSync: true });
           p.lastCombatAt = now;
         }
@@ -152,9 +155,11 @@ function tickCombat(room, now) {
       const sim = (p.gameMode || DEFAULT_GAME_MODE_ID) === "free-roam" ? room.roomMonsters?.get(roomKey) : null;
       if (sim) {
         const attackerStats = p.rpgStats || room.syncPlayerCombatStats(p);
+        const weaponId = p.accountGearByAvatar?.[p.avatar]?.weapon || null;
+        const isSkill = Boolean(skill || action.skillId || action.isSkill);
         sim.applyPlayerAttack(p, action, attackerStats, p.combatBuff, now, pathFn, {
           onHit: (_mob, hitInfo) => {
-            room.publishToRoom(roomKey, { type: "monster_hit", ...hitInfo });
+            room.publishToRoom(roomKey, { type: "monster_hit", ...hitInfo, weaponId, isSkill });
             room.publishToRoom(roomKey, {
               type: "combat_contact",
               playerId: p.id,
@@ -162,6 +167,8 @@ function tickCombat(room, now) {
               contact: hitInfo.contact,
               isCrit: hitInfo.isCrit,
               combo: action.combo || 1,
+              weaponId,
+              isSkill,
             });
             room.addRage(p, action.skillId ? 5 : 8, "combat", { now, forceSync: true });
             p.lastCombatAt = now;
@@ -370,10 +377,12 @@ export function castCombatSkill(room, p, ctx, now, effectiveCdMs, slotKey = ctx.
     cooldowns: room.buildClientCooldownSnapshot?.(p, now),
     serverTime: now,
   });
+  const weaponId = p.accountGearByAvatar?.[p.avatar]?.weapon || null;
   room.publishToRoom(pRoomKey, {
     type: "combat_action",
     playerId: p.id,
     avatarId: p.avatar,
+    weaponId,
     time: now,
     action,
   });

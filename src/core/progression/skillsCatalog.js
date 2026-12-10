@@ -610,9 +610,9 @@ export function getSkillRankStats(defOrId, rank = SKILL_MIN_RANK, modeId = "free
 }
 
 export function computeEffectiveCooldownMs(baseCooldownMs, passiveStats = {}) {
-  const base = Math.max(2500, Number(baseCooldownMs) || 9000);
-  const pct = Math.max(0, Math.min(28, Number(passiveStats?.cooldownReducePct) || 0));
-  return Math.max(2500, Math.round(base * (1 - pct / 100)));
+  const base = Math.max(2000, Number(baseCooldownMs) || 9000);
+  const pct = Math.max(0, Math.min(38, Number(passiveStats?.cooldownReducePct) || 0));
+  return Math.max(2000, Math.round(base * (1 - pct / 100)));
 }
 
 export function formatSkillEffectSummary(def, rank = SKILL_MIN_RANK, modeId = "free-roam") {

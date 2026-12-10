@@ -356,9 +356,35 @@ function renderPaperDollWeaponSvg(weaponDef) {
         <ellipse cx="119" cy="40" rx="6" ry="3" transform="rotate(-25 119 40)" fill="${a}"/>
       `;
     case "hue-fan":
+    case "scholar-fan":
       return `
         <path d="M94 106 L124 78 A24 24 0 0 0 92 64 Z" fill="${p}" stroke="${s}" stroke-width="2"/>
         <path d="M94 106 L112 73" stroke="${a}" stroke-width="1.8"/>
+      `;
+    case "nonla-weapon":
+    case "gilded-nonla-weapon":
+      return `
+        <path d="M96 96 L116 74 L132 96 Q114 102 96 96 Z" fill="${p}" stroke="${s}" stroke-width="1.8"/>
+        <circle cx="116" cy="75" r="2.8" fill="${a}"/>
+      `;
+    case "beercan-weapon":
+      return `
+        <rect x="103" y="84" width="14" height="24" rx="2.5" fill="${p}" stroke="${s}" stroke-width="1.8"/>
+        <rect x="103" y="92" width="14" height="7" fill="${a}"/>
+      `;
+    case "inkstone":
+    case "imperial-inkstone":
+      return `
+        <rect x="98" y="88" width="24" height="18" rx="4" fill="${p}" stroke="${a}" stroke-width="1.8"/>
+        <ellipse cx="110" cy="97" rx="7" ry="4.5" fill="#020617" stroke="${a}" stroke-width="1.2"/>
+      `;
+    case "bamboo-bow":
+    case "lotus-bow":
+      return `
+        <path d="M40 52 Q18 82 40 112" fill="none" stroke="${p}" stroke-width="4.2" stroke-linecap="round"/>
+        <line x1="40" y1="52" x2="40" y2="112" stroke="${a}" stroke-width="1.4"/>
+        <line x1="22" y1="84" x2="54" y2="78" stroke="${s}" stroke-width="2.4" stroke-linecap="round"/>
+        <polygon points="18,85 26,80 26,89" fill="${a}"/>
       `;
     case "celestial-silk-ribbon":
       return `

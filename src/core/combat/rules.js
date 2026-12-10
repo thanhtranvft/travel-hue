@@ -5,7 +5,7 @@ function inStrikeCone(a, b, range = COMBAT.range, arc=COMBAT.arc) {
   const radius=Math.max(0,Math.min(1.6,Number(b.radius)||.35));
   return Number.isFinite(d) && d <= range+radius && Math.abs((b.y || 0) - (a.y || 0)) < 1.1 && (d < 0.01 || (dx * Math.sin(a.heading) + dz * Math.cos(a.heading)) / d >= Math.cos(arc / 2));
 }
-export function meleeReach(avatar,combo=1){return (avatar==='scholar'?3.2:['cow','buffalo'].includes(avatar)?2.8:['cat','dog'].includes(avatar)?2.4:COMBAT.range)+(combo===3?.2:0);}
+export function meleeReach(avatar,combo=1){return (avatar==='scholar'?7.0:avatar==='ao-dai-woman'?6.8:['cow','buffalo'].includes(avatar)?2.8:['cat','dog'].includes(avatar)?2.4:COMBAT.range)+(combo===3?(avatar==='scholar'||avatar==='ao-dai-woman'?.5:.2):0);}
 export function strikeContact(a,b){
   const dx=b.x-a.x,dz=b.z-a.z,d=Math.hypot(dx,dz)||1,r=Math.min(d,Math.max(.1,Math.min(1.6,b.radius||.35)));
   return {x:b.x-dx/d*r,y:(b.y||0)+(b.hitHeight||.85),z:b.z-dz/d*r};

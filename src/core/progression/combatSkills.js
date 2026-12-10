@@ -360,73 +360,73 @@ const CLASS_PROFILES = Object.freeze({
   },
   "ao-dai-woman": {
     prefix: "aodai",
-    archetype: "vanguard",
+    archetype: "archer",
     skills: {
       passive: {
-        name: "Tâm Sen Kiên Định",
+        name: "Mắt Ưng Bách Phát",
         roleLabel: "Nội tại",
         description:
-          "Nội tại chiến đấu tăng giáp và sức mạnh kỹ năng, giúp trụ đường bền bỉ.",
+          "Nội tại Cung thủ tăng mạnh tỉ lệ chí mạng và sát thương chí mạng khi đánh tầm xa.",
       },
       active1: {
-        name: "Liên Chưởng Lụa Trắng",
+        name: "Liên Xạ Xuyên Phong",
         roleLabel: "Chiêu cơ bản · Q",
         description:
-          "Phát chưởng theo tà lụa trắng về phía trước, gây sát thương ổn định tầm trung.",
+          "Bắn loạt tên trúc, phi nón lá hoặc pháo lon bia tầm xa với tỉ lệ chí mạng cao.",
       },
       active2: {
-        name: "Liên Hoa Hộ Thân",
+        name: "Thối Bộ Hồi Nhịp",
         roleLabel: "Phản kích · E",
         description:
-          "Đẩy nhẹ kẻ địch xung quanh, dựng vòng giáp bảo hộ và tự hồi sinh lực.",
+          "Đẩy nhẹ kẻ địch áp sát để giữ khoảng cách bắn tỉa, tăng tỉ lệ chí mạng và tự hồi HP.",
       },
       rage: {
-        name: "Bạch Liên Khai Nở",
+        name: "Mưa Tên Bạch Liên",
         roleLabel: "Tuyệt kỹ Nộ I",
         description:
-          "Tiêu hao 100% Nộ khai nở sen trắng quanh thân, gây sát thương rộng và hồi HP.",
+          "Tiêu hao 100% Nộ trút mưa tên chí mạng diện rộng tầm xa và hồi phục sinh lực.",
       },
       skill10: {
-        name: "Tà Áo Lướt Sóng",
+        name: "Lướt Gió Đoạt Ảnh",
         roleLabel: "Đột kích · Lv.10",
         fxType: "silk-glide",
         description:
-          "Lướt mềm về phía trước rồi xoay tà áo quét ngang đối thủ trong tầm gần.",
+          "Lướt nhanh chọn góc bắn thuận lợi rồi tung loạt tiễn chính xác tầm xa.",
       },
       skill15: {
-        name: "Chỉ Ngọc Xuyên Lụa",
+        name: "Tiễn Ngọc Xuyên Tâm",
         roleLabel: "Đâm xuyên · Lv.15",
         fxType: "lotus-thrust",
         description:
-          "Phóng chỉ lực sắc nét đâm thẳng xuyên qua hàng phòng thủ của địch phía trước.",
+          "Kéo căng dây cung bắn mũi tên xuyên thẳng qua hàng phòng ngự từ tầm cực xa.",
       },
       skill20: {
-        name: "Tịnh Tâm Giải Ách",
+        name: "Lụa Nón Thanh Tẩy",
         roleLabel: "Hộ thân · Lv.20",
         fxType: "poem-shield",
         description:
-          "Giải sạch toàn bộ khống chế trên bản thân, dựng khiên chặn đòn và hồi phục HP.",
+          "Giải sạch toàn bộ khống chế trên bản thân, dựng khiên né đòn và hồi phục HP.",
       },
       skill30: {
-        name: "Sóng Lụa Trói Chân",
+        name: "Bão Phi Nón Trói Chân",
         roleLabel: "Khống chế · Lv.30",
         fxType: "silk-glide",
         description:
-          "Tung vòng lụa mở rộng 360°, làm chậm và đẩy lùi đối thủ áp sát.",
+          "Tung vòng phi nón và mưa tên đẩy lùi, làm chậm kẻ thù áp sát tầm gần.",
       },
       skill35: {
-        name: "Bạch Hạc Giáng Trần",
-        roleLabel: "Nhảy chém · Lv.35",
+        name: "Bạch Hạc Không Xạ",
+        roleLabel: "Nhảy bắn · Lv.35",
         fxType: "lotus-leap",
         description:
-          "Nhảy vút thanh thoát trên không rồi chém dải lụa sen xuống làm chấn động đối thủ.",
+          "Bật nhảy thanh thoát trên không rồi bắn loạt tên chí mạng phủ xuống mục tiêu.",
       },
       skill40: {
-        name: "Chưởng Lực Bạch Ngọc",
+        name: "Nhất Tiễn Đoạt Hồn",
         roleLabel: "Chủ lực · Lv.40",
         fxType: "lotus-bloom",
         description:
-          "Tụ khí phát kình lực xuyên giáp vào mục tiêu trước mặt, kèm tự hồi máu nhẹ.",
+          "Ngắm chuẩn yếu huyệt bắn phát chí tử xuyên giáp với tỉ lệ chí mạng vượt trội.",
       },
       skill50: {
         name: "Sen Hồng Hộ Đội",
@@ -436,11 +436,11 @@ const CLASS_PROFILES = Object.freeze({
           "Giải trừ khống chế, hồi máu và tăng tốc độ cho bản thân cùng đồng đội lân cận.",
       },
       rage2: {
-        name: "Cửu Phẩm Liên Đài",
+        name: "Cửu Phẩm Thần Tiễn",
         roleLabel: "Tuyệt kỹ Nộ II · Lv.60",
         fxType: "lotus-bloom",
         description:
-          "Tiêu hao 100% Nộ dựng đài sen bảo hộ, hồi máu, giải khống chế và phản kích mạnh mẽ.",
+          "Tiêu hao 100% Nộ khai mở thần tiễn tầm xa, giải khống chế, bùng nổ chí mạng và hồi HP.",
       },
     },
   },
@@ -618,87 +618,87 @@ const CLASS_PROFILES = Object.freeze({
   },
   scholar: {
     prefix: "scholar",
-    archetype: "tactician",
+    archetype: "mage",
     skills: {
       passive: {
-        name: "Tâm Pháp Thầy Đồ",
+        name: "Tâm Pháp Pháp Sư",
         roleLabel: "Nội tại",
         description:
-          "Nội tại chiến đấu tăng sức mạnh kỹ năng và giảm hồi chiêu, luôn có hiệu lực.",
+          "Nội tại Pháp sư tăng mạnh sức mạnh phép thuật và rút ngắn đáng kể thời gian hồi chiêu.",
       },
       active1: {
-        name: "Côn Pháp Điểm Huyệt",
+        name: "Linh Bút Phi Họa",
         roleLabel: "Chiêu cơ bản · Q",
         description:
-          "Vung bút côn tầm xa điểm huyệt xuyên giáp theo đường thẳng trước mặt.",
+          "Phóng luồng pháp lực tầm xa theo Bút Lông, Quạt hoặc Nghiên Mực xuyên giáp đối thủ.",
       },
       active2: {
-        name: "Bát Quái Hộ Thể",
+        name: "Huyền Phiến Hộ Trận",
         roleLabel: "Phản kích · E",
         description:
-          "Triển khai trận đồ Bát Quái phản kích xung quanh và tăng giáp phòng ngự.",
+          "Khai mở trận pháp đẩy lùi địch áp sát và dựng lớp hộ thể ngắn hạn, hồi chiêu cực nhanh.",
       },
       rage: {
-        name: "Thiên Bút Phá Trận",
+        name: "Thiên Bút Lạc Ấn",
         roleLabel: "Tuyệt kỹ Nộ I",
         description:
-          "Tiêu hao 100% Nộ hạ thiên bút uy lực lớn xuyên giáp diện rộng.",
+          "Tiêu hao 100% Nộ giáng ấn pháp sư tầm rộng, xuyên giáp và khuếch đại sát thương phép.",
       },
       skill10: {
-        name: "Thân Pháp Vượt Cửa",
+        name: "Thanh Vân Độn Ảnh",
         roleLabel: "Đột kích · Lv.10",
         fxType: "calligraphy-ink",
         description:
-          "Lướt chọn vị trí thuận lợi rồi vung mực quét ngang các mục tiêu trước mặt.",
+          "Dịch chuyển nhanh giữ khoảng cách an toàn và quét sóng mực pháp thuật tầm xa.",
       },
       skill15: {
-        name: "Thiết Bút Đâm Huyệt",
+        name: "Nghiên Mặc Xuyên Tiễn",
         roleLabel: "Đâm xuyên · Lv.15",
         fxType: "brush-pierce",
         description:
-          "Vung đầu bút thép đâm thẳng tầm xa vào yếu huyệt đối thủ, xuyên giáp cao.",
+          "Phóng tia pháp lực tập trung tầm cực xa xuyên thủng phòng ngự đối thủ.",
       },
       skill20: {
         name: "Hộ Ấn Kinh Sách",
         roleLabel: "Hộ thân · Lv.20",
         fxType: "imperial-seal",
         description:
-          "Dựng ấn hộ thể chặn 1 đòn đánh, hóa giải hoàn toàn hiệu ứng khống chế.",
+          "Dựng ấn hộ thể chặn đòn, hóa giải hoàn toàn hiệu ứng khống chế.",
       },
       skill30: {
         name: "Mực Loang Trói Trận",
         roleLabel: "Khống chế · Lv.30",
         fxType: "imperial-seal",
         description:
-          "Vẽ trận đồ mực đen tầm rộng làm chậm tất cả mục tiêu trong phạm vi.",
+          "Trải trận đồ mực đen tầm rộng làm chậm tất cả mục tiêu trong phạm vi.",
       },
       skill35: {
-        name: "Lăng Không Lạc Bút",
-        roleLabel: "Nhảy chém · Lv.35",
+        name: "Lăng Không Thiên Thư",
+        roleLabel: "Nhảy phép · Lv.35",
         fxType: "ink-slam",
         description:
-          "Nhảy bật giữa trận đồ rồi bổ bút côn giáng ấn xuống đầu mục tiêu, gây sát thương kỹ năng lớn.",
+          "Bật nhảy giữa trận đồ giáng thiên ấn từ xa xuống mục tiêu gây sát thương phép lớn.",
       },
       skill40: {
-        name: "Phán Quan Xuyên Tâm",
+        name: "Phán Quan Hủy Diệt",
         roleLabel: "Chủ lực · Lv.40",
         fxType: "imperial-decree",
         description:
-          "Tụ mặc tung nét bút xuyên giáp sâu và tăng chí mạng cho đòn dứt điểm.",
+          "Tụ pháp lực tối thượng tung đòn tầm xa xuyên giáp sâu với tỉ lệ chí mạng ổn định.",
       },
       skill50: {
         name: "Chiếu Chỉ Hiệp Lực",
         roleLabel: "Hợp lực · Lv.50",
         fxType: "imperial-decree",
         description:
-          "Ban chiếu chỉ giải khống chế cho đồng đội gần bên, đồng thời tăng tốc và hồi HP nhẹ.",
+          "Ban chiếu chỉ giải khống chế cho bản thân và đồng đội gần bên, tăng tốc và hồi HP nhẹ.",
       },
       rage2: {
         name: "Thiên Thư Trấn Áp",
         roleLabel: "Tuyệt kỹ Nộ II · Lv.60",
         fxType: "imperial-decree",
         description:
-          "Tiêu hao 100% Nộ giáng ấn Thiên Thư tầm rộng, xuyên giáp, làm chậm địch và tăng mạnh công.",
+          "Tiêu hao 100% Nộ khai mở đại trận pháp sư tầm rộng, xuyên giáp, làm chậm và tăng công phép.",
       },
     },
   },
@@ -761,28 +761,28 @@ const AVATAR_MARTIAL_OVERRIDES = Object.freeze({
     rage2: { style: "supreme-ultimate", form: "Cửu Thiên Phượng Vũ" },
   }),
   "ao-dai-woman": Object.freeze({
-    active1: { style: "tiger-palm", form: "Bạch Lụa Chưởng Pháp" },
-    active2: { style: "guard-counter", form: "Liên Hoa Thái Cực" },
-    rage: { style: "supreme-ultimate", form: "Bạch Liên Phổ Độ" },
-    skill10: { style: "gale-dash", form: "Thủy Ba Lướt Ảnh" },
-    skill15: { style: "spear-thrust", form: "Ngọc Chỉ Xuyên Vân" },
-    skill20: { style: "bagua-ward", form: "Tịnh Ấn Hộ Tâm" },
-    skill30: { style: "earth-quake", form: "Lụa Thiên Quyển Trận" },
-    skill35: { style: "dragon-descent", form: "Bạch Hạc Lăng Không" },
-    skill40: { style: "iron-break", form: "Chưởng Lực Phá Thiết" },
+    active1: { style: "archer-volley", form: "Liên Xạ Xuyên Phong" },
+    active2: { style: "guard-counter", form: "Thối Bộ Hồi Nhịp" },
+    rage: { style: "supreme-ultimate", form: "Mưa Tên Bạch Liên" },
+    skill10: { style: "gale-dash", form: "Lướt Gió Đoạt Ảnh" },
+    skill15: { style: "spear-thrust", form: "Tiễn Ngọc Xuyên Tâm" },
+    skill20: { style: "bagua-ward", form: "Lụa Nón Thanh Tẩy" },
+    skill30: { style: "earth-quake", form: "Bão Phi Nón Trói Chân" },
+    skill35: { style: "dragon-descent", form: "Bạch Hạc Không Xạ" },
+    skill40: { style: "iron-break", form: "Nhất Tiễn Đoạt Hồn" },
     skill50: { style: "lotus-harmony", form: "Sen Hồng Hợp Kích" },
-    rage2: { style: "supreme-ultimate", form: "Cửu Phẩm Liên Hoa Trận" },
+    rage2: { style: "supreme-ultimate", form: "Cửu Phẩm Thần Tiễn" },
   }),
   scholar: Object.freeze({
-    active1: { style: "spear-thrust", form: "Bút Côn Điểm Huyệt" },
-    active2: { style: "guard-counter", form: "Bát Quái Nho Trận" },
+    active1: { style: "mage-cast", form: "Linh Bút Phi Họa" },
+    active2: { style: "crane-fan", form: "Huyền Phiến Hộ Trận" },
     rage: { style: "supreme-ultimate", form: "Thiên Bút Lạc Ấn" },
-    skill10: { style: "gale-dash", form: "Thanh Vân Bộ Pháp" },
-    skill15: { style: "spear-thrust", form: "Thiết Bút Toái Giáp" },
-    skill20: { style: "bagua-ward", form: "Kinh Thư Hộ Ấn" },
+    skill10: { style: "gale-dash", form: "Thanh Vân Độn Ảnh" },
+    skill15: { style: "spear-thrust", form: "Nghiên Mặc Xuyên Tiễn" },
+    skill20: { style: "bagua-ward", form: "Hộ Ấn Kinh Sách" },
     skill30: { style: "earth-quake", form: "Mực Loang Bát Quái" },
-    skill35: { style: "dragon-descent", form: "Phi Bút Giáng Lâm" },
-    skill40: { style: "iron-break", form: "Phán Quan Nhất Điểm" },
+    skill35: { style: "dragon-descent", form: "Lăng Không Thiên Thư" },
+    skill40: { style: "iron-break", form: "Phán Quan Hủy Diệt" },
     skill50: { style: "lotus-harmony", form: "Văn Võ Song Toàn" },
     rage2: { style: "supreme-ultimate", form: "Thiên Thư Trấn Càn Khôn" },
   }),
@@ -854,9 +854,15 @@ export function combatSkillStats(avatar, slot, rank) {
   const safeRank = Math.max(1, Math.min(5, Math.floor(Number(rank) || 1)));
   const heavy = ["cow", "buffalo"].includes(avatar);
   const agile = ["cat", "dog"].includes(avatar);
-  const caster = ["girl", "scholar"].includes(avatar);
-  const vanguard = ["boy", "ao-dai-woman"].includes(avatar);
+  const mage = avatar === "scholar";
+  const archer = avatar === "ao-dai-woman";
+  const ranged = mage || archer;
+  const tactician = avatar === "girl";
+  const vanguard = avatar === "boy";
+  const caster = tactician || mage;
   const martial = getSkillMartialMeta(avatar, slot);
+  const cdScale = mage ? 0.8 : 1;
+  const scaleCd = (ms) => Math.max(2000, Math.round(ms * cdScale));
 
   if (slot === "passive") {
     const passives = {
@@ -865,14 +871,14 @@ export function combatSkillStats(avatar, slot, rank) {
       dog: (r) => ({ atkPct: grow(8, 2, r), critRatePct: grow(3, 1, r) }),
       cat: (r) => ({ critRatePct: grow(5, 1.5, r), critDmgPct: grow(12, 3, r) }),
       "ao-dai-woman": (r) => ({
-        defPct: grow(12, 3, r),
-        skillPowerPct: grow(5, 2, r),
+        critRatePct: grow(5, 1.5, r),
+        critDmgPct: grow(16, 4, r),
       }),
       cow: (r) => ({ hpPct: grow(8, 2, r), atkPct: grow(8, 2, r) }),
       buffalo: (r) => ({ hpPct: grow(12, 3, r), defPct: grow(6, 2, r) }),
       scholar: (r) => ({
-        skillPowerPct: grow(12, 3, r),
-        cooldownReducePct: grow(5, 2, r),
+        skillPowerPct: grow(16, 4, r),
+        cooldownReducePct: grow(12, 5, r),
       }),
     };
     return (passives[avatar] || passives.boy)(safeRank);
@@ -882,18 +888,18 @@ export function combatSkillStats(avatar, slot, rank) {
     return {
       combatSkill: true,
       ...martial,
-      animStyle: heavy || avatar === "scholar" ? "thrust" : "slash",
-      cooldownMs: Math.max(4600, 5800 - (safeRank - 1) * 300),
-      castMs: 560,
-      damageMultiplier: grow(1.6, 0.1, safeRank),
-      range: caster ? 4.8 : heavy ? 3.2 : 2.8,
-      arc: caster ? 100 : 90,
-      armorPiercePct:
-        avatar === "scholar"
-          ? grow(15, 4, safeRank)
-          : heavy
-            ? grow(10, 3, safeRank)
-            : 0,
+      animStyle: heavy || mage ? "thrust" : "slash",
+      cooldownMs: scaleCd(Math.max(4600, 5800 - (safeRank - 1) * 300)),
+      castMs: mage ? 480 : archer ? 500 : 560,
+      damageMultiplier: mage ? grow(1.42, 0.08, safeRank) : grow(1.6, 0.1, safeRank),
+      range: ranged ? 7.6 : tactician ? 4.8 : heavy ? 3.2 : 2.8,
+      arc: archer ? 78 : mage ? 96 : tactician ? 100 : 90,
+      critRatePct: archer ? grow(10, 2, safeRank) : 0,
+      armorPiercePct: mage
+        ? grow(16, 3.5, safeRank)
+        : heavy
+          ? grow(10, 3, safeRank)
+          : 0,
     };
   }
 
@@ -902,16 +908,17 @@ export function combatSkillStats(avatar, slot, rank) {
       combatSkill: true,
       ...martial,
       animStyle: "spin",
-      cooldownMs: Math.max(6000, 7600 - (safeRank - 1) * 400),
-      castMs: 620,
+      cooldownMs: scaleCd(Math.max(6000, 7600 - (safeRank - 1) * 400)),
+      castMs: mage ? 540 : 620,
       durationMs: 4000,
-      damageMultiplier: grow(1.1, 0.12, safeRank),
-      range: 3.1,
+      damageMultiplier: mage ? grow(1.05, 0.1, safeRank) : grow(1.1, 0.12, safeRank),
+      range: ranged ? 4.4 : 3.1,
       arc: 360,
-      defPct: grow(heavy ? 45 : 30, 5, safeRank),
-      critRatePct: agile ? grow(8, 2, safeRank) : 0,
-      healPct: avatar === "ao-dai-woman" ? grow(6, 1, safeRank) : 0,
-      armorPiercePct: avatar === "buffalo" ? grow(14, 3.5, safeRank) : 0,
+      defPct: grow(heavy ? 45 : vanguard ? 34 : mage ? 18 : archer ? 20 : 30, 4.5, safeRank),
+      critRatePct: agile || archer ? grow(8, 2, safeRank) : 0,
+      healPct: archer ? grow(6, 1, safeRank) : 0,
+      knockback: ranged ? grow(1.4, 0.25, safeRank) : 0,
+      armorPiercePct: avatar === "buffalo" ? grow(14, 3.5, safeRank) : mage ? grow(10, 2, safeRank) : 0,
     };
   }
 
@@ -920,16 +927,16 @@ export function combatSkillStats(avatar, slot, rank) {
       combatSkill: true,
       ...martial,
       animStyle: "spin",
-      castMs: 840,
+      castMs: mage ? 720 : 840,
       durationMs: 6000,
-      damageMultiplier: grow(1.75, 0.08, safeRank),
-      range: caster ? 5.4 : 4.2,
+      damageMultiplier: mage ? grow(1.52, 0.06, safeRank) : grow(1.75, 0.08, safeRank),
+      range: ranged ? 7.8 : tactician ? 5.4 : 4.2,
       arc: 360,
-      atkPct: grow(heavy ? 24 : 18, 2.5, safeRank),
-      defPct: grow(20, 3, safeRank),
-      critRatePct: agile ? grow(12, 2, safeRank) : 0,
-      armorPiercePct: caster ? grow(18, 3.5, safeRank) : grow(10, 3, safeRank),
-      healPct: avatar === "ao-dai-woman" ? grow(10, 1.5, safeRank) : 0,
+      atkPct: grow(heavy ? 24 : mage ? 20 : 18, 2.5, safeRank),
+      defPct: grow(heavy || vanguard ? 24 : ranged ? 12 : 20, 2.5, safeRank),
+      critRatePct: agile || archer ? grow(14, 2, safeRank) : 0,
+      armorPiercePct: mage ? grow(20, 3, safeRank) : tactician ? grow(18, 3.5, safeRank) : grow(10, 3, safeRank),
+      healPct: archer ? grow(10, 1.5, safeRank) : 0,
     };
   }
 
@@ -938,14 +945,14 @@ export function combatSkillStats(avatar, slot, rank) {
       combatSkill: true,
       ...martial,
       animStyle: "dash-slash",
-      cooldownMs: Math.max(7400, 9400 - (safeRank - 1) * 500),
-      castMs: 540,
-      dashMeters: agile ? grow(4.6, 0.35, safeRank) : caster ? grow(3.8, 0.25, safeRank) : grow(4.0, 0.3, safeRank),
-      damageMultiplier: grow(1.25, 0.09, safeRank),
-      range: caster ? 4.4 : 3.2,
-      arc: 120,
-      armorPiercePct: heavy ? grow(10, 2.5, safeRank) : 0,
-      critRatePct: agile ? grow(6, 1.5, safeRank) : 0,
+      cooldownMs: scaleCd(Math.max(7400, 9400 - (safeRank - 1) * 500)),
+      castMs: mage ? 480 : 540,
+      dashMeters: agile || archer ? grow(4.6, 0.35, safeRank) : caster ? grow(3.8, 0.25, safeRank) : grow(4.0, 0.3, safeRank),
+      damageMultiplier: mage ? grow(1.18, 0.08, safeRank) : grow(1.25, 0.09, safeRank),
+      range: ranged ? 6.8 : tactician ? 4.4 : 3.2,
+      arc: archer ? 95 : 120,
+      armorPiercePct: heavy ? grow(10, 2.5, safeRank) : mage ? grow(12, 2.5, safeRank) : 0,
+      critRatePct: agile || archer ? grow(8, 1.5, safeRank) : 0,
     };
   }
 
@@ -954,14 +961,14 @@ export function combatSkillStats(avatar, slot, rank) {
       combatSkill: true,
       ...martial,
       animStyle: "thrust",
-      cooldownMs: Math.max(8600, 11000 - (safeRank - 1) * 600),
-      castMs: 520,
-      dashMeters: grow(1.6, 0.15, safeRank),
-      damageMultiplier: grow(1.42, 0.1, safeRank),
-      range: caster ? 5.0 : heavy ? 3.8 : 3.6,
-      arc: 70,
-      armorPiercePct: caster || heavy ? grow(18, 3, safeRank) : grow(12, 2.5, safeRank),
-      critRatePct: agile ? grow(10, 2, safeRank) : grow(4, 1, safeRank),
+      cooldownMs: scaleCd(Math.max(8600, 11000 - (safeRank - 1) * 600)),
+      castMs: mage ? 460 : 520,
+      dashMeters: ranged ? grow(1.2, 0.1, safeRank) : grow(1.6, 0.15, safeRank),
+      damageMultiplier: mage ? grow(1.32, 0.08, safeRank) : grow(1.42, 0.1, safeRank),
+      range: ranged ? 8.4 : tactician ? 5.0 : heavy ? 3.8 : 3.6,
+      arc: ranged ? 64 : 70,
+      armorPiercePct: mage || heavy ? grow(20, 3, safeRank) : archer ? grow(16, 2.5, safeRank) : grow(12, 2.5, safeRank),
+      critRatePct: agile || archer ? grow(12, 2, safeRank) : grow(4, 1, safeRank),
     };
   }
 
@@ -970,22 +977,21 @@ export function combatSkillStats(avatar, slot, rank) {
       combatSkill: true,
       ...martial,
       animStyle: "spin",
-      cooldownMs: Math.max(10000, 12800 - (safeRank - 1) * 700),
-      castMs: 600,
+      cooldownMs: scaleCd(Math.max(10000, 12800 - (safeRank - 1) * 700)),
+      castMs: mage ? 520 : 600,
       durationMs: 4200,
       damageMultiplier: grow(0.95, 0.1, safeRank),
-      range: 3.3,
+      range: ranged ? 4.6 : 3.3,
       arc: 360,
       shieldHits: heavy && safeRank >= 4 ? 2 : 1,
-      defPct: grow(heavy ? 48 : vanguard ? 38 : 26, 4.5, safeRank),
-      healPct:
-        avatar === "ao-dai-woman"
-          ? grow(10, 2, safeRank)
-          : vanguard || avatar === "girl"
-            ? grow(6, 1.5, safeRank)
-            : 0,
-      cleanseAll: avatar === "ao-dai-woman" || avatar === "scholar",
-      cleanseHalf: !(avatar === "ao-dai-woman" || avatar === "scholar"),
+      defPct: grow(heavy ? 48 : vanguard ? 38 : ranged ? 18 : 26, 4, safeRank),
+      healPct: archer
+        ? grow(10, 2, safeRank)
+        : vanguard || tactician
+          ? grow(6, 1.5, safeRank)
+          : 0,
+      cleanseAll: archer || mage,
+      cleanseHalf: !(archer || mage),
       stunImmune: avatar === "buffalo",
       slowImmune: avatar === "cow",
     };
@@ -996,14 +1002,15 @@ export function combatSkillStats(avatar, slot, rank) {
       combatSkill: true,
       ...martial,
       animStyle: heavy || vanguard ? "jump-slam" : "spin",
-      cooldownMs: Math.max(11600, 14800 - (safeRank - 1) * 800),
-      castMs: 680,
-      damageMultiplier: grow(1.2, 0.1, safeRank),
-      range: caster ? 5.2 : heavy ? 4.4 : 4.0,
+      cooldownMs: scaleCd(Math.max(11600, 14800 - (safeRank - 1) * 800)),
+      castMs: mage ? 580 : 680,
+      damageMultiplier: mage ? grow(1.12, 0.08, safeRank) : grow(1.2, 0.1, safeRank),
+      range: ranged ? 7.2 : tactician ? 5.2 : heavy ? 4.4 : 4.0,
       arc: 360,
       enemySlowMs: Math.round(grow(2200, 320, safeRank)),
-      knockback: heavy || vanguard ? grow(1.5, 0.25, safeRank) : grow(1.0, 0.2, safeRank),
-      armorPiercePct: caster ? grow(10, 2.5, safeRank) : 0,
+      knockback: heavy || vanguard ? grow(1.5, 0.25, safeRank) : ranged ? grow(1.4, 0.2, safeRank) : grow(1.0, 0.2, safeRank),
+      armorPiercePct: mage ? grow(14, 2.5, safeRank) : tactician ? grow(10, 2.5, safeRank) : 0,
+      critRatePct: archer ? grow(8, 1.5, safeRank) : 0,
     };
   }
 
@@ -1012,16 +1019,16 @@ export function combatSkillStats(avatar, slot, rank) {
       combatSkill: true,
       ...martial,
       animStyle: "jump-slam",
-      cooldownMs: Math.max(13200, 16800 - (safeRank - 1) * 900),
-      castMs: 720,
-      dashMeters: grow(2.2, 0.2, safeRank),
-      damageMultiplier: grow(1.62, 0.11, safeRank),
-      range: caster ? 4.8 : heavy ? 4.1 : 3.8,
+      cooldownMs: scaleCd(Math.max(13200, 16800 - (safeRank - 1) * 900)),
+      castMs: mage ? 620 : 720,
+      dashMeters: ranged ? grow(1.8, 0.15, safeRank) : grow(2.2, 0.2, safeRank),
+      damageMultiplier: mage ? grow(1.42, 0.08, safeRank) : grow(1.62, 0.11, safeRank),
+      range: ranged ? 7.6 : tactician ? 4.8 : heavy ? 4.1 : 3.8,
       arc: 140,
       enemySlowMs: Math.round(grow(1400, 200, safeRank)),
       knockback: heavy || vanguard ? grow(1.2, 0.2, safeRank) : grow(0.8, 0.15, safeRank),
-      armorPiercePct: grow(14, 2.5, safeRank),
-      critRatePct: agile ? grow(12, 2, safeRank) : grow(6, 1.5, safeRank),
+      armorPiercePct: mage ? grow(18, 2.5, safeRank) : grow(14, 2.5, safeRank),
+      critRatePct: agile || archer ? grow(14, 2, safeRank) : grow(6, 1.5, safeRank),
     };
   }
 
@@ -1030,17 +1037,19 @@ export function combatSkillStats(avatar, slot, rank) {
       combatSkill: true,
       ...martial,
       animStyle: "thrust",
-      cooldownMs: Math.max(15000, 19000 - (safeRank - 1) * 1000),
-      castMs: 760,
-      damageMultiplier: grow(1.5, 0.1, safeRank),
-      range: caster ? 5.3 : heavy ? 3.5 : 3.2,
-      arc: caster ? 85 : 95,
+      cooldownMs: scaleCd(Math.max(15000, 19000 - (safeRank - 1) * 1000)),
+      castMs: mage ? 640 : 760,
+      damageMultiplier: mage ? grow(1.38, 0.08, safeRank) : grow(1.5, 0.1, safeRank),
+      range: ranged ? 8.5 : tactician ? 5.3 : heavy ? 3.5 : 3.2,
+      arc: ranged ? 72 : tactician ? 85 : 95,
       armorPiercePct:
-        avatar === "buffalo" || avatar === "scholar"
-          ? grow(24, 3.5, safeRank)
-          : grow(16, 3, safeRank),
-      critRatePct: agile ? grow(16, 3, safeRank) : caster ? grow(10, 2, safeRank) : 0,
-      healPct: avatar === "ao-dai-woman" ? grow(5, 1, safeRank) : 0,
+        avatar === "buffalo" || mage
+          ? grow(24, 3, safeRank)
+          : archer
+            ? grow(20, 3, safeRank)
+            : grow(16, 3, safeRank),
+      critRatePct: agile || archer ? grow(18, 3, safeRank) : tactician ? grow(10, 2, safeRank) : 0,
+      healPct: archer ? grow(5, 1, safeRank) : 0,
     };
   }
 
@@ -1049,30 +1058,28 @@ export function combatSkillStats(avatar, slot, rank) {
       combatSkill: true,
       ...martial,
       animStyle: "spin",
-      cooldownMs: Math.max(17100, 21500 - (safeRank - 1) * 1100),
-      castMs: 640,
+      cooldownMs: scaleCd(Math.max(17100, 21500 - (safeRank - 1) * 1100)),
+      castMs: mage ? 560 : 640,
       durationMs: 4800,
       damageMultiplier: grow(1.0, 0.1, safeRank),
-      range: 4.0,
+      range: ranged ? 5.8 : 4.0,
       arc: 360,
       allyRadius: 6.5,
-      allySpeedPct: agile || avatar === "girl" || avatar === "ao-dai-woman" || avatar === "scholar" ? grow(12, 2, safeRank) : 0,
-      allyHealPct:
-        avatar === "ao-dai-woman"
-          ? grow(12, 2, safeRank)
-          : vanguard || caster || heavy
-            ? grow(7, 1.5, safeRank)
-            : 0,
-      healPct:
-        avatar === "ao-dai-woman"
-          ? grow(11, 2, safeRank)
-          : vanguard || caster || heavy
-            ? grow(6, 1.25, safeRank)
-            : 0,
-      cleanseSelfAndAllies: avatar === "ao-dai-woman" || avatar === "scholar",
-      atkPct: avatar === "boy" || agile ? grow(14, 2.5, safeRank) : 0,
+      allySpeedPct: agile || tactician || archer || mage ? grow(12, 2, safeRank) : 0,
+      allyHealPct: archer
+        ? grow(12, 2, safeRank)
+        : vanguard || caster || heavy
+          ? grow(7, 1.5, safeRank)
+          : 0,
+      healPct: archer
+        ? grow(11, 2, safeRank)
+        : vanguard || caster || heavy
+          ? grow(6, 1.25, safeRank)
+          : 0,
+      cleanseSelfAndAllies: archer || mage,
+      atkPct: vanguard || agile ? grow(14, 2.5, safeRank) : 0,
       defPct: heavy || vanguard ? grow(24, 4, safeRank) : 0,
-      critRatePct: avatar === "cat" ? grow(10, 2, safeRank) : 0,
+      critRatePct: avatar === "cat" || archer ? grow(10, 2, safeRank) : 0,
     };
   }
 
@@ -1081,20 +1088,20 @@ export function combatSkillStats(avatar, slot, rank) {
     combatSkill: true,
     ...martial,
     animStyle: heavy || vanguard ? "jump-slam" : "spin",
-    castMs: 920,
+    castMs: mage ? 780 : 920,
     durationMs: 6500,
-    damageMultiplier: grow(1.65, 0.08, safeRank),
-    range: caster ? 5.6 : 4.6,
+    damageMultiplier: mage ? grow(1.48, 0.06, safeRank) : grow(1.65, 0.08, safeRank),
+    range: ranged ? 8.0 : tactician ? 5.6 : 4.6,
     arc: 360,
     shieldHits: vanguard || avatar === "cat" || heavy ? 1 : 0,
     enemySlowMs: Math.round(grow(2000, 250, safeRank)),
     knockback: heavy ? grow(1.8, 0.25, safeRank) : 0,
-    atkPct: grow(heavy ? 22 : 16, 2.5, safeRank),
-    defPct: grow(heavy || vanguard ? 28 : 18, 3, safeRank),
-    critRatePct: agile || avatar === "girl" ? grow(14, 2, safeRank) : 0,
-    armorPiercePct: caster ? grow(22, 3.5, safeRank) : grow(14, 3, safeRank),
-    healPct: avatar === "ao-dai-woman" ? grow(12, 2, safeRank) : 0,
-    cleanseAll: avatar === "ao-dai-woman",
+    atkPct: grow(heavy ? 22 : mage ? 20 : 16, 2.5, safeRank),
+    defPct: grow(heavy || vanguard ? 28 : ranged ? 14 : 18, 3, safeRank),
+    critRatePct: agile || archer || tactician ? grow(15, 2, safeRank) : 0,
+    armorPiercePct: mage ? grow(22, 3, safeRank) : archer || tactician ? grow(20, 3, safeRank) : grow(14, 3, safeRank),
+    healPct: archer ? grow(12, 2, safeRank) : 0,
+    cleanseAll: archer,
     slowImmune: avatar === "dog",
     stunImmune: avatar === "cow",
   };

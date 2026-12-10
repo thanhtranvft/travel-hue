@@ -659,6 +659,57 @@ const RAW_ITEMS = [
     sellPrice: 58,
   },
   {
+    id: "gear-weapon-nonla",
+    category: "equipment",
+    slot: "weapon",
+    name: "Phi Nón Lá Huế",
+    shortName: "Nón Lá",
+    icon: "👒",
+    rarity: "uncommon",
+    minLevel: 3,
+    allowedClasses: null,
+    description: "Nón lá viền tre cân bằng khí động học, phóng tầm xa với tỉ lệ chí mạng cao.",
+    skin: { style: "nonla-weapon", primary: "#e7ca88", secondary: "#8c5a2b", accent: "#f6cf6b" },
+    modifiers: { flat: { atk: 9, agi: 5, critRate: 3 }, pct: {} },
+    maxStack: 10,
+    buyPrice: 125,
+    sellPrice: 42,
+  },
+  {
+    id: "gear-weapon-beercan",
+    category: "equipment",
+    slot: "weapon",
+    name: "Pháo Lon Bia Cố Đô",
+    shortName: "Lon Bia",
+    icon: "🥫",
+    rarity: "rare",
+    minLevel: 7,
+    allowedClasses: null,
+    description: "Lon bia khí nén đặc sản sông Hương, ném nổ bọt ga gây bạo kích bất ngờ.",
+    skin: { style: "beercan-weapon", primary: "#15803d", secondary: "#e2e8f0", accent: "#facc15", glow: "#fde047" },
+    modifiers: { flat: { atk: 15, agi: 5, critRate: 4, critDmg: 10 }, pct: { atkPct: 3 } },
+    maxStack: 10,
+    buyPrice: 245,
+    sellPrice: 82,
+  },
+  {
+    id: "gear-weapon-inkstone",
+    category: "equipment",
+    slot: "weapon",
+    name: "Nghiên Mực Cổ Đô",
+    shortName: "Nghiên Mực",
+    icon: "🖋️",
+    rarity: "rare",
+    minLevel: 8,
+    allowedClasses: null,
+    description: "Nghiên đá khắc long vân tụ linh khí mặc ngọc, cường hóa sát thương kỹ năng tầm xa.",
+    skin: { style: "inkstone", primary: "#1e293b", secondary: "#0f172a", accent: "#38bdf8", glow: "#38bdf8" },
+    modifiers: { flat: { atk: 17, skillPowerPct: 12, critRate: 3 }, pct: { atkPct: 4 } },
+    maxStack: 10,
+    buyPrice: 295,
+    sellPrice: 98,
+  },
+  {
     id: "gear-weapon-brush",
     category: "equipment",
     slot: "weapon",
@@ -674,6 +725,40 @@ const RAW_ITEMS = [
     maxStack: 10,
     buyPrice: 320,
     sellPrice: 105,
+  },
+  {
+    id: "gear-weapon-bow",
+    category: "equipment",
+    slot: "weapon",
+    name: "Cung Tre Xứ Huế",
+    shortName: "Cung Tre",
+    icon: "🏹",
+    rarity: "rare",
+    minLevel: 11,
+    allowedClasses: null,
+    description: "Trường cung tre dẻo dai lắp tiễn ngọc, tăng tốc độ, tỉ lệ chí mạng và sát thương chí mạng.",
+    skin: { style: "bamboo-bow", primary: "#0f766e", secondary: "#78350f", accent: "#fde047", glow: "#2dd4bf" },
+    modifiers: { flat: { atk: 21, agi: 8, critRate: 5.5, critDmg: 12 }, pct: { atkPct: 5 } },
+    maxStack: 10,
+    buyPrice: 380,
+    sellPrice: 128,
+  },
+  {
+    id: "gear-weapon-scholar-fan",
+    category: "equipment",
+    slot: "weapon",
+    name: "Quạt Pháp Sư Cổ Tự",
+    shortName: "Quạt Pháp Sư",
+    icon: "🪭",
+    rarity: "rare",
+    minLevel: 13,
+    allowedClasses: null,
+    description: "Bạch phiến họa trận pháp, khuếch đại pháp lực và sóng gió tầm xa.",
+    skin: { style: "scholar-fan", primary: "#1d4ed8", secondary: "#7c2d12", accent: "#fde047", glow: "#60a5fa" },
+    modifiers: { flat: { atk: 24, skillPowerPct: 15, critRate: 4 }, pct: { atkPct: 5 } },
+    maxStack: 10,
+    buyPrice: 420,
+    sellPrice: 142,
   },
   {
     id: "gear-weapon-cow-mace",
@@ -765,6 +850,42 @@ const RAW_ITEMS = [
     sellPrice: 345,
   },
   {
+    id: "gear-weapon-scholar-inkstone",
+    category: "equipment",
+    slot: "weapon",
+    name: "Nghiên Mực Đế Đô",
+    shortName: "Nghiên Đế Đô",
+    icon: "🖋️",
+    rarity: "epic",
+    minLevel: 14,
+    allowedClasses: null,
+    allowedAvatars: ["scholar"],
+    description: "Nghiên mặc ngọc cổ truyền chế tác riêng cho Thầy đồ, tung pháp ấn nghiên mực tầm xa cực mạnh.",
+    skin: { style: "imperial-inkstone", baseStyle: "imperial-inkstone", tier: 1, primary: "#1e3a5f", secondary: "#0f172a", accent: "#38bdf8", glow: "#38bdf8" },
+    modifiers: { flat: { atk: 29, skillPowerPct: 18, critRate: 5, critDmg: 10 }, pct: { atkPct: 7 } },
+    maxStack: 10,
+    buyPrice: 0,
+    sellPrice: 225,
+  },
+  {
+    id: "gear-weapon-aodai-nonla",
+    category: "equipment",
+    slot: "weapon",
+    name: "Phi Nón Lá Ngọc Bích",
+    shortName: "Phi Nón Ngọc",
+    icon: "👒",
+    rarity: "epic",
+    minLevel: 12,
+    allowedClasses: null,
+    allowedAvatars: ["ao-dai-woman"],
+    description: "Vũ khí nón lá bài thơ chế tác riêng cho Nữ sinh áo dài, xoáy bén ngọt và chí mạng chuẩn xác.",
+    skin: { style: "gilded-nonla-weapon", baseStyle: "gilded-nonla-weapon", tier: 1, primary: "#0f766e", secondary: "#f8fafc", accent: "#fde047", glow: "#2dd4bf" },
+    modifiers: { flat: { atk: 24, agi: 11, critRate: 7, critDmg: 15 }, pct: { atkPct: 6 } },
+    maxStack: 10,
+    buyPrice: 0,
+    sellPrice: 205,
+  },
+  {
     id: "gear-weapon-scholar-divine-brush",
     category: "equipment",
     slot: "weapon",
@@ -777,7 +898,7 @@ const RAW_ITEMS = [
     allowedAvatars: ["scholar"],
     description: "Thần bút mặc ngọc chế tác riêng cho Thầy đồ, tung chiêu chuẩn xác với sát thương kỹ năng cực cao.",
     skin: { style: "divine-brush", primary: "#0284c7", secondary: "#1e293b", accent: "#fde047", glow: "#38bdf8" },
-    modifiers: { flat: { atk: 33, skillPowerPct: 22, critRate: 6, critDmg: 16 }, pct: { atkPct: 9 } },
+    modifiers: { flat: { atk: 34, skillPowerPct: 24, critRate: 6, critDmg: 14 }, pct: { atkPct: 9 } },
     maxStack: 10,
     buyPrice: 0,
     sellPrice: 360,
@@ -1416,19 +1537,19 @@ const AVATAR_EQUIPMENT_THEMES = Object.freeze({
   }),
   "ao-dai-woman": Object.freeze({
     label: "Nữ sinh áo dài",
-    archetype: "vanguard",
+    archetype: "archer",
     palette: { primary: "#0f766e", secondary: "#f8fafc", accent: "#fde047", glow: "#2dd4bf" },
     slots: Object.freeze({
       head: { baseStyle: "lotus-coronet", icon: "🪷", epicName: "Mấn Bích Liên", legName: "Mấn Ngọc Liên Đài" },
       armor: { baseStyle: "celestial-aodai", icon: "👘", epicName: "Áo Dài Thanh Ngọc", legName: "Áo Dài Liên Đài" },
-      weapon: { baseStyle: "celestial-silk-ribbon", icon: "🎀", epicName: "Dải Lụa Ngọc Bích", legName: "Thiên Lụa Bạch Liên" },
+      weapon: { baseStyle: "lotus-bow", icon: "🏹", epicName: "Cung Trúc Bạch Liên", legName: "Thần Cung Liên Đài" },
       boots: { baseStyle: "jade-lotus-heels", icon: "👠", epicName: "Guốc Ngọc Hương", legName: "Liên Bộ Hài Ngọc" },
       accessory: { baseStyle: "celestial-lotus-halo", icon: "💠", epicName: "Ngọc Bội Liên Tâm", legName: "Liên Hoa Ngọc Ấn" },
     }),
   }),
   scholar: Object.freeze({
     label: "Thầy đồ",
-    archetype: "tactician",
+    archetype: "mage",
     palette: { primary: "#1e3a5f", secondary: "#f59e0b", accent: "#38bdf8", glow: "#38bdf8" },
     slots: Object.freeze({
       head: { baseStyle: "laureate-hat", icon: "🎓", epicName: "Mão Tiến Sĩ", legName: "Mão Trạng Nguyên" },
@@ -1497,29 +1618,46 @@ function computeSlotStatTemplate(slot, archetype, mult, rarity) {
   const isVanguard = archetype === "vanguard";
   const isAgile = archetype === "agile";
   const isTact = archetype === "tactician";
+  const isMage = archetype === "mage";
+  const isArcher = archetype === "archer";
 
   if (slot === "head") {
-    flat.hp = Math.round((isHeavy ? 250 : isVanguard ? 235 : 185) * m);
-    flat.def = Math.round((isHeavy || isVanguard ? 18 : 11) * m);
-    if (isAgile || isTact) flat.agi = Math.round(9 * Math.sqrt(m));
-    if (isAgile) flat.critRate = Math.min(18, Math.round((4 + Math.log2(m + 1) * 2.2) * 10) / 10);
-    if (isTact) flat.skillPowerPct = Math.round(10 * Math.sqrt(m));
-    if (isHeavy || isVanguard) flat.atk = Math.round(12 * m);
-    pct.hpPct = Math.min(18, Math.round((rarity === "legendary" ? 5 : 4) + m * 1.4));
+    flat.hp = Math.round((isHeavy ? 250 : isVanguard ? 235 : isMage ? 155 : isArcher ? 168 : 185) * m);
+    flat.def = Math.round((isHeavy || isVanguard ? 18 : isMage ? 8 : isArcher ? 9 : 11) * m);
+    if (isAgile || isTact || isArcher) {
+      flat.agi = Math.round((isArcher ? 11 : 9) * Math.sqrt(m));
+    }
+    if (isAgile || isArcher) {
+      flat.critRate = Math.min(20, Math.round(((isArcher ? 5 : 4) + Math.log2(m + 1) * 2.2) * 10) / 10);
+    }
+    if (isTact || isMage) {
+      flat.skillPowerPct = Math.round((isMage ? 13 : 10) * Math.sqrt(m));
+    }
+    if (isHeavy || isVanguard || isMage) {
+      flat.atk = Math.round((isMage ? 10 : 12) * m);
+    }
+    pct.hpPct = Math.min(18, Math.round((rarity === "legendary" ? 5 : 4) + m * (isMage || isArcher ? 1.1 : 1.4)));
   } else if (slot === "armor") {
-    flat.hp = Math.round((isHeavy ? 410 : isVanguard ? 380 : 300) * m);
-    flat.def = Math.round((isHeavy || isVanguard ? 30 : 20) * m);
-    if (isAgile) flat.agi = Math.round(10 * Math.sqrt(m));
-    if (isTact) flat.skillPowerPct = Math.round(12 * Math.sqrt(m));
+    flat.hp = Math.round((isHeavy ? 410 : isVanguard ? 380 : isMage ? 255 : isArcher ? 275 : 300) * m);
+    flat.def = Math.round((isHeavy || isVanguard ? 30 : isMage ? 14 : isArcher ? 16 : 20) * m);
+    if (isAgile || isArcher) flat.agi = Math.round((isArcher ? 12 : 10) * Math.sqrt(m));
+    if (isTact || isMage) flat.skillPowerPct = Math.round((isMage ? 16 : 12) * Math.sqrt(m));
     if (isHeavy || isVanguard) flat.atk = Math.round(12 * m);
-    pct.hpPct = Math.min(22, Math.round((rarity === "legendary" ? 7 : 5) + m * 1.8));
-    pct.defPct = Math.min(18, Math.round((rarity === "legendary" ? 6 : 4) + m * 1.3));
+    pct.hpPct = Math.min(22, Math.round((rarity === "legendary" ? 7 : 5) + m * (isMage || isArcher ? 1.4 : 1.8)));
+    pct.defPct = Math.min(18, Math.round((rarity === "legendary" ? 6 : 4) + m * (isMage || isArcher ? 0.9 : 1.3)));
   } else if (slot === "weapon") {
-    flat.atk = Math.round((isHeavy ? 34 : isAgile ? 32 : 30) * m);
+    flat.atk = Math.round((isHeavy ? 34 : isMage ? 35 : isAgile ? 32 : isArcher ? 31 : 30) * m);
     if (isHeavy || isVanguard) flat.hp = Math.round(130 * m);
     if (isAgile) {
       flat.critRate = Math.min(20, Math.round((5 + Math.log2(m + 1) * 2.4) * 10) / 10);
       flat.critDmg = Math.round(16 * Math.sqrt(m));
+    } else if (isArcher) {
+      flat.critRate = Math.min(22, Math.round((6 + Math.log2(m + 1) * 2.5) * 10) / 10);
+      flat.critDmg = Math.round(20 * Math.sqrt(m));
+      flat.agi = Math.round(10 * Math.sqrt(m));
+    } else if (isMage) {
+      flat.skillPowerPct = Math.round(20 * Math.sqrt(m));
+      flat.critDmg = Math.round(12 * Math.sqrt(m));
     } else if (isTact) {
       flat.skillPowerPct = Math.round(16 * Math.sqrt(m));
       flat.critDmg = Math.round(14 * Math.sqrt(m));
@@ -1528,22 +1666,29 @@ function computeSlotStatTemplate(slot, archetype, mult, rarity) {
     }
     pct.atkPct = Math.min(22, Math.round((rarity === "legendary" ? 7 : 5) + m * 1.6));
   } else if (slot === "boots") {
-    flat.hp = Math.round((isHeavy ? 140 : 100) * m);
-    flat.agi = Math.round((isAgile ? 14 : isTact ? 11 : 8) * Math.sqrt(m));
-    flat.def = Math.round((isHeavy || isVanguard ? 14 : 9) * m);
-    if (isAgile) {
-      flat.critRate = Math.min(16, Math.round((4 + Math.log2(m + 1) * 2) * 10) / 10);
-      flat.critDmg = Math.round(14 * Math.sqrt(m));
+    flat.hp = Math.round((isHeavy ? 140 : isMage ? 85 : 100) * m);
+    flat.agi = Math.round((isArcher ? 16 : isAgile ? 14 : isTact ? 11 : isMage ? 5 : 8) * Math.sqrt(m));
+    flat.def = Math.round((isHeavy || isVanguard ? 14 : isMage ? 6 : isArcher ? 8 : 9) * m);
+    if (isAgile || isArcher) {
+      flat.critRate = Math.min(18, Math.round(((isArcher ? 5 : 4) + Math.log2(m + 1) * 2) * 10) / 10);
+      flat.critDmg = Math.round((isArcher ? 16 : 14) * Math.sqrt(m));
     }
-    pct.agiPct = Math.min(16, Math.round((rarity === "legendary" ? 5 : 3) + Math.sqrt(m) * 1.6));
+    if (isMage) {
+      flat.skillPowerPct = Math.round(10 * Math.sqrt(m));
+    }
+    pct.agiPct = isMage
+      ? Math.min(8, Math.round(2 + Math.sqrt(m)))
+      : Math.min(16, Math.round((rarity === "legendary" ? 5 : 3) + Math.sqrt(m) * (isArcher ? 1.8 : 1.6)));
   } else {
-    flat.hp = Math.round((isHeavy || isVanguard ? 190 : 140) * m);
-    flat.atk = Math.round(15 * m);
-    if (isTact) flat.skillPowerPct = Math.round(14 * Math.sqrt(m));
-    if (isAgile || isTact) flat.critRate = Math.min(16, Math.round((4 + Math.log2(m + 1) * 2) * 10) / 10);
-    flat.critDmg = Math.round(15 * Math.sqrt(m));
+    flat.hp = Math.round((isHeavy || isVanguard ? 190 : isMage ? 115 : 140) * m);
+    flat.atk = Math.round((isMage ? 18 : 15) * m);
+    if (isTact || isMage) flat.skillPowerPct = Math.round((isMage ? 18 : 14) * Math.sqrt(m));
+    if (isAgile || isTact || isArcher) {
+      flat.critRate = Math.min(18, Math.round(((isArcher ? 5.5 : 4) + Math.log2(m + 1) * 2) * 10) / 10);
+    }
+    flat.critDmg = Math.round((isArcher ? 18 : 15) * Math.sqrt(m));
     pct.atkPct = Math.min(16, Math.round((rarity === "legendary" ? 4 : 3) + m * 1.2));
-    pct.hpPct = Math.min(14, Math.round((rarity === "legendary" ? 4 : 3) + m * 1.1));
+    pct.hpPct = Math.min(14, Math.round((rarity === "legendary" ? 4 : 3) + m * (isMage ? 0.8 : 1.1)));
   }
   return { flat, pct };
 }
@@ -2146,4 +2291,47 @@ export function formatEquipmentModifiers(itemOrModifiers) {
   if (f.critDmg) parts.push(`+${f.critDmg}% ST CM`);
   if (f.skillPowerPct) parts.push(`+${f.skillPowerPct}% Sức mạnh KN`);
   return parts.join(" · ");
+}
+
+export function getWeaponEffectKind(itemOrId) {
+  if (!itemOrId) return null;
+  const def = typeof itemOrId === "string" ? getItemDefinition(itemOrId) : itemOrId;
+  const styleKey =
+    def?.skin?.baseStyle ||
+    def?.skin?.style ||
+    (typeof itemOrId === "string" ? itemOrId.trim() : "");
+  switch (styleKey) {
+    case "jade-brush":
+    case "divine-brush":
+    case "gear-weapon-brush":
+    case "gear-weapon-scholar-divine-brush":
+      return "brush";
+    case "hue-fan":
+    case "scholar-fan":
+    case "phoenix-fan":
+    case "gear-weapon-fan":
+    case "gear-weapon-scholar-fan":
+    case "gear-weapon-girl-phoenix-fans":
+      return "fan";
+    case "inkstone":
+    case "imperial-inkstone":
+    case "gear-weapon-inkstone":
+    case "gear-weapon-scholar-inkstone":
+      return "inkstone";
+    case "nonla-weapon":
+    case "gilded-nonla-weapon":
+    case "gear-weapon-nonla":
+    case "gear-weapon-aodai-nonla":
+      return "nonla";
+    case "beercan-weapon":
+    case "gear-weapon-beercan":
+      return "beercan";
+    case "bamboo-bow":
+    case "lotus-bow":
+    case "celestial-silk-ribbon":
+    case "gear-weapon-bow":
+      return "bow";
+    default:
+      return null;
+  }
 }

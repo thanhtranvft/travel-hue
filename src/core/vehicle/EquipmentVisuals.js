@@ -470,12 +470,83 @@ function buildSingleWeaponMesh(spec, char, isOffhand = false) {
     return group;
   }
 
-  if (style === "hue-fan") {
-    addPart(grip, getSharedGeo("cyl:0.014:0.016:0.14:8", () => new THREE.CylinderGeometry(0.014, 0.016, 0.14, 8)), matSec, 0, 0.02, 0.04, Math.PI * 0.32, 0, 0);
-    const fanLeaf = addPart(grip, getSharedGeo("cyl:0.21:0.03:0.014:16:fan", () => new THREE.CylinderGeometry(0.21, 0.03, 0.014, 16, 1, false, -Math.PI * 0.36, Math.PI * 0.72)), matMain, 0, 0.11, 0.16, Math.PI * 0.46, 0, 0);
-    fanLeaf.scale.set(1.1, 1, 1);
-    for (const r of [-0.28, 0, 0.28]) {
-      addPart(grip, getSharedGeo("box:0.012:0.2:0.018", () => new THREE.BoxGeometry(0.012, 0.2, 0.018)), matAcc, Math.sin(r) * 0.09, 0.12, 0.16, Math.PI * 0.46, 0, -r);
+  if (style === "hue-fan" || style === "scholar-fan") {
+    const isScholarFan = style === "scholar-fan";
+    addPart(grip, getSharedGeo("cyl:0.014:0.016:0.15:8", () => new THREE.CylinderGeometry(0.014, 0.016, 0.15, 8)), matSec, 0, 0.02, 0.04, Math.PI * 0.32, 0, 0);
+    const fanLeaf = addPart(
+      grip,
+      getSharedGeo(
+        isScholarFan ? "cyl:0.245:0.032:0.014:16:sfan" : "cyl:0.21:0.03:0.014:16:fan",
+        () => new THREE.CylinderGeometry(isScholarFan ? 0.245 : 0.21, 0.032, 0.014, 16, 1, false, -Math.PI * 0.38, Math.PI * 0.76),
+      ),
+      matMain,
+      0,
+      0.115,
+      0.17,
+      Math.PI * 0.46,
+      0,
+      0,
+    );
+    fanLeaf.scale.set(isScholarFan ? 1.18 : 1.1, 1, 1);
+    for (const r of [-0.3, 0, 0.3]) {
+      addPart(grip, getSharedGeo("box:0.012:0.21:0.018", () => new THREE.BoxGeometry(0.012, 0.21, 0.018)), matAcc, Math.sin(r) * 0.095, 0.125, 0.17, Math.PI * 0.46, 0, -r);
+    }
+    if (isScholarFan) {
+      addPart(grip, getSharedGeo("oct:0.028", () => new THREE.OctahedronGeometry(0.028)), getGearGlowMat(glow || accent, 0.8), 0, 0.09, 0.16, 0, 0, 0, 1, 1, 1, false);
+    }
+    return group;
+  }
+
+  if (style === "nonla-weapon" || style === "gilded-nonla-weapon") {
+    const strawMat = getGearMat(primary, 0.76, 0.12, glow || null, glow ? 0.22 : 0, true);
+    addPart(grip, getSharedGeo("cone:0.185:0.085:22:1:open-w", () => new THREE.ConeGeometry(0.185, 0.085, 22, 1, true)), strawMat, 0, 0.04, 0.15, Math.PI * 0.42, 0, 0);
+    addPart(grip, getSharedGeo("torus:0.182:0.011:6:24", () => new THREE.TorusGeometry(0.182, 0.011, 6, 24)), matAcc, 0, 0.02, 0.14, Math.PI * 0.92, 0, 0);
+    addPart(grip, getSharedGeo("torus:0.095:0.008:6:18", () => new THREE.TorusGeometry(0.095, 0.008, 6, 18)), matSec, 0, 0.06, 0.16, Math.PI * 0.92, 0, 0);
+    addPart(grip, getSharedGeo("oct:0.024", () => new THREE.OctahedronGeometry(0.024)), matAcc, 0, 0.08, 0.18);
+    return group;
+  }
+
+  if (style === "beercan-weapon") {
+    addPart(grip, getSharedGeo("cyl:0.052:0.052:0.15:14", () => new THREE.CylinderGeometry(0.052, 0.052, 0.15, 14)), matMain, 0, 0.04, 0.09, Math.PI * 0.32, 0, 0);
+    addPart(grip, getSharedGeo("cyl:0.054:0.054:0.042:14", () => new THREE.CylinderGeometry(0.054, 0.054, 0.042, 14)), matAcc, 0, 0.045, 0.095, Math.PI * 0.32, 0, 0);
+    for (const dy of [-0.068, 0.068]) {
+      addPart(grip, getSharedGeo("torus:0.048:0.009:6:14", () => new THREE.TorusGeometry(0.048, 0.009, 6, 14)), matSec, 0, 0.04 + dy * 0.52, 0.09 + dy * 0.85, Math.PI * 0.82, 0, 0);
+    }
+    addPart(grip, getSharedGeo("oct:0.026", () => new THREE.OctahedronGeometry(0.026)), getGearGlowMat(glow || accent, 0.78), 0, 0.09, 0.16, 0, 0, 0, 1, 1, 1, false);
+    return group;
+  }
+
+  if (style === "inkstone" || style === "imperial-inkstone") {
+    const isImp = style === "imperial-inkstone";
+    addPart(grip, getSharedGeo("box:0.16:0.036:0.22", () => new THREE.BoxGeometry(0.16, 0.036, 0.22)), matMain, 0, 0.03, 0.14, Math.PI * 0.18, 0, 0);
+    addPart(grip, getSharedGeo("box:0.175:0.018:0.235", () => new THREE.BoxGeometry(0.175, 0.018, 0.235)), matSec, 0, 0.02, 0.14, Math.PI * 0.18, 0, 0);
+    addPart(grip, getSharedGeo("cyl:0.054:0.054:0.014:16", () => new THREE.CylinderGeometry(0.054, 0.054, 0.014, 16)), getGearMat("#020617", 0.12, 0.85, glow || "#38bdf8", isImp ? 0.55 : 0.35), 0, 0.052, 0.15, Math.PI * 0.18, 0, 0);
+    addPart(grip, getSharedGeo("oct:0.032", () => new THREE.OctahedronGeometry(0.032)), getGearGlowMat(glow || accent, 0.82), 0, 0.105, 0.18, 0, 0, 0, 1, 1, 1, false);
+    if (isImp) {
+      addPart(grip, getSharedGeo("torus:0.095:0.01:6:20", () => new THREE.TorusGeometry(0.095, 0.01, 6, 20)), getGearGlowMat(glow || accent, 0.65), 0, 0.09, 0.17, Math.PI * 0.4, 0, 0, 1, 1, 1, false);
+    }
+    return group;
+  }
+
+  if (style === "bamboo-bow" || style === "lotus-bow") {
+    if (isOffhand) {
+      // Nocked spirit arrow held in draw hand
+      addPart(grip, getSharedGeo("cyl:0.008:0.008:0.46:8", () => new THREE.CylinderGeometry(0.008, 0.008, 0.46, 8)), matSec, 0, 0.04, 0.16, Math.PI * 0.48, 0, 0);
+      addPart(grip, getSharedGeo("cone:0.022:0.068:6", () => new THREE.ConeGeometry(0.022, 0.068, 6)), matAcc, 0, 0.055, 0.39, Math.PI * 0.48, 0, 0);
+      addPart(grip, getSharedGeo("box:0.042:0.006:0.06", () => new THREE.BoxGeometry(0.042, 0.006, 0.06)), getGearGlowMat(glow || accent, 0.82), 0, 0.03, -0.06, Math.PI * 0.48, 0, 0, 1, 1, 1, false);
+      return group;
+    }
+    // Curved bow arc held forward-vertical
+    addPart(grip, getSharedGeo("torus:0.31:0.016:8:20:bow", () => new THREE.TorusGeometry(0.31, 0.016, 8, 20, Math.PI * 0.88)), matMain, 0, 0.06, 0.02, 0, Math.PI * 0.5, -Math.PI * 0.44);
+    // Bowstring
+    addPart(grip, getSharedGeo("cyl:0.004:0.004:0.59:6", () => new THREE.CylinderGeometry(0.004, 0.004, 0.59, 6)), getGearGlowMat(glow || accent, 0.85), 0, 0.06, -0.02, 0, 0, 0, 1, 1, 1, false);
+    // Bow grip wrap & limb tips
+    addPart(grip, getSharedGeo("cyl:0.024:0.024:0.12:10", () => new THREE.CylinderGeometry(0.024, 0.024, 0.12, 10)), matSec, 0, 0.06, 0.30);
+    for (const sy of [-1, 1]) {
+      addPart(grip, getSharedGeo("cone:0.022:0.075:6", () => new THREE.ConeGeometry(0.022, 0.075, 6)), matAcc, 0, 0.06 + sy * 0.295, -0.01, sy > 0 ? -0.35 : Math.PI + 0.35, 0, 0);
+    }
+    if (style === "lotus-bow") {
+      addPart(grip, getSharedGeo("oct:0.032", () => new THREE.OctahedronGeometry(0.032)), getGearGlowMat(glow || accent, 0.85), 0, 0.06, 0.34, 0, 0, 0, 1, 1, 1, false);
     }
     return group;
   }
@@ -917,19 +988,33 @@ export function applyEquippedGearToRig(rig, equippedGear = null) {
   const weaponSpec = resolveSkinSpec("weapon", normalized.weapon);
   if (weaponSpec) {
     const nodes = [];
-    const mainMount = char.kind === "human" ? char.rightArm?.forearm : char.frontRightLeg;
-    if (mainMount) {
-      const mainWeapon = buildSingleWeaponMesh(weaponSpec, char, false);
-      mainMount.add(mainWeapon);
-      nodes.push(mainWeapon);
-    }
     const weaponBaseStyle = weaponSpec.skin?.baseStyle || weaponSpec.skin?.style;
-    if (["golden-claws", "phoenix-fan", "wind-fang-blade"].includes(weaponBaseStyle)) {
-      const offMount = char.kind === "human" ? char.leftArm?.forearm : char.frontLeftLeg;
-      if (offMount) {
-        const offWeapon = buildSingleWeaponMesh(weaponSpec, char, true);
-        offMount.add(offWeapon);
-        nodes.push(offWeapon);
+    const isBow = weaponBaseStyle === "bamboo-bow" || weaponBaseStyle === "lotus-bow";
+    if (isBow && char.kind === "human") {
+      if (char.leftArm?.forearm) {
+        const bowMesh = buildSingleWeaponMesh(weaponSpec, char, false);
+        char.leftArm.forearm.add(bowMesh);
+        nodes.push(bowMesh);
+      }
+      if (char.rightArm?.forearm) {
+        const arrowMesh = buildSingleWeaponMesh(weaponSpec, char, true);
+        char.rightArm.forearm.add(arrowMesh);
+        nodes.push(arrowMesh);
+      }
+    } else {
+      const mainMount = char.kind === "human" ? char.rightArm?.forearm : char.frontRightLeg;
+      if (mainMount) {
+        const mainWeapon = buildSingleWeaponMesh(weaponSpec, char, false);
+        mainMount.add(mainWeapon);
+        nodes.push(mainWeapon);
+      }
+      if (["golden-claws", "phoenix-fan", "wind-fang-blade"].includes(weaponBaseStyle)) {
+        const offMount = char.kind === "human" ? char.leftArm?.forearm : char.frontLeftLeg;
+        if (offMount) {
+          const offWeapon = buildSingleWeaponMesh(weaponSpec, char, true);
+          offMount.add(offWeapon);
+          nodes.push(offWeapon);
+        }
       }
     }
     if (nodes.length > 0) {

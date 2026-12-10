@@ -1,15 +1,25 @@
 import * as THREE from "three";
 import { getSkillFxPalette } from "./SkillSceneFX.js";
+import { getWeaponEffectKind } from "../progression/itemsCatalog.js";
 
 const AVATAR_COMBAT_PALETTES = Object.freeze({
   boy: Object.freeze({ main: "#72c9ff", core: "#eef9ff" }),
   girl: Object.freeze({ main: "#ff86b8", core: "#fff1f7" }),
-  "ao-dai-woman": Object.freeze({ main: "#8fe6cf", core: "#fffaf0" }),
-  scholar: Object.freeze({ main: "#ffd466", core: "#fff6db" }),
+  "ao-dai-woman": Object.freeze({ main: "#2dd4bf", core: "#fef08a" }),
+  scholar: Object.freeze({ main: "#ffd466", core: "#38bdf8" }),
   cat: Object.freeze({ main: "#ffb047", core: "#fff4cc" }),
   dog: Object.freeze({ main: "#ffbe55", core: "#fff6d8" }),
   cow: Object.freeze({ main: "#ef9438", core: "#ffe6b8" }),
   buffalo: Object.freeze({ main: "#ff9b3d", core: "#b5d6ff" }),
+});
+
+const WEAPON_HIT_PALETTES = Object.freeze({
+  brush: Object.freeze({ main: "#38f2d2", ring: "#fde047", core: "#ecfeff" }),
+  fan: Object.freeze({ main: "#60a5fa", ring: "#f472b6", core: "#fff7ed" }),
+  inkstone: Object.freeze({ main: "#38bdf8", ring: "#818cf8", core: "#e0f2fe" }),
+  nonla: Object.freeze({ main: "#fbbf24", ring: "#2dd4bf", core: "#fef9c3" }),
+  beercan: Object.freeze({ main: "#facc15", ring: "#22c55e", core: "#fef08a" }),
+  bow: Object.freeze({ main: "#2dd4bf", ring: "#fde047", core: "#ffffff" }),
 });
 
 const DEFAULT_SWING_PALETTE = Object.freeze({ main: "#f7edc9", core: "#ffffff" });
@@ -243,6 +253,7 @@ class CombatFx {
     item.isWhirlwind = false;
     item.animStyle = "";
     item.martialStyle = "";
+    item.weaponKind = "";
     item.skillTier = 1;
     item.waveSpeed = 0;
   }
@@ -295,29 +306,77 @@ class CombatFx {
     return item;
   }
 
-  impact(point, isCrit = false, combo = 1) {
-    const isHeavy = isCrit || combo === 3;
-    const color = isCrit ? "#ffae42" : combo === 3 ? "#ffd463" : "#fff4bd";
+  impact(point, isCrit = false, combo = 1, options = {}) {
+    const weaponKind = options?.weaponKind || getWeaponEffectKind(options?.weaponId) || "";
+    const weaponPal = weaponKind ? WEAPON_HIT_PALETTES[weaponKind] || null : null;
+    const isSkill = Boolean(options?.isSkill);
+    const isHeavy = isCrit || combo === 3 || isSkill;
+    const color = weaponPal
+      ? isCrit
+        ? weaponPal.ring
+        : weaponPal.main
+      : isCrit
+        ? "#ffae42"
+        : combo === 3
+          ? "#ffd463"
+          : "#fff4bd";
     const item = this.show(" ", point, color);
     item.ring.visible = false;
     item.impact.visible = true;
-    item.impactScale = isCrit ? 1.45 : combo === 3 ? 1.25 : 1.0;
-    item.impactCoreMat.color.set(isCrit ? "#fff8d6" : "#ffffff");
+    item.weaponKind = weaponKind;
+    item.impactScale =
+      (isCrit ? 1.45 : combo === 3 ? 1.25 : 1.0) *
+      (weaponKind === "inkstone" ? 1.2 : weaponKind === "beercan" ? 1.15 : isSkill && weaponKind ? 1.12 : 1.0);
+    item.impactCoreMat.color.set(weaponPal ? weaponPal.core : isCrit ? "#fff8d6" : "#ffffff");
     item.impactCoreMat.opacity = 0.95;
     item.impactRingMat.color.set(color);
-    item.impactRingMat.opacity = 0.9;
+    item.impactRingMat.opacity = 0.92;
     item.impactRing.scale.setScalar(0.6);
     item.impactCore.scale.setScalar(isHeavy ? 1.3 : 1.0);
     for (const spark of item.sparks) {
       spark.position.set(spark.userData.cos * 0.14, spark.userData.sin * 0.14, 0);
       spark.scale.set(isHeavy ? 1.35 : 1, 1, 1);
     }
-    item.life = item.duration = isHeavy ? 0.44 : 0.36;
+
+    if (weaponKind === "brush" || weaponKind === "inkstone" || weaponKind === "nonla" || weaponKind === "bow") {
+      item.sigilRing.visible = true;
+      item.sigilMat.color.set(weaponPal.ring);
+      item.sigilMat.opacity = isSkill ? 0.9 : 0.72;
+      item.sigilRing.scale.setScalar(isSkill ? 0.92 : 0.7);
+    }
+    if (weaponKind === "inkstone" || weaponKind === "nonla" || weaponKind === "beercan" || weaponKind === "brush" || weaponKind === "fan") {
+      item.shockRing.visible = true;
+      item.baseSlashScale = isSkill ? 0.95 : 0.72;
+      item.shockMat.color.set(weaponPal.main);
+      item.shockMat.opacity = isSkill ? 0.9 : 0.74;
+      item.shockRing.scale.setScalar(isSkill ? 0.78 : 0.56);
+    }
+    if (weaponKind === "fan") {
+      item.slashGroup.visible = true;
+      item.baseSlashScale = isSkill ? 0.95 : 0.74;
+      item.slashMat.color.set(weaponPal.main);
+      item.slashMat.opacity = 0.88;
+      item.slashCoreMat.color.set(weaponPal.core);
+      item.twinArc.visible = true;
+      item.twinArcMat.color.set(weaponPal.ring);
+      item.twinArcMat.opacity = 0.86;
+    }
+    if (weaponKind === "bow") {
+      item.streak.visible = true;
+      item.streakMat.color.set(weaponPal.ring);
+      item.streakMat.opacity = 0.92;
+      item.streak.scale.set(1.25, isSkill ? 1.9 : 1.45, 1.25);
+      item.streak.position.set(0, 0.08, 0.35);
+    }
+
+    item.life = item.duration = isHeavy ? 0.46 : 0.38;
+    return item;
   }
 
   punch(point, heading, range = 2.6, options = {}) {
     const combo = options?.combo === 2 ? 2 : options?.combo === 3 ? 3 : 1;
     const isSkill = Boolean(options?.isSkill);
+    const weaponKind = options?.weaponKind || getWeaponEffectKind(options?.weaponId) || "";
     const animStyle = isSkill
       ? options?.animStyle || ((Number(options?.arc) || 0) >= 360 ? "spin" : "slash")
       : "";
@@ -328,11 +387,18 @@ class CombatFx {
     const isThrust = animStyle === "thrust";
     const isWhirlwind = isSkill && !isJumpSlam && (animStyle === "spin" || (Number(options?.arc) || 0) >= 360);
     const fxPal = isSkill && options?.fxType ? getSkillFxPalette(options.fxType) : null;
+    const weaponPal = weaponKind ? WEAPON_HIT_PALETTES[weaponKind] || null : null;
     const hexStr = (num) => `#${(Number(num) >>> 0).toString(16).padStart(6, "0")}`;
     const pal = fxPal
-      ? { main: hexStr(fxPal.main), core: hexStr(fxPal.sub) }
-      : getCombatPalette(options?.avatarId);
-    const safeRange = Math.max(1.8, Math.min(8, Number(range) || 2.6));
+      ? { main: hexStr(fxPal.main), core: weaponPal ? weaponPal.ring : hexStr(fxPal.sub) }
+      : weaponPal
+        ? { main: weaponPal.main, core: weaponPal.core }
+        : getCombatPalette(options?.avatarId);
+    const safeRange = Math.max(1.8, Math.min(9.5, Number(range) || 2.6));
+    const isRanged =
+      options?.avatarId === "scholar" ||
+      options?.avatarId === "ao-dai-woman" ||
+      Boolean(weaponKind);
     const item = this.show(" ", { x: point.x, y: (point.y || 0) + 0.78, z: point.z }, pal.main);
 
     item.ring.visible = isWhirlwind || isJumpSlam;
@@ -348,8 +414,12 @@ class CombatFx {
     item.isWhirlwind = isWhirlwind;
     item.animStyle = animStyle;
     item.martialStyle = martialStyle;
+    item.weaponKind = weaponKind;
     item.skillTier = skillTier;
-    item.waveSpeed = isSkill && !isWhirlwind ? Math.max(0.6, safeRange - 0.75) : 0;
+    item.waveSpeed =
+      !isWhirlwind && (isSkill || isRanged)
+        ? Math.max(isRanged ? 1.15 : 0.6, safeRange - (isRanged ? 0.55 : 0.75))
+        : 0;
     item.swingDir = combo === 2 ? -1 : 1;
     item.baseSlashScale = isWhirlwind
       ? Math.max(1.35, safeRange * 0.56) * tierScale
@@ -369,7 +439,7 @@ class CombatFx {
     item.slashCoreMat.opacity = 0.95;
 
     // Layer twin crescent arc for higher-tier skills or crane-fan/dragon-descent/supreme martial forms
-    const showTwin = isSkill && (skillTier >= 2 || martialStyle === "crane-fan" || isWhirlwind);
+    const showTwin = isSkill && (skillTier >= 2 || martialStyle === "crane-fan" || isWhirlwind || weaponKind === "fan");
     item.twinArc.visible = showTwin;
     if (showTwin) {
       item.twinArcMat.color.set(pal.core);
@@ -392,7 +462,7 @@ class CombatFx {
       item.shockRing.scale.setScalar(isWhirlwind || isJumpSlam ? 0.82 : 0.55);
     }
 
-    const showSigil = isSkill && (skillTier >= 3 || isWhirlwind || isJumpSlam || martialStyle === "bagua-ward");
+    const showSigil = isSkill && (skillTier >= 3 || isWhirlwind || isJumpSlam || martialStyle === "bagua-ward" || weaponKind === "brush" || weaponKind === "inkstone");
     item.sigilRing.visible = showSigil;
     if (showSigil) {
       item.sigilMat.color.set(pal.core);

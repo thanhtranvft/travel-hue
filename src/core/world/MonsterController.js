@@ -433,7 +433,20 @@ export class MonsterController {
     }
     const g = this.game;
     if (msg.contact) {
-      g?.combat?.fx?.impact?.(msg.contact, Boolean(msg.isCrit), msg.combo || 1);
+      const attackerBike =
+        msg.attackerId === g?.online?.client?.id
+          ? g?.bike
+          : g?.online?.avatars?.entries?.get(msg.attackerId)?.bike;
+      const weaponId =
+        msg.weaponId ||
+        (msg.attackerId === g?.online?.client?.id
+          ? g?.inventoryShop?.getEquippedGear?.()?.weapon || g?.bike?.getEquippedGear?.()?.weapon
+          : attackerBike?.getEquippedGear?.()?.weapon) ||
+        null;
+      g?.combat?.fx?.impact?.(msg.contact, Boolean(msg.isCrit), msg.combo || 1, {
+        weaponId,
+        isSkill: Boolean(msg.isSkill),
+      });
     }
     if (msg.attackerId === g?.online?.client?.id) {
       g?.audio?.playMeleeHit?.(Boolean(msg.isCrit), msg.combo || 1);
@@ -525,7 +538,15 @@ export class MonsterController {
             this.lastBossDamagedAt = now;
           }
           g.combatStats.lastCombatAt = now;
-          g.combat?.fx?.impact?.(hitInfo.contact, hitInfo.isCrit, action.combo || 1);
+          const weaponId =
+            g?.inventoryShop?.getEquippedGear?.()?.weapon ||
+            g?.bike?.getEquippedGear?.()?.weapon ||
+            g?.bike?.rig?.equippedGear?.weapon ||
+            null;
+          g.combat?.fx?.impact?.(hitInfo.contact, hitInfo.isCrit, action.combo || 1, {
+            weaponId,
+            isSkill: Boolean(action.skillId || action.isSkill),
+          });
           g.audio?.playMeleeHit?.(hitInfo.isCrit, action.combo || 1);
           g.skills?._addLocalRage?.(action.skillId ? 5 : 8, now);
           g.combat?.fx?.show?.(

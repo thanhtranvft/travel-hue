@@ -1,3 +1,5 @@
+import { getWeaponEffectKind } from "../progression/itemsCatalog.js";
+
 function clearCombatPose(rig) {
   for (const base of rig.combatBases || []) {
     base.object.position.copy(base.position);
@@ -9,6 +11,7 @@ function clearCombatPose(rig) {
 function applyCombatPose(rig, pose) {
   if (!pose) return;
   const c = rig.character;
+  const weaponKind = getWeaponEffectKind(rig?.equippedGear?.weapon);
   const p = Math.max(0, Math.min(1, pose.progress || 0));
   const s = Math.sin(p * Math.PI);
   const snap = p < 0.36
@@ -176,7 +179,26 @@ function applyCombatPose(rig, pose) {
             c.leftArm.rotation.set(0.48 * jabOut, 0.24, 0.26 * jabOut);
             if (c.leftArm.forearm) c.leftArm.forearm.rotation.x = -1.05 * jabOut;
           }
-        } else if (martial === "crane-fan") {
+        } else if (!pose.isMonster && (weaponKind === "bow" || martial === "archer-volley")) {
+          const draw = p < 0.36 ? Math.sin((p / 0.36) * (Math.PI / 2)) : Math.max(0, 1 - (p - 0.36) / 0.2);
+          const release = p < 0.36 ? 0 : Math.sin(Math.min(1, (p - 0.36) / 0.24) * (Math.PI / 2));
+          c.bodyPivot.position.y += 0.14 * s;
+          c.bodyPivot.rotation.y = 0.52 * draw + 0.36 * (1 - p);
+          c.torsoPivot.rotation.set(0.1 * s, 0.32 * s, 0);
+          c.leftArm.rotation.set(-1.55, 0.28, 0.08);
+          if (c.leftArm.forearm) c.leftArm.forearm.rotation.x = -0.14;
+          c.rightArm.rotation.set(-1.38 + 0.18 * release, -0.34 * draw, -0.34 * draw);
+          if (c.rightArm.forearm) c.rightArm.forearm.rotation.x = -1.42 * draw - 0.18 * release;
+        } else if (!pose.isMonster && (weaponKind === "nonla" || weaponKind === "beercan")) {
+          const wind = p < 0.28 ? p / 0.28 : 0;
+          const throwT = p >= 0.28 ? Math.sin(Math.min(1, (p - 0.28) / 0.36) * (Math.PI / 2)) : 0;
+          c.bodyPivot.position.y += 0.14 * s;
+          c.bodyPivot.rotation.y = 0.55 * wind - 0.62 * throwT;
+          c.torsoPivot.rotation.set(-0.22 * wind + 0.38 * throwT, 0.35 * wind - 0.42 * throwT, 0);
+          c.rightArm.rotation.set(0.4 * wind - 2.15 * throwT, -0.38 * throwT, -0.45 * wind + 0.35 * throwT);
+          if (c.rightArm.forearm) c.rightArm.forearm.rotation.x = -0.75 * wind - 0.1 * throwT;
+          c.leftArm.rotation.set(-0.65 * throwT, 0.25, 0.35 * throwT);
+        } else if (martial === "crane-fan" || (!pose.isMonster && weaponKind === "fan")) {
           // Graceful twin-fan sweeping arc with open chest stance
           c.bodyPivot.position.y += 0.18 * s;
           c.bodyPivot.rotation.y = (0.48 - 0.96 * p) * s;
@@ -185,6 +207,15 @@ function applyCombatPose(rig, pose) {
           c.leftArm.rotation.set(-1.54 * strike + 0.25 * coil, 0.55 * sweep, 0.42 * strike);
           if (c.rightArm.forearm) c.rightArm.forearm.rotation.x = -0.25 * snap;
           if (c.leftArm.forearm) c.leftArm.forearm.rotation.x = -0.25 * snap;
+        } else if (!pose.isMonster && (martial === "mage-cast" || c.id === "scholar" || weaponKind === "brush" || weaponKind === "inkstone")) {
+          // Ranged spell-weaving / calligraphy sweep
+          c.bodyPivot.position.y += 0.14 * s;
+          c.bodyPivot.rotation.y = (0.38 * coil) - (0.34 * strike);
+          c.torsoPivot.rotation.set(0.24 * strike - 0.12 * coil, -0.28 * strike + 0.2 * coil, 0);
+          c.rightArm.rotation.set(-0.4 * coil - 1.75 * strike, -0.35 * sweep, 0.28 * strike);
+          if (c.rightArm.forearm) c.rightArm.forearm.rotation.x = -0.48 * coil - 0.14 * strike;
+          c.leftArm.rotation.set(weaponKind === "inkstone" ? -1.18 * strike : -0.82 * strike, 0.24, -0.2 * strike);
+          if (c.leftArm.forearm) c.leftArm.forearm.rotation.x = -0.65 * strike;
         } else {
           // Tiger-palm / Gale-dash martial cross strike with chambered off-hand
           c.bodyPivot.position.y += (isDashSlash ? 0.2 : 0.15) * s;
@@ -276,10 +307,51 @@ function applyCombatPose(rig, pose) {
     }
 
     const combo = pose.combo === 2 ? 2 : pose.combo === 3 ? 3 : 1;
-    const lungeZ = (combo === 3 ? 0.28 : 0.2) * snap;
+    const isRangedRig =
+      !pose.isMonster &&
+      (c.id === "scholar" ||
+        c.id === "ao-dai-woman" ||
+        ["brush", "fan", "inkstone", "nonla", "beercan", "bow"].includes(weaponKind));
+    const lungeZ = (isRangedRig ? 0.08 : combo === 3 ? 0.28 : 0.2) * snap;
 
     if (c.kind === "human") {
-      if (c.traditionalCane && !rig.equippedGear?.weapon) {
+      if (!pose.isMonster && (weaponKind === "bow" || (c.id === "ao-dai-woman" && !weaponKind))) {
+        const draw = p < 0.36 ? Math.sin((p / 0.36) * (Math.PI / 2)) : Math.max(0, 1 - (p - 0.36) / 0.2);
+        const rel = p < 0.36 ? 0 : Math.sin(Math.min(1, (p - 0.36) / 0.24) * (Math.PI / 2));
+        if (combo === 3) c.bodyPivot.position.y += 0.12 * s;
+        c.bodyPivot.rotation.y = 0.48 * draw + 0.32 * (1 - p);
+        c.torsoPivot.rotation.set(0.08 * s, 0.28 * s, 0);
+        c.leftArm.rotation.set(-1.55, 0.28, 0.08);
+        if (c.leftArm.forearm) c.leftArm.forearm.rotation.x = -0.12;
+        c.rightArm.rotation.set(-1.35 + 0.16 * rel, -0.32 * draw, -0.3 * draw);
+        if (c.rightArm.forearm) c.rightArm.forearm.rotation.x = -1.35 * draw - 0.15 * rel;
+        c.leftLeg.rotation.x = -0.26 * snap;
+        c.rightLeg.rotation.x = 0.28 * snap;
+      } else if (!pose.isMonster && (weaponKind === "nonla" || weaponKind === "beercan")) {
+        const wind = p < 0.26 ? p / 0.26 : 0;
+        const rel = p >= 0.26 ? Math.sin(Math.min(1, (p - 0.26) / 0.38) * (Math.PI / 2)) : 0;
+        if (combo === 3) c.bodyPivot.position.y += 0.1 * s;
+        c.bodyPivot.rotation.y = (combo === 2 ? -1 : 1) * (0.45 * wind - 0.55 * rel);
+        c.torsoPivot.rotation.set(-0.14 * wind + 0.26 * rel, (combo === 2 ? -0.35 : 0.35) * (wind - rel), 0);
+        c.rightArm.rotation.set(0.35 * wind - 1.92 * rel, -0.3 * rel, -0.38 * wind + 0.28 * rel);
+        if (c.rightArm.forearm) c.rightArm.forearm.rotation.x = -0.6 * wind - 0.12 * rel;
+        c.leftArm.rotation.set(-0.48 * rel, 0.22, 0.24 * rel);
+        c.leftLeg.rotation.x = -0.26 * snap;
+        c.rightLeg.rotation.x = 0.26 * snap;
+      } else if (!pose.isMonster && (c.id === "scholar" || weaponKind === "brush" || weaponKind === "fan" || weaponKind === "inkstone")) {
+        if (c.traditionalCane && !rig.equippedGear?.weapon) {
+          c.traditionalCane.visible = true;
+          c.traditionalCane.rotation.set(-0.62 * snap, 0, combo === 2 ? -0.35 * snap : 0);
+        }
+        if (combo === 3) c.bodyPivot.position.y += 0.1 * s;
+        c.bodyPivot.rotation.y = combo === 2 ? 0.34 * snap : -0.26 * snap;
+        c.torsoPivot.rotation.set(0.18 * snap, combo === 2 ? 0.32 * snap : -0.28 * snap, 0);
+        c.rightArm.rotation.set(combo === 3 ? -1.78 * snap : -1.48 * snap, (combo === 2 ? 0.45 : -0.25) * snap, 0.18 * snap);
+        if (c.rightArm.forearm) c.rightArm.forearm.rotation.x = -0.24 * snap;
+        c.leftArm.rotation.set(combo === 3 || weaponKind === "inkstone" ? -1.25 * snap : -0.45 * snap, 0.22 * snap, -0.16 * snap);
+        c.leftLeg.rotation.x = -0.22 * snap;
+        c.rightLeg.rotation.x = 0.24 * snap;
+      } else if (c.traditionalCane && !rig.equippedGear?.weapon) {
         c.traditionalCane.visible = true;
         if (combo === 1) {
           c.bodyPivot.rotation.y = -0.25 * snap;

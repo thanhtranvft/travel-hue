@@ -15,6 +15,15 @@ import { CombatFx } from "./CombatFx.js";
 import { bindMultiTouchAction } from "../input/TouchControls.js";
 import { proximityGain, sourcePan } from "../audio/spatial.js";
 
+function equippedWeaponId(game) {
+  return (
+    game?.inventoryShop?.getEquippedGear?.()?.weapon ||
+    game?.bike?.getEquippedGear?.()?.weapon ||
+    game?.bike?.rig?.equippedGear?.weapon ||
+    null
+  );
+}
+
 class CombatController {
   attachScene(scene) {
     this.reset();
@@ -195,6 +204,7 @@ class CombatController {
       this.fx.punch(p, a.heading, meleeReach(g.bike.avatarId, a.combo), {
         combo: a.combo,
         avatarId: g.bike.avatarId,
+        weaponId: equippedWeaponId(g),
       });
       g.audio?.playMeleeSwing?.(a.combo, g.bike.avatarId);
     }
@@ -211,6 +221,12 @@ class CombatController {
       if (message.action.kind === "attack" && message.action.origin) {
         const combo = message.action.combo || 1;
         const avatarId = message.avatarId || g.bike.avatarId;
+        const actorWeaponId =
+          message.weaponId ||
+          message.action.weaponId ||
+          (message.playerId === g.online?.client?.id
+            ? equippedWeaponId(g)
+            : g.online?.avatars?.entries?.get(message.playerId)?.bike?.getEquippedGear?.()?.weapon || null);
         this.fx.punch(
           message.action.origin,
           message.action.heading,
@@ -218,6 +234,7 @@ class CombatController {
           {
             combo,
             avatarId,
+            weaponId: actorWeaponId,
             isSkill: Boolean(message.action.skillId || message.action.isSkill),
             skillId: message.action.skillId,
             arc: message.action.arc ?? message.action.skillStats?.arc,
@@ -277,6 +294,10 @@ class CombatController {
           message.hit.contact || message.hit,
           message.hit.isCrit,
           combo,
+          {
+            weaponId: message.hit.weaponId || equippedWeaponId(g),
+            isSkill: Boolean(message.hit.isSkill),
+          },
         );
         g.audio?.playMeleeHit?.(Boolean(message.hit.isCrit), combo);
         const suffix = message.hit.slowedMs > 0 ? " · Chậm" : "";
@@ -287,7 +308,14 @@ class CombatController {
       }
     } else if (message.type === "combat_contact") {
       if (message.playerId !== g.online?.client.id) {
-        this.fx.impact(message.contact, message.isCrit, message.combo || 1);
+        const remoteWeaponId =
+          message.weaponId ||
+          g.online?.avatars?.entries?.get(message.playerId)?.bike?.getEquippedGear?.()?.weapon ||
+          null;
+        this.fx.impact(message.contact, message.isCrit, message.combo || 1, {
+          weaponId: remoteWeaponId,
+          isSkill: Boolean(message.isSkill),
+        });
       }
     } else if (message.type === "combat_hit") {
       const entry = g.online?.avatars?.entries?.get(message.targetId);
@@ -295,6 +323,10 @@ class CombatController {
       const bike = self ? g.bike : entry?.bike;
       if (bike) {
         bike.combatHitUntil = Date.now() + COMBAT.hitMs;
+        const attackerBike =
+          message.attackerId === g.online?.client?.id
+            ? g.bike
+            : g.online?.avatars?.entries?.get(message.attackerId)?.bike;
         this.fx.impact(
           {
             x: bike.position.x,
@@ -303,6 +335,10 @@ class CombatController {
           },
           Boolean(message.isCrit),
           1,
+          {
+            weaponId: message.weaponId || attackerBike?.getEquippedGear?.()?.weapon || null,
+            isSkill: Boolean(message.isSkill),
+          },
         );
         const slowLabel = message.slowedMs > 0 ? " · Làm chậm" : "";
         this.fx.show(
@@ -356,6 +392,7 @@ class CombatController {
     this.fx.punch(p, p.heading, stats.range, {
       combo: 3,
       avatarId: g.bike.avatarId,
+      weaponId: equippedWeaponId(g),
       isSkill: true,
       skillId,
       arc: stats.arc,
@@ -505,7 +542,10 @@ class CombatController {
           }
           d.replyAt ||= now + COMBAT.trainingReplyMs;
           g.combatStats.lastCombatAt = now;
-          this.fx.impact(strikeContact(g.bike.position, d), hit.isCrit, action.combo);
+          this.fx.impact(strikeContact(g.bike.position, d), hit.isCrit, action.combo, {
+            weaponId: equippedWeaponId(g),
+            isSkill: Boolean(skill),
+          });
           g.audio?.playMeleeHit?.(hit.isCrit, action.combo);
           g.skills?._addLocalRage?.(8, now);
           const slowTag = skill?.enemySlowMs > 0 ? " · Chậm" : "";

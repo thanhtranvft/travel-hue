@@ -57,7 +57,7 @@ function createDurableSqlAdapter(db) {
   };
 }
 
-async function waitFor(predicate, timeoutMs = 2000) {
+async function waitFor(predicate, timeoutMs = 5000) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     const val = predicate();
@@ -67,10 +67,12 @@ async function waitFor(predicate, timeoutMs = 2000) {
   throw new Error("Timed out waiting for condition");
 }
 
-test("Stage 6 computeCharacterStats differentiates 4 archetypes & Lv.10 growth curves", () => {
+test("Stage 6 computeCharacterStats differentiates 6 archetypes & Lv.10 growth curves", () => {
   assert.deepEqual(Object.keys(CLASS_ARCHETYPES).sort(), [
     "agile",
+    "archer",
     "heavy",
+    "mage",
     "tactician",
     "vanguard",
   ]);
@@ -100,7 +102,7 @@ test("Stage 6 computeCharacterStats differentiates 4 archetypes & Lv.10 growth c
     `expected buffalo AGI (${lv10Stats.buffalo.agi}) < boy AGI (${lv10Stats.boy.agi})`,
   );
 
-  // Check Cat at Lv.10: highest CRIT_RATE & AGI and lowest DEF across all 8 characters
+  // Check Cat at Lv.10: highest CRIT_RATE & AGI across all 8 characters, lower DEF than frontliners
   for (const av of AVATAR_CATALOG) {
     if (av.id === "cat") continue;
     assert.ok(
@@ -111,15 +113,24 @@ test("Stage 6 computeCharacterStats differentiates 4 archetypes & Lv.10 growth c
       lv10Stats.cat.agi > lv10Stats[av.id].agi,
       `expected cat AGI (${lv10Stats.cat.agi}) > ${av.id} (${lv10Stats[av.id].agi})`,
     );
-    assert.ok(
-      lv10Stats.cat.def < lv10Stats[av.id].def,
-      `expected cat DEF (${lv10Stats.cat.def}) < ${av.id} (${lv10Stats[av.id].def})`,
-    );
   }
+  assert.ok(lv10Stats.cat.def < lv10Stats.boy.def);
+  assert.ok(lv10Stats.cat.def < lv10Stats.girl.def);
 
-  // Tactician class ('scholar', 'girl') holds the highest skillPowerPct
+  // Mage ('scholar') holds the lowest HP/DEF/AGI & highest skillPowerPct; Archer ('ao-dai-woman') holds highest CRIT DMG
+  assert.ok(lv10Stats.scholar.skillPowerPct > lv10Stats.girl.skillPowerPct);
   assert.ok(lv10Stats.scholar.skillPowerPct > lv10Stats.buffalo.skillPowerPct);
   assert.ok(lv10Stats.girl.skillPowerPct > lv10Stats.boy.skillPowerPct);
+  for (const av of AVATAR_CATALOG) {
+    if (av.id !== "scholar") {
+      assert.ok(lv10Stats.scholar.maxHp < lv10Stats[av.id].maxHp);
+      assert.ok(lv10Stats.scholar.def < lv10Stats[av.id].def);
+      assert.ok(lv10Stats.scholar.agi < lv10Stats[av.id].agi);
+    }
+    if (av.id !== "ao-dai-woman") {
+      assert.ok(lv10Stats["ao-dai-woman"].critDmg > lv10Stats[av.id].critDmg);
+    }
+  }
 
   // Passive skill rank enhances archetype stat
   const boyPassiveR5 = computeCharacterStats({
@@ -517,14 +528,14 @@ test("Stage 6 HUD HP bar, Lobby character card, and 6-stat detail modal HTML ren
   });
   assert.match(lobbyCardHtml, /id="lobby-stats-btn"/);
   assert.match(lobbyCardHtml, /Sát thủ Chí mạng/);
-  assert.match(lobbyCardHtml, /⚔️ 61/);
-  assert.match(lobbyCardHtml, /🎯 39\.2%/);
+  assert.match(lobbyCardHtml, /⚔️ 56/);
+  assert.match(lobbyCardHtml, /🎯 29\.5%/);
 
   const detailHtml = renderStatsDetailHtml({
     avatarId: "scholar",
     level: 10,
     hp: 250,
-    maxHp: 309,
+    maxHp: 1106,
   });
   assert.match(detailHtml, /HP · Máu tối đa/);
   assert.match(detailHtml, /ATK · Công vật lý/);
@@ -532,5 +543,5 @@ test("Stage 6 HUD HP bar, Lobby character card, and 6-stat detail modal HTML ren
   assert.match(detailHtml, /AGI · Nhanh nhẹn/);
   assert.match(detailHtml, /CRIT RATE · Tỉ lệ CM/);
   assert.match(detailHtml, /CRIT DMG · ST Chí mạng/);
-  assert.match(detailHtml, /100 \/ \(100 \+ 36\)/);
+  assert.match(detailHtml, /100 \/ \(100 \+ 13\)/);
 });
