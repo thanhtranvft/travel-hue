@@ -272,7 +272,7 @@ test("Stage 11 AccountStore (Memory & SQLite): shop buy/sell, equipped item prot
       });
       assert.equal(lockedAvatar.error, "AVATAR_LOCKED");
 
-      // Grant high-level gear directly via loot and verify LEVEL_LOCKED at Lv.10 (needs Lv.18)
+      // Grant high-level gear directly via loot and verify AVATAR_MISMATCH (gear-acc-tusk -> cow only) & LEVEL_LOCKED (boy Lv.10 vs Lv.17 armor)
       const invBeforeLoot = (await store.getBySessionToken({ sessionToken: token })).inventory;
       await store.saveProgressionBatch([
         {
@@ -283,19 +283,28 @@ test("Stage 11 AccountStore (Memory & SQLite): shop buy/sell, equipped item prot
           inventory: [
             ...invBeforeLoot,
             { itemId: "gear-acc-tusk", qty: 1 },
+            { itemId: "gear-armor-imperial-dragon", qty: 1 },
             { itemId: "loot-cat-claw", qty: 3 },
             { itemId: "loot-ancient-tusk", qty: 1 },
           ],
         },
       ]);
-      const lvLock = await store.equipGear({
+      const avatarMismatch = await store.equipGear({
         sessionToken: token,
         avatarId: "boy",
         slot: "accessory",
         itemId: "gear-acc-tusk",
       });
+      assert.equal(avatarMismatch.error, "AVATAR_MISMATCH");
+
+      const lvLock = await store.equipGear({
+        sessionToken: token,
+        avatarId: "boy",
+        slot: "armor",
+        itemId: "gear-armor-imperial-dragon",
+      });
       assert.equal(lvLock.error, "LEVEL_LOCKED");
-      assert.equal(lvLock.requiredLevel, 18);
+      assert.equal(lvLock.requiredLevel, 17);
 
       // Quick-sell-loot sells only loot_material (3*8 + 135 = 159 Xu), preserving charms & gear!
       const quickSold = await store.sellItem({
@@ -311,6 +320,7 @@ test("Stage 11 AccountStore (Memory & SQLite): shop buy/sell, equipped item prot
       assert.equal(afterQuickSellMap["heal-lotus-s"], 2);
       assert.equal(afterQuickSellMap["gear-head-straw"], 1);
       assert.equal(afterQuickSellMap["gear-acc-tusk"], 1);
+      assert.equal(afterQuickSellMap["gear-armor-imperial-dragon"], 1);
 
       // Unequip hat -> now selling gear-head-straw succeeds (+18 Xu)
       const uneq = await store.equipGear({

@@ -33,6 +33,9 @@ function combatPose(state, now) {
     skillId: state.skillId || null,
     fxType: state.fxType || state.skillStats?.fxType || "",
     animStyle: state.animStyle || state.skillStats?.animStyle || "",
+    martialStyle: state.martialStyle || state.skillStats?.martialStyle || "",
+    martialFormName: state.martialFormName || state.skillStats?.martialFormName || "",
+    skillTier: Number(state.skillTier || state.skillStats?.skillTier) || 1,
     arc: Number(state.arc || state.skillStats?.arc) || 90,
   };
 }
@@ -100,7 +103,7 @@ class CombatState {
   beginSkill(id,now,pose,stats,skillId){
     if(this.action && now<this.action.endsAt)return null;
     const duration=Math.max(420,Math.min(1200,stats.castMs||600));
-    const action={kind:'attack',combo:3,isSkill:true,id,origin:{x:pose.x,y:pose.y,z:pose.z},skillId,fxType:stats?.fxType||'',animStyle:stats?.animStyle||'',arc:Number(stats?.arc)||90,range:Number(stats?.range)||3,skillStats:stats,startedAt:now,endsAt:now+duration,hitAt:now+duration*.38,hitDone:false,heading:pose.heading,readyAt:now+duration};
+    const action={kind:'attack',combo:3,isSkill:true,id,origin:{x:pose.x,y:pose.y,z:pose.z},skillId,fxType:stats?.fxType||'',animStyle:stats?.animStyle||'',martialStyle:stats?.martialStyle||'',martialFormName:stats?.martialFormName||'',skillTier:Number(stats?.skillTier)||1,arc:Number(stats?.arc)||90,range:Number(stats?.range)||3,skillStats:stats,startedAt:now,endsAt:now+duration,hitAt:now+duration*.38,hitDone:false,heading:pose.heading,readyAt:now+duration};
     this.action=action;this.attackReadyAt=action.endsAt;this.comboUntil=0;this.combo=0;return action;
   }
 }

@@ -594,3 +594,175 @@ test("AutoNavigateController clears thin walls, 45-deg barriers, unwalkable goal
   assert.equal(snapRes.lastReason, "arrived", "Nav must snap goal to walkable perimeter around Boss");
 });
 
+test("Bosses unlock more skills and higher drop rates at higher levels, reflected in BossDirectoryUI", async () => {
+  const {
+    getBossAttacksForLevel,
+    getEffectiveMonsterLootTable,
+  } = await import("../src/core/combat/monstersCatalog.js");
+
+  for (const kind of BOSS_ARCHETYPE_KINDS) {
+    const spec = getMonsterSpec(kind);
+    const lv10Skills = getBossAttacksForLevel(spec, 10);
+    const lv30Skills = getBossAttacksForLevel(spec, 30);
+    const lv50Skills = getBossAttacksForLevel(spec, 50);
+    const lv70Skills = getBossAttacksForLevel(spec, 70);
+    const lv90Skills = getBossAttacksForLevel(spec, 90);
+
+    assert.equal(lv10Skills.length, 3, `${kind} Lv.10 should unlock 3 skills`);
+    assert.equal(lv30Skills.length, 4, `${kind} Lv.30 should unlock 4 skills`);
+    assert.equal(lv50Skills.length, 5, `${kind} Lv.50 should unlock 5 skills`);
+    assert.equal(lv70Skills.length, 6, `${kind} Lv.70 should unlock 6 skills`);
+    assert.equal(lv90Skills.length, 7, `${kind} Lv.90 should unlock 7 skills`);
+
+    const loot10 = getEffectiveMonsterLootTable(spec, { level: 10 });
+    const loot100 = getEffectiveMonsterLootTable(spec, { level: 100 });
+    assert.equal(loot10.length, loot100.length);
+
+    let sawHigherChance = false;
+    for (let i = 0; i < loot10.length; i++) {
+      const r10 = loot10[i];
+      const r100 = loot100[i];
+      assert.equal(r10.itemId, r100.itemId);
+      if (r10.chance === 1) {
+        assert.equal(r100.chance, 1, "Guaranteed Boss trophy drops keep chance === 1");
+      } else {
+        assert.ok(r100.chance >= r10.chance, `${kind} ${r10.itemId} drop chance should not decrease at Lv.100`);
+        if (r10.chance < 0.95) {
+          assert.ok(r100.chance > r10.chance, `${kind} ${r10.itemId} drop chance should rise at Lv.100`);
+          sawHigherChance = true;
+        }
+      }
+    }
+    assert.ok(sawHigherChance);
+  }
+
+  // MonsterWorldSim exposes level-scaled skillCount and unlocked skills in public snapshot
+  const sim = new MonsterWorldSim([
+    { id: "boss-low", kind: "boss-cow", level: 10, x: 0, y: 0.25, z: 0 },
+    { id: "boss-high", kind: "boss-cow", level: 90, x: 30, y: 0.25, z: 0 },
+  ], { now: 1000 });
+  const pubList = sim.publicList(1000);
+  const lowSnap = pubList.find((m) => m.id === "boss-low");
+  const highSnap = pubList.find((m) => m.id === "boss-high");
+  assert.equal(lowSnap.skillCount, 3);
+  assert.equal(highSnap.skillCount, 7);
+  assert.ok(highSnap.maxHp > lowSnap.maxHp * 3);
+  assert.ok(highSnap.atk > lowSnap.atk * 2);
+
+  // BossDirectoryUI renders skill counts, skill cards, and character-exclusive drop tags
+  const prevDoc = globalThis.document;
+  const registry = new Map();
+  const makeEl = (tag) => {
+    const listeners = new Map();
+    const attrs = new Map();
+    const el = {
+      tagName: tag.toUpperCase(),
+      id: "",
+      className: "",
+      hidden: false,
+      innerHTML: "",
+      textContent: "",
+      scrollTop: 0,
+      children: [],
+      setAttribute(k, v) { attrs.set(k, String(v)); },
+      getAttribute(k) { return attrs.get(k) ?? null; },
+      append(...nodes) {
+        for (const n of nodes) {
+          this.children.push(n);
+          if (n.id) registry.set(`#${n.id}`, n);
+        }
+      },
+      remove() {},
+      addEventListener(type, fn) {
+        const list = listeners.get(type) || [];
+        list.push(fn);
+        listeners.set(type, list);
+      },
+      removeEventListener() {},
+      dispatch(type, eventObj = {}) {
+        for (const fn of listeners.get(type) || []) {
+          fn({ target: this, preventDefault() {}, ...eventObj });
+        }
+      },
+      querySelector(sel) {
+        return el._sub?.[sel] || registry.get(sel) || null;
+      },
+      focus() {},
+    };
+    return el;
+  };
+  let bodyEl = null;
+  let summaryEl = null;
+  const leftHud = makeEl("div"); leftHud.id = "boss-left-hud";
+  const openBtn = makeEl("button"); openBtn.id = "boss-directory-open-btn";
+  const hudCount = makeEl("span"); hudCount.id = "boss-hud-count";
+  const navBanner = makeEl("div"); navBanner.id = "boss-nav-banner";
+  navBanner._sub = { "[data-boss-nav-name]": makeEl("span"), "[data-boss-nav-dist]": makeEl("span") };
+  for (const [k, v] of [
+    ["#boss-left-hud", leftHud],
+    ["#boss-directory-open-btn", openBtn],
+    ["#boss-hud-count", hudCount],
+    ["#boss-nav-banner", navBanner],
+  ]) registry.set(k, v);
+
+  globalThis.document = {
+    body: { append(node) { if (node.id) registry.set(`#${node.id}`, node); } },
+    createElement(tag) {
+      const el = makeEl(tag);
+      summaryEl = makeEl("span");
+      bodyEl = makeEl("div");
+      el._sub = { "[data-boss-body]": bodyEl, "[data-boss-alive-summary]": summaryEl, "[data-boss-close]": makeEl("button") };
+      return el;
+    },
+    querySelector(sel) { return registry.get(sel) || null; },
+    addEventListener() {},
+    removeEventListener() {},
+  };
+
+  try {
+    const ui = initializeBossDirectoryUI({
+      getState: () => ({
+        bosses: [
+          {
+            id: "boss-90",
+            kind: "boss-tiger",
+            name: "Boss Hổ Vằn",
+            level: 90,
+            hp: 40000,
+            maxHp: 40000,
+            atk: 700,
+            def: 120,
+            expReward: 2500,
+            coinReward: 500,
+            lootTable: getEffectiveMonsterLootTable("boss-tiger", { level: 90 }),
+            skills: getBossAttacksForLevel("boss-tiger", 90),
+            alive: true,
+            x: 100,
+            z: 100,
+            zoneLabel: "Quốc Học",
+            distance: 50,
+            respawnMs: 180_000,
+            respawnRemainingMs: 0,
+          },
+        ],
+        navStatus: { active: false },
+        regionTitle: "Quốc Học",
+        modeId: "free-roam",
+      }),
+    });
+    ui.open();
+    assert.ok(bodyEl.innerHTML.includes("7 KN"));
+    bodyEl.dispatch("click", {
+      target: { closest: (sel) => (sel === "[data-boss-id]" ? { getAttribute: () => "boss-90" } : null) },
+    });
+    assert.ok(bodyEl.innerHTML.includes("7 kỹ năng"));
+    assert.ok(bodyEl.innerHTML.includes("7 chiêu thức"));
+    assert.ok(bodyEl.innerHTML.includes("Chúa Sơn Lâm Tuyệt Trảo"));
+    assert.ok(bodyEl.innerHTML.includes("Riêng Chú mèo vàng"));
+    ui.dispose();
+  } finally {
+    globalThis.document = prevDoc;
+  }
+});
+
+

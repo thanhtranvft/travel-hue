@@ -425,6 +425,9 @@ export class SkillController {
         category: def.category,
         isRage,
         fxType: def.fxType,
+        animStyle: stats.animStyle,
+        martialStyle: stats.martialStyle || def.martialStyle,
+        skillTier: stats.skillTier || def.skillTier || 1,
         x: pos.x,
         y: pos.y,
         z: pos.z,
@@ -437,7 +440,13 @@ export class SkillController {
       });
     }
     this.game?.audio?.playSkillCast?.(isRage ? "rage" : slot, def.fxType, this.avatarId);
-    this._setFeedback(`✨ ${def.name}`, isRage ? "rage" : "info", 1800, now);
+    const formTitle = stats.martialFormName || def.martialFormName;
+    this._setFeedback(
+      formTitle ? `✨ ${def.name} · ${formTitle}` : `✨ ${def.name}`,
+      isRage ? "rage" : "info",
+      1800,
+      now,
+    );
   }
 
   _performLocalDash(stats) {
@@ -564,7 +573,7 @@ export class SkillController {
     // Offline / Solo simulation
     this._performLocalDash(stats);
     if (stats.combatSkill && game?.combat) {
-      if (!game.combat.beginSkill({ ...stats, fxType: def.fxType }, def.id)) return false;
+      if (!game.combat.beginSkill({ ...stats, fxType: def.fxType, martialStyle: stats.martialStyle || def.martialStyle, martialFormName: stats.martialFormName || def.martialFormName, skillTier: stats.skillTier || def.skillTier || 1 }, def.id)) return false;
     } else if (stats.healPct > 0 && game?.combatStats) {
       game.combatStats.hp = Math.min(
         game.combatStats.maxHp,

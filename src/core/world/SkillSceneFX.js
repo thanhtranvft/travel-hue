@@ -70,6 +70,8 @@ export class SkillSceneFX {
 
     this.burstGeo = new THREE.RingGeometry(0.55, 0.92, 32);
     this.burstGeo.rotateX(-Math.PI / 2);
+    this.glyphGeo = new THREE.RingGeometry(0.42, 0.62, 8);
+    this.glyphGeo.rotateX(-Math.PI / 2);
     this.pillarGeo = new THREE.CylinderGeometry(0.65, 0.88, 1.8, 24, 1, true);
     this.burstPool = [];
 
@@ -123,7 +125,11 @@ export class SkillSceneFX {
     const isRage = Boolean(
       detail.isRage || detail.category === "rage" || detail.slot === "rage",
     );
-    const zoneRadius = Math.max(1.8, Math.min(16, Number(detail.zoneRadius) || (isRage ? 5.6 : 3.2)));
+    const skillTier = Math.max(1, Math.min(6, Number(detail.skillTier) || 1));
+    const tierScale = 1 + (skillTier - 1) * 0.09;
+    const zoneRadius =
+      Math.max(1.8, Math.min(16, Number(detail.zoneRadius) || (isRage ? 5.6 : 3.2))) *
+      tierScale;
 
     let slot = this.burstPool.find((b) => !b.active);
     if (!slot) {
@@ -136,6 +142,15 @@ export class SkillSceneFX {
           depthWrite: false,
         });
         const ring = new THREE.Mesh(this.burstGeo, ringMat);
+        const glyphMat = new THREE.MeshBasicMaterial({
+          color: pal.sub,
+          transparent: true,
+          opacity: 0.75,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+        });
+        const glyph = new THREE.Mesh(this.glyphGeo, glyphMat);
+        glyph.position.y = 0.03;
         const pillarMat = new THREE.MeshBasicMaterial({
           color: pal.sub,
           transparent: true,
@@ -147,12 +162,14 @@ export class SkillSceneFX {
         pillar.position.y = 0.9;
         const group = new THREE.Group();
         group.visible = false;
-        group.add(ring, pillar);
+        group.add(ring, glyph, pillar);
         this.root.add(group);
         slot = {
           group,
           ring,
           ringMat,
+          glyph,
+          glyphMat,
           pillar,
           pillarMat,
           age: 0,
@@ -168,15 +185,20 @@ export class SkillSceneFX {
 
     slot.active = true;
     slot.age = 0;
-    slot.duration = isRage ? 0.95 : 0.65;
+    slot.duration = (isRage ? 0.95 : 0.65) + (skillTier - 1) * 0.04;
     slot.maxScale = zoneRadius;
     slot.ringMat.color.set(pal.main);
     slot.ringMat.opacity = 0.92;
+    slot.glyphMat.color.set(pal.sub);
+    slot.glyphMat.opacity = skillTier >= 2 || isRage ? 0.82 : 0.45;
+    slot.glyph.visible = skillTier >= 2 || isRage || detail.martialStyle === "bagua-ward";
+    slot.glyph.scale.setScalar(0.65);
+    slot.glyph.rotation.y = 0;
     slot.pillarMat.color.set(pal.sub);
-    slot.pillarMat.opacity = isRage ? 0.56 : 0.36;
+    slot.pillarMat.opacity = isRage ? 0.56 : 0.36 + (skillTier - 1) * 0.03;
     slot.pillar.visible = true;
     slot.ring.scale.setScalar(0.8);
-    slot.pillar.scale.set(0.75, isRage ? 1.4 : 0.95, 0.75);
+    slot.pillar.scale.set(0.75 * tierScale, isRage ? 1.45 : 0.95 * tierScale, 0.75 * tierScale);
     slot.group.position.set(x, y + 0.12, z);
     slot.group.visible = true;
   }
@@ -227,6 +249,11 @@ export class SkillSceneFX {
       const ease = 1 - Math.pow(1 - t, 2);
       b.ring.scale.setScalar(0.8 + ease * b.maxScale);
       b.ringMat.opacity = 0.92 * (1 - t);
+      if (b.glyph.visible) {
+        b.glyph.scale.setScalar(0.65 + ease * (b.maxScale * 0.85));
+        b.glyph.rotation.y = ease * Math.PI * 0.9;
+        b.glyphMat.opacity = 0.82 * (1 - t);
+      }
       b.pillar.scale.set(0.8 + ease * (b.maxScale * 0.35), 1 + t * 0.9, 0.8 + ease * (b.maxScale * 0.35));
       b.pillarMat.opacity = 0.45 * (1 - t);
       if (t >= 1) {
@@ -240,6 +267,7 @@ export class SkillSceneFX {
     this.disposed = true;
     this.root.removeFromParent();
     this.burstGeo.dispose();
+    this.glyphGeo.dispose();
     this.pillarGeo.dispose();
     this.auraRing.geometry?.dispose?.();
     this.auraRingMat.dispose();
@@ -247,6 +275,7 @@ export class SkillSceneFX {
     this.shieldHaloMat.dispose();
     for (const b of this.burstPool) {
       b.ringMat.dispose();
+      b.glyphMat.dispose();
       b.pillarMat.dispose();
       b.group.removeFromParent();
     }

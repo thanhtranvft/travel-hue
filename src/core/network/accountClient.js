@@ -19,6 +19,7 @@ import {
   isAvatarUnlockedForAccount,
 } from "../progression/progressionCatalog.js";
 import {
+  canCharacterEquipItem,
   countEquippedCopiesForAvatar,
   GEAR_SLOTS,
   getItemDefinition,
@@ -111,6 +112,7 @@ export function sanitizeEquippedGearMap(
         inventoryMap: avInvMap,
         characterLevel: ch?.level || 99,
         classId,
+        avatarId: avId,
       });
     }
   }
@@ -1807,19 +1809,18 @@ export async function equipCharacterGear({
       if ((invMap[def.id] || 0) <= 0) {
         return { ok: false, error: "NOT_OWNED", message: "Nhân vật này chưa sở hữu trang bị này." };
       }
-      if (charLevel < (def.minLevel || 1)) {
+      const equipCheck = canCharacterEquipItem(def, {
+        avatarId: cleanId,
+        characterLevel: charLevel,
+        classId,
+        unlocked: true,
+      });
+      if (!equipCheck.ok) {
         return {
           ok: false,
-          error: "LEVEL_LOCKED",
-          requiredLevel: def.minLevel || 1,
-          message: `Nhân vật cần đạt Lv.${def.minLevel || 1} để mặc ${def.name}.`,
-        };
-      }
-      if (Array.isArray(def.allowedClasses) && !def.allowedClasses.includes(classId)) {
-        return {
-          ok: false,
-          error: "CLASS_LOCKED",
-          message: `${def.name} không phù hợp với lớp nhân vật này.`,
+          error: equipCheck.reason || "AVATAR_MISMATCH",
+          requiredLevel: equipCheck.reason === "LEVEL_LOCKED" ? equipCheck.minLevel : undefined,
+          message: equipCheck.message,
         };
       }
       nextItemId = def.id;
@@ -1828,7 +1829,7 @@ export async function equipCharacterGear({
     const prevMap = existing?.equippedGearByAvatar || {};
     const nextGear = sanitizeCharacterGear(
       { ...(prevMap[cleanId] || {}), [slot]: nextItemId },
-      { inventoryMap: invMap, characterLevel: charLevel, classId },
+      { inventoryMap: invMap, characterLevel: charLevel, classId, avatarId: cleanId },
     );
     const nextMap = { ...prevMap, [cleanId]: nextGear };
     const saved = saveStoredAccount(

@@ -1,4 +1,8 @@
-import { cleanAvatarId, DEFAULT_AVATAR_ID } from "../network/protocol.js";
+import { AVATAR_CATALOG, cleanAvatarId, DEFAULT_AVATAR_ID } from "../network/protocol.js";
+
+const AVATAR_LABEL_MAP = Object.freeze(
+  Object.fromEntries(AVATAR_CATALOG.map((a) => [a.id, a.label])),
+);
 
 export const ITEM_CATEGORIES = Object.freeze([
   "healing_charm",
@@ -295,6 +299,96 @@ const RAW_ITEMS = [
     sellPrice: 265,
   },
   {
+    id: "gear-head-boy-crown",
+    category: "equipment",
+    slot: "head",
+    name: "Mão Thủ Lĩnh Quốc Học",
+    shortName: "Mão Quốc Học",
+    icon: "🎖️",
+    rarity: "legendary",
+    minLevel: 15,
+    allowedClasses: null,
+    allowedAvatars: ["boy"],
+    description: "Chiến mão tiên phong thiết kế riêng cho Học sinh nam, tăng sinh lực, giáp và uy lực.",
+    skin: { style: "boy-captain-helm", primary: "#1d4ed8", secondary: "#f5c542", accent: "#ef4444", glow: "#60a5fa" },
+    modifiers: { flat: { hp: 255, atk: 16, def: 18 }, pct: { hpPct: 6, atkPct: 4 } },
+    maxStack: 10,
+    buyPrice: 0,
+    sellPrice: 315,
+  },
+  {
+    id: "gear-head-girl-phoenix",
+    category: "equipment",
+    slot: "head",
+    name: "Trâm Phượng Hoàng Mai",
+    shortName: "Trâm Phượng",
+    icon: "🌺",
+    rarity: "legendary",
+    minLevel: 15,
+    allowedClasses: null,
+    allowedAvatars: ["girl"],
+    description: "Trâm cài phượng mai thiết kế riêng cho Học sinh nữ, khuếch đại kỹ năng và chí mạng.",
+    skin: { style: "phoenix-hairpin", primary: "#ec4899", secondary: "#fbbf24", accent: "#fff1f2", glow: "#f472b6" },
+    modifiers: { flat: { hp: 195, agi: 12, skillPowerPct: 14, critDmg: 18 }, pct: { atkPct: 4 } },
+    maxStack: 10,
+    buyPrice: 0,
+    sellPrice: 315,
+  },
+  {
+    id: "gear-head-aodai-lotus",
+    category: "equipment",
+    slot: "head",
+    name: "Mấn Ngọc Bạch Liên",
+    shortName: "Mấn Bạch Liên",
+    icon: "🪷",
+    rarity: "legendary",
+    minLevel: 15,
+    allowedClasses: null,
+    allowedAvatars: ["ao-dai-woman"],
+    description: "Mấn ngọc cung đình thiết kế riêng cho Nữ sinh áo dài, cân bằng sinh lực và hộ thân.",
+    skin: { style: "lotus-coronet", primary: "#f8fafc", secondary: "#14b8a6", accent: "#fde047", glow: "#5eead4" },
+    modifiers: { flat: { hp: 260, def: 18, agi: 8, skillPowerPct: 10 }, pct: { hpPct: 6 } },
+    maxStack: 10,
+    buyPrice: 0,
+    sellPrice: 320,
+  },
+  {
+    id: "gear-head-scholar-laureate",
+    category: "equipment",
+    slot: "head",
+    name: "Mão Trạng Nguyên Kinh Đô",
+    shortName: "Mão Trạng",
+    icon: "🎓",
+    rarity: "legendary",
+    minLevel: 15,
+    allowedClasses: null,
+    allowedAvatars: ["scholar"],
+    description: "Mão trạng nguyên cánh chuồn thiết kế riêng cho Thầy đồ, tăng mạnh kỹ năng và chí mạng.",
+    skin: { style: "laureate-hat", primary: "#1e293b", secondary: "#f59e0b", accent: "#38bdf8", glow: "#38bdf8" },
+    modifiers: { flat: { hp: 210, atk: 15, skillPowerPct: 16, critRate: 5 }, pct: { atkPct: 4 } },
+    maxStack: 10,
+    buyPrice: 0,
+    sellPrice: 320,
+  },
+  {
+    id: "gear-head-cat-mask",
+    category: "equipment",
+    slot: "head",
+    name: "Mặt Nạ Linh Miêu Ảnh",
+    shortName: "Nạ Linh Miêu",
+    icon: "🐱",
+    rarity: "legendary",
+    minLevel: 15,
+    allowedClasses: null,
+    allowedAvatars: ["cat"],
+    description: "Mặt nạ linh miêu thiết kế riêng cho Chú mèo vàng, bùng nổ tỉ lệ và sát thương chí mạng.",
+    skin: { style: "lynx-shadow-mask", primary: "#f97316", secondary: "#1f2937", accent: "#fde047", glow: "#fb923c" },
+    modifiers: { flat: { hp: 180, agi: 11, critRate: 7, critDmg: 22 }, pct: { atkPct: 4 } },
+    maxStack: 10,
+    buyPrice: 0,
+    sellPrice: 320,
+  },
+  {
     id: "gear-head-elephant",
     category: "equipment",
     slot: "head",
@@ -304,7 +398,8 @@ const RAW_ITEMS = [
     rarity: "legendary",
     minLevel: 15,
     allowedClasses: null,
-    description: "Báu vật rơi từ Boss Voi Chiến & Thủ Lĩnh, tăng cực mạnh HP và giáp.",
+    allowedAvatars: ["buffalo"],
+    description: "Báu vật thiết kế riêng cho Chú trâu đen, tăng cực mạnh HP và giáp hộ thể.",
     skin: { style: "elephant-helm", primary: "#8e1e26", secondary: "#f5c242", accent: "#fff6db", glow: "#38d9ff" },
     modifiers: { flat: { hp: 280, def: 24, atk: 8 }, pct: { hpPct: 6, defPct: 5 } },
     maxStack: 10,
@@ -425,12 +520,103 @@ const RAW_ITEMS = [
     rarity: "legendary",
     minLevel: 17,
     allowedClasses: null,
-    description: "Chiến bào Hoàng Gia cực hiếm từ Boss Sư Tử & Voi Chiến Cổ Đại.",
+    allowedAvatars: ["boy"],
+    description: "Chiến bào Hoàng Gia chế tác riêng cho Học sinh nam, công thủ toàn diện trên chiến trường.",
     skin: { style: "imperial-dragon", primary: "#b31c2c", secondary: "#f5c542", accent: "#fff6d1", glow: "#ffd447" },
     modifiers: { flat: { hp: 410, def: 32, atk: 14, skillPowerPct: 10 }, pct: { hpPct: 9, defPct: 7 } },
     maxStack: 10,
     buyPrice: 0,
     sellPrice: 365,
+  },
+  {
+    id: "gear-armor-girl-starlight",
+    category: "equipment",
+    slot: "armor",
+    name: "Vũ Y Hoa Mai Kinh Thành",
+    shortName: "Vũ Y Hoa Mai",
+    icon: "🌸",
+    rarity: "legendary",
+    minLevel: 17,
+    allowedClasses: null,
+    allowedAvatars: ["girl"],
+    description: "Vũ y thêu hoa mai chế tác riêng cho Học sinh nữ, tăng tốc độ, kỹ năng và chí mạng.",
+    skin: { style: "starlight-silk", primary: "#db2777", secondary: "#fdf2f8", accent: "#fde047", glow: "#f472b6" },
+    modifiers: { flat: { hp: 310, def: 22, agi: 12, skillPowerPct: 16, critDmg: 16 }, pct: { hpPct: 6, agiPct: 5 } },
+    maxStack: 10,
+    buyPrice: 0,
+    sellPrice: 365,
+  },
+  {
+    id: "gear-armor-aodai-celestial",
+    category: "equipment",
+    slot: "armor",
+    name: "Áo Dài Liên Đài Ngọc Bích",
+    shortName: "Áo Dài Liên Đài",
+    icon: "👘",
+    rarity: "legendary",
+    minLevel: 17,
+    allowedClasses: null,
+    allowedAvatars: ["ao-dai-woman"],
+    description: "Áo dài tà ngọc bích chế tác riêng cho Nữ sinh áo dài, gia tăng sinh lực và sức mạnh chiêu thức.",
+    skin: { style: "celestial-aodai", primary: "#0f766e", secondary: "#f8fafc", accent: "#fde047", glow: "#2dd4bf" },
+    modifiers: { flat: { hp: 380, def: 26, agi: 10, skillPowerPct: 14 }, pct: { hpPct: 8, defPct: 6 } },
+    maxStack: 10,
+    buyPrice: 0,
+    sellPrice: 365,
+  },
+  {
+    id: "gear-armor-scholar-celestial",
+    category: "equipment",
+    slot: "armor",
+    name: "Áo Bào Thiên Thư",
+    shortName: "Bào Thiên Thư",
+    icon: "📜",
+    rarity: "legendary",
+    minLevel: 16,
+    allowedClasses: null,
+    allowedAvatars: ["scholar"],
+    description: "Trường bào cổ thư chế tác riêng cho Thầy đồ, cường hóa uy lực kỹ năng và công kích.",
+    skin: { style: "celestial-scholar-robe", primary: "#1e3a5f", secondary: "#e2e8f0", accent: "#fbbf24", glow: "#38bdf8" },
+    modifiers: { flat: { hp: 340, def: 22, atk: 16, skillPowerPct: 18, critRate: 4 }, pct: { hpPct: 7, atkPct: 5 } },
+    maxStack: 10,
+    buyPrice: 0,
+    sellPrice: 355,
+  },
+  {
+    id: "gear-armor-cow-molten",
+    category: "equipment",
+    slot: "armor",
+    name: "Giáp Kim Ngưu Bất Khuất",
+    shortName: "Giáp Kim Ngưu",
+    icon: "🛡️",
+    rarity: "legendary",
+    minLevel: 17,
+    allowedClasses: null,
+    allowedAvatars: ["cow"],
+    description: "Chiến giáp kim ngưu chế tác riêng cho Chú bò vàng, khuếch đại sinh lực, giáp và phản công.",
+    skin: { style: "molten-bull-armor", primary: "#b45309", secondary: "#451a03", accent: "#fde047", glow: "#f59e0b" },
+    modifiers: { flat: { hp: 440, def: 32, atk: 14 }, pct: { hpPct: 10, defPct: 7 } },
+    maxStack: 10,
+    buyPrice: 0,
+    sellPrice: 365,
+  },
+  {
+    id: "gear-armor-buffalo-bastion",
+    category: "equipment",
+    slot: "armor",
+    name: "Huyền Vũ Thiết Trâu Giáp",
+    shortName: "Giáp Huyền Vũ",
+    icon: "🐃",
+    rarity: "legendary",
+    minLevel: 17,
+    allowedClasses: null,
+    allowedAvatars: ["buffalo"],
+    description: "Pháo đài thiết giáp chế tác riêng cho Chú trâu đen, phòng tuyến kiên cố bậc nhất.",
+    skin: { style: "bastion-buffalo-plate", primary: "#334155", secondary: "#0f172a", accent: "#38d9ff", glow: "#38d9ff" },
+    modifiers: { flat: { hp: 460, def: 36, atk: 10 }, pct: { hpPct: 10, defPct: 9 } },
+    maxStack: 10,
+    buyPrice: 0,
+    sellPrice: 375,
   },
 
   // 3C. Weapons
@@ -537,6 +723,96 @@ const RAW_ITEMS = [
     sellPrice: 200,
   },
   {
+    id: "gear-weapon-boy-dragon-spear",
+    category: "equipment",
+    slot: "weapon",
+    name: "Thương Hào Khí Cố Đô",
+    shortName: "Thương Cố Đô",
+    icon: "🔱",
+    rarity: "legendary",
+    minLevel: 16,
+    allowedClasses: null,
+    allowedAvatars: ["boy"],
+    description: "Long thương tiên phong chế tác riêng cho Học sinh nam, công thủ cân bằng và xuyên phá mạnh.",
+    skin: { style: "dragon-halberd", primary: "#fbbf24", secondary: "#991b1b", accent: "#60a5fa", glow: "#fbbf24" },
+    modifiers: { flat: { atk: 34, hp: 140, def: 12, critRate: 4 }, pct: { atkPct: 8 } },
+    maxStack: 10,
+    buyPrice: 0,
+    sellPrice: 345,
+  },
+  {
+    id: "gear-weapon-girl-phoenix-fans",
+    category: "equipment",
+    slot: "weapon",
+    name: "Song Phiến Phượng Mai",
+    shortName: "Song Phiến",
+    icon: "🪶",
+    rarity: "legendary",
+    minLevel: 16,
+    allowedClasses: null,
+    allowedAvatars: ["girl"],
+    description: "Song phiến vũ khúc chế tác riêng cho Học sinh nữ, phóng đại sát thương kỹ năng và bạo kích.",
+    skin: { style: "phoenix-fan", primary: "#ec4899", secondary: "#9f1239", accent: "#fef08a", glow: "#f472b6" },
+    modifiers: { flat: { atk: 30, agi: 10, skillPowerPct: 18, critDmg: 20 }, pct: { atkPct: 8 } },
+    maxStack: 10,
+    buyPrice: 0,
+    sellPrice: 345,
+  },
+  {
+    id: "gear-weapon-scholar-divine-brush",
+    category: "equipment",
+    slot: "weapon",
+    name: "Thần Bút Phán Quan",
+    shortName: "Thần Bút",
+    icon: "🖌️",
+    rarity: "legendary",
+    minLevel: 17,
+    allowedClasses: null,
+    allowedAvatars: ["scholar"],
+    description: "Thần bút mặc ngọc chế tác riêng cho Thầy đồ, tung chiêu chuẩn xác với sát thương kỹ năng cực cao.",
+    skin: { style: "divine-brush", primary: "#0284c7", secondary: "#1e293b", accent: "#fde047", glow: "#38bdf8" },
+    modifiers: { flat: { atk: 33, skillPowerPct: 22, critRate: 6, critDmg: 16 }, pct: { atkPct: 9 } },
+    maxStack: 10,
+    buyPrice: 0,
+    sellPrice: 360,
+  },
+  {
+    id: "gear-weapon-dog-fangblade",
+    category: "equipment",
+    slot: "weapon",
+    name: "Song Nha Truy Phong",
+    shortName: "Song Nha",
+    icon: "⚔️",
+    rarity: "legendary",
+    minLevel: 16,
+    allowedClasses: null,
+    allowedAvatars: ["dog"],
+    description: "Song đoản đao gió lốc chế tác riêng cho Chú chó con, ra đòn dồn dập và linh hoạt.",
+    skin: { style: "wind-fang-blade", primary: "#38bdf8", secondary: "#92400e", accent: "#fef08a", glow: "#38bdf8" },
+    modifiers: { flat: { atk: 35, agi: 12, critRate: 6 }, pct: { atkPct: 9, agiPct: 4 } },
+    maxStack: 10,
+    buyPrice: 0,
+    sellPrice: 345,
+  },
+  {
+    id: "gear-weapon-cow-thunder-mace",
+    category: "equipment",
+    slot: "weapon",
+    name: "Đại Chùy Lôi Ngưu",
+    shortName: "Chùy Lôi Ngưu",
+    icon: "🔨",
+    rarity: "legendary",
+    minLevel: 16,
+    allowedClasses: null,
+    allowedAvatars: ["cow"],
+    description: "Trọng chùy sấm sét chế tác riêng cho Chú bò vàng, đập nát đội hình bằng sức mạnh áp đảo.",
+    skin: { style: "thunder-cow-mace", primary: "#eab308", secondary: "#451a03", accent: "#38bdf8", glow: "#facc15" },
+    modifiers: { flat: { atk: 36, hp: 160, def: 10, critDmg: 18 }, pct: { atkPct: 9 } },
+    maxStack: 10,
+    buyPrice: 0,
+    sellPrice: 350,
+  },
+  {
     id: "gear-weapon-claw",
     category: "equipment",
     slot: "weapon",
@@ -546,7 +822,8 @@ const RAW_ITEMS = [
     rarity: "legendary",
     minLevel: 16,
     allowedClasses: null,
-    description: "Thần binh song thủ rơi từ Boss Chúa Sơn Lâm & Sư Tử Hoàng Kim.",
+    allowedAvatars: ["cat"],
+    description: "Thần binh song thủ chế tác riêng cho Chú mèo vàng, bùng nổ chí mạng chớp nhoáng.",
     skin: { style: "golden-claws", primary: "#ffd447", secondary: "#2d1b12", accent: "#ff5c28", glow: "#ffcf33" },
     modifiers: { flat: { atk: 34, critRate: 7, critDmg: 22 }, pct: { atkPct: 9 } },
     maxStack: 10,
@@ -563,7 +840,8 @@ const RAW_ITEMS = [
     rarity: "legendary",
     minLevel: 18,
     allowedClasses: null,
-    description: "Đại đao khắc cổ văn rơi từ Boss Voi Chiến Cổ Đại, uy lực khuynh đảo chiến trường.",
+    allowedAvatars: ["buffalo"],
+    description: "Đại đao khắc cổ văn chế tác riêng cho Chú trâu đen, uy lực khuynh đảo chiến trường.",
     skin: { style: "tusk-blade", primary: "#fff3d6", secondary: "#2b4d6e", accent: "#38d9ff", glow: "#38d9ff" },
     modifiers: { flat: { atk: 38, hp: 140, critDmg: 24, skillPowerPct: 10 }, pct: { atkPct: 10 } },
     maxStack: 10,
@@ -650,12 +928,31 @@ const RAW_ITEMS = [
     rarity: "legendary",
     minLevel: 16,
     allowedClasses: null,
-    description: "Hài cánh vàng rực rơi từ Boss Sư Tử & Voi Chiến, bứt tốc và chí mạng mạnh.",
+    allowedAvatars: ["dog"],
+    description: "Hài cánh vàng rực chế tác riêng cho Chú chó con, bứt tốc và chí mạng mạnh.",
     skin: { style: "lion-boots", primary: "#f5b82e", secondary: "#911e26", accent: "#fff3c4", glow: "#ffd447" },
     modifiers: { flat: { agi: 15, hp: 120, critRate: 6, critDmg: 14 }, pct: { agiPct: 6 } },
     maxStack: 10,
     buyPrice: 0,
     sellPrice: 310,
+  },
+  {
+    id: "gear-boots-cat-phantom",
+    category: "equipment",
+    slot: "boots",
+    name: "Hài Ảnh Miêu Vô Thanh",
+    shortName: "Hài Ảnh Miêu",
+    icon: "🐾",
+    rarity: "legendary",
+    minLevel: 17,
+    allowedClasses: null,
+    allowedAvatars: ["cat"],
+    description: "Hài bộ pháp vô thanh chế tác riêng cho Chú mèo vàng, tối đa né tránh và đòn chí mạng.",
+    skin: { style: "phantom-paws", primary: "#312e81", secondary: "#f97316", accent: "#f0abfc", glow: "#c084fc" },
+    modifiers: { flat: { agi: 18, critRate: 7, critDmg: 22, hp: 90 }, pct: { agiPct: 7 } },
+    maxStack: 10,
+    buyPrice: 0,
+    sellPrice: 345,
   },
 
   // 3E. Accessories & Halos
@@ -745,6 +1042,42 @@ const RAW_ITEMS = [
     sellPrice: 205,
   },
   {
+    id: "gear-acc-aodai-pearl",
+    category: "equipment",
+    slot: "accessory",
+    name: "Liên Hoa Ngọc Ấn",
+    shortName: "Liên Hoa Ấn",
+    icon: "🪷",
+    rarity: "legendary",
+    minLevel: 16,
+    allowedClasses: null,
+    allowedAvatars: ["ao-dai-woman"],
+    description: "Hào quang liên hoa chế tác riêng cho Nữ sinh áo dài, hồi phục nội lực và cường hóa chiêu.",
+    skin: { style: "celestial-lotus-halo", primary: "#f472b6", secondary: "#0d9488", accent: "#fef08a", glow: "#5eead4" },
+    modifiers: { flat: { hp: 200, def: 12, skillPowerPct: 16, critRate: 4 }, pct: { hpPct: 5 } },
+    maxStack: 10,
+    buyPrice: 0,
+    sellPrice: 340,
+  },
+  {
+    id: "gear-acc-dog-collar",
+    category: "equipment",
+    slot: "accessory",
+    name: "Kim Hoàn Thiên Khuyển",
+    shortName: "Kim Hoàn",
+    icon: "💫",
+    rarity: "legendary",
+    minLevel: 15,
+    allowedClasses: null,
+    allowedAvatars: ["dog"],
+    description: "Vòng kim hoàn chế tác riêng cho Chú chó con, tăng mạnh tốc độ đánh, công và chí mạng.",
+    skin: { style: "celestial-collar", primary: "#f59e0b", secondary: "#dc2626", accent: "#38bdf8", glow: "#fbbf24" },
+    modifiers: { flat: { atk: 18, agi: 14, critRate: 6, hp: 130 }, pct: { atkPct: 5, agiPct: 5 } },
+    maxStack: 10,
+    buyPrice: 0,
+    sellPrice: 325,
+  },
+  {
     id: "gear-acc-tusk",
     category: "equipment",
     slot: "accessory",
@@ -754,7 +1087,8 @@ const RAW_ITEMS = [
     rarity: "legendary",
     minLevel: 18,
     allowedClasses: null,
-    description: "Bảo vật tối thượng rơi từ Boss Voi Chiến Cổ Đại.",
+    allowedAvatars: ["cow"],
+    description: "Bảo vật tối thượng chế tác riêng cho Chú bò vàng, tăng HP, công, thủ và bạo kích.",
     skin: { style: "ancient-tusk", primary: "#fff6db", secondary: "#0ea5e9", accent: "#fbbf24", glow: "#38d9ff" },
     modifiers: { flat: { hp: 260, atk: 18, def: 16, critDmg: 20 }, pct: { hpPct: 6, atkPct: 5 } },
     maxStack: 10,
@@ -1138,14 +1472,113 @@ export function emptyGearLoadout() {
   };
 }
 
+export function getAllowedAvatarsForItem(itemOrId) {
+  const def = typeof itemOrId === "string" ? getItemDefinition(itemOrId) : itemOrId;
+  if (!def || def.category !== "equipment") return null;
+  const rOrder = RARITY_META[def.rarity]?.order || 1;
+  if (Array.isArray(def.allowedAvatars) && def.allowedAvatars.length > 0) {
+    return def.allowedAvatars;
+  }
+  // Equipment above Epic (order > 4) must specify character ownership
+  if (rOrder > 4) {
+    return [DEFAULT_AVATAR_ID];
+  }
+  return null;
+}
+
+export function getEquipmentRestrictionLabel(itemOrId) {
+  const allowed = getAllowedAvatarsForItem(itemOrId);
+  if (!allowed || allowed.length === 0) return "";
+  const names = allowed.map((id) => AVATAR_LABEL_MAP[id] || id);
+  return `Riêng ${names.join(", ")}`;
+}
+
+export function canCharacterEquipItem(
+  itemOrId,
+  { avatarId = null, characterLevel = 99, classId = null, unlocked = true } = {},
+) {
+  const def = typeof itemOrId === "string" ? getItemDefinition(itemOrId) : itemOrId;
+  if (!def || def.category !== "equipment") {
+    return {
+      ok: false,
+      allowed: false,
+      reason: "INVALID_ITEM",
+      shortReason: "Không hợp lệ",
+      message: "Trang bị không tồn tại.",
+      requiredAvatars: null,
+      minLevel: 1,
+    };
+  }
+  const minLevel = Math.max(1, Math.floor(Number(def.minLevel) || 1));
+  const safeLv = Math.max(1, Math.floor(Number(characterLevel) || 1));
+  const requiredAvatars = getAllowedAvatarsForItem(def);
+  const cleanTarget = avatarId ? cleanAvatarId(avatarId) : null;
+
+  if (requiredAvatars && cleanTarget && !requiredAvatars.includes(cleanTarget)) {
+    const ownerNames = requiredAvatars.map((id) => AVATAR_LABEL_MAP[id] || id).join(", ");
+    return {
+      ok: false,
+      allowed: false,
+      reason: "AVATAR_MISMATCH",
+      shortReason: `Riêng ${ownerNames}`,
+      message: `${def.name} được thiết kế riêng cho ${ownerNames}.`,
+      requiredAvatars,
+      minLevel,
+    };
+  }
+  if (Array.isArray(def.allowedClasses) && classId && !def.allowedClasses.includes(classId)) {
+    return {
+      ok: false,
+      allowed: false,
+      reason: "CLASS_MISMATCH",
+      shortReason: "Sai lớp NV",
+      message: `${def.name} không phù hợp với lớp nhân vật này.`,
+      requiredAvatars,
+      minLevel,
+    };
+  }
+  if (!unlocked) {
+    return {
+      ok: false,
+      allowed: false,
+      reason: "AVATAR_LOCKED",
+      shortReason: "Chưa mở khóa",
+      message: "Cần mở khóa nhân vật trước khi mặc trang bị.",
+      requiredAvatars,
+      minLevel,
+    };
+  }
+  if (safeLv < minLevel) {
+    return {
+      ok: false,
+      allowed: false,
+      reason: "LEVEL_LOCKED",
+      shortReason: `Cần Lv.${minLevel}`,
+      message: `Nhân vật cần đạt Lv.${minLevel} để mặc ${def.name}.`,
+      requiredAvatars,
+      minLevel,
+    };
+  }
+  return {
+    ok: true,
+    allowed: true,
+    reason: null,
+    shortReason: "",
+    message: "",
+    requiredAvatars,
+    minLevel,
+  };
+}
+
 export function sanitizeCharacterGear(
   rawGear = null,
-  { inventoryMap = null, characterLevel = 99, classId = null } = {},
+  { inventoryMap = null, characterLevel = 99, classId = null, avatarId = null } = {},
 ) {
   const out = emptyGearLoadout();
   if (!rawGear || typeof rawGear !== "object") return out;
   const invMap = inventoryMap ? inventoryListToMap(inventoryMap) : null;
   const safeLv = Math.max(1, Math.floor(Number(characterLevel) || 1));
+  const cleanAvId = avatarId ? cleanAvatarId(avatarId) : null;
   for (const slot of GEAR_SLOTS) {
     const rawId = rawGear[slot];
     if (typeof rawId !== "string" || !rawId.trim()) {
@@ -1161,11 +1594,13 @@ export function sanitizeCharacterGear(
       out[slot] = null;
       continue;
     }
-    if ((def.minLevel || 1) > safeLv) {
-      out[slot] = null;
-      continue;
-    }
-    if (Array.isArray(def.allowedClasses) && classId && !def.allowedClasses.includes(classId)) {
+    const check = canCharacterEquipItem(def, {
+      avatarId: cleanAvId,
+      characterLevel: safeLv,
+      classId,
+      unlocked: true,
+    });
+    if (!check.ok) {
       out[slot] = null;
       continue;
     }

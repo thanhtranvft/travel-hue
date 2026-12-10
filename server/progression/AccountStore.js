@@ -30,6 +30,7 @@ import {
   validateSkillLoadoutUpdate,
 } from "../../src/core/progression/skillsCatalog.js";
 import {
+  canCharacterEquipItem,
   countEquippedCopiesForAvatar,
   emptyGearLoadout,
   GEAR_SLOTS,
@@ -453,6 +454,7 @@ export class MemoryAccountStore {
         inventoryMap,
         characterLevel: c.level || 1,
         classId,
+        avatarId: avId,
       });
     }
     this.gearByAccountId.set(accountId, out);
@@ -1404,20 +1406,19 @@ export class MemoryAccountStore {
         if ((invMap[def.id] || 0) <= 0) {
           return { error: "NOT_OWNED", status: 400, message: "Nhân vật này chưa sở hữu trang bị này." };
         }
-        if (charLevel < (def.minLevel || 1)) {
-          return {
-            error: "LEVEL_LOCKED",
-            status: 400,
-            requiredLevel: def.minLevel || 1,
-            message: `Nhân vật cần đạt Lv.${def.minLevel || 1} để mặc ${def.name}.`,
-          };
-        }
         const classId = getClassArchetypeForAvatar(avatarId).id;
-        if (Array.isArray(def.allowedClasses) && !def.allowedClasses.includes(classId)) {
+        const equipCheck = canCharacterEquipItem(def, {
+          avatarId,
+          characterLevel: charLevel,
+          classId,
+          unlocked: true,
+        });
+        if (!equipCheck.ok) {
           return {
-            error: "CLASS_MISMATCH",
+            error: equipCheck.reason || "AVATAR_MISMATCH",
             status: 400,
-            message: `${def.name} không phù hợp với lớp nhân vật này.`,
+            requiredLevel: equipCheck.reason === "LEVEL_LOCKED" ? equipCheck.minLevel : undefined,
+            message: equipCheck.message,
           };
         }
         equippedItemId = def.id;
@@ -2379,6 +2380,7 @@ export class SqliteAccountStore {
         inventoryMap,
         characterLevel: c.level || 1,
         classId,
+        avatarId: avId,
       });
     }
     return out;
@@ -3437,20 +3439,19 @@ export class SqliteAccountStore {
           if ((invMap[def.id] || 0) <= 0) {
             return { error: "NOT_OWNED", status: 400, message: "Nhân vật này chưa sở hữu trang bị này." };
           }
-          if (charLevel < (def.minLevel || 1)) {
-            return {
-              error: "LEVEL_LOCKED",
-              status: 400,
-              requiredLevel: def.minLevel || 1,
-              message: `Nhân vật cần đạt Lv.${def.minLevel || 1} để mặc ${def.name}.`,
-            };
-          }
           const classId = getClassArchetypeForAvatar(avatarId).id;
-          if (Array.isArray(def.allowedClasses) && !def.allowedClasses.includes(classId)) {
+          const equipCheck = canCharacterEquipItem(def, {
+            avatarId,
+            characterLevel: charLevel,
+            classId,
+            unlocked: true,
+          });
+          if (!equipCheck.ok) {
             return {
-              error: "CLASS_MISMATCH",
+              error: equipCheck.reason || "AVATAR_MISMATCH",
               status: 400,
-              message: `${def.name} không phù hợp với lớp nhân vật này.`,
+              requiredLevel: equipCheck.reason === "LEVEL_LOCKED" ? equipCheck.minLevel : undefined,
+              message: equipCheck.message,
             };
           }
           equippedItemId = def.id;
@@ -3925,6 +3926,7 @@ export class SqliteAccountStore {
                 inventoryMap: invMap,
                 characterLevel: c.level || 1,
                 classId,
+                avatarId: avId,
               });
               for (const slot of GEAR_SLOTS) {
                 this._saveCharacterGearSlot(item.id, avId, slot, cleanGear[slot], updatedAt);

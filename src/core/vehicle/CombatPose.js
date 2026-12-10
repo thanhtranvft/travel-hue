@@ -97,140 +97,178 @@ function applyCombatPose(rig, pose) {
     if (pose.isSkill) {
       const style =
         pose.animStyle || ((Number(pose.arc) || 0) >= 360 ? "spin" : "slash");
+      const martial = pose.martialStyle || "";
+      const tierBoost = 1 + Math.min(0.25, (Math.max(1, Number(pose.skillTier) || 1) - 1) * 0.045);
       const isWhirlwind = style === "spin" || (style !== "jump-slam" && (Number(pose.arc) || 0) >= 360);
       const isJumpSlam = style === "jump-slam";
       const isThrust = style === "thrust";
+      const isDashSlash = style === "dash-slash";
       const skillLunge = isWhirlwind
-        ? 0.14 * snap
+        ? 0.16 * snap
         : isThrust
-          ? 0.56 * snap
+          ? 0.58 * snap
           : isJumpSlam
-            ? 0.44 * p
-            : 0.42 * snap;
+            ? 0.46 * p
+            : (isDashSlash ? 0.52 : 0.44) * snap;
+
+      // Martial coil-and-release curve: compact gather (0..0.24) -> explosive martial strike (0.24..0.68) -> grounded finish
+      const coil = p < 0.24 ? Math.sin((p / 0.24) * (Math.PI / 2)) : Math.max(0, 1 - (p - 0.24) / 0.22);
+      const strike = p < 0.22 ? 0 : Math.sin(Math.min(1, (p - 0.22) / 0.38) * (Math.PI / 2));
+      const sweep = Math.sin(Math.min(1, p / 0.85) * Math.PI);
+
       if (c.kind === "human") {
         if (isWhirlwind) {
-          c.bodyPivot.position.y += 0.22 * s;
-          c.bodyPivot.rotation.y = p * Math.PI * 2;
-          c.torsoPivot.rotation.set(0.24 * snap, 0, 0);
-          c.rightArm.rotation.set(-1.35 * snap, 0, -1.15 * snap);
-          c.leftArm.rotation.set(-1.35 * snap, 0, 1.15 * snap);
+          const turns = martial === "supreme-ultimate" ? 1.5 : 1;
+          c.bodyPivot.position.y += (martial === "bagua-ward" ? 0.14 : 0.24) * s;
+          c.bodyPivot.rotation.y = p * Math.PI * 2 * turns;
+          c.torsoPivot.rotation.set(0.22 * snap, 0.2 * coil, (martial === "lotus-harmony" ? -0.14 : 0.1) * s);
+          if (martial === "bagua-ward" || martial === "lotus-harmony") {
+            // Tai-chi / Bagua sweeping double-palm circle
+            c.rightArm.rotation.set(-1.18 * snap, 0.48 * sweep, -1.28 * snap);
+            c.leftArm.rotation.set(-1.18 * snap, -0.48 * sweep, 1.28 * snap);
+          } else {
+            // Sweeping roundhouse & tornado twin-arm spin
+            c.rightArm.rotation.set(-1.42 * snap, -0.35 * strike, -1.22 * snap);
+            c.leftArm.rotation.set(-1.28 * snap, 0.35 * strike, 1.18 * snap);
+          }
+          if (c.rightArm.forearm) c.rightArm.forearm.rotation.x = -0.38 * snap;
+          if (c.leftArm.forearm) c.leftArm.forearm.rotation.x = -0.46 * snap;
           if (c.traditionalCane && !rig.equippedGear?.weapon) {
             c.traditionalCane.visible = true;
-            c.traditionalCane.rotation.set(-1.15 * snap, 0, -0.35 * snap);
+            c.traditionalCane.rotation.set(-1.25 * snap, 0, -0.42 * snap);
           }
         } else if (isJumpSlam) {
           const arcY = Math.sin(Math.min(1, p / 0.9) * Math.PI);
-          c.bodyPivot.position.y += 0.9 * arcY;
-          const slamT = p < 0.42 ? 0 : Math.min(1, (p - 0.42) / 0.36);
+          c.bodyPivot.position.y += 0.96 * arcY;
+          const slamT = p < 0.42 ? 0 : Math.min(1, (p - 0.42) / 0.34);
           const windT = p < 0.42 ? p / 0.42 : 1 - slamT;
-          c.bodyPivot.rotation.y = -0.18 * windT;
-          c.torsoPivot.rotation.set(-0.34 * windT + 0.65 * slamT, 0, 0);
-          const overheadX = -2.85 * windT + 0.55 * slamT;
-          c.rightArm.rotation.set(overheadX, -0.08, 0.15 * windT);
-          c.leftArm.rotation.set(overheadX * 0.92, 0.08, -0.15 * windT);
-          if (c.rightArm.forearm) c.rightArm.forearm.rotation.x = -0.32 * (1 - slamT * 0.5);
-          if (c.leftArm.forearm) c.leftArm.forearm.rotation.x = -0.32 * (1 - slamT * 0.5);
+          const aerialTwist = martial === "dragon-descent" ? p * Math.PI * 1.15 * (1 - slamT * 0.65) : -0.22 * windT;
+          c.bodyPivot.rotation.y = aerialTwist;
+          c.torsoPivot.rotation.set(-0.38 * windT + 0.72 * slamT, 0.16 * windT, 0);
+          const overheadX = -2.95 * windT + 0.58 * slamT;
+          c.rightArm.rotation.set(overheadX, -0.1, 0.18 * windT);
+          c.leftArm.rotation.set(overheadX * 0.94, 0.1, -0.18 * windT);
+          if (c.rightArm.forearm) c.rightArm.forearm.rotation.x = -0.36 * (1 - slamT * 0.55);
+          if (c.leftArm.forearm) c.leftArm.forearm.rotation.x = -0.36 * (1 - slamT * 0.55);
           if (c.traditionalCane && !rig.equippedGear?.weapon) {
             c.traditionalCane.visible = true;
-            c.traditionalCane.rotation.set(-0.65 * windT - 0.35 * slamT, 0, 0);
+            c.traditionalCane.rotation.set(-0.72 * windT - 0.38 * slamT, 0, 0);
           }
         } else if (isThrust) {
+          // Coil back in horse stance -> explosive piercing palm/spear thrust
           const pullBack = p < 0.25 ? p / 0.25 : 0;
-          const jabOut = p >= 0.25 ? Math.sin(Math.min(1, (p - 0.25) / 0.5) * (Math.PI / 2)) : 0;
+          const jabOut = p >= 0.25 ? Math.sin(Math.min(1, (p - 0.25) / 0.45) * (Math.PI / 2)) : 0;
           c.bodyPivot.position.y += 0.08 * s;
-          c.bodyPivot.rotation.y = -0.22 * jabOut;
-          c.torsoPivot.rotation.set(0.32 * jabOut - 0.14 * pullBack, -0.28 * jabOut, 0);
+          c.bodyPivot.rotation.y = 0.26 * pullBack - 0.32 * jabOut;
+          c.torsoPivot.rotation.set(0.36 * jabOut - 0.18 * pullBack, -0.36 * jabOut + 0.22 * pullBack, 0);
           if (c.traditionalCane && !rig.equippedGear?.weapon) {
             c.traditionalCane.visible = true;
-            c.rightArm.rotation.set(0.35 * pullBack - 1.55 * jabOut, 0, 0.06);
-            c.rightArm.forearm.rotation.x = -0.15 * pullBack;
-            c.rightArm.forearm.position.z += 0.16 * jabOut;
-            c.traditionalCane.rotation.set(-0.92 * jabOut, 0, 0);
-            c.leftArm.rotation.set(0.45 * jabOut, 0.16, 0.28 * jabOut);
+            c.rightArm.rotation.set(0.45 * pullBack - 1.62 * jabOut * tierBoost, 0, 0.06);
+            c.rightArm.forearm.rotation.x = -0.55 * pullBack;
+            c.rightArm.forearm.position.z += 0.18 * jabOut;
+            c.traditionalCane.rotation.set(-0.98 * jabOut, 0, 0);
+            c.leftArm.rotation.set(0.52 * jabOut, 0.18, 0.32 * jabOut);
           } else {
-            c.rightArm.rotation.set(0.4 * pullBack - 1.62 * jabOut, -0.05, 0.04);
-            c.rightArm.forearm.rotation.x = -0.2 * pullBack;
-            c.rightArm.forearm.position.z += 0.2 * jabOut;
-            c.leftArm.rotation.set(0.35 * jabOut, 0.22, 0.22 * jabOut);
+            c.rightArm.rotation.set(0.5 * pullBack - 1.66 * jabOut, -0.06, 0.05);
+            c.rightArm.forearm.rotation.x = -0.62 * pullBack;
+            c.rightArm.forearm.position.z += 0.22 * jabOut;
+            // Off-hand snapped cleanly to hip chamber ("thu quyền về hông")
+            c.leftArm.rotation.set(0.48 * jabOut, 0.24, 0.26 * jabOut);
+            if (c.leftArm.forearm) c.leftArm.forearm.rotation.x = -1.05 * jabOut;
           }
+        } else if (martial === "crane-fan") {
+          // Graceful twin-fan sweeping arc with open chest stance
+          c.bodyPivot.position.y += 0.18 * s;
+          c.bodyPivot.rotation.y = (0.48 - 0.96 * p) * s;
+          c.torsoPivot.rotation.set(0.32 * snap, -0.28 * snap, 0.12 * s);
+          c.rightArm.rotation.set(-1.68 * strike + 0.35 * coil, -0.55 * sweep, -0.42 * strike);
+          c.leftArm.rotation.set(-1.54 * strike + 0.25 * coil, 0.55 * sweep, 0.42 * strike);
+          if (c.rightArm.forearm) c.rightArm.forearm.rotation.x = -0.25 * snap;
+          if (c.leftArm.forearm) c.leftArm.forearm.rotation.x = -0.25 * snap;
         } else {
-          c.bodyPivot.position.y += 0.16 * s;
-          c.bodyPivot.rotation.y = (0.38 - 0.76 * p) * s;
-          c.torsoPivot.rotation.set(0.4 * snap, -0.18 * snap, 0);
+          // Tiger-palm / Gale-dash martial cross strike with chambered off-hand
+          c.bodyPivot.position.y += (isDashSlash ? 0.2 : 0.15) * s;
+          c.bodyPivot.rotation.y = (0.42 * coil) + (-0.42 * strike);
+          c.torsoPivot.rotation.set(0.42 * strike - 0.16 * coil, -0.34 * strike + 0.24 * coil, 0);
           if (c.traditionalCane && !rig.equippedGear?.weapon) {
             c.traditionalCane.visible = true;
-            const armX = p < 0.28
-              ? -2.65 * (p / 0.28)
-              : -2.65 + 1.95 * Math.min(1, (p - 0.28) / 0.42);
-            c.rightArm.rotation.set(armX, -0.1 * snap, 0.12 * snap);
-            c.rightArm.forearm.rotation.x = -0.25 * snap;
-            c.traditionalCane.rotation.x = -0.45 * snap;
-            c.leftArm.rotation.set(-1.35 * snap, 0.22 * snap, 0.16 * snap);
+            const armX = p < 0.26
+              ? -2.75 * (p / 0.26)
+              : -2.75 + 2.05 * Math.min(1, (p - 0.26) / 0.4);
+            c.rightArm.rotation.set(armX, -0.14 * strike, 0.14 * strike);
+            c.rightArm.forearm.rotation.x = -0.32 * strike;
+            c.traditionalCane.rotation.x = -0.52 * strike;
+            c.leftArm.rotation.set(-1.25 * strike, 0.24 * strike, 0.18 * strike);
           } else {
-            c.rightArm.rotation.set(-1.92 * snap, -0.18 * snap, 0.08 * snap);
-            c.rightArm.forearm.rotation.x = -0.18 * snap;
-            c.rightArm.forearm.position.z += 0.12 * snap;
-            c.leftArm.rotation.set(-1.82 * snap, 0.18 * snap, -0.08 * snap);
-            c.leftArm.forearm.rotation.x = -0.18 * snap;
-            c.leftArm.forearm.position.z += 0.12 * snap;
+            c.rightArm.rotation.set(0.48 * coil - 1.98 * strike, -0.22 * strike, 0.1 * strike);
+            c.rightArm.forearm.rotation.x = -0.7 * coil - 0.12 * strike;
+            c.rightArm.forearm.position.z += 0.14 * strike;
+            c.leftArm.rotation.set(0.32 * coil - 1.85 * strike, 0.22 * strike, -0.1 * strike);
+            c.leftArm.forearm.rotation.x = -0.65 * coil - 0.12 * strike;
+            c.leftArm.forearm.position.z += 0.14 * strike;
           }
         }
-        c.leftLeg.rotation.x = isJumpSlam ? -0.58 * s : -0.38 * snap;
-        c.rightLeg.rotation.x = isJumpSlam ? 0.45 * s : 0.38 * snap;
-        if (c.leftLeg.shin) c.leftLeg.shin.rotation.x = 0.38 * snap;
-        c.headPivot.rotation.x = isJumpSlam ? 0.18 * s : -0.16 * snap;
+        // Authentic horse-stance / lunging knee bend
+        c.leftLeg.rotation.x = isJumpSlam ? -0.62 * s : isWhirlwind ? -0.34 * snap : -0.46 * snap;
+        c.rightLeg.rotation.x = isJumpSlam ? 0.48 * s : isWhirlwind ? 0.28 * snap : 0.42 * snap;
+        if (c.leftLeg.shin) c.leftLeg.shin.rotation.x = 0.46 * snap;
+        if (c.rightLeg.shin) c.rightLeg.shin.rotation.x = 0.24 * snap;
+        c.headPivot.rotation.x = isJumpSlam ? 0.2 * s : -0.16 * snap;
       } else {
         const horned = ["cow", "buffalo"].includes(c.id);
         if (isWhirlwind) {
-          c.bodyPivot.position.y += 0.22 * s;
-          c.bodyPivot.rotation.y = p * Math.PI * 2;
-          c.spinePivot.rotation.set(-0.22 * snap, 0, 0);
-          c.frontLeftLeg.rotation.set(-1.35 * snap, 0.25 * snap, 0.32 * snap);
-          c.frontRightLeg.rotation.set(-1.35 * snap, -0.25 * snap, -0.32 * snap);
-          c.backLeftLeg.rotation.x = 0.45 * snap;
-          c.backRightLeg.rotation.x = 0.45 * snap;
-          c.tailPivot.rotation.set(0.55 * snap, 0, 0);
+          c.bodyPivot.position.y += 0.24 * s;
+          c.bodyPivot.rotation.y = p * Math.PI * 2 * (martial === "supreme-ultimate" ? 1.5 : 1);
+          c.spinePivot.rotation.set(-0.24 * snap, 0, 0);
+          c.frontLeftLeg.rotation.set(-1.42 * snap, 0.28 * snap, 0.34 * snap);
+          c.frontRightLeg.rotation.set(-1.42 * snap, -0.28 * snap, -0.34 * snap);
+          c.backLeftLeg.rotation.x = 0.48 * snap;
+          c.backRightLeg.rotation.x = 0.48 * snap;
+          c.tailPivot.rotation.set(0.6 * snap, Math.sin(p * 16) * 0.35, 0);
         } else if (isJumpSlam) {
           const arcY = Math.sin(Math.min(1, p / 0.9) * Math.PI);
-          c.bodyPivot.position.y += 0.85 * arcY;
-          const slamT = p < 0.42 ? 0 : Math.min(1, (p - 0.42) / 0.36);
+          c.bodyPivot.position.y += 0.9 * arcY;
+          const slamT = p < 0.42 ? 0 : Math.min(1, (p - 0.42) / 0.34);
           const windT = p < 0.42 ? p / 0.42 : 1 - slamT;
-          c.spinePivot.rotation.set(-0.42 * windT + 0.48 * slamT, 0, 0);
-          c.headPivot.rotation.set(horned ? 0.95 * slamT - 0.25 * windT : -0.3 * windT + 0.35 * slamT, 0, 0);
-          c.frontLeftLeg.rotation.set(-1.65 * windT + 0.25 * slamT, 0.2 * windT, 0.26 * windT);
-          c.frontRightLeg.rotation.set(-1.65 * windT + 0.25 * slamT, -0.2 * windT, -0.26 * windT);
-          c.backLeftLeg.rotation.x = 0.65 * windT;
-          c.backRightLeg.rotation.x = 0.65 * windT;
-          c.tailPivot.rotation.set(0.6 * s, 0, 0);
+          if (martial === "dragon-descent") {
+            c.bodyPivot.rotation.y = p * Math.PI * 0.9 * (1 - slamT * 0.65);
+          }
+          c.spinePivot.rotation.set(-0.46 * windT + 0.54 * slamT, 0, 0);
+          c.headPivot.rotation.set(horned ? 0.98 * slamT - 0.28 * windT : -0.32 * windT + 0.38 * slamT, 0, 0);
+          c.frontLeftLeg.rotation.set(-1.72 * windT + 0.28 * slamT, 0.22 * windT, 0.28 * windT);
+          c.frontRightLeg.rotation.set(-1.72 * windT + 0.28 * slamT, -0.22 * windT, -0.28 * windT);
+          c.backLeftLeg.rotation.x = 0.7 * windT;
+          c.backRightLeg.rotation.x = 0.7 * windT;
+          c.tailPivot.rotation.set(0.65 * s, 0, 0);
         } else if (isThrust) {
-          c.bodyPivot.position.y += 0.08 * s;
-          c.headPivot.rotation.set(horned ? 1.05 * snap : 0.14 * snap, 0, 0);
-          c.spinePivot.rotation.set(0.28 * snap, 0, 0);
-          c.frontLeftLeg.rotation.x = -1.25 * snap;
-          c.frontRightLeg.rotation.x = -1.25 * snap;
-          c.backLeftLeg.rotation.x = 0.68 * snap;
-          c.backRightLeg.rotation.x = 0.68 * snap;
-          c.tailPivot.rotation.set(0.55 * snap, 0, 0);
+          c.bodyPivot.position.y += 0.09 * s;
+          c.headPivot.rotation.set(horned ? 1.08 * strike : 0.16 * strike, 0, 0);
+          c.spinePivot.rotation.set(0.32 * strike - 0.12 * coil, 0, 0);
+          c.frontLeftLeg.rotation.x = -1.32 * strike + 0.25 * coil;
+          c.frontRightLeg.rotation.x = -1.32 * strike + 0.25 * coil;
+          c.backLeftLeg.rotation.x = 0.72 * strike;
+          c.backRightLeg.rotation.x = 0.72 * strike;
+          c.tailPivot.rotation.set(0.58 * snap, 0, 0);
         } else if (horned) {
-          c.bodyPivot.position.y += 0.12 * s;
-          c.headPivot.rotation.set(0.95 * snap, 0, 0);
-          c.spinePivot.rotation.set(0.36 * snap, 0, 0);
-          c.frontLeftLeg.rotation.x = -1.4 * snap;
-          c.frontRightLeg.rotation.x = -1.4 * snap;
-          c.tailPivot.rotation.set(0.5 * snap, 0, 0);
+          c.bodyPivot.position.y += 0.14 * s;
+          c.headPivot.rotation.set(0.98 * strike - 0.22 * coil, 0, 0);
+          c.spinePivot.rotation.set(0.38 * strike, 0, 0);
+          c.frontLeftLeg.rotation.x = -1.45 * snap;
+          c.frontRightLeg.rotation.x = -1.45 * snap;
+          c.tailPivot.rotation.set(0.55 * snap, 0, 0);
         } else {
-          c.bodyPivot.position.y += 0.2 * s;
-          c.spinePivot.rotation.set(-0.38 * snap, 0, 0);
-          c.headPivot.rotation.x = -0.26 * snap;
-          c.frontLeftLeg.rotation.set(-1.62 * snap, 0.22 * snap, 0.28 * snap);
-          c.frontRightLeg.rotation.set(-1.62 * snap, -0.22 * snap, -0.28 * snap);
-          c.backLeftLeg.rotation.x = 0.58 * snap;
-          c.backRightLeg.rotation.x = 0.58 * snap;
-          c.tailPivot.rotation.set(0.45 * snap, Math.sin(p * 14) * 0.42, 0);
+          c.bodyPivot.position.y += 0.22 * s;
+          c.spinePivot.rotation.set(-0.42 * strike + 0.14 * coil, 0, 0);
+          c.headPivot.rotation.x = -0.28 * snap;
+          c.frontLeftLeg.rotation.set(-1.68 * strike, 0.24 * strike, 0.3 * strike);
+          c.frontRightLeg.rotation.set(-1.68 * strike, -0.24 * strike, -0.3 * strike);
+          c.backLeftLeg.rotation.x = 0.62 * snap;
+          c.backRightLeg.rotation.x = 0.62 * snap;
+          c.tailPivot.rotation.set(0.48 * snap, Math.sin(p * 14) * 0.45, 0);
         }
         if (c.earL && c.earR) {
-          c.earL.rotation.z = 0.26 * snap;
-          c.earR.rotation.z = -0.26 * snap;
+          c.earL.rotation.z = 0.28 * snap;
+          c.earR.rotation.z = -0.28 * snap;
         }
       }
       c.bodyPivot.position.z += skillLunge;

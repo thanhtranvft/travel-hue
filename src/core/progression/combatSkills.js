@@ -704,12 +704,159 @@ const CLASS_PROFILES = Object.freeze({
   },
 });
 
+const SLOT_MARTIAL_TIER = Object.freeze({
+  passive: 1,
+  active1: 1,
+  active2: 1,
+  skill10: 2,
+  skill15: 2,
+  skill20: 3,
+  rage: 3,
+  skill30: 4,
+  skill35: 4,
+  skill40: 5,
+  skill50: 5,
+  rage2: 6,
+});
+
+const DEFAULT_SLOT_MARTIAL_STYLE = Object.freeze({
+  active1: "tiger-palm",
+  active2: "guard-counter",
+  skill10: "gale-dash",
+  skill15: "spear-thrust",
+  skill20: "bagua-ward",
+  rage: "supreme-ultimate",
+  skill30: "earth-quake",
+  skill35: "dragon-descent",
+  skill40: "iron-break",
+  skill50: "lotus-harmony",
+  rage2: "supreme-ultimate",
+});
+
+const AVATAR_MARTIAL_OVERRIDES = Object.freeze({
+  boy: Object.freeze({
+    active1: { style: "tiger-palm", form: "Liên Hoàn Thốn Kình" },
+    active2: { style: "guard-counter", form: "Mã Bộ Hộ Thân Thế" },
+    rage: { style: "supreme-ultimate", form: "Cửu Long Xuất Hải" },
+    skill10: { style: "gale-dash", form: "Ảnh Bộ Đột Kích" },
+    skill15: { style: "spear-thrust", form: "Hồi Mã Xuất Thương" },
+    skill20: { style: "bagua-ward", form: "Thái Cực Thuẫn Ấn" },
+    skill30: { style: "earth-quake", form: "Lôi Đình Đạp Địa" },
+    skill35: { style: "dragon-descent", form: "Phi Long Giáng Thế" },
+    skill40: { style: "iron-break", form: "Bát Quái Phá Giáp Quyền" },
+    skill50: { style: "lotus-harmony", form: "Hiệu Lệnh Hùng Sư" },
+    rage2: { style: "supreme-ultimate", form: "Thiên Hạ Vô Song Trận" },
+  }),
+  girl: Object.freeze({
+    active1: { style: "crane-fan", form: "Phiến Vũ Mai Hoa" },
+    active2: { style: "guard-counter", form: "Bát Quái Phiến Hoàn" },
+    rage: { style: "supreme-ultimate", form: "Bách Hoa Loạn Vũ" },
+    skill10: { style: "gale-dash", form: "Lăng Ba Vi Bộ" },
+    skill15: { style: "spear-thrust", form: "Ngọc Trâm Điểm Huyệt" },
+    skill20: { style: "bagua-ward", form: "Tịnh Tâm Liên Hoàn" },
+    skill30: { style: "earth-quake", form: "Hoa Vũ Trấn Trận" },
+    skill35: { style: "dragon-descent", form: "Yến Tử Phi Không Trảm" },
+    skill40: { style: "iron-break", form: "Nhất Chỉ Xuyên Tâm" },
+    skill50: { style: "lotus-harmony", form: "Tố Nữ Hoà Âm" },
+    rage2: { style: "supreme-ultimate", form: "Cửu Thiên Phượng Vũ" },
+  }),
+  "ao-dai-woman": Object.freeze({
+    active1: { style: "tiger-palm", form: "Bạch Lụa Chưởng Pháp" },
+    active2: { style: "guard-counter", form: "Liên Hoa Thái Cực" },
+    rage: { style: "supreme-ultimate", form: "Bạch Liên Phổ Độ" },
+    skill10: { style: "gale-dash", form: "Thủy Ba Lướt Ảnh" },
+    skill15: { style: "spear-thrust", form: "Ngọc Chỉ Xuyên Vân" },
+    skill20: { style: "bagua-ward", form: "Tịnh Ấn Hộ Tâm" },
+    skill30: { style: "earth-quake", form: "Lụa Thiên Quyển Trận" },
+    skill35: { style: "dragon-descent", form: "Bạch Hạc Lăng Không" },
+    skill40: { style: "iron-break", form: "Chưởng Lực Phá Thiết" },
+    skill50: { style: "lotus-harmony", form: "Sen Hồng Hợp Kích" },
+    rage2: { style: "supreme-ultimate", form: "Cửu Phẩm Liên Hoa Trận" },
+  }),
+  scholar: Object.freeze({
+    active1: { style: "spear-thrust", form: "Bút Côn Điểm Huyệt" },
+    active2: { style: "guard-counter", form: "Bát Quái Nho Trận" },
+    rage: { style: "supreme-ultimate", form: "Thiên Bút Lạc Ấn" },
+    skill10: { style: "gale-dash", form: "Thanh Vân Bộ Pháp" },
+    skill15: { style: "spear-thrust", form: "Thiết Bút Toái Giáp" },
+    skill20: { style: "bagua-ward", form: "Kinh Thư Hộ Ấn" },
+    skill30: { style: "earth-quake", form: "Mực Loang Bát Quái" },
+    skill35: { style: "dragon-descent", form: "Phi Bút Giáng Lâm" },
+    skill40: { style: "iron-break", form: "Phán Quan Nhất Điểm" },
+    skill50: { style: "lotus-harmony", form: "Văn Võ Song Toàn" },
+    rage2: { style: "supreme-ultimate", form: "Thiên Thư Trấn Càn Khôn" },
+  }),
+  dog: Object.freeze({
+    active1: { style: "beast-pounce", form: "Hổ Trảo Xé Gió" },
+    active2: { style: "guard-counter", form: "Cuồng Sư Hộ Thân" },
+    rage: { style: "supreme-ultimate", form: "Thiên Khuyển Phá Quân" },
+    skill10: { style: "gale-dash", form: "Truy Phong Tật Bộ" },
+    skill15: { style: "spear-thrust", form: "Nanh Sói Xuyên Tâm" },
+    skill20: { style: "bagua-ward", form: "Kim Cương Bất Hoại" },
+    skill30: { style: "earth-quake", form: "Sóng Âm Chấn Địa" },
+    skill35: { style: "dragon-descent", form: "Phi Khuyển Bổ Thiên" },
+    skill40: { style: "iron-break", form: "Toái Cốt Đoạt Hồn" },
+    skill50: { style: "lotus-harmony", form: "Bầy Săn Đồng Tâm" },
+    rage2: { style: "supreme-ultimate", form: "Bạch Hổ Săn Trận" },
+  }),
+  cat: Object.freeze({
+    active1: { style: "beast-pounce", form: "Linh Miêu Tam Trảo" },
+    active2: { style: "guard-counter", form: "Miêu Ảnh Toàn Phong" },
+    rage: { style: "supreme-ultimate", form: "Ảnh Sát Cửu Trảo" },
+    skill10: { style: "gale-dash", form: "Khinh Công Thiểm Bộ" },
+    skill15: { style: "spear-thrust", form: "Ngũ Trảo Xuyên Huyệt" },
+    skill20: { style: "bagua-ward", form: "Linh Miêu Thối Ảnh" },
+    skill30: { style: "earth-quake", form: "Hoàn Phong Quét Bụi" },
+    skill35: { style: "dragon-descent", form: "Nguyệt Ảnh Không Trảm" },
+    skill40: { style: "iron-break", form: "Ám Ảnh Đoạt Mệnh" },
+    skill50: { style: "lotus-harmony", form: "Miêu Bộ Liên Hoàn" },
+    rage2: { style: "supreme-ultimate", form: "Hổ Phách Tu La Trảo" },
+  }),
+  cow: Object.freeze({
+    active1: { style: "spear-thrust", form: "Ngưu Ma Song Giác" },
+    active2: { style: "guard-counter", form: "Đồng Chung Chấn Phản" },
+    rage: { style: "supreme-ultimate", form: "Kim Ngưu Phá Sơn" },
+    skill10: { style: "gale-dash", form: "Thiết Ngưu Xung Trận" },
+    skill15: { style: "spear-thrust", form: "Độc Giác Phá Giáp" },
+    skill20: { style: "bagua-ward", form: "Kim Chung Tráo" },
+    skill30: { style: "earth-quake", form: "Ngưu Vương Chấn Địa" },
+    skill35: { style: "dragon-descent", form: "Bình Thiên Đại Thánh" },
+    skill40: { style: "iron-break", form: "Lôi Ngưu Xuyên Thành" },
+    skill50: { style: "lotus-harmony", form: "Trống Đồng Hùng Tráng" },
+    rage2: { style: "supreme-ultimate", form: "Thái Cổ Kim Ngưu" },
+  }),
+  buffalo: Object.freeze({
+    active1: { style: "spear-thrust", form: "Thiết Trâu Xung Kích" },
+    active2: { style: "guard-counter", form: "Bàn Thạch Chấn Địa" },
+    rage: { style: "supreme-ultimate", form: "Huyền Vũ Phá Trận" },
+    skill10: { style: "gale-dash", form: "Bão Tố Trâu Đồng" },
+    skill15: { style: "spear-thrust", form: "Sừng Thép Đâm Xuyên" },
+    skill20: { style: "bagua-ward", form: "Thiết Bố Sam" },
+    skill30: { style: "earth-quake", form: "Sơn Băng Địa Liệt" },
+    skill35: { style: "dragon-descent", form: "Vẫn Thạch Giáng Địa" },
+    skill40: { style: "iron-break", form: "Toái Sơn Nhất Kích" },
+    skill50: { style: "lotus-harmony", form: "Lũy Thép Đồng Đội" },
+    rage2: { style: "supreme-ultimate", form: "Huyền Vũ Bất Diệt Trận" },
+  }),
+});
+
+export function getSkillMartialMeta(avatar, slot) {
+  const tier = SLOT_MARTIAL_TIER[slot] || 1;
+  const entry = AVATAR_MARTIAL_OVERRIDES[avatar]?.[slot];
+  return {
+    skillTier: tier,
+    martialStyle: entry?.style || DEFAULT_SLOT_MARTIAL_STYLE[slot] || "tiger-palm",
+    martialFormName: entry?.form || (slot === "passive" ? "Nội Công Tâm Pháp" : "Võ Học Cố Đô"),
+  };
+}
+
 export function combatSkillStats(avatar, slot, rank) {
   const safeRank = Math.max(1, Math.min(5, Math.floor(Number(rank) || 1)));
   const heavy = ["cow", "buffalo"].includes(avatar);
   const agile = ["cat", "dog"].includes(avatar);
   const caster = ["girl", "scholar"].includes(avatar);
   const vanguard = ["boy", "ao-dai-woman"].includes(avatar);
+  const martial = getSkillMartialMeta(avatar, slot);
 
   if (slot === "passive") {
     const passives = {
@@ -734,9 +881,10 @@ export function combatSkillStats(avatar, slot, rank) {
   if (slot === "active1") {
     return {
       combatSkill: true,
+      ...martial,
       animStyle: heavy || avatar === "scholar" ? "thrust" : "slash",
-      cooldownMs: Math.max(5500, 8500 - (safeRank - 1) * 450),
-      castMs: 550,
+      cooldownMs: Math.max(4600, 5800 - (safeRank - 1) * 300),
+      castMs: 560,
       damageMultiplier: grow(1.6, 0.1, safeRank),
       range: caster ? 4.8 : heavy ? 3.2 : 2.8,
       arc: caster ? 100 : 90,
@@ -752,9 +900,10 @@ export function combatSkillStats(avatar, slot, rank) {
   if (slot === "active2") {
     return {
       combatSkill: true,
+      ...martial,
       animStyle: "spin",
-      cooldownMs: Math.max(9000, 13000 - (safeRank - 1) * 600),
-      castMs: 600,
+      cooldownMs: Math.max(6000, 7600 - (safeRank - 1) * 400),
+      castMs: 620,
       durationMs: 4000,
       damageMultiplier: grow(1.1, 0.12, safeRank),
       range: 3.1,
@@ -769,8 +918,9 @@ export function combatSkillStats(avatar, slot, rank) {
   if (slot === "rage") {
     return {
       combatSkill: true,
+      ...martial,
       animStyle: "spin",
-      castMs: 800,
+      castMs: 840,
       durationMs: 6000,
       damageMultiplier: grow(1.75, 0.08, safeRank),
       range: caster ? 5.4 : 4.2,
@@ -786,9 +936,10 @@ export function combatSkillStats(avatar, slot, rank) {
   if (slot === "skill10") {
     return {
       combatSkill: true,
+      ...martial,
       animStyle: "dash-slash",
-      cooldownMs: Math.max(6500, 9500 - (safeRank - 1) * 600),
-      castMs: 520,
+      cooldownMs: Math.max(7400, 9400 - (safeRank - 1) * 500),
+      castMs: 540,
       dashMeters: agile ? grow(4.6, 0.35, safeRank) : caster ? grow(3.8, 0.25, safeRank) : grow(4.0, 0.3, safeRank),
       damageMultiplier: grow(1.25, 0.09, safeRank),
       range: caster ? 4.4 : 3.2,
@@ -801,9 +952,10 @@ export function combatSkillStats(avatar, slot, rank) {
   if (slot === "skill15") {
     return {
       combatSkill: true,
+      ...martial,
       animStyle: "thrust",
-      cooldownMs: Math.max(7200, 10200 - (safeRank - 1) * 600),
-      castMs: 490,
+      cooldownMs: Math.max(8600, 11000 - (safeRank - 1) * 600),
+      castMs: 520,
       dashMeters: grow(1.6, 0.15, safeRank),
       damageMultiplier: grow(1.42, 0.1, safeRank),
       range: caster ? 5.0 : heavy ? 3.8 : 3.6,
@@ -816,9 +968,10 @@ export function combatSkillStats(avatar, slot, rank) {
   if (slot === "skill20") {
     return {
       combatSkill: true,
+      ...martial,
       animStyle: "spin",
-      cooldownMs: Math.max(9800, 13800 - (safeRank - 1) * 800),
-      castMs: 560,
+      cooldownMs: Math.max(10000, 12800 - (safeRank - 1) * 700),
+      castMs: 600,
       durationMs: 4200,
       damageMultiplier: grow(0.95, 0.1, safeRank),
       range: 3.3,
@@ -841,9 +994,10 @@ export function combatSkillStats(avatar, slot, rank) {
   if (slot === "skill30") {
     return {
       combatSkill: true,
+      ...martial,
       animStyle: heavy || vanguard ? "jump-slam" : "spin",
-      cooldownMs: Math.max(10500, 14500 - (safeRank - 1) * 800),
-      castMs: 650,
+      cooldownMs: Math.max(11600, 14800 - (safeRank - 1) * 800),
+      castMs: 680,
       damageMultiplier: grow(1.2, 0.1, safeRank),
       range: caster ? 5.2 : heavy ? 4.4 : 4.0,
       arc: 360,
@@ -856,9 +1010,10 @@ export function combatSkillStats(avatar, slot, rank) {
   if (slot === "skill35") {
     return {
       combatSkill: true,
+      ...martial,
       animStyle: "jump-slam",
-      cooldownMs: Math.max(9500, 13200 - (safeRank - 1) * 700),
-      castMs: 680,
+      cooldownMs: Math.max(13200, 16800 - (safeRank - 1) * 900),
+      castMs: 720,
       dashMeters: grow(2.2, 0.2, safeRank),
       damageMultiplier: grow(1.62, 0.11, safeRank),
       range: caster ? 4.8 : heavy ? 4.1 : 3.8,
@@ -873,9 +1028,10 @@ export function combatSkillStats(avatar, slot, rank) {
   if (slot === "skill40") {
     return {
       combatSkill: true,
+      ...martial,
       animStyle: "thrust",
-      cooldownMs: Math.max(11500, 15500 - (safeRank - 1) * 800),
-      castMs: 740,
+      cooldownMs: Math.max(15000, 19000 - (safeRank - 1) * 1000),
+      castMs: 760,
       damageMultiplier: grow(1.5, 0.1, safeRank),
       range: caster ? 5.3 : heavy ? 3.5 : 3.2,
       arc: caster ? 85 : 95,
@@ -891,9 +1047,10 @@ export function combatSkillStats(avatar, slot, rank) {
   if (slot === "skill50") {
     return {
       combatSkill: true,
+      ...martial,
       animStyle: "spin",
-      cooldownMs: Math.max(12500, 16500 - (safeRank - 1) * 800),
-      castMs: 600,
+      cooldownMs: Math.max(17100, 21500 - (safeRank - 1) * 1100),
+      castMs: 640,
       durationMs: 4800,
       damageMultiplier: grow(1.0, 0.1, safeRank),
       range: 4.0,
@@ -922,8 +1079,9 @@ export function combatSkillStats(avatar, slot, rank) {
   // rage2 (Lv.60 alternate Ultimate)
   return {
     combatSkill: true,
+    ...martial,
     animStyle: heavy || vanguard ? "jump-slam" : "spin",
-    castMs: 850,
+    castMs: 920,
     durationMs: 6500,
     damageMultiplier: grow(1.65, 0.08, safeRank),
     range: caster ? 5.6 : 4.6,
@@ -957,6 +1115,7 @@ export function getSkillUnlockLevelForSlot(slot) {
 export function asCombatSkill(def) {
   const profile = CLASS_PROFILES[def.avatarId] || CLASS_PROFILES.boy;
   const meta = profile.skills[def.slot] || {};
+  const martial = getSkillMartialMeta(def.avatarId, def.slot);
   const unlockLevel = Number(def.unlockLevel) || getSkillUnlockLevelForSlot(def.slot);
   const rankRequiredLevels = Object.freeze([
     ...(def.rankRequiredLevels || RANK_LEVEL_TABLES[unlockLevel] || RANK_LEVEL_TABLES[1]),
@@ -977,6 +1136,9 @@ export function asCombatSkill(def) {
     category,
     unlockLevel,
     rankRequiredLevels,
+    skillTier: martial.skillTier,
+    martialStyle: martial.martialStyle,
+    martialFormName: martial.martialFormName,
     name,
     roleLabel: meta.roleLabel || def.roleLabel || "",
     shortLabel: name.split(" ").slice(0, 2).join(" "),

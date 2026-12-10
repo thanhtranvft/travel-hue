@@ -351,7 +351,7 @@ export function renderSkillTreePanelHtml({
           class="stree-node${isPassive ? " is-passive" : ""}${isRage ? " is-rage" : ""}${!unlocked ? " is-locked" : ""}${isSelected ? " is-selected" : ""}${canUpgradeNow ? " is-upgradeable" : ""}"
           data-select-skill-node="${escapeSkillHtml(def.id)}"
           aria-pressed="${isSelected ? "true" : "false"}"
-          title="${escapeSkillHtml(`${def.name} (${def.roleLabel || node.tierTag})`)}"
+          title="${escapeSkillHtml(`${def.name} (${def.roleLabel || node.tierTag})${def.martialFormName ? ` · Võ pháp: ${def.martialFormName}` : ""}`)}"
         >
           <span class="stree-node-frame">
             ${equippedBadge}
@@ -405,6 +405,9 @@ export function renderSkillTreePanelHtml({
     });
     const targetKeyLabel = BATTLE_SLOT_LABELS[selectedTargetSlot] || "Q";
     const tacticalHint = SLOT_TACTICAL_HINTS[def.slot] || "";
+    const martialFormText = def.martialFormName
+      ? `Thế võ: ${def.martialFormName}${def.skillTier ? ` · Tầng ${def.skillTier}` : ""}`
+      : "";
 
     let equipControlHtml = "";
     if (isPassive) {
@@ -429,6 +432,7 @@ export function renderSkillTreePanelHtml({
                 <span class="stree-cat-label${isPassive ? " is-passive" : isRage ? " is-rage" : ""}">${isPassive ? "Bị động" : isRage ? "Tuyệt kỹ Nộ" : "Chủ động"}</span>
                 <span>·</span>
                 <span>${unlocked ? `Bậc ${rank}/${SKILL_MAX_RANK}` : `Mở ở Lv.${def.unlockLevel}`}</span>
+                ${martialFormText ? `<span>· ${escapeSkillHtml(martialFormText)}</span>` : ""}
                 ${equippedSlot ? `<span>· Đang lắp [${escapeSkillHtml(BATTLE_SLOT_LABELS[equippedSlot])}]</span>` : ""}
               </div>
               <h4>${escapeSkillHtml(def.name)}</h4>

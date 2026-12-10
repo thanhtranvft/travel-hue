@@ -211,6 +211,70 @@ function buildHeadSkinGroup(spec, char) {
     return group;
   }
 
+  if (style === "boy-captain-helm") {
+    const navyMat = getGearMat(primary, 0.34, 0.58);
+    const goldMat = getGearMat(secondary, 0.24, 0.82);
+    const plumeMat = getGearMat(accent, 0.55, 0.12);
+    addPart(anchor, getSharedGeo("dome:0.254", () => new THREE.SphereGeometry(0.254, 22, 14, 0, Math.PI * 2, 0, Math.PI * 0.54)), navyMat, 0, -0.015, -0.005, 0, 0, 0, 1.04, 0.72, 1.06);
+    addPart(anchor, getSharedGeo("torus:0.258:0.022:8:26", () => new THREE.TorusGeometry(0.258, 0.022, 8, 26)), goldMat, 0, -0.015, -0.005, Math.PI / 2, 0, 0);
+    addPart(anchor, getSharedGeo("cyl:0.27:0.31:0.028:18:visor", () => new THREE.CylinderGeometry(0.27, 0.31, 0.028, 18, 1, false, -Math.PI * 0.38, Math.PI * 0.76)), navyMat, 0, -0.025, 0.055);
+    addPart(anchor, getSharedGeo("box:0.04:0.095:0.30", () => new THREE.BoxGeometry(0.04, 0.095, 0.30)), plumeMat, 0, 0.16, -0.01);
+    addPart(anchor, getSharedGeo("oct:0.036", () => new THREE.OctahedronGeometry(0.036)), matAcc, 0, 0.05, 0.265);
+    return group;
+  }
+
+  if (style === "phoenix-hairpin") {
+    const roseMat = getGearMat(primary, 0.32, 0.38, glow || "#f472b6", 0.28);
+    const goldMat = getGearMat(secondary, 0.22, 0.84);
+    addPart(anchor, getSharedGeo("torus:0.242:0.018:8:24", () => new THREE.TorusGeometry(0.242, 0.018, 8, 24)), goldMat, 0, 0.01, -0.01, Math.PI * 0.45, 0, 0);
+    addPart(anchor, getSharedGeo("oct:0.044", () => new THREE.OctahedronGeometry(0.044)), roseMat, 0, 0.11, 0.19);
+    for (const sx of [-1, 1]) {
+      addPart(anchor, getSharedGeo("box:0.15:0.028:0.036", () => new THREE.BoxGeometry(0.15, 0.028, 0.036)), goldMat, sx * 0.16, 0.11, 0.06, 0.15, -sx * 0.32, sx * 0.45);
+      addPart(anchor, getSharedGeo("cone:0.028:0.15:6", () => new THREE.ConeGeometry(0.028, 0.15, 6)), roseMat, sx * 0.23, 0.17, 0.02, 0.15, 0, -sx * 0.72);
+    }
+    addPart(anchor, getSharedGeo("cone:0.034:0.16:6", () => new THREE.ConeGeometry(0.034, 0.16, 6)), goldMat, 0, 0.19, 0.12, 0.28, 0, 0);
+    return group;
+  }
+
+  if (style === "lotus-coronet") {
+    const pearlMat = getGearMat(primary, 0.28, 0.25);
+    const jadeMat = getGearMat(secondary, 0.24, 0.4, glow || "#5eead4", 0.32);
+    const goldMat = getGearMat(accent, 0.24, 0.8);
+    addPart(anchor, getSharedGeo("torus:0.252:0.038:10:28", () => new THREE.TorusGeometry(0.252, 0.038, 10, 28)), pearlMat, 0, 0.01, -0.005, Math.PI * 0.48, 0, 0);
+    addPart(anchor, getSharedGeo("torus:0.258:0.014:8:28", () => new THREE.TorusGeometry(0.258, 0.014, 8, 28)), goldMat, 0, 0.025, 0.005, Math.PI * 0.48, 0, 0);
+    for (let i = -2; i <= 2; i++) {
+      const a = i * 0.28;
+      addPart(anchor, getSharedGeo("sphere:0.044:10:8", () => new THREE.SphereGeometry(0.044, 10, 8)), jadeMat, Math.sin(a) * 0.23, 0.09 + (2 - Math.abs(i)) * 0.018, Math.cos(a) * 0.22, 0.2, 0, -a, 0.8, 1.35, 0.45);
+    }
+    addPart(anchor, getSharedGeo("oct:0.036", () => new THREE.OctahedronGeometry(0.036)), goldMat, 0, 0.11, 0.24);
+    return group;
+  }
+
+  if (style === "laureate-hat") {
+    const lacquerMat = getGearMat(primary, 0.38, 0.35);
+    const goldMat = getGearMat(secondary, 0.22, 0.82);
+    addPart(anchor, getSharedGeo("dome:0.248", () => new THREE.SphereGeometry(0.248, 22, 14, 0, Math.PI * 2, 0, Math.PI * 0.56)), lacquerMat, 0, -0.01, -0.01, 0, 0, 0, 1.0, 0.78, 1.04);
+    addPart(anchor, getSharedGeo("box:0.22:0.11:0.14", () => new THREE.BoxGeometry(0.22, 0.11, 0.14)), lacquerMat, 0, 0.14, -0.06);
+    addPart(anchor, getSharedGeo("torus:0.252:0.018:8:24", () => new THREE.TorusGeometry(0.252, 0.018, 8, 24)), goldMat, 0, -0.005, -0.01, Math.PI / 2, 0, 0);
+    for (const sx of [-1, 1]) {
+      addPart(anchor, getSharedGeo("box:0.23:0.014:0.075", () => new THREE.BoxGeometry(0.23, 0.014, 0.075)), goldMat, sx * 0.32, 0.06, -0.02, 0.12, -sx * 0.12, sx * 0.08);
+    }
+    addPart(anchor, getSharedGeo("oct:0.034", () => new THREE.OctahedronGeometry(0.034)), matAcc, 0, 0.08, 0.245);
+    return group;
+  }
+
+  if (style === "lynx-shadow-mask") {
+    const furMat = getGearMat(primary, 0.55, 0.2);
+    const darkMat = getGearMat(secondary, 0.42, 0.48);
+    addPart(anchor, getSharedGeo("dome:0.255", () => new THREE.SphereGeometry(0.255, 22, 14, 0, Math.PI * 2, 0, Math.PI * 0.5)), darkMat, 0, 0.0, -0.01, 0, 0, 0, 1.03, 0.7, 1.05);
+    addPart(anchor, getSharedGeo("box:0.32:0.085:0.08", () => new THREE.BoxGeometry(0.32, 0.085, 0.08)), furMat, 0, 0.01, 0.215);
+    for (const sx of [-1, 1]) {
+      addPart(anchor, getSharedGeo("cone:0.055:0.15:6", () => new THREE.ConeGeometry(0.055, 0.15, 6)), furMat, sx * 0.17, 0.16, 0.02, 0.14, 0, -sx * 0.32);
+      addPart(anchor, getSharedGeo("box:0.075:0.022:0.025", () => new THREE.BoxGeometry(0.075, 0.022, 0.025)), matAcc, sx * 0.09, 0.02, 0.255, 0, 0, -sx * 0.18);
+    }
+    return group;
+  }
+
   // elephant-helm (or fallback regal crest helm)
   const crimsonMat = getGearMat(primary, 0.36, 0.48);
   const goldMat = getGearMat(secondary, 0.24, 0.82);
@@ -230,7 +294,13 @@ function buildHeadSkinGroup(spec, char) {
 function buildArmorSkinGroup(spec, char) {
   const isHuman = char?.kind === "human";
   const { style, primary, secondary, accent, glow } = spec.skin;
-  const matMain = getGearMat(primary, style === "guardian-armor" || style === "imperial-dragon" ? 0.38 : 0.68, style === "guardian-armor" || style === "imperial-dragon" ? 0.55 : 0.12);
+  const isHeavyArmorMat = [
+    "guardian-armor",
+    "imperial-dragon",
+    "molten-bull-armor",
+    "bastion-buffalo-plate",
+  ].includes(style);
+  const matMain = getGearMat(primary, isHeavyArmorMat ? 0.36 : 0.65, isHeavyArmorMat ? 0.58 : 0.14);
   const matSec = getGearMat(secondary, 0.42, 0.45);
   const matAcc = getGearMat(accent, 0.28, 0.65, glow || null, glow ? 0.25 : 0);
   const capeMat = getGearMat(primary, 0.72, 0.08, null, 0, true);
@@ -240,8 +310,26 @@ function buildArmorSkinGroup(spec, char) {
   let leftPauldron = null;
   let rightPauldron = null;
 
-  const hasCape = ["indigo-robe", "tiger-cloak", "guardian-armor", "imperial-dragon", "crimson-silk"].includes(style);
-  const hasPauldrons = ["buffalo-plate", "tiger-cloak", "guardian-armor", "imperial-dragon"].includes(style);
+  const hasCape = [
+    "indigo-robe",
+    "tiger-cloak",
+    "guardian-armor",
+    "imperial-dragon",
+    "crimson-silk",
+    "starlight-silk",
+    "celestial-aodai",
+    "celestial-scholar-robe",
+    "molten-bull-armor",
+    "bastion-buffalo-plate",
+  ].includes(style);
+  const hasPauldrons = [
+    "buffalo-plate",
+    "tiger-cloak",
+    "guardian-armor",
+    "imperial-dragon",
+    "molten-bull-armor",
+    "bastion-buffalo-plate",
+  ].includes(style);
 
   if (isHuman) {
     // Chest armor / tunic wrap around torsoPivot (shirt cyl rTop=0.145, rBot=0.165, y=0.17, sx=1.08, sz=0.85)
@@ -254,7 +342,13 @@ function buildArmorSkinGroup(spec, char) {
     addPart(torsoGroup, getSharedGeo("box:0.075:0.075:0.032", () => new THREE.BoxGeometry(0.075, 0.075, 0.032)), matAcc, 0, 0.21, 0.158);
     addPart(torsoGroup, getSharedGeo("box:0.068:0.048:0.03", () => new THREE.BoxGeometry(0.068, 0.048, 0.03)), matAcc, 0, 0.045, 0.168);
 
-    if (style === "buffalo-plate" || style === "guardian-armor" || style === "imperial-dragon") {
+    if (
+      style === "buffalo-plate" ||
+      style === "guardian-armor" ||
+      style === "imperial-dragon" ||
+      style === "molten-bull-armor" ||
+      style === "bastion-buffalo-plate"
+    ) {
       // Riveted armor breastplate ridges
       for (const sx of [-0.075, 0.075]) {
         addPart(torsoGroup, getSharedGeo("sphere:0.022:8:6", () => new THREE.SphereGeometry(0.022, 8, 6)), matAcc, sx, 0.255, 0.145);
@@ -264,6 +358,9 @@ function buildArmorSkinGroup(spec, char) {
       for (const py of [0.23, 0.15, 0.08]) {
         addPart(torsoGroup, getSharedGeo("box:0.21:0.022:0.03", () => new THREE.BoxGeometry(0.21, 0.022, 0.03)), matSec, 0, py, 0.145, 0, 0, 0.12);
       }
+    } else if (style === "starlight-silk" || style === "celestial-aodai" || style === "celestial-scholar-robe") {
+      addPart(torsoGroup, getSharedGeo("box:0.095:0.24:0.024", () => new THREE.BoxGeometry(0.095, 0.24, 0.024)), matSec, 0, -0.06, 0.142, -0.08, 0, 0);
+      addPart(torsoGroup, getSharedGeo("oct:0.034", () => new THREE.OctahedronGeometry(0.034)), matAcc, 0, 0.21, 0.175);
     }
 
     if (hasCape) {
@@ -395,6 +492,53 @@ function buildSingleWeaponMesh(spec, char, isOffhand = false) {
     return group;
   }
 
+  if (style === "dragon-halberd") {
+    addPart(grip, getSharedGeo("cyl:0.017:0.019:0.98:10", () => new THREE.CylinderGeometry(0.017, 0.019, 0.98, 10)), matSec, 0, 0.2, 0.12, Math.PI * 0.4, 0, 0);
+    addPart(grip, getSharedGeo("cone:0.044:0.25:6", () => new THREE.ConeGeometry(0.044, 0.25, 6)), matMain, 0, 0.37, 0.58, Math.PI * 0.4, 0, 0);
+    addPart(grip, getSharedGeo("box:0.15:0.04:0.075", () => new THREE.BoxGeometry(0.15, 0.04, 0.075)), matMain, 0.04, 0.31, 0.44, Math.PI * 0.4, 0, 0.35);
+    addPart(grip, getSharedGeo("oct:0.036", () => new THREE.OctahedronGeometry(0.036)), matAcc, 0, 0.31, 0.44);
+    addPart(grip, getSharedGeo("cone:0.048:0.13:8", () => new THREE.ConeGeometry(0.048, 0.13, 8)), getGearMat("#dc2626", 0.72, 0.04), 0, 0.27, 0.39, Math.PI * 0.12, 0, 0);
+    return group;
+  }
+
+  if (style === "phoenix-fan") {
+    addPart(grip, getSharedGeo("cyl:0.014:0.016:0.15:8", () => new THREE.CylinderGeometry(0.014, 0.016, 0.15, 8)), matSec, 0, 0.02, 0.04, Math.PI * 0.32, 0, 0);
+    const fanWing = addPart(grip, getSharedGeo("cyl:0.24:0.032:0.014:16:fan-phx", () => new THREE.CylinderGeometry(0.24, 0.032, 0.014, 16, 1, false, -Math.PI * 0.42, Math.PI * 0.84)), matMain, 0, 0.12, 0.18, Math.PI * 0.46, 0, 0);
+    fanWing.scale.set(1.18, 1, 1);
+    for (const r of [-0.36, -0.14, 0.14, 0.36]) {
+      addPart(grip, getSharedGeo("box:0.012:0.22:0.018", () => new THREE.BoxGeometry(0.012, 0.22, 0.018)), matAcc, Math.sin(r) * 0.1, 0.13, 0.18, Math.PI * 0.46, 0, -r);
+    }
+    addPart(grip, getSharedGeo("oct:0.026", () => new THREE.OctahedronGeometry(0.026)), matAcc, 0, 0.07, 0.08);
+    return group;
+  }
+
+  if (style === "divine-brush") {
+    addPart(grip, getSharedGeo("cyl:0.021:0.018:0.74:10", () => new THREE.CylinderGeometry(0.021, 0.018, 0.74, 10)), matSec, 0, 0.14, 0.08, Math.PI * 0.4, 0, 0);
+    addPart(grip, getSharedGeo("cyl:0.036:0.028:0.1:12", () => new THREE.CylinderGeometry(0.036, 0.028, 0.1, 12)), matAcc, 0, 0.24, 0.41, Math.PI * 0.4, 0, 0);
+    addPart(grip, getSharedGeo("cone:0.04:0.18:10", () => new THREE.ConeGeometry(0.04, 0.18, 10)), matMain, 0, 0.28, 0.53, Math.PI * 0.4, 0, 0);
+    addPart(grip, getSharedGeo("oct:0.034", () => new THREE.OctahedronGeometry(0.034)), matAcc, 0, 0.01, -0.25);
+    return group;
+  }
+
+  if (style === "wind-fang-blade") {
+    addPart(grip, getSharedGeo("cyl:0.016:0.018:0.16:8", () => new THREE.CylinderGeometry(0.016, 0.018, 0.16, 8)), matSec, 0, 0.01, 0.03, Math.PI * 0.36, 0, 0);
+    addPart(grip, getSharedGeo("box:0.11:0.028:0.032", () => new THREE.BoxGeometry(0.11, 0.028, 0.032)), matAcc, 0, 0.06, 0.09, Math.PI * 0.36, 0, 0);
+    addPart(grip, getSharedGeo("box:0.024:0.34:0.068", () => new THREE.BoxGeometry(0.024, 0.34, 0.068)), matMain, 0, 0.17, 0.26, Math.PI * 0.36, 0, 0);
+    addPart(grip, getSharedGeo("cone:0.042:0.14:6", () => new THREE.ConeGeometry(0.042, 0.14, 6)), matMain, 0, 0.26, 0.42, Math.PI * 0.36, 0, 0);
+    return group;
+  }
+
+  if (style === "thunder-cow-mace") {
+    addPart(grip, getSharedGeo("cyl:0.024:0.025:0.68:10", () => new THREE.CylinderGeometry(0.024, 0.025, 0.68, 10)), matSec, 0, 0.16, 0.1, Math.PI * 0.38, 0, 0);
+    addPart(grip, getSharedGeo("oct:0.128", () => new THREE.OctahedronGeometry(0.128)), matMain, 0, 0.29, 0.39);
+    addPart(grip, getSharedGeo("torus:0.145:0.015:6:16", () => new THREE.TorusGeometry(0.145, 0.015, 6, 16)), matAcc, 0, 0.29, 0.39, Math.PI * 0.3, 0, 0);
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      addPart(grip, getSharedGeo("cone:0.025:0.088:6", () => new THREE.ConeGeometry(0.025, 0.088, 6)), matAcc, Math.cos(a) * 0.12, 0.29 + Math.sin(a) * 0.12, 0.39, 0, 0, a - Math.PI / 2);
+    }
+    return group;
+  }
+
   // tusk-blade (Curved celestial greatsword)
   addPart(grip, getSharedGeo("cyl:0.018:0.02:0.22:8", () => new THREE.CylinderGeometry(0.018, 0.02, 0.22, 8)), matSec, 0, 0.02, 0.02, Math.PI * 0.38, 0, 0);
   addPart(grip, getSharedGeo("box:0.15:0.035:0.045", () => new THREE.BoxGeometry(0.15, 0.035, 0.045)), matAcc, 0, 0.09, 0.12, Math.PI * 0.38, 0, 0);
@@ -421,6 +565,9 @@ function buildSingleBootMesh(spec, char, isLeft) {
     addPart(group, getSharedGeo("torus:0.066:0.013:6:14", () => new THREE.TorusGeometry(0.066, 0.013, 6, 14)), matAcc, 0, -0.125, 0.005, Math.PI / 2, 0, 0);
     if (style === "wind-boots" || style === "lion-boots") {
       addPart(group, getSharedGeo("box:0.018:0.08:0.095", () => new THREE.BoxGeometry(0.018, 0.08, 0.095)), matAcc, sx * 0.068, -0.16, -0.02, -0.35, sx * 0.25, -sx * 0.3);
+    } else if (style === "phantom-paws") {
+      addPart(group, getSharedGeo("cone:0.022:0.105:5", () => new THREE.ConeGeometry(0.022, 0.105, 5)), matAcc, sx * 0.062, -0.15, -0.04, -0.45, sx * 0.2, -sx * 0.35);
+      addPart(group, getSharedGeo("cone:0.014:0.055:5", () => new THREE.ConeGeometry(0.014, 0.055, 5)), matSec, 0, -0.25, 0.105, Math.PI * 0.45, 0, 0);
     }
     return group;
   }
@@ -435,7 +582,7 @@ function buildSingleBootMesh(spec, char, isLeft) {
   if (style === "wind-boots" || style === "lion-boots") {
     addPart(group, getSharedGeo("box:0.018:0.09:0.11", () => new THREE.BoxGeometry(0.018, 0.09, 0.11)), matAcc, sx * 0.068, -0.13, -0.03, -0.45, sx * 0.25, -sx * 0.35);
     addPart(group, getSharedGeo("box:0.014:0.065:0.08", () => new THREE.BoxGeometry(0.014, 0.065, 0.08)), matSec, sx * 0.068, -0.16, -0.035, -0.35, sx * 0.25, -sx * 0.28);
-  } else if (style === "shadow-boots") {
+  } else if (style === "shadow-boots" || style === "phantom-paws") {
     addPart(group, getSharedGeo("cone:0.02:0.08:5", () => new THREE.ConeGeometry(0.02, 0.08, 5)), matAcc, 0, -0.21, -0.085, -Math.PI * 0.42, 0, 0);
   }
   return group;
@@ -512,6 +659,26 @@ function buildAccessorySkinGroup(spec, char) {
     return { group, animGroup: haloAnchor, mode: "spin" };
   }
 
+  if (style === "celestial-lotus-halo") {
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      addPart(haloAnchor, getSharedGeo("sphere:0.046:10:8", () => new THREE.SphereGeometry(0.046, 10, 8)), matMain, Math.cos(a) * 0.125, Math.sin(a) * 0.125, 0, 0, 0, a, 1.45, 0.62, 0.42);
+    }
+    addPart(haloAnchor, getSharedGeo("torus:0.185:0.013:6:26", () => new THREE.TorusGeometry(0.185, 0.013, 6, 26)), getGearGlowMat(glow || "#5eead4", 0.78), 0, 0, -0.01, 0, 0, 0, 1, 1, 1, false);
+    addPart(haloAnchor, getSharedGeo("oct:0.05", () => new THREE.OctahedronGeometry(0.05)), matAcc, 0, 0, 0.015);
+    return { group, animGroup: haloAnchor, mode: "spin" };
+  }
+
+  if (style === "celestial-collar") {
+    addPart(haloAnchor, getSharedGeo("torus:0.165:0.02:8:24", () => new THREE.TorusGeometry(0.165, 0.02, 8, 24)), matMain, 0, 0, 0);
+    for (let i = 0; i < 3; i++) {
+      const a = (i / 3) * Math.PI * 2;
+      addPart(haloAnchor, getSharedGeo("oct:0.042", () => new THREE.OctahedronGeometry(0.042)), matAcc, Math.cos(a) * 0.165, Math.sin(a) * 0.165, 0.01);
+    }
+    addPart(haloAnchor, getSharedGeo("torus:0.205:0.011:6:24", () => new THREE.TorusGeometry(0.205, 0.011, 6, 24)), getGearGlowMat(glow || "#38bdf8", 0.72), 0, 0, -0.01, 0, 0, 0, 1, 1, 1, false);
+    return { group, animGroup: haloAnchor, mode: "spin" };
+  }
+
   // ancient-tusk
   for (const sx of [-1, 1]) {
     addPart(haloAnchor, getSharedGeo("torus:0.13:0.022:8:14:arc", () => new THREE.TorusGeometry(0.13, 0.022, 8, 14, Math.PI * 0.72)), matMain, sx * 0.08, -0.02, 0, 0, sx * 0.35, sx > 0 ? -Math.PI * 0.25 : Math.PI * 0.55);
@@ -544,9 +711,18 @@ function syncBaseAvatarConflicts(rig, gear) {
   const armorSpec = resolveSkinSpec("armor", gear?.armor);
   const hideBackpack = Boolean(
     armorSpec &&
-      ["indigo-robe", "tiger-cloak", "guardian-armor", "imperial-dragon", "crimson-silk"].includes(
-        armorSpec.skin?.style,
-      ),
+      [
+        "indigo-robe",
+        "tiger-cloak",
+        "guardian-armor",
+        "imperial-dragon",
+        "crimson-silk",
+        "starlight-silk",
+        "celestial-aodai",
+        "celestial-scholar-robe",
+        "molten-bull-armor",
+        "bastion-buffalo-plate",
+      ].includes(armorSpec.skin?.style),
   );
   const hideTopHairSpikes = Boolean(
     resolveSkinSpec("head", gear?.head)?.skin?.style &&
@@ -665,7 +841,7 @@ export function applyEquippedGearToRig(rig, equippedGear = null) {
       mainMount.add(mainWeapon);
       nodes.push(mainWeapon);
     }
-    if (weaponSpec.skin?.style === "golden-claws") {
+    if (["golden-claws", "phoenix-fan", "wind-fang-blade"].includes(weaponSpec.skin?.style)) {
       const offMount = char.kind === "human" ? char.leftArm?.forearm : char.frontLeftLeg;
       if (offMount) {
         const offWeapon = buildSingleWeaponMesh(weaponSpec, char, true);

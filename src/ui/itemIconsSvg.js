@@ -104,6 +104,37 @@ const ITEM_ARTWORK = {
     <circle cx="20" cy="35" r="2.5" fill="#fef08a"/>
     <circle cx="44" cy="35" r="2.5" fill="#fef08a"/>
   `,
+  "gear-head-boy-crown": `
+    <path d="M16 38c0-14 6-22 16-22s16 8 16 22l3 5H13l3-5z" fill="#1d4ed8" stroke="#f5c542" stroke-width="2.2"/>
+    <path d="M29 9h6v18h-6z" fill="#ef4444" stroke="#fef08a" stroke-width="1.2"/>
+    <path d="M14 42h36v6H14z" fill="#1e3a8a" stroke="#f5c542" stroke-width="1.8"/>
+    <polygon points="32,26 37,32 32,38 27,32" fill="#60a5fa" stroke="#fff" stroke-width="1.4"/>
+  `,
+  "gear-head-girl-phoenix": `
+    <path d="M13 38c6-12 12-18 19-18s13 6 19 18" stroke="#fbbf24" stroke-width="3.2" fill="none" stroke-linecap="round"/>
+    <path d="M12 24c7-2 12 2 15 9-7 1-12-3-15-9zM52 24c-7-2-12 2-15 9 7 1 12-3 15-9z" fill="#ec4899" stroke="#fef08a" stroke-width="1.6"/>
+    <circle cx="32" cy="23" r="6" fill="#f472b6" stroke="#fef08a" stroke-width="2"/>
+    <path d="M32 10l4 7h-8z" fill="#fbbf24"/>
+  `,
+  "gear-head-aodai-lotus": `
+    <path d="M14 40c2-15 9-23 18-23s16 8 18 23c-11 4-25 4-36 0z" fill="#f8fafc" stroke="#14b8a6" stroke-width="2.4"/>
+    <path d="M32 11c5 7 7 13 0 21-7-8-5-14 0-21z" fill="#5eead4" stroke="#0f766e" stroke-width="1.6"/>
+    <circle cx="32" cy="30" r="4.5" fill="#fde047" stroke="#0f766e" stroke-width="1.5"/>
+  `,
+  "gear-head-scholar-laureate": `
+    <path d="M18 39c0-14 6-24 14-24s14 10 14 24H18z" fill="#1e293b" stroke="#f59e0b" stroke-width="2.2"/>
+    <rect x="6" y="29" width="14" height="5" rx="2.5" fill="#f59e0b"/>
+    <rect x="44" y="29" width="14" height="5" rx="2.5" fill="#f59e0b"/>
+    <rect x="24" y="10" width="16" height="9" rx="2" fill="#0f172a" stroke="#f59e0b" stroke-width="1.6"/>
+    <circle cx="32" cy="26" r="4" fill="#38bdf8"/>
+  `,
+  "gear-head-cat-mask": `
+    <polygon points="15,24 19,10 29,18" fill="#f97316" stroke="#1f2937" stroke-width="2"/>
+    <polygon points="49,24 45,10 35,18" fill="#f97316" stroke="#1f2937" stroke-width="2"/>
+    <path d="M14 42c0-15 8-24 18-24s18 9 18 24l-8 4H22l-8-4z" fill="#1f2937" stroke="#fde047" stroke-width="2.2"/>
+    <polygon points="20,31 28,33 23,36" fill="#fde047"/>
+    <polygon points="44,31 36,33 41,36" fill="#fde047"/>
+  `,
   "gear-head-elephant": `
     <path d="M17 42c0-15 6-24 15-24s15 9 15 24H17z" fill="#8e1e26" stroke="#f5c242" stroke-width="2.2"/>
     <path d="M18 39c-8-1-10-9-7-16 1 5 4 9 8 10zM46 39c8-1 10-9 7-16-1 5-4 9-8 10z" fill="#fff6db" stroke="#d97706" stroke-width="1.8"/>
@@ -155,6 +186,31 @@ const ITEM_ARTWORK = {
     <path d="M28 31c2-4 6-4 8 0-2 4-6 4-8 0z" fill="#fde047"/>
     <rect x="19" y="41" width="26" height="5.5" rx="2" fill="#f5c542"/>
   `,
+  "gear-armor-girl-starlight": `
+    <path d="M16 15l8-4h16l8 4 7 10-7 7-4-3v23H20V29l-4 3-7-7 7-10z" fill="#db2777" stroke="#fdf2f8" stroke-width="2.2" stroke-linejoin="round"/>
+    <circle cx="32" cy="28" r="5.5" fill="#fde047" stroke="#fff" stroke-width="1.4"/>
+    <path d="M22 41h20" stroke="#fde047" stroke-width="4" stroke-linecap="round"/>
+  `,
+  "gear-armor-aodai-celestial": `
+    <path d="M18 14l6-3h16l6 3 6 10-6 7-4-3v25l-10-4-10 4V28l-4 3-6-7 6-10z" fill="#0f766e" stroke="#f8fafc" stroke-width="2.2" stroke-linejoin="round"/>
+    <path d="M25 12l7 10 7-10" stroke="#fde047" stroke-width="2.4"/>
+    <circle cx="32" cy="31" r="5" fill="#2dd4bf" stroke="#fde047" stroke-width="1.6"/>
+  `,
+  "gear-armor-scholar-celestial": `
+    <path d="M16 14l8-3h16l8 3 8 11-7 7-4-3v24H19V29l-4 3-7-7 8-11z" fill="#1e3a5f" stroke="#fbbf24" stroke-width="2.2" stroke-linejoin="round"/>
+    <path d="M24 12l8 12 8-12" stroke="#38bdf8" stroke-width="2.4"/>
+    <rect x="21" y="38" width="22" height="5" rx="2" fill="#fbbf24"/>
+  `,
+  "gear-armor-cow-molten": `
+    <path d="M14 16l9-4h18l9 4 6 10-8 7-3-3v22H19V30l-3 3-8-7 6-10z" fill="#b45309" stroke="#fde047" stroke-width="2.4" stroke-linejoin="round"/>
+    <polygon points="32,20 38,28 32,36 26,28" fill="#f59e0b" stroke="#fff" stroke-width="1.5"/>
+    <rect x="19" y="40" width="26" height="5.5" rx="2" fill="#fde047"/>
+  `,
+  "gear-armor-buffalo-bastion": `
+    <path d="M14 15l9-4h18l9 4 6 10-8 8-3-3v22H19V30l-3 3-8-8 6-10z" fill="#334155" stroke="#38d9ff" stroke-width="2.4" stroke-linejoin="round"/>
+    <polygon points="32,21 39,29 32,37 25,29" fill="#0ea5e9" stroke="#e0f2fe" stroke-width="1.6"/>
+    <rect x="19" y="41" width="26" height="5.5" rx="2" fill="#38d9ff"/>
+  `,
 
   // === 3C. Weapons ===
   "gear-weapon-bamboo": `
@@ -197,6 +253,32 @@ const ITEM_ARTWORK = {
     <polygon points="41,17 55,9 47,23" fill="#f2c14e" stroke="#fff3cc" stroke-width="1.8" stroke-linejoin="round"/>
     <path d="M39 25c6 3 9 9 6 15-4-4-7-9-6-15z" fill="#dc2626" stroke="#fca5a5" stroke-width="1.4"/>
     <circle cx="41" cy="23" r="3" fill="#fff3cc"/>
+  `,
+  "gear-weapon-boy-dragon-spear": `
+    <line x1="12" y1="52" x2="45" y2="19" stroke="#991b1b" stroke-width="5" stroke-linecap="round"/>
+    <polygon points="41,17 55,9 47,23" fill="#fbbf24" stroke="#60a5fa" stroke-width="2"/>
+    <path d="M36 16c8-1 13 4 13 13-6-3-10-7-13-13z" fill="#60a5fa" stroke="#fef08a" stroke-width="1.5"/>
+    <circle cx="40" cy="24" r="3.5" fill="#dc2626" stroke="#fde047" stroke-width="1.2"/>
+  `,
+  "gear-weapon-girl-phoenix-fans": `
+    <path d="M12 46L21 15c12-3 22 4 25 16L12 46z" fill="#ec4899" stroke="#fef08a" stroke-width="2.2" stroke-linejoin="round"/>
+    <path d="M24 52L33 21c12-3 21 4 24 16L24 52z" fill="#f472b6" opacity="0.9" stroke="#fef08a" stroke-width="2" stroke-linejoin="round"/>
+    <circle cx="32" cy="30" r="3.5" fill="#fde047"/>
+  `,
+  "gear-weapon-scholar-divine-brush": `
+    <line x1="13" y1="51" x2="40" y2="24" stroke="#1e293b" stroke-width="5.5" stroke-linecap="round"/>
+    <rect x="36" y="18" width="9" height="9" rx="2" transform="rotate(45 40.5 22.5)" fill="#fde047" stroke="#38bdf8" stroke-width="1.8"/>
+    <path d="M40 17c7-8 14-8 15-7 1 1 0 8-7 15l-8-8z" fill="#38bdf8" stroke="#e0f2fe" stroke-width="1.8"/>
+  `,
+  "gear-weapon-dog-fangblade": `
+    <path d="M15 47l18-26 9 4-15 24z" fill="#38bdf8" stroke="#fef08a" stroke-width="2"/>
+    <path d="M26 51l21-28 8 5-17 26z" fill="#0ea5e9" stroke="#fef08a" stroke-width="2"/>
+    <circle cx="21" cy="44" r="3.5" fill="#92400e" stroke="#fde047" stroke-width="1.4"/>
+  `,
+  "gear-weapon-cow-thunder-mace": `
+    <line x1="13" y1="51" x2="36" y2="28" stroke="#451a03" stroke-width="5.8" stroke-linecap="round"/>
+    <circle cx="42" cy="22" r="12" fill="#eab308" stroke="#38bdf8" stroke-width="2.4"/>
+    <polygon points="44,12 37,23 43,23 39,32 49,20 43,20" fill="#38bdf8"/>
   `,
   "gear-weapon-claw": `
     <path d="M16 41l10-12 10 10-10 11z" fill="#2d1b12" stroke="#ffd447" stroke-width="2.2"/>
@@ -242,6 +324,13 @@ const ITEM_ARTWORK = {
     <rect x="18" y="46" width="37" height="5.5" rx="2.5" fill="#911e26" stroke="#ffd447" stroke-width="1.4"/>
     <circle cx="31" cy="29" r="3.2" fill="#dc2626" stroke="#fef08a" stroke-width="1.3"/>
   `,
+  "gear-boots-cat-phantom": `
+    <circle cx="32" cy="34" r="23" fill="#c084fc" opacity="0.18"/>
+    <path d="M20 16h15v20l14 5c3 1 4 4 3 8H18V19c0-2 1-3 2-3z" fill="#312e81" stroke="#f0abfc" stroke-width="2.2" stroke-linejoin="round"/>
+    <path d="M18 26L8 16l9 18z" fill="#f97316" stroke="#fde047" stroke-width="1.6"/>
+    <circle cx="32" cy="33" r="3.5" fill="#f0abfc"/>
+    <rect x="17" y="46" width="36" height="5" rx="2" fill="#f97316"/>
+  `,
 
   // === 3E. Accessories ===
   "gear-acc-bell": `
@@ -273,6 +362,18 @@ const ITEM_ARTWORK = {
     <polygon points="32,9 53,32 32,55 11,32" fill="#0f766e" stroke="#38bdf8" stroke-width="2.4" stroke-linejoin="round"/>
     <polygon points="32,17 45,32 32,47 19,32" fill="#38bdf8" opacity="0.28" stroke="#bae6fd" stroke-width="1.6"/>
     <circle cx="32" cy="32" r="6" fill="#bae6fd"/>
+  `,
+  "gear-acc-aodai-pearl": `
+    <circle cx="32" cy="32" r="21" stroke="#5eead4" stroke-width="2.2" stroke-dasharray="5 3"/>
+    <path d="M32 13c6 7 8 14 0 23-8-9-6-16 0-23z" fill="#f472b6" stroke="#fef08a" stroke-width="1.8"/>
+    <path d="M16 25c8 1 13 6 16 14-8-1-14-6-16-14zM48 25c-8 1-13 6-16 14 8-1 14-6 16-14z" fill="#0d9488" stroke="#5eead4" stroke-width="1.5"/>
+    <circle cx="32" cy="34" r="4.5" fill="#fef08a"/>
+  `,
+  "gear-acc-dog-collar": `
+    <circle cx="32" cy="31" r="17" stroke="#f59e0b" stroke-width="6"/>
+    <circle cx="32" cy="31" r="17" stroke="#fef08a" stroke-width="1.6"/>
+    <circle cx="32" cy="49" r="6" fill="#38bdf8" stroke="#fef08a" stroke-width="2"/>
+    <polygon points="32,10 36,17 28,17" fill="#dc2626"/>
   `,
   "gear-acc-tusk": `
     <circle cx="32" cy="32" r="21" stroke="#38d9ff" stroke-width="2.2" stroke-dasharray="6 4"/>

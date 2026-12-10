@@ -11,6 +11,7 @@ import {
 import {
   BOSS_RESPAWN_MS,
   computeMonsterRewards,
+  getBossAttacksForLevel,
   getMonsterSpec,
   MONSTER_RESPAWN_MS,
   MONSTER_RECOVERY_DELAY_MS,
@@ -292,21 +293,24 @@ export class MonsterWorldSim {
     mob.stance = "idle";
     mob.state = "windup";
 
-    if (mob.isBoss && Array.isArray(spec.attacks) && spec.attacks.length > 0) {
+    const bossAttacks = mob.isBoss ? getBossAttacksForLevel(spec, mob.level) : null;
+    if (mob.isBoss && Array.isArray(bossAttacks) && bossAttacks.length > 0) {
       const nearbyCount = livePlayers.filter(
         (p) => Math.hypot(p.x - mob.x, p.z - mob.z) <= 5.2,
       ).length;
-      let attack = spec.attacks[mob.attackIndex % spec.attacks.length];
+      let attack = bossAttacks[mob.attackIndex % bossAttacks.length];
       if (dist > 4.3) {
-        attack = spec.attacks.find((a) => a.shape === "line") || attack;
+        const linePool = bossAttacks.filter((a) => a.shape === "line");
+        attack = linePool[mob.attackIndex % Math.max(1, linePool.length)] || attack;
       } else if (nearbyCount >= 2 || angleDiff > Math.PI * 0.48) {
         // Players swarming or circling behind Boss -> trigger 360° Ground Slam!
-        attack = spec.attacks.find((a) => a.shape === "circle") || attack;
+        attack = bossAttacks.find((a) => a.shape === "circle") || attack;
       } else if (attack.shape === "line" && dist < 2.6) {
-        attack = spec.attacks.find((a) => a.shape === "cone") || attack;
+        const conePool = bossAttacks.filter((a) => a.shape === "cone");
+        attack = conePool[mob.attackIndex % Math.max(1, conePool.length)] || attack;
       }
       mob.attackIndex++;
-      const windupMs = Math.max(1100, attack.windupMs || 1200);
+      const windupMs = Math.max(1100, Math.min(1420, attack.windupMs || 1200));
       mob.attackSpec = attack;
       mob.hitAt = now + windupMs;
       mob.windupUntil = mob.hitAt + 220;
@@ -443,7 +447,10 @@ export class MonsterWorldSim {
     mob.telegraph = null;
     mob.attackSpec = null;
     mob.hitAt = 0;
-    const baseCd = spec.attackCooldownMs || 2000;
+    const levelCdMult = mob.isBoss
+      ? Math.max(0.72, 1 - Math.max(0, (mob.level || 10) - 10) * 0.003)
+      : 1;
+    const baseCd = Math.round((spec.attackCooldownMs || 2000) * levelCdMult);
     mob.cooldownUntil = now + Math.round(enraged ? baseCd * 0.78 : baseCd);
   }
 
@@ -568,11 +575,14 @@ export class MonsterWorldSim {
       if (mob.state === "chase" && target) {
         const dTarget = Math.hypot(target.x - mob.x, target.z - mob.z);
         const enraged = mob.isBoss && mob.hp <= mob.maxHp * 0.45;
-        const nextAtk = Array.isArray(spec.attacks)
-          ? spec.attacks[mob.attackIndex % spec.attacks.length]
+        const mobAttacks = mob.isBoss
+          ? getBossAttacksForLevel(spec, mob.level)
+          : spec.attacks;
+        const nextAtk = Array.isArray(mobAttacks) && mobAttacks.length > 0
+          ? mobAttacks[mob.attackIndex % mobAttacks.length]
           : null;
         const engageDist = mob.isBoss
-          ? 6.4
+          ? Math.max(6.4, Math.min(8.2, (nextAtk?.range || nextAtk?.radius || 6.4)))
           : Math.min(spec.attackRange + 1.6, nextAtk?.range || spec.attackRange);
         if (dTarget <= engageDist && now >= (mob.cooldownUntil || 0)) {
           this._beginAttack(mob, target, now, livePlayers);
@@ -845,10 +855,12 @@ export class MonsterWorldSim {
         respawnRemainingMs: alive ? 0 : Math.max(0, (m.respawnAt || 0) - now),
       };
       if (m.isBoss) {
+        const bSpec = m._spec || (m._spec = getMonsterSpec(m.kind));
         item.atk = m.atk;
         item.def = m.def;
         item.expReward = m.expReward;
         item.coinReward = m.coinReward;
+        item.skillCount = getBossAttacksForLevel(bSpec, m.level).length;
       }
       if (m.lastAggro) item.lastAggro = m.lastAggro;
       if (m.lastWindup) item.lastWindup = m.lastWindup;

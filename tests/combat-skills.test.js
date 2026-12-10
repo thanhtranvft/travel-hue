@@ -92,3 +92,67 @@ test('rank 5 skills plus rage attack buff cannot one-shot a full-HP same-level c
     }
   }
 });
+
+test('higher-tier skills scale longer cooldowns and include martial-arts styles in tree view & 3D poses', async () => {
+  const { AVATAR_IDS } = await import('../src/core/network/protocol.js');
+  const { getScopedSkillPanelData } = await import('../src/ui/SkillPanelUI.js');
+  const { renderSkillTreePanelHtml } = await import('../src/ui/SkillTreeView.js');
+  const { TouringBike } = await import('../src/core/vehicle/TouringBike.js');
+  const { applyCombatPose, clearCombatPose } = await import('../src/core/vehicle/CombatPose.js');
+
+  const orderedSlots = ['active1', 'active2', 'skill10', 'skill15', 'skill20', 'skill30', 'skill35', 'skill40', 'skill50', 'rage', 'rage2'];
+  const cooldownTierSlots = ['active1', 'active2', 'skill10', 'skill15', 'skill20', 'skill30', 'skill35', 'skill40', 'skill50'];
+  for (const avatarId of AVATAR_IDS) {
+    for (let rank = 1; rank <= 5; rank++) {
+      let prevCd = 0;
+      for (const slot of cooldownTierSlots) {
+        const rs = getSkillRankStats(getSkillByAvatarAndSlot(avatarId, slot), rank);
+        assert.ok(rs.cooldownMs > prevCd, `${avatarId} ${slot} R${rank} cooldown (${rs.cooldownMs}) must exceed previous tier (${prevCd})`);
+        prevCd = rs.cooldownMs;
+      }
+    }
+
+    for (const slot of orderedSlots) {
+      const def = getSkillByAvatarAndSlot(avatarId, slot);
+      assert.ok(def.martialStyle && typeof def.martialStyle === 'string', `${def.id} missing martialStyle`);
+      assert.ok(def.martialFormName && typeof def.martialFormName === 'string', `${def.id} missing martialFormName`);
+      assert.ok(Number(def.skillTier) >= 1, `${def.id} missing skillTier`);
+      for (let rank = 1; rank <= 5; rank++) {
+        const rs = getSkillRankStats(def, rank);
+        assert.ok(rs.damageMultiplier > 0, `${def.id} R${rank} damageMultiplier valid`);
+      }
+    }
+  }
+
+  // SkillTreeView inspector displays Thế võ & Tầng for selected skill
+  const scoped = getScopedSkillPanelData({
+    avatarId: 'boy',
+    account: { level: 60, coins: 900 },
+    characters: [{ avatarId: 'boy', level: 60, unlocked: true }],
+  });
+  const html = renderSkillTreePanelHtml({
+    scoped,
+    selectedSkillId: 'boy-skill-35',
+    getSkillDefinition: (id) => SKILL_DEFINITIONS.find((s) => s.id === id) || null,
+    getSkillRankFromList: () => 1,
+  });
+  assert.ok(html.includes('Thế võ:'), 'SkillTreeView should display martial form label');
+  assert.ok(html.includes('Tầng '), 'SkillTreeView should display skill tier');
+
+  // CombatPose animates martial styles cleanly on both human and animal rigs
+  for (const avatarId of ['boy', 'girl', 'scholar', 'tiger', 'cow'].map((id) => (id === 'tiger' ? 'cat' : id))) {
+    const bike = new TouringBike({ avatar: avatarId, mode: 'foot' });
+    for (const styleCase of [
+      { animStyle: 'thrust', martialStyle: 'spear-thrust', skillTier: 3 },
+      { animStyle: 'jump-slam', martialStyle: 'dragon-descent', skillTier: 5 },
+      { animStyle: 'spin', martialStyle: 'supreme-ultimate', skillTier: 6, arc: 360 },
+      { animStyle: 'slash', martialStyle: 'crane-fan', skillTier: 2 },
+    ]) {
+      applyCombatPose(bike.rig, { kind: 'attack', isSkill: true, progress: 0.45, ...styleCase });
+      assert.ok(Number.isFinite(bike.rig.character.bodyPivot.position.y));
+      assert.ok(Number.isFinite(bike.rig.character.bodyPivot.rotation.y));
+      clearCombatPose(bike.rig);
+    }
+  }
+});
+

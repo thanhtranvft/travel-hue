@@ -584,6 +584,67 @@
   font-variant-numeric: tabular-nums;
 }
 
+.boss-loot-exclusive {
+  display: inline-block;
+  margin-top: 2px;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #fbbf24;
+}
+
+.boss-detail-skills-section {
+  display: grid;
+  gap: 8px;
+  padding-top: 6px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.boss-skill-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(195px, 1fr));
+  gap: 8px;
+}
+
+.boss-skill-card {
+  display: grid;
+  gap: 3px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 214, 118, 0.2);
+  background: rgba(255, 255, 255, 0.035);
+}
+
+.boss-skill-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.boss-skill-head strong {
+  font-size: 12px;
+  font-weight: 700;
+  color: #ffe3a3;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.boss-skill-tier {
+  font-size: 10.5px;
+  font-weight: 800;
+  color: #93f3c4;
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.boss-skill-meta {
+  font-size: 11px;
+  color: #b7ccc1;
+  font-variant-numeric: tabular-nums;
+}
+
 .boss-detail-actions {
   display: flex;
   align-items: center;

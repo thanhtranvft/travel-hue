@@ -40,8 +40,15 @@ class CombatFx {
     slashCoreGeo.rotateX(-Math.PI / 2);
     slashCoreGeo.rotateY(-Math.PI / 2);
 
+    const martialTwinGeo = new THREE.RingGeometry(0.42, 0.62, 24, 1, -Math.PI * 0.48, Math.PI * 0.96);
+    martialTwinGeo.rotateX(-Math.PI / 2);
+    martialTwinGeo.rotateY(-Math.PI / 2);
+
     const shockRingGeo = new THREE.RingGeometry(0.45, 0.72, 24);
     shockRingGeo.rotateX(-Math.PI / 2);
+
+    const sigilRingGeo = new THREE.RingGeometry(0.68, 0.84, 8);
+    sigilRingGeo.rotateX(-Math.PI / 2);
 
     const impactRingGeo = new THREE.RingGeometry(0.18, 0.36, 18);
     const sparkGeometry = new THREE.BoxGeometry(0.32, 0.04, 0.04);
@@ -139,7 +146,17 @@ class CombatFx {
       });
       const slashCore = new THREE.Mesh(slashCoreGeo, slashCoreMat);
       slashCore.position.y = 0.015;
-      slashGroup.add(slashOuter, slashCore);
+      const twinArcMat = new THREE.MeshBasicMaterial({
+        color: "#ffe8a3",
+        transparent: true,
+        opacity: 0.8,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      });
+      const twinArc = new THREE.Mesh(martialTwinGeo, twinArcMat);
+      twinArc.position.y = 0.18;
+      twinArc.visible = false;
+      slashGroup.add(slashOuter, slashCore, twinArc);
       slashGroup.visible = false;
       group.add(slashGroup);
 
@@ -154,6 +171,18 @@ class CombatFx {
       shockRing.position.y = -0.58;
       shockRing.visible = false;
       group.add(shockRing);
+
+      const sigilMat = new THREE.MeshBasicMaterial({
+        color: "#ffe49e",
+        transparent: true,
+        opacity: 0.78,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      });
+      const sigilRing = new THREE.Mesh(sigilRingGeo, sigilMat);
+      sigilRing.position.y = -0.56;
+      sigilRing.visible = false;
+      group.add(sigilRing);
 
       this.items.push({
         group,
@@ -171,14 +200,20 @@ class CombatFx {
         slashGroup,
         slashMat,
         slashCoreMat,
+        twinArc,
+        twinArcMat,
         shockRing,
         shockMat,
+        sigilRing,
+        sigilMat,
         swingDir: 1,
         baseSlashScale: 1,
         isFinisher: false,
         isSkill: false,
         isWhirlwind: false,
         animStyle: "",
+        martialStyle: "",
+        skillTier: 1,
         waveSpeed: 0,
         impactScale: 1,
         life: 0,
@@ -195,14 +230,20 @@ class CombatFx {
     item.impact.visible = false;
     item.streak.visible = false;
     item.slashGroup.visible = false;
+    item.twinArc.visible = false;
     item.shockRing.visible = false;
+    item.sigilRing.visible = false;
     item.group.rotation.set(0, 0, 0);
     item.slashGroup.rotation.set(0, 0, 0);
     item.slashGroup.position.set(0, 0, 0);
+    item.twinArc.rotation.set(0, 0, 0);
+    item.sigilRing.rotation.set(0, 0, 0);
     item.isFinisher = false;
     item.isSkill = false;
     item.isWhirlwind = false;
     item.animStyle = "";
+    item.martialStyle = "";
+    item.skillTier = 1;
     item.waveSpeed = 0;
   }
 
@@ -280,6 +321,9 @@ class CombatFx {
     const animStyle = isSkill
       ? options?.animStyle || ((Number(options?.arc) || 0) >= 360 ? "spin" : "slash")
       : "";
+    const martialStyle = isSkill ? String(options?.martialStyle || "") : "";
+    const skillTier = isSkill ? Math.max(1, Math.min(6, Number(options?.skillTier) || 1)) : 1;
+    const tierScale = 1 + (skillTier - 1) * 0.08;
     const isJumpSlam = animStyle === "jump-slam";
     const isThrust = animStyle === "thrust";
     const isWhirlwind = isSkill && !isJumpSlam && (animStyle === "spin" || (Number(options?.arc) || 0) >= 360);
@@ -303,11 +347,13 @@ class CombatFx {
     item.isSkill = isSkill;
     item.isWhirlwind = isWhirlwind;
     item.animStyle = animStyle;
+    item.martialStyle = martialStyle;
+    item.skillTier = skillTier;
     item.waveSpeed = isSkill && !isWhirlwind ? Math.max(0.6, safeRange - 0.75) : 0;
     item.swingDir = combo === 2 ? -1 : 1;
     item.baseSlashScale = isWhirlwind
-      ? Math.max(1.35, safeRange * 0.56)
-      : (safeRange / 2.2) * (isSkill ? 1.32 : isFinisher ? 1.15 : 0.95);
+      ? Math.max(1.35, safeRange * 0.56) * tierScale
+      : (safeRange / 2.2) * (isSkill ? 1.32 * tierScale : isFinisher ? 1.15 : 0.95);
 
     item.slashGroup.visible = !isThrust;
     item.slashGroup.position.set(0, isJumpSlam ? 0.65 : 0, 0);
@@ -322,11 +368,20 @@ class CombatFx {
     item.slashCoreMat.color.set(pal.core);
     item.slashCoreMat.opacity = 0.95;
 
+    // Layer twin crescent arc for higher-tier skills or crane-fan/dragon-descent/supreme martial forms
+    const showTwin = isSkill && (skillTier >= 2 || martialStyle === "crane-fan" || isWhirlwind);
+    item.twinArc.visible = showTwin;
+    if (showTwin) {
+      item.twinArcMat.color.set(pal.core);
+      item.twinArcMat.opacity = 0.86;
+      item.twinArc.rotation.set(isJumpSlam ? -0.25 : 0.12, Math.PI * 0.35, isJumpSlam ? 0 : -0.32);
+    }
+
     item.streak.visible = !isWhirlwind;
     item.streakMat.color.set(pal.core);
     item.streakMat.opacity = isFinisher ? 0.92 : 0.75;
-    const streakThick = isThrust ? 1.85 : isSkill ? 1.55 : isFinisher ? 1.35 : 0.95;
-    const streakLen = isThrust ? safeRange * 1.15 : safeRange * 0.9;
+    const streakThick = isThrust ? 1.95 * tierScale : isSkill ? 1.55 * tierScale : isFinisher ? 1.35 : 0.95;
+    const streakLen = isThrust ? safeRange * 1.2 : safeRange * 0.9;
     item.streak.scale.set(streakThick, streakLen, streakThick);
     item.streak.position.set(0, isJumpSlam ? 0.28 : 0.05, safeRange * (isThrust ? 0.56 : 0.44));
 
@@ -337,7 +392,15 @@ class CombatFx {
       item.shockRing.scale.setScalar(isWhirlwind || isJumpSlam ? 0.82 : 0.55);
     }
 
-    item.life = item.duration = isSkill ? 0.45 : isFinisher ? 0.32 : 0.24;
+    const showSigil = isSkill && (skillTier >= 3 || isWhirlwind || isJumpSlam || martialStyle === "bagua-ward");
+    item.sigilRing.visible = showSigil;
+    if (showSigil) {
+      item.sigilMat.color.set(pal.core);
+      item.sigilMat.opacity = 0.82;
+      item.sigilRing.scale.setScalar(0.75 * tierScale);
+    }
+
+    item.life = item.duration = isSkill ? 0.48 + (skillTier - 1) * 0.03 : isFinisher ? 0.32 : 0.24;
   }
 
   update(dt, position) {
@@ -386,15 +449,19 @@ class CombatFx {
             i.slashGroup.position.z = ease * i.waveSpeed;
           }
         }
-        i.slashGroup.scale.setScalar(i.baseSlashScale * (0.76 + ease * (i.isSkill ? 0.55 : 0.36)));
+        i.slashGroup.scale.setScalar(i.baseSlashScale * (0.76 + ease * (i.isSkill ? 0.58 : 0.36)));
         const fade = Math.pow(1 - p, 1.25);
         i.slashMat.opacity = (i.isFinisher ? 0.94 : 0.84) * fade;
         i.slashCoreMat.opacity = 0.95 * fade;
+        if (i.twinArc.visible) {
+          i.twinArc.rotation.y = -i.swingDir * (0.3 + ease * Math.PI * 1.5);
+          i.twinArcMat.opacity = 0.86 * fade;
+        }
       }
 
       if (i.streak.visible) {
         i.streakMat.opacity = (i.isFinisher ? 0.9 : 0.75) * (1 - p);
-        const w = Math.max(0.2, (i.animStyle === "thrust" ? 1.85 : i.isSkill ? 1.55 : i.isFinisher ? 1.35 : 0.95) * (1 - p * 0.65));
+        const w = Math.max(0.2, (i.animStyle === "thrust" ? 1.95 : i.isSkill ? 1.55 : i.isFinisher ? 1.35 : 0.95) * (1 - p * 0.65));
         i.streak.scale.x = w;
         i.streak.scale.z = w;
         if (i.animStyle === "thrust" && i.waveSpeed > 0) {
@@ -408,6 +475,12 @@ class CombatFx {
           (isSlamOrSpin ? 0.82 : 0.55) + ease * (i.baseSlashScale * (isSlamOrSpin ? 1.95 : 1.45)),
         );
         i.shockMat.opacity = (i.isSkill ? 0.9 : 0.82) * (1 - p);
+      }
+
+      if (i.sigilRing.visible) {
+        i.sigilRing.rotation.y = ease * Math.PI * 0.75;
+        i.sigilRing.scale.setScalar((0.8 + ease * 1.65) * (1 + (i.skillTier - 1) * 0.08));
+        i.sigilMat.opacity = 0.82 * Math.pow(1 - p, 1.15);
       }
 
       if (i.text) {

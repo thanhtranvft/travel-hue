@@ -2850,7 +2850,26 @@ export class Room {
         this._setPlayerAvatarInventory(p, inventory, targetId, now);
       }
       if (equippedGearByAvatar && typeof equippedGearByAvatar === "object") {
-        p.accountGearByAvatar = structuredClone(equippedGearByAvatar);
+        const cleanGearMap = {};
+        for (const [rawAv, rawLoadout] of Object.entries(equippedGearByAvatar)) {
+          const avId = cleanAvatarId(rawAv);
+          const ch = (p.accountCharacters || []).find((c) => c.avatarId === avId);
+          const hasAuthoritativeInv =
+            (inventoryByAvatar && typeof inventoryByAvatar === "object") ||
+            Array.isArray(inventory) ||
+            (Array.isArray(p.accountInventoryByAvatar?.[avId]) &&
+              p.accountInventoryByAvatar[avId].length > 0);
+          const avInvMap = hasAuthoritativeInv
+            ? inventoryListToMap(p.accountInventoryByAvatar?.[avId] || [])
+            : null;
+          cleanGearMap[avId] = sanitizeCharacterGear(rawLoadout, {
+            inventoryMap: avInvMap,
+            characterLevel: ch?.level || p.accountLevel || 1,
+            classId: getClassArchetypeForAvatar(avId).id,
+            avatarId: avId,
+          });
+        }
+        p.accountGearByAvatar = cleanGearMap;
       }
       this.syncPlayerCombatStats(p, { resetHp: false });
       p.profileUpdatedAt = now;
@@ -2905,7 +2924,7 @@ export class Room {
     const spec = getMonsterSpec(mob?.kind);
     const drops = Array.isArray(preRolledDrops)
       ? preRolledDrops
-      : rollMonsterLoot(spec);
+      : rollMonsterLoot(spec, Math.random, { level: mob?.level });
     if (!Array.isArray(drops) || drops.length === 0) return [];
     const invMap = inventoryListToMap(this._syncPlayerActiveInventory(p, now));
     const applied = [];
@@ -3818,6 +3837,7 @@ export class Room {
         inventoryMap: avInvMap,
         characterLevel: c.level || 1,
         classId,
+        avatarId: avId,
       });
     }
     p.accountGearByAvatar = gearByAvatar;

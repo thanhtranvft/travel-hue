@@ -1161,6 +1161,41 @@
   }
 }
 
+.inv-shop-tile.is-unequippable {
+  opacity: 0.48;
+  filter: grayscale(0.75) brightness(0.84);
+  border-color: rgba(148, 163, 184, 0.3);
+}
+
+.inv-shop-tile.is-unequippable:hover,
+.inv-shop-tile.is-unequippable:focus-visible,
+.inv-shop-tile.is-unequippable.is-selected {
+  opacity: 0.78;
+  filter: grayscale(0.45) brightness(0.94);
+}
+
+.inv-tile-restrict-badge {
+  display: inline-block;
+  max-width: 100%;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: rgba(245, 158, 11, 0.16);
+  border: 1px solid rgba(251, 191, 36, 0.42);
+  color: #fde68a;
+  font-size: 9.5px;
+  font-weight: 700;
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.inv-tile-restrict-badge.is-locked {
+  background: rgba(127, 29, 29, 0.72);
+  border-color: rgba(252, 165, 165, 0.45);
+  color: #fecaca;
+}
+
 .inv-shop-tile-name {
   font-size: 13px;
   font-weight: 800;

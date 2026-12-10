@@ -1,6 +1,20 @@
-import { BOSS_LEVEL_TIERS, BOSS_RESPAWN_MS } from "../core/combat/monstersCatalog.js";
+import {
+  BOSS_LEVEL_TIERS,
+  BOSS_RESPAWN_MS,
+  getBossAttacksForLevel,
+} from "../core/combat/monstersCatalog.js";
+import { AVATAR_CATALOG } from "../core/network/protocol.js";
 import { getItemDefinition, RARITY_META } from "../core/progression/itemsCatalog.js";
 import { renderItemIconSvg } from "./itemIconsSvg.js";
+
+const AVATAR_LABEL_BY_ID = new Map(AVATAR_CATALOG.map((a) => [a.id, a.label || a.id]));
+
+function formatAttackShapeLabel(atk) {
+  if (!atk) return "Cận chiến";
+  if (atk.shape === "circle") return "Chấn động 360°";
+  if (atk.shape === "line") return "Xung kích thẳng";
+  return "Quét hình quạt";
+}
 
 function escapeHtml(str) {
   return String(str ?? "")
@@ -265,6 +279,28 @@ export function initializeBossDirectoryUI({
     const distText = Number.isFinite(boss.distance) ? `${Math.round(boss.distance)} m` : "—";
     const respawnMin = Math.round((boss.respawnMs || BOSS_RESPAWN_MS) / 60000);
     const drops = Array.isArray(boss.lootTable) ? boss.lootTable : [];
+    const skills =
+      Array.isArray(boss.skills) && boss.skills.length
+        ? boss.skills
+        : getBossAttacksForLevel(boss.kind, boss.level);
+
+    const skillsMarkup = skills.length
+      ? skills
+          .map((atk) => {
+            const multText = `x${Number(atk.multiplier || 1).toFixed(2).replace(/\.00$/, "")} ATK`;
+            const tierLv = Number(atk.minLevel) || 10;
+            return `
+              <div class="boss-skill-card">
+                <div class="boss-skill-head">
+                  <strong>${escapeHtml(atk.label || atk.id)}</strong>
+                  <span class="boss-skill-tier">Lv.${tierLv}</span>
+                </div>
+                <span class="boss-skill-meta">${escapeHtml(formatAttackShapeLabel(atk))} · ${escapeHtml(multText)}</span>
+              </div>
+            `;
+          })
+          .join("")
+      : `<p class="boss-dir-empty-note">Boss đang dùng bộ đòn cơ bản.</p>`;
 
     const lootMarkup = drops.length
       ? drops
@@ -272,12 +308,16 @@ export function initializeBossDirectoryUI({
             const def = getItemDefinition(drop.itemId);
             const rarity = RARITY_META[def?.rarity || "common"] || RARITY_META.common;
             const pct = Math.round((Number(drop.chance) || 0) * 100);
+            const allowedNames = Array.isArray(def?.allowedAvatars) && def.allowedAvatars.length
+              ? def.allowedAvatars.map((id) => AVATAR_LABEL_BY_ID.get(id) || id).join(", ")
+              : "";
             return `
               <div class="boss-loot-item" style="--loot-color:${escapeHtml(rarity.color || "#d4e6dd")}">
                 <span class="boss-loot-icon">${renderItemIconSvg(drop.itemId, "boss-loot-svg")}</span>
                 <div class="boss-loot-copy">
                   <strong>${escapeHtml(def?.name || drop.itemId)}</strong>
                   <span>${escapeHtml(rarity.label || "Phổ thông")} · ${pct}%</span>
+                  ${allowedNames ? `<em class="boss-loot-exclusive">Riêng ${escapeHtml(allowedNames)}</em>` : ""}
                 </div>
               </div>
             `;
@@ -301,6 +341,8 @@ export function initializeBossDirectoryUI({
               <span>Lv.${boss.level}</span>
               <span aria-hidden="true">·</span>
               <span>Hạng ${escapeHtml(pal.label)}</span>
+              <span aria-hidden="true">·</span>
+              <span>${skills.length} kỹ năng</span>
               <span aria-hidden="true">·</span>
               <span class="tabular-nums">Cách ${escapeHtml(distText)}</span>
             </div>
@@ -343,6 +385,13 @@ export function initializeBossDirectoryUI({
           <div class="boss-stat-cell">
             <span>Chu kỳ hồi sinh</span>
             <strong class="tabular-nums">${respawnMin} phút</strong>
+          </div>
+        </div>
+
+        <div class="boss-detail-skills-section">
+          <div class="boss-detail-section-title">Kỹ năng chiến đấu (${skills.length} chiêu thức)</div>
+          <div class="boss-skill-grid">
+            ${skillsMarkup}
           </div>
         </div>
 
@@ -398,12 +447,16 @@ export function initializeBossDirectoryUI({
           .map((boss) => {
             const isNavTarget = Boolean(navStatus?.active && navStatus?.targetBoss?.id === boss.id);
             const distText = Number.isFinite(boss.distance) ? `${Math.round(boss.distance)} m` : "";
+            const skillCount =
+              Number(boss.skillCount) ||
+              (Array.isArray(boss.skills) && boss.skills.length) ||
+              getBossAttacksForLevel(boss.kind, boss.level).length;
             const statusText = boss.alive
               ? "Đang tồn tại"
               : `⏳ ${formatCountdownMmSs(boss.respawnRemainingMs)}`;
             return `
               <button type="button" class="boss-card ${boss.alive ? "is-alive" : "is-dead"} ${isNavTarget ? "is-navigating" : ""}" data-boss-id="${escapeHtml(boss.id)}">
-                <span class="boss-card-level tabular-nums">Lv.${boss.level}</span>
+                <span class="boss-card-level tabular-nums">Lv.${boss.level} · ${skillCount} KN</span>
                 <span class="boss-card-icon-wrap">
                   ${renderBossIconSvg(boss.kind, boss.level, "boss-card-svg")}
                 </span>

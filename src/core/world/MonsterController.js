@@ -24,6 +24,8 @@ import { buildRegionMonsterSpawns } from "../combat/monsterSpawns.js";
 import {
   BOSS_ARCHETYPE_KINDS,
   BOSS_RESPAWN_MS,
+  getBossAttacksForLevel,
+  getEffectiveMonsterLootTable,
   getMonsterSpec,
   MONSTER_RESPAWN_MS,
   rollMonsterLoot,
@@ -561,7 +563,7 @@ export class MonsterController {
             { x: mob.x, y: mob.y + 1.1, z: mob.z },
             "#7cffb2",
           );
-          const drops = rollMonsterLoot(spec);
+          const drops = rollMonsterLoot(spec, Math.random, { level: mob.level });
           if (drops.length > 0) {
             g.handleLocalLootDrop?.(mob, drops);
             this._showLootToast({
@@ -715,12 +717,15 @@ export class MonsterController {
       playerPos && Number.isFinite(playerPos.x) && Number.isFinite(playerPos.z)
         ? Math.hypot(x - playerPos.x, z - playerPos.z)
         : null;
+    const bossLevel = m.level || scaled.level;
+    const skills = getBossAttacksForLevel(spec, bossLevel);
+    const effectiveLoot = getEffectiveMonsterLootTable(spec, { level: bossLevel });
     return {
       id: entry.id,
       kind: m.kind,
       name: m.name || spec.name,
       avatarId: m.avatarId || spec.avatarId,
-      level: m.level || scaled.level,
+      level: bossLevel,
       radius: m.radius || spec.radius || 1.25,
       hp: alive ? Math.max(0, Number(m.hp) || 0) : 0,
       maxHp: Math.max(1, Number(m.maxHp) || scaled.maxHp),
@@ -728,7 +733,9 @@ export class MonsterController {
       def: Number(m.def) || scaled.def,
       expReward: Number(m.expReward) || scaled.expReward,
       coinReward: Number(m.coinReward) || scaled.coinReward,
-      lootTable: spec.lootTable || [],
+      skills,
+      skillCount: skills.length,
+      lootTable: effectiveLoot.length > 0 ? effectiveLoot : (spec.lootTable || []),
       alive,
       enraged: Boolean(m.enraged),
       x,

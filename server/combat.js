@@ -201,7 +201,7 @@ function tickCombat(room, now) {
                 { now, forceSync: true },
               );
               if (lootEligible) {
-                const drops = rollMonsterLoot(spec);
+                const drops = rollMonsterLoot(spec, Math.random, { level: mob.level });
                 if (drops.length > 0) {
                   room.grantMonsterLoot?.(contributor, mob, drops);
                 }
@@ -277,7 +277,14 @@ export function castCombatSkill(room, p, ctx, now, effectiveCdMs, slotKey = ctx.
     `skill-${ctx.def.id}-${now}`,
     now,
     p,
-    { ...stats, fxType: ctx.def.fxType, animStyle: stats.animStyle },
+    {
+      ...stats,
+      fxType: ctx.def.fxType,
+      animStyle: stats.animStyle,
+      martialStyle: stats.martialStyle || ctx.def.martialStyle || "",
+      martialFormName: stats.martialFormName || ctx.def.martialFormName || "",
+      skillTier: stats.skillTier || ctx.def.skillTier || 1,
+    },
     ctx.def.id,
   );
   if (!action) return false;
@@ -348,6 +355,9 @@ export function castCombatSkill(room, p, ctx, now, effectiveCdMs, slotKey = ctx.
     skillId: ctx.def.id,
     rank: ctx.rank,
     fxType: ctx.def.fxType,
+    martialStyle: stats.martialStyle || ctx.def.martialStyle || "",
+    martialFormName: stats.martialFormName || ctx.def.martialFormName || "",
+    skillTier: stats.skillTier || ctx.def.skillTier || 1,
     cooldownMs: effectiveCdMs,
     durationMs: stats.durationMs || 0,
     rage: Math.round((p.rage || 0) * 10) / 10,
@@ -372,6 +382,9 @@ export function castCombatSkill(room, p, ctx, now, effectiveCdMs, slotKey = ctx.
     skillId: ctx.def.id,
     fxType: ctx.def.fxType,
     animStyle: stats.animStyle || "",
+    martialStyle: stats.martialStyle || ctx.def.martialStyle || "",
+    martialFormName: stats.martialFormName || ctx.def.martialFormName || "",
+    skillTier: stats.skillTier || ctx.def.skillTier || 1,
     x: p.x,
     y: p.y,
     z: p.z,

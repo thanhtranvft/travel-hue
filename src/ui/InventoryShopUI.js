@@ -30,11 +30,13 @@ import {
   getTalentDefinition,
 } from "../core/progression/talentsCatalog.js";
 import {
+  canCharacterEquipItem,
   countEquippedCopiesForAvatar,
   DEFAULT_QUICK_SLOTS,
   formatEquipmentModifiers,
   GEAR_SLOT_LABELS,
   GEAR_SLOTS,
+  getEquipmentRestrictionLabel,
   getItemDefinition,
   inventoryListToMap,
   isConsumableCharm,
@@ -169,8 +171,12 @@ export function selectBestEquipmentPlan({
           def.category === "equipment" &&
           def.slot === slot &&
           qty > 0 &&
-          safeLevel >= (def.minLevel || 1) &&
-          (!Array.isArray(def.allowedClasses) || def.allowedClasses.includes(archetype.id)),
+          canCharacterEquipItem(def, {
+            avatarId: safeAvatar,
+            characterLevel: safeLevel,
+            classId: archetype.id,
+            unlocked: true,
+          }).ok,
       );
 
     if (candidates.length === 0) continue;
@@ -287,6 +293,40 @@ function renderPaperDollHeadgearSvg(headDef) {
         <circle cx="54" cy="20" r="2.2" fill="${a}"/>
         <circle cx="86" cy="20" r="2.2" fill="${a}"/>
       `;
+    case "boy-captain-helm":
+      return `
+        <path d="M39 24 Q70 5 101 24 L99 30 Q70 25 41 30 Z" fill="${p}" stroke="${s}" stroke-width="2.2"/>
+        <path d="M66 9 L74 9 L72 20 L68 20 Z" fill="${a}"/>
+        <circle cx="70" cy="21" r="3.4" fill="#60a5fa"/>
+      `;
+    case "phoenix-hairpin":
+      return `
+        <path d="M40 22 Q70 8 100 22" fill="none" stroke="${s}" stroke-width="2.6" stroke-linecap="round"/>
+        <path d="M40 16 Q52 10 58 20" fill="${p}" stroke="${a}" stroke-width="1.2"/>
+        <path d="M100 16 Q88 10 82 20" fill="${p}" stroke="${a}" stroke-width="1.2"/>
+        <circle cx="70" cy="14" r="4.5" fill="${p}" stroke="${s}" stroke-width="1.4"/>
+      `;
+    case "lotus-coronet":
+      return `
+        <path d="M37 25 Q70 7 103 25 L99 31 Q70 25 41 31 Z" fill="${p}" stroke="${s}" stroke-width="2.2"/>
+        <path d="M70 4 L75 18 L70 23 L65 18 Z" fill="${s}" stroke="${a}" stroke-width="1.4"/>
+        <circle cx="70" cy="22" r="3" fill="${a}"/>
+      `;
+    case "laureate-hat":
+      return `
+        <path d="M42 25 Q70 3 98 25 L96 31 Q70 26 44 31 Z" fill="${p}" stroke="${s}" stroke-width="2"/>
+        <rect x="24" y="18" width="16" height="4.5" rx="2.2" fill="${s}"/>
+        <rect x="100" y="18" width="16" height="4.5" rx="2.2" fill="${s}"/>
+        <circle cx="70" cy="17" r="3.6" fill="${a}"/>
+      `;
+    case "lynx-shadow-mask":
+      return `
+        <path d="M38 25 Q70 5 102 25 L98 32 Q70 25 42 32 Z" fill="${s}" stroke="${a}" stroke-width="2"/>
+        <polygon points="41,17 45,4 55,13" fill="${p}" stroke="${s}" stroke-width="1.5"/>
+        <polygon points="99,17 95,4 85,13" fill="${p}" stroke="${s}" stroke-width="1.5"/>
+        <line x1="50" y1="22" x2="62" y2="24" stroke="${a}" stroke-width="2.2" stroke-linecap="round"/>
+        <line x1="90" y1="22" x2="78" y2="24" stroke="${a}" stroke-width="2.2" stroke-linecap="round"/>
+      `;
     case "elephant-helm":
       return `
         <path d="M38 25 Q70 2 102 25 L100 32 Q70 26 40 32 Z" fill="${p}" stroke="${s}" stroke-width="2.2"/>
@@ -347,6 +387,33 @@ function renderPaperDollWeaponSvg(weaponDef) {
         <circle cx="94" cy="107" r="4.2" fill="${a}"/>
         <circle cx="46" cy="107" r="4.2" fill="${a}"/>
       `;
+    case "dragon-halberd":
+      return `
+        <line x1="95" y1="130" x2="120" y2="30" stroke="${s}" stroke-width="4.2" stroke-linecap="round"/>
+        <polygon points="122,19 125,38 113,35" fill="${p}" stroke="${a}" stroke-width="1.5"/>
+        <path d="M115 41 L129 31 Q124 49 113 54 Z" fill="${a}" stroke="${p}" stroke-width="1.4"/>
+      `;
+    case "phoenix-fan":
+      return `
+        <path d="M94 106 L126 76 A26 26 0 0 0 92 61 Z" fill="${p}" stroke="${a}" stroke-width="2"/>
+        <path d="M46 106 L14 76 A26 26 0 0 1 48 61 Z" fill="${p}" stroke="${a}" stroke-width="2"/>
+      `;
+    case "divine-brush":
+      return `
+        <line x1="94" y1="124" x2="119" y2="44" stroke="${s}" stroke-width="4.8" stroke-linecap="round"/>
+        <ellipse cx="121" cy="39" rx="5.5" ry="10" transform="rotate(18 121 39)" fill="${p}" stroke="${a}" stroke-width="1.6"/>
+      `;
+    case "wind-fang-blade":
+      return `
+        <path d="M94 108 L119 86 L109 114 Z" fill="${p}" stroke="${a}" stroke-width="1.6"/>
+        <path d="M46 108 L21 86 L31 114 Z" fill="${p}" stroke="${a}" stroke-width="1.6"/>
+      `;
+    case "thunder-cow-mace":
+      return `
+        <line x1="94" y1="120" x2="116" y2="54" stroke="${s}" stroke-width="5.2" stroke-linecap="round"/>
+        <circle cx="117" cy="49" r="11.5" fill="${p}" stroke="${a}" stroke-width="2.2"/>
+        <polygon points="118,41 113,50 118,50 115,58 123,48 118,48" fill="${a}"/>
+      `;
     case "tusk-blade":
       return `
         <line x1="94" y1="120" x2="108" y2="86" stroke="${s}" stroke-width="4.5" stroke-linecap="round"/>
@@ -374,6 +441,17 @@ function renderPaperDollAccessorySvg(accDef) {
         <circle cx="24" cy="54" r="9" fill="${p}" opacity="0.22"/>
         <path d="M24 45 L29 55 L24 62 L19 55 Z" fill="${p}" stroke="${a}" stroke-width="1.4"/>
         <path d="M17 56 Q24 64 31 56" fill="none" stroke="${s}" stroke-width="2"/>
+      `;
+    case "celestial-lotus-halo":
+      return `
+        <circle cx="24" cy="54" r="10.5" fill="none" stroke="${s}" stroke-width="2"/>
+        <path d="M24 43 L30 54 L24 63 L18 54 Z" fill="${p}" stroke="${a}" stroke-width="1.5"/>
+        <circle cx="24" cy="54" r="3" fill="${a}"/>
+      `;
+    case "celestial-collar":
+      return `
+        <circle cx="24" cy="54" r="9.5" fill="none" stroke="${p}" stroke-width="3.2"/>
+        <circle cx="24" cy="63" r="3.4" fill="${a}" stroke="${s}" stroke-width="1.2"/>
       `;
     case "bull-ring":
       return `
@@ -425,12 +503,26 @@ function renderPaperDollFigureSvg(avatarId, equippedGear = null) {
   const pauldronColor = armorDef?.skin?.secondary || trimColor;
   const bootsColor = bootsDef?.skin?.primary || basePal.boots;
   const bootsAccent = bootsDef?.skin?.accent || bootsDef?.skin?.secondary || null;
-  const hasCape = ["crimson-silk", "indigo-robe", "tiger-cloak", "guardian-armor", "imperial-dragon"].includes(
-    armorDef?.skin?.style,
-  );
-  const isHeavyArmor = ["buffalo-plate", "tiger-cloak", "guardian-armor", "imperial-dragon"].includes(
-    armorDef?.skin?.style,
-  );
+  const hasCape = [
+    "crimson-silk",
+    "indigo-robe",
+    "tiger-cloak",
+    "guardian-armor",
+    "imperial-dragon",
+    "starlight-silk",
+    "celestial-aodai",
+    "celestial-scholar-robe",
+    "molten-bull-armor",
+    "bastion-buffalo-plate",
+  ].includes(armorDef?.skin?.style);
+  const isHeavyArmor = [
+    "buffalo-plate",
+    "tiger-cloak",
+    "guardian-armor",
+    "imperial-dragon",
+    "molten-bull-armor",
+    "bastion-buffalo-plate",
+  ].includes(armorDef?.skin?.style);
 
   const headInner = renderPortraitHeadSvg(avatarId)
     .replace('<svg viewBox="0 0 64 64" aria-hidden="true">', "")
@@ -478,7 +570,7 @@ function renderPaperDollFigureSvg(avatarId, equippedGear = null) {
           <path d="M48 134 L38 124 L42 137 Z" fill="${escapeHtml(bootsAccent || "#fff3c4")}" stroke="${escapeHtml(bootsColor)}" stroke-width="1.2"/>
           <path d="M92 134 L102 124 L98 137 Z" fill="${escapeHtml(bootsAccent || "#fff3c4")}" stroke="${escapeHtml(bootsColor)}" stroke-width="1.2"/>
         `
-            : bootsDef?.skin?.style === "shadow-boots"
+            : bootsDef?.skin?.style === "shadow-boots" || bootsDef?.skin?.style === "phantom-paws"
               ? `
           <polygon points="48,136 39,129 47,140" fill="${escapeHtml(bootsAccent || "#e879f9")}"/>
           <polygon points="92,136 101,129 93,140" fill="${escapeHtml(bootsAccent || "#e879f9")}"/>
@@ -827,6 +919,23 @@ export function initializeInventoryShopUI({
         const aEq = equippedGear?.[a.def.slot] === a.def.id ? 1 : 0;
         const bEq = equippedGear?.[b.def.slot] === b.def.id ? 1 : 0;
         if (aEq !== bEq) return bEq - aEq;
+        const aOk = canCharacterEquipItem(a.def, {
+          avatarId: charMeta.avatarId,
+          characterLevel: charMeta.level,
+          classId: charMeta.classId,
+          unlocked: charMeta.unlocked,
+        }).ok
+          ? 1
+          : 0;
+        const bOk = canCharacterEquipItem(b.def, {
+          avatarId: charMeta.avatarId,
+          characterLevel: charMeta.level,
+          classId: charMeta.classId,
+          unlocked: charMeta.unlocked,
+        }).ok
+          ? 1
+          : 0;
+        if (aOk !== bOk) return bOk - aOk;
         return (
           rarityMeta(b.def.rarity).order - rarityMeta(a.def.rarity).order ||
           (b.def.minLevel || 1) - (a.def.minLevel || 1)
@@ -855,13 +964,27 @@ export function initializeInventoryShopUI({
               const rMeta = rarityMeta(def.rarity);
               const isEquippedHere = equippedGear?.[def.slot] === def.id;
               const selected = selectedGearEntry?.def.id === def.id;
+              const equipCheck = canCharacterEquipItem(def, {
+                avatarId: charMeta.avatarId,
+                characterLevel: charMeta.level,
+                classId: charMeta.classId,
+                unlocked: charMeta.unlocked,
+              });
+              const restrictionLabel = getEquipmentRestrictionLabel(def);
+              const unequippable = !isEquippedHere && !equipCheck.ok;
+              const mismatchClass =
+                unequippable && equipCheck.reason === "AVATAR_MISMATCH" ? " is-wrong-avatar" : "";
+              const badgeText = unequippable
+                ? equipCheck.shortReason || restrictionLabel
+                : restrictionLabel;
               return `
                 <button
                   type="button"
-                  class="inv-shop-tile inv-gear-tile${isEquippedHere ? " is-equipped-tile" : ""}${selected ? " is-selected" : ""}"
+                  class="inv-shop-tile inv-gear-tile${isEquippedHere ? " is-equipped-tile" : ""}${unequippable ? " is-unequippable" : ""}${mismatchClass}${selected ? " is-selected" : ""}"
                   style="--rarity-color:${escapeHtml(rMeta.color)}"
                   data-inspect-gear-item="${escapeHtml(def.id)}"
                   aria-pressed="${String(selected)}"
+                  title="${escapeHtml(unequippable ? `${def.name} · ${equipCheck.message}` : def.name)}"
                 >
                   <span class="inv-shop-tile-top">
                     <span class="inv-shop-tile-price">Lv.${def.minLevel || 1}</span>
@@ -875,6 +998,7 @@ export function initializeInventoryShopUI({
                   </span>
                   <span class="inv-shop-tile-icon" aria-hidden="true">${renderItemIconSvg(def)}</span>
                   <strong class="inv-shop-tile-name">${escapeHtml(def.shortName || def.name)}</strong>
+                  ${badgeText ? `<span class="inv-tile-restrict-badge${unequippable ? " is-locked" : ""}">${escapeHtml(badgeText)}</span>` : ""}
                 </button>
               `;
             })
@@ -885,24 +1009,21 @@ export function initializeInventoryShopUI({
       const { def, qty } = selectedGearEntry;
       const rMeta = rarityMeta(def.rarity);
       const isEquippedHere = equippedGear?.[def.slot] === def.id;
-      const levelOk = charMeta.level >= (def.minLevel || 1);
-      const classOk =
-        !Array.isArray(def.allowedClasses) ||
-        def.allowedClasses.includes(charMeta.classId);
+      const equipCheck = canCharacterEquipItem(def, {
+        avatarId: charMeta.avatarId,
+        characterLevel: charMeta.level,
+        classId: charMeta.classId,
+        unlocked: charMeta.unlocked,
+      });
+      const restrictionLabel = getEquipmentRestrictionLabel(def);
       const modText = formatEquipmentModifiers(def);
       let actionLabel = "Trang bị";
       let canEquip = true;
-      if (!charMeta.unlocked) {
-        actionLabel = `Mở NV Lv.${charMeta.minLevel}`;
-        canEquip = false;
-      } else if (isEquippedHere) {
+      if (isEquippedHere) {
         actionLabel = "Đang mặc ✓";
         canEquip = false;
-      } else if (!levelOk) {
-        actionLabel = `Cần Lv.${def.minLevel}`;
-        canEquip = false;
-      } else if (!classOk) {
-        actionLabel = "Sai lớp NV";
+      } else if (!equipCheck.ok) {
+        actionLabel = equipCheck.shortReason || "Không thể mặc";
         canEquip = false;
       }
       gearDetailHtml = `
@@ -911,7 +1032,7 @@ export function initializeInventoryShopUI({
             <div class="inv-shop-detail-title">
               <span class="inv-shop-detail-icon" aria-hidden="true">${renderItemIconSvg(def)}</span>
               <div>
-                <span class="inv-item-rarity">${escapeHtml(rMeta.label)} · ${escapeHtml(GEAR_SLOT_LABELS[def.slot] || def.slot)} · Yêu cầu Lv.${def.minLevel || 1}</span>
+                <span class="inv-item-rarity">${escapeHtml(rMeta.label)} · ${escapeHtml(GEAR_SLOT_LABELS[def.slot] || def.slot)} · Yêu cầu Lv.${def.minLevel || 1}${restrictionLabel ? ` · ${escapeHtml(restrictionLabel)}` : ""}</span>
                 <h4>${escapeHtml(def.name)}</h4>
               </div>
             </div>
@@ -919,6 +1040,7 @@ export function initializeInventoryShopUI({
           </div>
           ${def.description ? `<p class="inv-shop-detail-desc">${escapeHtml(def.description)}</p>` : ""}
           ${modText ? `<div class="inv-item-mods">${escapeHtml(modText)}</div>` : ""}
+          ${!isEquippedHere && !equipCheck.ok ? `<p class="inv-shop-detail-warn">🔒 ${escapeHtml(equipCheck.message)}</p>` : ""}
           <div class="inv-shop-detail-meta">
             <span>Đang có: <strong>×${qty}</strong>${isEquippedHere ? " (Đang mặc)" : ""}</span>
             <span>Giá bán: <strong>+${def.sellPrice} Xu</strong></span>
@@ -1081,6 +1203,7 @@ export function initializeInventoryShopUI({
     if (!selectedBagEntry) selectedBagItemId = null;
 
     const activeEquippedGear = viewState.equippedGearByAvatar?.[activeAvatar] || {};
+    const charMeta = resolveCharacterMeta(activeAvatar);
 
     const bagGridHtml =
       allOwned.length === 0
@@ -1093,6 +1216,24 @@ export function initializeInventoryShopUI({
                 def.category === "equipment"
                   ? countEquippedCopiesForAvatar(activeEquippedGear, def.id)
                   : 0;
+              const equipCheck =
+                def.category === "equipment"
+                  ? canCharacterEquipItem(def, {
+                      avatarId: charMeta.avatarId,
+                      characterLevel: charMeta.level,
+                      classId: charMeta.classId,
+                      unlocked: charMeta.unlocked,
+                    })
+                  : { ok: true };
+              const restrictionLabel =
+                def.category === "equipment" ? getEquipmentRestrictionLabel(def) : "";
+              const unequippable =
+                def.category === "equipment" && equippedCopies <= 0 && !equipCheck.ok;
+              const mismatchClass =
+                unequippable && equipCheck.reason === "AVATAR_MISMATCH" ? " is-wrong-avatar" : "";
+              const badgeText = unequippable
+                ? equipCheck.shortReason || restrictionLabel
+                : restrictionLabel;
               const selected = selectedBagEntry?.def.id === def.id;
               const topLeftLabel =
                 slottedIdx >= 0
@@ -1107,10 +1248,11 @@ export function initializeInventoryShopUI({
               return `
                 <button
                   type="button"
-                  class="inv-shop-tile inv-bag-tile${slottedIdx >= 0 || equippedCopies > 0 ? " is-equipped-tile" : ""}${selected ? " is-selected" : ""}"
+                  class="inv-shop-tile inv-bag-tile${slottedIdx >= 0 || equippedCopies > 0 ? " is-equipped-tile" : ""}${unequippable ? " is-unequippable" : ""}${mismatchClass}${selected ? " is-selected" : ""}"
                   style="--rarity-color:${escapeHtml(rMeta.color)}"
                   data-inspect-bag-item="${escapeHtml(def.id)}"
                   aria-pressed="${String(selected)}"
+                  title="${escapeHtml(unequippable ? `${def.name} · ${equipCheck.message}` : def.name)}"
                 >
                   <span class="inv-shop-tile-top">
                     <span class="inv-shop-tile-price">${escapeHtml(topLeftLabel)}</span>
@@ -1118,6 +1260,7 @@ export function initializeInventoryShopUI({
                   </span>
                   <span class="inv-shop-tile-icon" aria-hidden="true">${renderItemIconSvg(def)}</span>
                   <strong class="inv-shop-tile-name">${escapeHtml(def.shortName || def.name)}</strong>
+                  ${badgeText ? `<span class="inv-tile-restrict-badge${unequippable ? " is-locked" : ""}">${escapeHtml(badgeText)}</span>` : ""}
                 </button>
               `;
             })
@@ -1135,6 +1278,17 @@ export function initializeInventoryShopUI({
         def.category === "equipment"
           ? countEquippedCopiesForAvatar(activeEquippedGear, def.id)
           : 0;
+      const equipCheck =
+        def.category === "equipment"
+          ? canCharacterEquipItem(def, {
+              avatarId: charMeta.avatarId,
+              characterLevel: charMeta.level,
+              classId: charMeta.classId,
+              unlocked: charMeta.unlocked,
+            })
+          : { ok: true };
+      const restrictionLabel =
+        def.category === "equipment" ? getEquipmentRestrictionLabel(def) : "";
       const cdText =
         def.cooldownMs && def.category === "healing_charm"
           ? ` · Hồi ${Math.round(def.cooldownMs / 1000)}s`
@@ -1145,7 +1299,7 @@ export function initializeInventoryShopUI({
             <div class="inv-shop-detail-title">
               <span class="inv-shop-detail-icon" aria-hidden="true">${renderItemIconSvg(def)}</span>
               <div>
-                <span class="inv-item-rarity">${escapeHtml(rMeta.label)}${slottedIdx >= 0 ? ` · Phím [${slottedIdx + 1}]` : ""}${equippedCopies > 0 ? ` · Đang mặc ${equippedCopies}` : ""}${escapeHtml(cdText)}</span>
+                <span class="inv-item-rarity">${escapeHtml(rMeta.label)}${restrictionLabel ? ` · ${escapeHtml(restrictionLabel)}` : ""}${slottedIdx >= 0 ? ` · Phím [${slottedIdx + 1}]` : ""}${equippedCopies > 0 ? ` · Đang mặc ${equippedCopies}` : ""}${escapeHtml(cdText)}</span>
                 <h4>${escapeHtml(def.name)}</h4>
               </div>
             </div>
@@ -1153,6 +1307,7 @@ export function initializeInventoryShopUI({
           </div>
           ${def.description ? `<p class="inv-shop-detail-desc">${escapeHtml(def.description)}</p>` : ""}
           ${modText ? `<div class="inv-item-mods">${escapeHtml(modText)}</div>` : ""}
+          ${def.category === "equipment" && !equipCheck.ok ? `<p class="inv-shop-detail-warn">🔒 ${escapeHtml(equipCheck.message)}</p>` : ""}
           <div class="inv-shop-detail-meta">
             <span>Số lượng: <strong>×${qty}</strong></span>
             <span>${def.sellPrice > 0 ? `Bán NPC: <strong>+${def.sellPrice} Xu</strong>` : "Không thể bán"}</span>
@@ -1163,7 +1318,8 @@ export function initializeInventoryShopUI({
                 ? `<button type="button" class="inv-btn is-secondary" data-bind-quick-item="${escapeHtml(def.id)}" ${busy ? "disabled" : ""}>Gắn ô [${selectedQuickSlot + 1}]</button>
                    <button type="button" class="inv-btn" data-use-bag-item="${escapeHtml(def.id)}" ${busy ? "disabled" : ""}>Dùng ngay</button>`
                 : def.category === "equipment"
-                  ? `<button type="button" class="inv-btn" data-equip-from-bag="${escapeHtml(def.id)}" ${busy ? "disabled" : ""}>Trang bị</button>`
+                  ? `<button type="button" class="inv-btn" data-equip-from-bag="${escapeHtml(def.id)}" ${busy || !equipCheck.ok ? "disabled" : ""}>${escapeHtml(equipCheck.ok ? "Trang bị" : equipCheck.shortReason || "Không thể mặc")}</button>
+                     ${def.sellPrice > 0 ? `<button type="button" class="inv-btn is-gold" data-open-shop-tab="1">🏪 Bán (+${def.sellPrice} Xu)</button>` : ""}`
                   : `<button type="button" class="inv-btn is-gold" data-open-shop-tab="1">🏪 Bán tại Cửa hàng NPC (+${def.sellPrice} Xu)</button>`
             }
           </div>
@@ -1249,12 +1405,23 @@ export function initializeInventoryShopUI({
     });
   };
 
-  const renderShopDetailPanel = (mode, def, { owned, equippedCopies, spareQty }) => {
+  const renderShopDetailPanel = (mode, def, { owned, equippedCopies, spareQty, charMeta }) => {
     if (!def) return "";
     const rMeta = rarityMeta(def.rarity);
     const modText = def.category === "equipment" ? formatEquipmentModifiers(def) : "";
     const canBuyBulk = isConsumableCharm(def) && owned + 5 <= def.maxStack;
     const reqText = def.minLevel ? `Yêu cầu Lv.${def.minLevel}+` : "Mọi cấp độ";
+    const equipCheck =
+      def.category === "equipment" && charMeta
+        ? canCharacterEquipItem(def, {
+            avatarId: charMeta.avatarId,
+            characterLevel: charMeta.level,
+            classId: charMeta.classId,
+            unlocked: charMeta.unlocked,
+          })
+        : { ok: true };
+    const restrictionLabel =
+      def.category === "equipment" ? getEquipmentRestrictionLabel(def) : "";
     const cdText =
       def.cooldownMs && def.category === "healing_charm"
         ? `Hồi chiêu ${Math.round(def.cooldownMs / 1000)}s`
@@ -1299,7 +1466,7 @@ export function initializeInventoryShopUI({
           <div class="inv-shop-detail-title">
             <span class="inv-shop-detail-icon" aria-hidden="true">${renderItemIconSvg(def)}</span>
             <div>
-              <span class="inv-item-rarity">${escapeHtml(rMeta.label)} · ${escapeHtml(reqText)}${cdText ? ` · ${escapeHtml(cdText)}` : ""}</span>
+              <span class="inv-item-rarity">${escapeHtml(rMeta.label)} · ${escapeHtml(reqText)}${restrictionLabel ? ` · ${escapeHtml(restrictionLabel)}` : ""}${cdText ? ` · ${escapeHtml(cdText)}` : ""}</span>
               <h4>${escapeHtml(def.name)}</h4>
             </div>
           </div>
@@ -1307,6 +1474,7 @@ export function initializeInventoryShopUI({
         </div>
         <p class="inv-shop-detail-desc">${escapeHtml(def.description)}</p>
         ${modText ? `<div class="inv-item-mods">${escapeHtml(modText)}</div>` : ""}
+        ${def.category === "equipment" && !equipCheck.ok ? `<p class="inv-shop-detail-warn">🔒 ${escapeHtml(equipCheck.message)}</p>` : ""}
         <div class="inv-shop-detail-meta">
           <span>Đang có: <strong>${owned}</strong>${equippedCopies > 0 ? ` (đang mặc ${equippedCopies})` : ""}</span>
           ${mode === "buy" ? `<span>Giá mua: <strong>${def.buyPrice} Xu</strong></span>` : ""}
@@ -1319,6 +1487,7 @@ export function initializeInventoryShopUI({
 
   const renderShopTab = () => {
     const activeAvatarId = getActiveAvatarId();
+    const charMeta = resolveCharacterMeta(activeAvatarId);
     const activeEquippedGear = viewState.equippedGearByAvatar?.[activeAvatarId] || {};
     const nearNpc = viewState.nearNpc || null;
     const selectedNpc = getNpcMerchant(selectedNpcId) || NPC_MERCHANTS[0];
@@ -1370,14 +1539,25 @@ export function initializeInventoryShopUI({
               const rMeta = rarityMeta(def.rarity);
               const owned = invMap[def.id] || 0;
               const selected = selectedBuyDef?.id === def.id;
+              const equipCheck =
+                def.category === "equipment"
+                  ? canCharacterEquipItem(def, {
+                      avatarId: charMeta.avatarId,
+                      characterLevel: charMeta.level,
+                      classId: charMeta.classId,
+                      unlocked: charMeta.unlocked,
+                    })
+                  : { ok: true };
+              const unequippable = def.category === "equipment" && !equipCheck.ok;
               return `
                 <button
                   type="button"
-                  class="inv-shop-tile is-compact${selected ? " is-selected" : ""}"
+                  class="inv-shop-tile is-compact${unequippable ? " is-unequippable" : ""}${selected ? " is-selected" : ""}"
                   style="--rarity-color:${escapeHtml(rMeta.color)}"
                   data-inspect-shop-item="${escapeHtml(def.id)}"
                   data-inspect-shop-mode="buy"
                   aria-pressed="${String(selected)}"
+                  title="${escapeHtml(unequippable ? `${def.name} · ${equipCheck.message}` : def.name)}"
                 >
                   <span class="inv-shop-tile-top">
                     <span class="inv-shop-tile-price">${def.buyPrice} Xu</span>
@@ -1385,6 +1565,7 @@ export function initializeInventoryShopUI({
                   </span>
                   <span class="inv-shop-tile-icon" aria-hidden="true">${renderItemIconSvg(def)}</span>
                   <strong class="inv-shop-tile-name">${escapeHtml(def.name)}</strong>
+                  ${unequippable ? `<span class="inv-tile-restrict-badge is-locked">${escapeHtml(equipCheck.shortReason)}</span>` : ""}
                 </button>
               `;
             })
@@ -1395,14 +1576,25 @@ export function initializeInventoryShopUI({
               .map(({ def, qty }) => {
                 const rMeta = rarityMeta(def.rarity);
                 const selected = selectedSellEntry?.def.id === def.id;
+                const equipCheck =
+                  def.category === "equipment"
+                    ? canCharacterEquipItem(def, {
+                        avatarId: charMeta.avatarId,
+                        characterLevel: charMeta.level,
+                        classId: charMeta.classId,
+                        unlocked: charMeta.unlocked,
+                      })
+                    : { ok: true };
+                const unequippable = def.category === "equipment" && !equipCheck.ok;
                 return `
                   <button
                     type="button"
-                    class="inv-shop-tile is-compact is-sell-tile${selected ? " is-selected" : ""}"
+                    class="inv-shop-tile is-compact is-sell-tile${unequippable ? " is-unequippable" : ""}${selected ? " is-selected" : ""}"
                     style="--rarity-color:${escapeHtml(rMeta.color)}"
                     data-inspect-shop-item="${escapeHtml(def.id)}"
                     data-inspect-shop-mode="sell"
                     aria-pressed="${String(selected)}"
+                    title="${escapeHtml(unequippable ? `${def.name} · ${equipCheck.message}` : def.name)}"
                   >
                     <span class="inv-shop-tile-top">
                       <span class="inv-shop-tile-price">+${def.sellPrice} Xu</span>
@@ -1410,6 +1602,7 @@ export function initializeInventoryShopUI({
                     </span>
                     <span class="inv-shop-tile-icon" aria-hidden="true">${renderItemIconSvg(def)}</span>
                     <strong class="inv-shop-tile-name">${escapeHtml(def.name)}</strong>
+                    ${unequippable ? `<span class="inv-tile-restrict-badge is-locked">${escapeHtml(equipCheck.shortReason)}</span>` : ""}
                   </button>
                 `;
               })
@@ -1425,6 +1618,7 @@ export function initializeInventoryShopUI({
         owned: invMap[selectedBuyDef.id] || 0,
         equippedCopies,
         spareQty: Math.max(0, (invMap[selectedBuyDef.id] || 0) - equippedCopies),
+        charMeta,
       });
     } else if (activeMode === "sell" && selectedSellEntry) {
       const equippedCopies = countEquippedCopiesForAvatar(
@@ -1435,6 +1629,7 @@ export function initializeInventoryShopUI({
         owned: selectedSellEntry.qty,
         equippedCopies,
         spareQty: Math.max(0, selectedSellEntry.qty - equippedCopies),
+        charMeta,
       });
     } else {
       const npcRegionText = REGION_LABELS[selectedNpc.region] || selectedNpc.region;
@@ -2438,7 +2633,9 @@ export function initializeInventoryShopUI({
 
   closeBtn?.addEventListener("click", close);
   modal.addEventListener("click", onModalClick);
-  window.addEventListener("keydown", onKeyDown);
+  if (typeof window !== "undefined") {
+    window.addEventListener("keydown", onKeyDown);
+  }
 
   return {
     open,
@@ -2449,7 +2646,9 @@ export function initializeInventoryShopUI({
       disposed = true;
       closeBtn?.removeEventListener("click", close);
       modal.removeEventListener("click", onModalClick);
-      window.removeEventListener("keydown", onKeyDown);
+      if (typeof window !== "undefined") {
+        window.removeEventListener("keydown", onKeyDown);
+      }
       modal.remove();
     },
   };
