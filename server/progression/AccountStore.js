@@ -31,6 +31,8 @@ import {
 } from "../../src/core/progression/skillsCatalog.js";
 import {
   canCharacterEquipItem,
+  canEnhanceEquipment,
+  computeQuickSellEquipmentPlan,
   countEquippedCopiesForAvatar,
   emptyGearLoadout,
   GEAR_SLOTS,
@@ -39,9 +41,12 @@ import {
   inventoryMapToList,
   isConsumableCharm,
   migrateLegacyCharmInventory,
+  QUICK_SELL_MAX_EQUIPMENT_RARITY_ORDER,
   sanitizeAccountInventory,
   sanitizeAccountQuickSlotsMap,
   sanitizeCharacterGear,
+  sanitizeCharacterGearEnhancements,
+  sanitizeGearEnhancementsMap,
   sanitizeInventoryByAvatar,
 } from "../../src/core/progression/itemsCatalog.js";
 import {
@@ -214,6 +219,18 @@ export function toPublicAccount(row, characters = null, extra = null) {
         })
       : null;
 
+  const rawEnhByAvatar =
+    extra?.gearEnhancementsByAvatar !== undefined
+      ? extra.gearEnhancementsByAvatar
+      : row.gearEnhancementsByAvatar;
+  const gearEnhancementsByAvatar =
+    rawEnhByAvatar !== undefined && rawEnhByAvatar !== null && typeof rawEnhByAvatar === "object"
+      ? sanitizeGearEnhancementsMap(rawEnhByAvatar, {
+          characters: normalizedChars || [],
+          ...(inventoryByAvatar ? { inventoryByAvatar } : {}),
+        })
+      : null;
+
   return {
     id: row.id,
     name: row.name,
@@ -238,6 +255,7 @@ export function toPublicAccount(row, characters = null, extra = null) {
         : sanitizeLastPose(row.lastPose),
     ...(normalizedChars ? { characters: normalizedChars } : {}),
     ...(inventoryByAvatar ? { inventory: inventoryByAvatar[selectedAvatar] || [], inventoryByAvatar } : {}),
+    ...(gearEnhancementsByAvatar ? { gearEnhancementsByAvatar } : {}),
     ...(talentsByAvatar ? { talentsByAvatar } : {}),
     ...(talentResetState ? { talentResetState } : {}),
     createdAt: Number(row.created_at ?? row.createdAt ?? 0),
@@ -396,6 +414,7 @@ export class MemoryAccountStore {
     this.charactersByAccountId = new Map();
     this.loadoutsByAccountId = new Map();
     this.gearByAccountId = new Map();
+    this.gearEnhancementsByAccountId = new Map();
     this.quickSlotsByAccountId = new Map();
     this.talentsByAccountId = new Map();
     this.talentResetByAccountId = new Map();
@@ -459,6 +478,21 @@ export class MemoryAccountStore {
     }
     this.gearByAccountId.set(accountId, out);
     return structuredClone(out);
+  }
+
+  _ensureGearEnhancementsByAvatar(accountId, characters, inventoryByAvatar = null) {
+    const activeFallback = characters?.[0]?.avatarId || DEFAULT_AVATAR_ID;
+    const invByAvatar =
+      inventoryByAvatar && typeof inventoryByAvatar === "object" && !Array.isArray(inventoryByAvatar)
+        ? inventoryByAvatar
+        : this._ensureInventoryByAvatar(accountId, characters, activeFallback);
+    const rawMap = this.gearEnhancementsByAccountId.get(accountId) || {};
+    const sanitized = sanitizeGearEnhancementsMap(rawMap, {
+      characters,
+      inventoryByAvatar: invByAvatar,
+    });
+    this.gearEnhancementsByAccountId.set(accountId, sanitized);
+    return structuredClone(sanitized);
   }
 
   _ensureQuickSlotsByAvatar(accountId, characters) {
@@ -568,16 +602,19 @@ export class MemoryAccountStore {
     this.skillsByAccountId.set(id, []);
     this.charactersByAccountId.set(id, characters);
     this.talentsByAccountId.set(id, {});
+    this.gearEnhancementsByAccountId.set(id, {});
     const talentResetState = sanitizeTalentResetState(null, now);
     this.talentResetByAccountId.set(id, talentResetState);
     const loadouts = this._ensureLoadouts(id, characters);
     const equippedGearByAvatar = this._ensureGearByAvatar(id, characters, initialInvByAvatar);
+    const gearEnhancementsByAvatar = this._ensureGearEnhancementsByAvatar(id, characters, initialInvByAvatar);
     const quickSlotsByAvatar = this._ensureQuickSlotsByAvatar(id, characters);
 
     return {
       account: toPublicAccount(record, characters, {
         talentsByAvatar: {},
         talentResetState,
+        gearEnhancementsByAvatar,
       }),
       sessionToken,
       restoreCode: formatRestoreCode(restoreCode),
@@ -587,6 +624,7 @@ export class MemoryAccountStore {
       characters: structuredClone(characters),
       loadouts,
       equippedGearByAvatar,
+      gearEnhancementsByAvatar,
       quickSlotsByAvatar,
       bossKills: 0,
       talentsByAvatar: {},
@@ -655,12 +693,18 @@ export class MemoryAccountStore {
     const inventoryByAvatar = this._ensureInventoryByAvatar(record.id, characters, activeId);
     const inventory = structuredClone(inventoryByAvatar[activeId] || []);
     const equippedGearByAvatar = this._ensureGearByAvatar(record.id, characters, inventoryByAvatar);
+    const gearEnhancementsByAvatar = this._ensureGearEnhancementsByAvatar(record.id, characters, inventoryByAvatar);
     const quickSlotsByAvatar = this._ensureQuickSlotsByAvatar(record.id, characters);
     const talentsByAvatar = this._ensureTalentsByAvatar(record.id);
     const talentResetState = this._ensureTalentResetState(record.id, now);
     const bossKills = Math.max(0, Math.floor(Number(record.bossKills) || 0));
     return {
-      account: toPublicAccount(record, characters, { talentsByAvatar, talentResetState, bossKills }),
+      account: toPublicAccount(record, characters, {
+        talentsByAvatar,
+        talentResetState,
+        bossKills,
+        gearEnhancementsByAvatar,
+      }),
       sessionToken: nextToken,
       inventory,
       inventoryByAvatar,
@@ -668,6 +712,7 @@ export class MemoryAccountStore {
       characters,
       loadouts,
       equippedGearByAvatar,
+      gearEnhancementsByAvatar,
       quickSlotsByAvatar,
       bossKills,
       talentsByAvatar,
@@ -687,18 +732,25 @@ export class MemoryAccountStore {
     const inventoryByAvatar = this._ensureInventoryByAvatar(record.id, characters, activeId);
     const inventory = structuredClone(inventoryByAvatar[activeId] || []);
     const equippedGearByAvatar = this._ensureGearByAvatar(record.id, characters, inventoryByAvatar);
+    const gearEnhancementsByAvatar = this._ensureGearEnhancementsByAvatar(record.id, characters, inventoryByAvatar);
     const quickSlotsByAvatar = this._ensureQuickSlotsByAvatar(record.id, characters);
     const talentsByAvatar = this._ensureTalentsByAvatar(record.id);
     const talentResetState = this._ensureTalentResetState(record.id);
     const bossKills = Math.max(0, Math.floor(Number(record.bossKills) || 0));
     return {
-      account: toPublicAccount(record, characters, { talentsByAvatar, talentResetState, bossKills }),
+      account: toPublicAccount(record, characters, {
+        talentsByAvatar,
+        talentResetState,
+        bossKills,
+        gearEnhancementsByAvatar,
+      }),
       inventory,
       inventoryByAvatar,
       skills: structuredClone(this.skillsByAccountId.get(record.id) || []),
       characters,
       loadouts,
       equippedGearByAvatar,
+      gearEnhancementsByAvatar,
       quickSlotsByAvatar,
       bossKills,
       talentsByAvatar,
@@ -766,14 +818,16 @@ export class MemoryAccountStore {
       const activeId = cleanAvatarId(record.selectedAvatar);
       const inventoryByAvatar = this._ensureInventoryByAvatar(record.id, characters, activeId);
       const equippedGearByAvatar = this._ensureGearByAvatar(record.id, characters, inventoryByAvatar);
+      const gearEnhancementsByAvatar = this._ensureGearEnhancementsByAvatar(record.id, characters, inventoryByAvatar);
       const quickSlotsByAvatar = this._ensureQuickSlotsByAvatar(record.id, characters);
       return {
-        account: toPublicAccount(record, characters),
+        account: toPublicAccount(record, characters, { gearEnhancementsByAvatar }),
         characters,
         loadouts,
         inventory: structuredClone(inventoryByAvatar[activeId] || []),
         inventoryByAvatar,
         equippedGearByAvatar,
+        gearEnhancementsByAvatar,
         quickSlotsByAvatar,
       };
     });
@@ -1193,13 +1247,15 @@ export class MemoryAccountStore {
       invByAvatar[targetId] = nextTargetInv;
       this.inventoryByAccountId.set(record.id, invByAvatar);
       const equippedGearByAvatar = this._ensureGearByAvatar(record.id, characters, invByAvatar);
+      const gearEnhancementsByAvatar = this._ensureGearEnhancementsByAvatar(record.id, characters, invByAvatar);
       const quickSlotsByAvatar = this._ensureQuickSlotsByAvatar(record.id, characters);
       return {
-        account: toPublicAccount(record, characters),
+        account: toPublicAccount(record, characters, { gearEnhancementsByAvatar }),
         avatarId: targetId,
         inventory: structuredClone(invByAvatar[activeId] || []),
         inventoryByAvatar: structuredClone(invByAvatar),
         equippedGearByAvatar,
+        gearEnhancementsByAvatar,
         quickSlotsByAvatar,
         characters: structuredClone(characters),
         npcId: npc.id,
@@ -1253,6 +1309,7 @@ export class MemoryAccountStore {
       const invList = sanitizeAccountInventory(invByAvatar[targetId] || []);
       const invMap = inventoryListToMap(invList);
       const equippedGearByAvatar = this._ensureGearByAvatar(record.id, characters, invByAvatar);
+      let gearEnhancementsByAvatar = this._ensureGearEnhancementsByAvatar(record.id, characters, invByAvatar);
       const soldItems = [];
       let gainedCoins = 0;
 
@@ -1273,6 +1330,27 @@ export class MemoryAccountStore {
             message: "Không có chiến lợi phẩm nào trong balo để bán nhanh.",
           };
         }
+      } else if (mode === "quick-sell-gear-epic") {
+        const plan = computeQuickSellEquipmentPlan(invMap, {
+          equippedGear: equippedGearByAvatar[targetId],
+          gearEnhancements: gearEnhancementsByAvatar[targetId],
+          maxRarityOrder: QUICK_SELL_MAX_EQUIPMENT_RARITY_ORDER,
+        });
+        if (!plan.soldItems.length || plan.gainedCoins <= 0) {
+          return {
+            error: "NOTHING_TO_SELL",
+            status: 400,
+            message: "Không có trang bị chưa mặc từ Sử thi trở về trước để bán nhanh.",
+          };
+        }
+        for (const sold of plan.soldItems) {
+          const curQty = invMap[sold.itemId] || 0;
+          const nextQty = Math.max(0, curQty - sold.qty);
+          if (nextQty > 0) invMap[sold.itemId] = nextQty;
+          else delete invMap[sold.itemId];
+          soldItems.push(sold);
+        }
+        gainedCoins += plan.gainedCoins;
       } else {
         const def = getItemDefinition(itemId);
         if (!def) {
@@ -1305,6 +1383,9 @@ export class MemoryAccountStore {
         const nextQty = ownedQty - cleanQty;
         if (nextQty > 0) invMap[def.id] = nextQty;
         else delete invMap[def.id];
+        if (nextQty <= 0 && gearEnhancementsByAvatar[targetId]?.[def.id]) {
+          delete gearEnhancementsByAvatar[targetId][def.id];
+        }
         soldItems.push({ itemId: def.id, name: def.name, qty: cleanQty, coins: gainedCoins });
       }
 
@@ -1319,13 +1400,19 @@ export class MemoryAccountStore {
       this.charactersByAccountId.set(record.id, characters);
       invByAvatar[targetId] = inventoryMapToList(invMap, now);
       this.inventoryByAccountId.set(record.id, invByAvatar);
+      gearEnhancementsByAvatar = sanitizeGearEnhancementsMap(gearEnhancementsByAvatar, {
+        characters,
+        inventoryByAvatar: invByAvatar,
+      });
+      this.gearEnhancementsByAccountId.set(record.id, gearEnhancementsByAvatar);
       const quickSlotsByAvatar = this._ensureQuickSlotsByAvatar(record.id, characters);
       return {
-        account: toPublicAccount(record, characters),
+        account: toPublicAccount(record, characters, { gearEnhancementsByAvatar }),
         avatarId: targetId,
         inventory: structuredClone(invByAvatar[activeId] || []),
         inventoryByAvatar: structuredClone(invByAvatar),
         equippedGearByAvatar,
+        gearEnhancementsByAvatar: structuredClone(gearEnhancementsByAvatar),
         quickSlotsByAvatar,
         characters: structuredClone(characters),
         npcId: npc.id,
@@ -1392,6 +1479,7 @@ export class MemoryAccountStore {
       const targetInvList = sanitizeAccountInventory(invByAvatar[avatarId] || []);
       const invMap = inventoryListToMap(targetInvList);
       const equippedGearByAvatar = this._ensureGearByAvatar(record.id, characters, invByAvatar);
+      const gearEnhancementsByAvatar = this._ensureGearEnhancementsByAvatar(record.id, characters, invByAvatar);
       const nextGearForAvatar = { ...(equippedGearByAvatar[avatarId] || emptyGearLoadout()) };
       let equippedItemId = null;
 
@@ -1431,15 +1519,111 @@ export class MemoryAccountStore {
       const quickSlotsByAvatar = this._ensureQuickSlotsByAvatar(record.id, characters);
 
       return {
-        account: toPublicAccount(record, characters),
+        account: toPublicAccount(record, characters, { gearEnhancementsByAvatar }),
         avatarId,
         slot,
         itemId: equippedItemId,
         equippedGear: structuredClone(nextGearForAvatar),
         equippedGearByAvatar: structuredClone(equippedGearByAvatar),
+        gearEnhancementsByAvatar: structuredClone(gearEnhancementsByAvatar),
         quickSlotsByAvatar,
         inventory: structuredClone(invByAvatar[activeId] || []),
         inventoryByAvatar: structuredClone(invByAvatar),
+        characters: structuredClone(characters),
+      };
+    });
+  }
+
+  async enhanceEquipment({
+    sessionToken,
+    avatarId,
+    itemId,
+    characterLevelsOverride = null,
+    now = this.now(),
+  } = {}) {
+    if (!isValidSessionToken(sessionToken)) {
+      return { error: "UNAUTHORIZED", status: 401, message: "Phiên đăng nhập không hợp lệ." };
+    }
+    const tokenHash = await computeSessionTokenHash(sessionToken);
+    const id = this.accountIdBySessionHash.get(tokenHash);
+    const initialRecord = id ? this.accountsById.get(id) : null;
+    if (!initialRecord) {
+      return { error: "UNAUTHORIZED", status: 401, message: "Phiên đăng nhập không hợp lệ." };
+    }
+    if (typeof avatarId !== "string" || !VALID_AVATAR_IDS.has(avatarId)) {
+      return { error: "INVALID_AVATAR", status: 400, message: "Mã nhân vật không hợp lệ." };
+    }
+    const def = getItemDefinition(itemId);
+    if (!def || def.category !== "equipment") {
+      return { error: "INVALID_ITEM", status: 400, message: "Trang bị cần cường hoá không hợp lệ." };
+    }
+    return this._withAccountLock(initialRecord.id, async () => {
+      const record = this.accountsById.get(initialRecord.id);
+      if (!record) {
+        return { error: "UNAUTHORIZED", status: 401, message: "Phiên đăng nhập không hợp lệ." };
+      }
+      let characters = this._ensureCharacters(record);
+      const activeId = cleanAvatarId(record.selectedAvatar);
+      if (characterLevelsOverride && typeof characterLevelsOverride === "object") {
+        characters = characters.map((c) => {
+          const ov = Number(characterLevelsOverride[c.avatarId]);
+          return Number.isFinite(ov) && ov > c.level ? { ...c, level: Math.floor(ov) } : c;
+        });
+        characters = buildAccountCharacters({ selectedAvatar: activeId, existing: characters });
+        this.charactersByAccountId.set(record.id, characters);
+      }
+      const invByAvatar = this._ensureInventoryByAvatar(record.id, characters, activeId);
+      const targetInvList = sanitizeAccountInventory(invByAvatar[avatarId] || []);
+      const invMap = inventoryListToMap(targetInvList);
+      const equippedGearByAvatar = this._ensureGearByAvatar(record.id, characters, invByAvatar);
+      let gearEnhancementsByAvatar = this._ensureGearEnhancementsByAvatar(record.id, characters, invByAvatar);
+      const curLevel = gearEnhancementsByAvatar[avatarId]?.[def.id] || 0;
+      const check = canEnhanceEquipment({
+        itemId: def.id,
+        inventoryMap: invMap,
+        currentLevel: curLevel,
+      });
+      if (!check.ok) {
+        return {
+          error: check.error,
+          status: 400,
+          message: check.message,
+          currentLevel: check.currentLevel,
+          nextLevel: check.nextLevel,
+          requiredDuplicates: check.requiredDuplicates,
+          spareCopies: check.spareCopies,
+        };
+      }
+      const nextQty = Math.max(1, (invMap[def.id] || 0) - check.requiredDuplicates);
+      invMap[def.id] = nextQty;
+      invByAvatar[avatarId] = inventoryMapToList(invMap, now);
+      this.inventoryByAccountId.set(record.id, invByAvatar);
+      gearEnhancementsByAvatar[avatarId] = {
+        ...(gearEnhancementsByAvatar[avatarId] || {}),
+        [def.id]: check.nextLevel,
+      };
+      gearEnhancementsByAvatar = sanitizeGearEnhancementsMap(gearEnhancementsByAvatar, {
+        characters,
+        inventoryByAvatar: invByAvatar,
+      });
+      this.gearEnhancementsByAccountId.set(record.id, gearEnhancementsByAvatar);
+      record.updatedAt = now;
+      const quickSlotsByAvatar = this._ensureQuickSlotsByAvatar(record.id, characters);
+
+      return {
+        account: toPublicAccount(record, characters, { gearEnhancementsByAvatar }),
+        avatarId,
+        itemId: def.id,
+        item: { ...def },
+        previousLevel: check.currentLevel,
+        enhanceLevel: check.nextLevel,
+        consumedDuplicates: check.requiredDuplicates,
+        inventory: structuredClone(invByAvatar[activeId] || []),
+        inventoryByAvatar: structuredClone(invByAvatar),
+        equippedGear: structuredClone(equippedGearByAvatar[avatarId] || emptyGearLoadout()),
+        equippedGearByAvatar: structuredClone(equippedGearByAvatar),
+        gearEnhancementsByAvatar: structuredClone(gearEnhancementsByAvatar),
+        quickSlotsByAvatar,
         characters: structuredClone(characters),
       };
     });
@@ -1803,6 +1987,15 @@ export class MemoryAccountStore {
           this.gearByAccountId.set(record.id, structuredClone(item.equippedGearByAvatar));
           this._ensureGearByAvatar(record.id, mergedChars, invByAvatar);
         }
+        if (item.gearEnhancementsByAvatar && typeof item.gearEnhancementsByAvatar === "object") {
+          this.gearEnhancementsByAccountId.set(
+            record.id,
+            sanitizeGearEnhancementsMap(item.gearEnhancementsByAvatar, {
+              characters: mergedChars,
+              inventoryByAvatar: invByAvatar,
+            }),
+          );
+        }
         if (item.quickSlotsByAvatar && typeof item.quickSlotsByAvatar === "object") {
           this.quickSlotsByAccountId.set(
             record.id,
@@ -1915,6 +2108,14 @@ export class SqliteAccountStore {
         rank INTEGER NOT NULL DEFAULT 0,
         updated_at INTEGER NOT NULL,
         PRIMARY KEY (account_id, avatar_id, talent_id)
+      );
+      CREATE TABLE IF NOT EXISTS account_gear_enhancements (
+        account_id TEXT NOT NULL,
+        avatar_id TEXT NOT NULL,
+        item_id TEXT NOT NULL,
+        enhance_level INTEGER NOT NULL DEFAULT 0,
+        updated_at INTEGER NOT NULL,
+        PRIMARY KEY (account_id, avatar_id, item_id)
       );
     `);
     try {
@@ -2188,6 +2389,7 @@ export class SqliteAccountStore {
       fallbackAvatarId: avatarId,
       updatedAt: now,
     });
+    const gearEnhancementsByAvatar = this._ensureAccountGearEnhancements(id, characters, inventoryByAvatar);
 
     const created = this._firstRow(
       this.sql.exec("SELECT * FROM accounts WHERE id = ? LIMIT 1", id),
@@ -2199,6 +2401,7 @@ export class SqliteAccountStore {
         talentsByAvatar: {},
         talentResetState,
         bossKills: 0,
+        gearEnhancementsByAvatar,
       }),
       sessionToken,
       restoreCode: formatRestoreCode(restoreCode),
@@ -2208,6 +2411,7 @@ export class SqliteAccountStore {
       characters,
       loadouts,
       equippedGearByAvatar,
+      gearEnhancementsByAvatar,
       quickSlotsByAvatar,
       bossKills: 0,
       talentsByAvatar: {},
@@ -2386,6 +2590,74 @@ export class SqliteAccountStore {
     return out;
   }
 
+  _ensureAccountGearEnhancements(accountId, characters = [], inventoryByAvatar = {}) {
+    const rows = this._allRows(
+      this.sql.exec(
+        "SELECT avatar_id, item_id, enhance_level FROM account_gear_enhancements WHERE account_id = ?",
+        accountId,
+      ),
+    );
+    const rawMap = {};
+    for (const r of rows) {
+      if (!r?.avatar_id || !r?.item_id) continue;
+      rawMap[r.avatar_id] ||= {};
+      rawMap[r.avatar_id][r.item_id] = Number(r.enhance_level) || 0;
+    }
+    return sanitizeGearEnhancementsMap(rawMap, {
+      characters,
+      inventoryByAvatar,
+    });
+  }
+
+  _saveCharacterGearEnhancements(accountId, avatarId, mapForAvatar = {}, inventoryList = null, now = this.now()) {
+    const avId = cleanAvatarId(avatarId || DEFAULT_AVATAR_ID);
+    const inventoryMap = Array.isArray(inventoryList) ? inventoryListToMap(inventoryList) : undefined;
+    const clean = sanitizeCharacterGearEnhancements(mapForAvatar, {
+      ...(inventoryMap ? { inventoryMap } : {}),
+    });
+    this.sql.exec(
+      "DELETE FROM account_gear_enhancements WHERE account_id = ? AND avatar_id = ?",
+      accountId,
+      avId,
+    );
+    for (const [itemId, level] of Object.entries(clean)) {
+      if (level <= 0) continue;
+      this.sql.exec(
+        `INSERT INTO account_gear_enhancements (account_id, avatar_id, item_id, enhance_level, updated_at)
+         VALUES (?, ?, ?, ?, ?)`,
+        accountId,
+        avId,
+        itemId,
+        level,
+        now,
+      );
+    }
+    return clean;
+  }
+
+  _saveAllAccountGearEnhancements(accountId, gearEnhancementsByAvatar = {}, characters = [], inventoryByAvatar = null, now = this.now()) {
+    const cleanMap = sanitizeGearEnhancementsMap(gearEnhancementsByAvatar, {
+      characters,
+      ...(inventoryByAvatar ? { inventoryByAvatar } : {}),
+    });
+    this.sql.exec("DELETE FROM account_gear_enhancements WHERE account_id = ?", accountId);
+    for (const [avId, enhMap] of Object.entries(cleanMap)) {
+      for (const [itemId, level] of Object.entries(enhMap || {})) {
+        if (level <= 0) continue;
+        this.sql.exec(
+          `INSERT INTO account_gear_enhancements (account_id, avatar_id, item_id, enhance_level, updated_at)
+           VALUES (?, ?, ?, ?, ?)`,
+          accountId,
+          cleanAvatarId(avId),
+          itemId,
+          level,
+          now,
+        );
+      }
+    }
+    return cleanMap;
+  }
+
   _ensureAccountQuickSlots(accountId, characters) {
     const rows = this._allRows(
       this.sql.exec(
@@ -2471,6 +2743,11 @@ export class SqliteAccountStore {
       characters,
       inventoryByAvatar,
     );
+    const gearEnhancementsByAvatar = this._ensureAccountGearEnhancements(
+      accountId,
+      characters,
+      inventoryByAvatar,
+    );
     const quickSlotsByAvatar = this._ensureAccountQuickSlots(accountId, characters);
     const talentsByAvatar = this._ensureAccountTalents(accountId);
     const talentResetState = sanitizeTalentResetState(
@@ -2494,6 +2771,7 @@ export class SqliteAccountStore {
       characters,
       loadouts,
       equippedGearByAvatar,
+      gearEnhancementsByAvatar,
       quickSlotsByAvatar,
       talentsByAvatar,
       talentResetState,
@@ -2569,6 +2847,7 @@ export class SqliteAccountStore {
         talentsByAvatar: rel.talentsByAvatar,
         talentResetState: rel.talentResetState,
         bossKills: rel.bossKills,
+        gearEnhancementsByAvatar: rel.gearEnhancementsByAvatar,
       }),
       sessionToken: nextToken,
       inventory: rel.inventory,
@@ -2577,6 +2856,7 @@ export class SqliteAccountStore {
       characters: rel.characters,
       loadouts: rel.loadouts,
       equippedGearByAvatar: rel.equippedGearByAvatar,
+      gearEnhancementsByAvatar: rel.gearEnhancementsByAvatar,
       quickSlotsByAvatar: rel.quickSlotsByAvatar,
       bossKills: rel.bossKills,
       talentsByAvatar: rel.talentsByAvatar,
@@ -2601,6 +2881,7 @@ export class SqliteAccountStore {
         talentsByAvatar: rel.talentsByAvatar,
         talentResetState: rel.talentResetState,
         bossKills: rel.bossKills,
+        gearEnhancementsByAvatar: rel.gearEnhancementsByAvatar,
       }),
       inventory: rel.inventory,
       inventoryByAvatar: rel.inventoryByAvatar,
@@ -2608,6 +2889,7 @@ export class SqliteAccountStore {
       characters: rel.characters,
       loadouts: rel.loadouts,
       equippedGearByAvatar: rel.equippedGearByAvatar,
+      gearEnhancementsByAvatar: rel.gearEnhancementsByAvatar,
       quickSlotsByAvatar: rel.quickSlotsByAvatar,
       bossKills: rel.bossKills,
       talentsByAvatar: rel.talentsByAvatar,
@@ -2720,14 +3002,20 @@ export class SqliteAccountStore {
         characters,
         inventoryByAvatar,
       );
+      const gearEnhancementsByAvatar = this._ensureAccountGearEnhancements(
+        row.id,
+        characters,
+        inventoryByAvatar,
+      );
       const quickSlotsByAvatar = this._ensureAccountQuickSlots(row.id, characters);
       return {
-        account: toPublicAccount(updatedRow, characters),
+        account: toPublicAccount(updatedRow, characters, { gearEnhancementsByAvatar }),
         characters,
         loadouts,
         inventory: structuredClone(inventoryByAvatar[nextAvatar] || []),
         inventoryByAvatar,
         equippedGearByAvatar,
+        gearEnhancementsByAvatar,
         quickSlotsByAvatar,
       };
     });
@@ -3211,13 +3499,15 @@ export class SqliteAccountStore {
         }
         const updatedRow = { ...row, coins: nextActiveCoins, updated_at: now };
         const equippedGearByAvatar = this._ensureAccountGear(row.id, characters, invByAvatar);
+        const gearEnhancementsByAvatar = this._ensureAccountGearEnhancements(row.id, characters, invByAvatar);
         const quickSlotsByAvatar = this._ensureAccountQuickSlots(row.id, characters);
         return {
-          account: toPublicAccount(updatedRow, characters),
+          account: toPublicAccount(updatedRow, characters, { gearEnhancementsByAvatar }),
           avatarId: targetId,
           inventory: structuredClone(invByAvatar[activeId] || []),
           inventoryByAvatar: invByAvatar,
           equippedGearByAvatar,
+          gearEnhancementsByAvatar,
           quickSlotsByAvatar,
           characters,
           npcId: npc.id,
@@ -3274,6 +3564,7 @@ export class SqliteAccountStore {
         const invList = sanitizeAccountInventory(invByAvatar[targetId] || []);
         const invMap = inventoryListToMap(invList);
         const equippedGearByAvatar = this._ensureAccountGear(row.id, characters, invByAvatar);
+        const gearEnhancementsByAvatar = this._ensureAccountGearEnhancements(row.id, characters, invByAvatar);
         const soldItems = [];
         let gainedCoins = 0;
 
@@ -3294,6 +3585,27 @@ export class SqliteAccountStore {
               message: "Không có chiến lợi phẩm nào trong balo để bán nhanh.",
             };
           }
+        } else if (mode === "quick-sell-gear-epic") {
+          const plan = computeQuickSellEquipmentPlan(invMap, {
+            equippedGear: equippedGearByAvatar[targetId],
+            gearEnhancements: gearEnhancementsByAvatar[targetId],
+            maxRarityOrder: QUICK_SELL_MAX_EQUIPMENT_RARITY_ORDER,
+          });
+          if (!plan.soldItems.length || plan.gainedCoins <= 0) {
+            return {
+              error: "NOTHING_TO_SELL",
+              status: 400,
+              message: "Không có trang bị chưa mặc từ Sử thi trở về trước để bán nhanh.",
+            };
+          }
+          for (const sold of plan.soldItems) {
+            const curQty = invMap[sold.itemId] || 0;
+            const nextQty = Math.max(0, curQty - sold.qty);
+            if (nextQty > 0) invMap[sold.itemId] = nextQty;
+            else delete invMap[sold.itemId];
+            soldItems.push(sold);
+          }
+          gainedCoins += plan.gainedCoins;
         } else {
           const def = getItemDefinition(itemId);
           if (!def) {
@@ -3326,6 +3638,9 @@ export class SqliteAccountStore {
           const nextQty = ownedQty - cleanQty;
           if (nextQty > 0) invMap[def.id] = nextQty;
           else delete invMap[def.id];
+          if (nextQty <= 0 && gearEnhancementsByAvatar[targetId]?.[def.id]) {
+            delete gearEnhancementsByAvatar[targetId][def.id];
+          }
           soldItems.push({ itemId: def.id, name: def.name, qty: cleanQty, coins: gainedCoins });
         }
 
@@ -3341,6 +3656,18 @@ export class SqliteAccountStore {
           now,
         );
         invByAvatar[targetId] = nextTargetInv;
+        const cleanTargetEnh = this._saveCharacterGearEnhancements(
+          row.id,
+          targetId,
+          gearEnhancementsByAvatar[targetId] || {},
+          nextTargetInv,
+          now,
+        );
+        if (Object.keys(cleanTargetEnh).length > 0) {
+          gearEnhancementsByAvatar[targetId] = cleanTargetEnh;
+        } else {
+          delete gearEnhancementsByAvatar[targetId];
+        }
         const nextActiveCoins =
           targetId === activeId ? nextCoins : Number(row.coins) || 0;
         if (targetId === activeId) {
@@ -3351,11 +3678,12 @@ export class SqliteAccountStore {
         const updatedRow = { ...row, coins: nextActiveCoins, updated_at: now };
         const quickSlotsByAvatar = this._ensureAccountQuickSlots(row.id, characters);
         return {
-          account: toPublicAccount(updatedRow, characters),
+          account: toPublicAccount(updatedRow, characters, { gearEnhancementsByAvatar }),
           avatarId: targetId,
           inventory: structuredClone(invByAvatar[activeId] || []),
           inventoryByAvatar: invByAvatar,
           equippedGearByAvatar,
+          gearEnhancementsByAvatar,
           quickSlotsByAvatar,
           characters,
           npcId: npc.id,
@@ -3425,6 +3753,7 @@ export class SqliteAccountStore {
         const targetInvList = sanitizeAccountInventory(invByAvatar[avatarId] || []);
         const invMap = inventoryListToMap(targetInvList);
         const equippedGearByAvatar = this._ensureAccountGear(row.id, characters, invByAvatar);
+        const gearEnhancementsByAvatar = this._ensureAccountGearEnhancements(row.id, characters, invByAvatar);
         const nextGearForAvatar = { ...(equippedGearByAvatar[avatarId] || emptyGearLoadout()) };
         let equippedItemId = null;
 
@@ -3464,15 +3793,125 @@ export class SqliteAccountStore {
         const updatedRow = { ...row, updated_at: now };
         const quickSlotsByAvatar = this._ensureAccountQuickSlots(row.id, characters);
         return {
-          account: toPublicAccount(updatedRow, characters),
+          account: toPublicAccount(updatedRow, characters, { gearEnhancementsByAvatar }),
           avatarId,
           slot,
           itemId: equippedItemId,
           equippedGear: nextGearForAvatar,
           equippedGearByAvatar,
+          gearEnhancementsByAvatar,
           quickSlotsByAvatar,
           inventory: structuredClone(invByAvatar[activeId] || []),
           inventoryByAvatar: invByAvatar,
+          characters,
+        };
+      });
+    });
+  }
+
+  async enhanceEquipment({
+    sessionToken,
+    avatarId,
+    itemId,
+    characterLevelsOverride = null,
+    now = this.now(),
+  } = {}) {
+    await this.ensureSchema();
+    if (!isValidSessionToken(sessionToken)) {
+      return { error: "UNAUTHORIZED", status: 401, message: "Phiên đăng nhập không hợp lệ." };
+    }
+    const tokenHash = await computeSessionTokenHash(sessionToken);
+    const initialRow = this._firstRow(
+      this.sql.exec("SELECT * FROM accounts WHERE session_token_hash = ? LIMIT 1", tokenHash),
+    );
+    if (!initialRow) {
+      return { error: "UNAUTHORIZED", status: 401, message: "Phiên đăng nhập không hợp lệ." };
+    }
+    if (typeof avatarId !== "string" || !VALID_AVATAR_IDS.has(avatarId)) {
+      return { error: "INVALID_AVATAR", status: 400, message: "Mã nhân vật không hợp lệ." };
+    }
+    const def = getItemDefinition(itemId);
+    if (!def || def.category !== "equipment") {
+      return { error: "INVALID_ITEM", status: 400, message: "Trang bị cần cường hoá không hợp lệ." };
+    }
+    return this._withAccountLock(initialRow.id, async () => {
+      return this._runAtomic(() => {
+        const row =
+          this._firstRow(this.sql.exec("SELECT * FROM accounts WHERE id = ? LIMIT 1", initialRow.id)) ||
+          initialRow;
+        let characters = this._ensureAccountCharacters(row, now);
+        const activeId = cleanAvatarId(row.selected_avatar);
+        if (characterLevelsOverride && typeof characterLevelsOverride === "object") {
+          const nextChars = characters.map((c) => {
+            const ov = Number(characterLevelsOverride[c.avatarId]);
+            return Number.isFinite(ov) && ov > c.level ? { ...c, level: Math.floor(ov) } : c;
+          });
+          characters = buildAccountCharacters({ selectedAvatar: activeId, existing: nextChars });
+          this._upsertCharacters(row.id, characters, now);
+        }
+        const invByAvatar = this._ensureAccountInventoryByAvatar(row.id, characters, activeId);
+        const targetInvList = sanitizeAccountInventory(invByAvatar[avatarId] || []);
+        const invMap = inventoryListToMap(targetInvList);
+        const equippedGearByAvatar = this._ensureAccountGear(row.id, characters, invByAvatar);
+        const gearEnhancementsByAvatar = this._ensureAccountGearEnhancements(row.id, characters, invByAvatar);
+        const curLevel = gearEnhancementsByAvatar[avatarId]?.[def.id] || 0;
+        const check = canEnhanceEquipment({
+          itemId: def.id,
+          inventoryMap: invMap,
+          currentLevel: curLevel,
+        });
+        if (!check.ok) {
+          return {
+            error: check.error,
+            status: 400,
+            message: check.message,
+            currentLevel: check.currentLevel,
+            nextLevel: check.nextLevel,
+            requiredDuplicates: check.requiredDuplicates,
+            spareCopies: check.spareCopies,
+          };
+        }
+        const nextQty = Math.max(1, (invMap[def.id] || 0) - check.requiredDuplicates);
+        invMap[def.id] = nextQty;
+        const nextTargetInv = this._saveCharacterInventory(
+          row.id,
+          avatarId,
+          inventoryMapToList(invMap, now),
+          now,
+        );
+        invByAvatar[avatarId] = nextTargetInv;
+        const nextEnhForAvatar = this._saveCharacterGearEnhancements(
+          row.id,
+          avatarId,
+          {
+            ...(gearEnhancementsByAvatar[avatarId] || {}),
+            [def.id]: check.nextLevel,
+          },
+          nextTargetInv,
+          now,
+        );
+        gearEnhancementsByAvatar[avatarId] = nextEnhForAvatar;
+        const cleanEnhMap = sanitizeGearEnhancementsMap(gearEnhancementsByAvatar, {
+          characters,
+          inventoryByAvatar: invByAvatar,
+        });
+        this.sql.exec("UPDATE accounts SET updated_at = ? WHERE id = ?", now, row.id);
+        const updatedRow = { ...row, updated_at: now };
+        const quickSlotsByAvatar = this._ensureAccountQuickSlots(row.id, characters);
+        return {
+          account: toPublicAccount(updatedRow, characters, { gearEnhancementsByAvatar: cleanEnhMap }),
+          avatarId,
+          itemId: def.id,
+          item: { ...def },
+          previousLevel: check.currentLevel,
+          enhanceLevel: check.nextLevel,
+          consumedDuplicates: check.requiredDuplicates,
+          inventory: structuredClone(invByAvatar[activeId] || []),
+          inventoryByAvatar: invByAvatar,
+          equippedGear: equippedGearByAvatar[avatarId] || emptyGearLoadout(),
+          equippedGearByAvatar,
+          gearEnhancementsByAvatar: cleanEnhMap,
+          quickSlotsByAvatar,
           characters,
         };
       });
@@ -3949,6 +4388,16 @@ export class SqliteAccountStore {
 
           if (item.talentsByAvatar && typeof item.talentsByAvatar === "object") {
             this._saveAllAccountTalents(item.id, item.talentsByAvatar, updatedAt);
+          }
+
+          if (item.gearEnhancementsByAvatar && typeof item.gearEnhancementsByAvatar === "object") {
+            this._saveAllAccountGearEnhancements(
+              item.id,
+              item.gearEnhancementsByAvatar,
+              mergedChars,
+              currentInvByAvatar,
+              updatedAt,
+            );
           }
 
           this.sql.exec(

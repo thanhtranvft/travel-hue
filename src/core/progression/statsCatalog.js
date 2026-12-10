@@ -156,6 +156,7 @@ export function computeCharacterStats({
   level = 1,
   skills = [],
   equippedGear = null,
+  gearEnhancements = null,
   talents = null,
   activeBuffs = null,
 } = {}) {
@@ -213,7 +214,7 @@ export function computeCharacterStats({
   }
 
   // Group-summed equipment % bonuses first, then flat gear bonuses (per RPG_BALANCE_RULES.md)
-  const gearBonus = aggregateEquipmentModifiers(equippedGear);
+  const gearBonus = aggregateEquipmentModifiers(equippedGear, gearEnhancements);
   maxHp = maxHp * (1 + (gearBonus.pct.hpPct || 0) / 100) + (gearBonus.flat.hp || 0);
   atk = atk * (1 + (gearBonus.pct.atkPct || 0) / 100) + (gearBonus.flat.atk || 0);
   def = def * (1 + (gearBonus.pct.defPct || 0) / 100) + (gearBonus.flat.def || 0);

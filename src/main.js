@@ -409,6 +409,11 @@ if (game) {
       profile?.equippedGearByAvatar && typeof profile.equippedGearByAvatar === "object"
         ? profile.equippedGearByAvatar
         : storedSnapshot?.equippedGearByAvatar || {};
+    const resolvedEnhancementsByAvatar =
+      profile?.gearEnhancementsByAvatar &&
+      typeof profile.gearEnhancementsByAvatar === "object"
+        ? profile.gearEnhancementsByAvatar
+        : storedSnapshot?.gearEnhancementsByAvatar || {};
     const resolvedQuickSlotsByAvatar =
       profile?.quickSlotsByAvatar && typeof profile.quickSlotsByAvatar === "object"
         ? profile.quickSlotsByAvatar
@@ -432,7 +437,10 @@ if (game) {
         quickSlotsByAvatar: resolvedQuickSlotsByAvatar,
       });
     } else if (inventoryOnly) {
-      game.combatStats?.syncGear?.(resolvedGearByAvatar);
+      game.combatStats?.syncGear?.(
+        resolvedGearByAvatar,
+        resolvedEnhancementsByAvatar,
+      );
     }
     const hpSummary = game.combatStats?.getHudSummary?.();
     skillPanel?.sync?.({
@@ -448,6 +456,7 @@ if (game) {
       account: profile || session?.account || null,
       skills: resolvedSkills || undefined,
       equippedGearByAvatar: resolvedGearByAvatar,
+      gearEnhancementsByAvatar: resolvedEnhancementsByAvatar,
       hp: statsDetail?.hp ?? hpSummary?.hp,
       maxHp: statsDetail?.maxHp ?? hpSummary?.maxHp,
     });
@@ -461,6 +470,7 @@ if (game) {
       inventory: resolvedInventory,
       inventoryByAvatar: resolvedInventoryByAvatar,
       equippedGearByAvatar: resolvedGearByAvatar,
+      gearEnhancementsByAvatar: resolvedEnhancementsByAvatar,
       quickSlotsByAvatar: resolvedQuickSlotsByAvatar,
       bossKills: Number.isFinite(Number(profile?.bossKills ?? session?.account?.bossKills ?? storedSnapshot?.bossKills))
         ? Math.max(0, Math.floor(Number(profile?.bossKills ?? session?.account?.bossKills ?? storedSnapshot?.bossKills)))
@@ -573,6 +583,8 @@ if (game) {
     const resolvedInventory = resolvedInventoryByAvatar[activeAvatarId] || [];
     const resolvedGearByAvatar =
       base.equippedGearByAvatar || stored?.equippedGearByAvatar || {};
+    const resolvedEnhancementsByAvatar =
+      base.gearEnhancementsByAvatar || stored?.gearEnhancementsByAvatar || {};
     const resolvedQuickSlotsByAvatar =
       base.quickSlotsByAvatar || stored?.quickSlotsByAvatar || game.charms?.quickSlotsByAvatar || {};
     const nextProfile = {
@@ -590,6 +602,7 @@ if (game) {
       inventory: resolvedInventory,
       inventoryByAvatar: resolvedInventoryByAvatar,
       equippedGearByAvatar: resolvedGearByAvatar,
+      gearEnhancementsByAvatar: resolvedEnhancementsByAvatar,
       quickSlotsByAvatar: resolvedQuickSlotsByAvatar,
       bossKills: nextBossKills,
       talentsByAvatar: resolvedTalentsByAvatar,
@@ -618,6 +631,7 @@ if (game) {
       inventory: resolvedInventory,
       inventoryByAvatar: resolvedInventoryByAvatar,
       equippedGearByAvatar: resolvedGearByAvatar,
+      gearEnhancementsByAvatar: resolvedEnhancementsByAvatar,
       quickSlotsByAvatar: resolvedQuickSlotsByAvatar,
       bossKills: nextBossKills,
       talentsByAvatar: resolvedTalentsByAvatar,
@@ -1295,6 +1309,9 @@ if (game) {
                   ...(profile?.equippedGearByAvatar
                     ? { equippedGearByAvatar: profile.equippedGearByAvatar }
                     : {}),
+                  ...(profile?.gearEnhancementsByAvatar
+                    ? { gearEnhancementsByAvatar: profile.gearEnhancementsByAvatar }
+                    : {}),
                   ...(profile?.quickSlotsByAvatar
                     ? { quickSlotsByAvatar: profile.quickSlotsByAvatar }
                     : {}),
@@ -1540,6 +1557,10 @@ if (game) {
         skills: session?.account?.skills || stored?.skills || [],
         equippedGearByAvatar:
           session?.account?.equippedGearByAvatar || stored?.equippedGearByAvatar || {},
+        gearEnhancementsByAvatar:
+          session?.account?.gearEnhancementsByAvatar ||
+          stored?.gearEnhancementsByAvatar ||
+          {},
         hp: hpSummary?.hp ?? null,
         maxHp: hpSummary?.maxHp ?? null,
         onOpen: () => game?.input?.reset?.(),
@@ -1579,6 +1600,10 @@ if (game) {
         inventoryByAvatar: resolvedInvByAvatar,
         equippedGearByAvatar:
           activeAcct?.equippedGearByAvatar || stored?.equippedGearByAvatar || {},
+        gearEnhancementsByAvatar:
+          activeAcct?.gearEnhancementsByAvatar ||
+          stored?.gearEnhancementsByAvatar ||
+          {},
         quickSlotsByAvatar:
           activeAcct?.quickSlotsByAvatar ||
           stored?.quickSlotsByAvatar ||
@@ -1595,6 +1620,7 @@ if (game) {
       inventory,
       inventoryByAvatar,
       equippedGearByAvatar,
+      gearEnhancementsByAvatar,
       quickSlotsByAvatar,
       skills,
       loadouts,
@@ -1626,6 +1652,11 @@ if (game) {
         : nextInventoryByAvatar[cleanAvatarId(base.selectedAvatar || activeAv)] || [];
       const nextGear =
         equippedGearByAvatar || base.equippedGearByAvatar || stored?.equippedGearByAvatar || {};
+      const nextGearEnhancements =
+        gearEnhancementsByAvatar ||
+        base.gearEnhancementsByAvatar ||
+        stored?.gearEnhancementsByAvatar ||
+        {};
       const nextQuick =
         quickSlotsByAvatar || base.quickSlotsByAvatar || stored?.quickSlotsByAvatar || {};
       const nextSkills = Array.isArray(skills)
@@ -1643,6 +1674,7 @@ if (game) {
         inventory: nextInventory,
         inventoryByAvatar: nextInventoryByAvatar,
         equippedGearByAvatar: nextGear,
+        gearEnhancementsByAvatar: nextGearEnhancements,
         quickSlotsByAvatar: nextQuick,
         skills: nextSkills,
         loadouts: nextLoadouts,
@@ -1661,7 +1693,7 @@ if (game) {
         game.skills?.syncAccountLoadouts?.(nextLoadouts, nextChars);
         game.combatStats?.syncProfile?.(merged);
       } else {
-        game.combatStats?.syncGear?.(nextGear);
+        game.combatStats?.syncGear?.(nextGear, nextGearEnhancements);
       }
       syncAccountHud(merged, {
         name: session?.name,

@@ -31,6 +31,7 @@ export function renderStatsDetailHtml({
   level = 1,
   skills = [],
   equippedGear = null,
+  gearEnhancements = null,
   talents = null,
   hp = null,
   maxHp = null,
@@ -48,6 +49,7 @@ export function renderStatsDetailHtml({
     level: shownLevel,
     skills: Array.isArray(skills) ? skills : [],
     equippedGear,
+    gearEnhancements,
     talents,
   });
   const gearSummaryText = formatEquipmentModifiers(stats.gearBonus);
@@ -187,6 +189,7 @@ export function initializeStatsPanelUI({ getState } = {}) {
     account: null,
     skills: [],
     equippedGearByAvatar: {},
+    gearEnhancementsByAvatar: {},
     talentsByAvatar: {},
     hp: null,
     maxHp: null,
@@ -208,6 +211,13 @@ export function initializeStatsPanelUI({ getState } = {}) {
       override.equippedGearByAvatar !== undefined
         ? override.equippedGearByAvatar
         : ext.equippedGearByAvatar || account?.equippedGearByAvatar || viewState.equippedGearByAvatar || {};
+    const gearEnhancementsByAvatar =
+      override.gearEnhancementsByAvatar !== undefined
+        ? override.gearEnhancementsByAvatar
+        : ext.gearEnhancementsByAvatar ||
+          account?.gearEnhancementsByAvatar ||
+          viewState.gearEnhancementsByAvatar ||
+          {};
     const talentsByAvatar =
       override.talentsByAvatar !== undefined
         ? override.talentsByAvatar
@@ -234,6 +244,7 @@ export function initializeStatsPanelUI({ getState } = {}) {
       account,
       skills: skills || [],
       equippedGearByAvatar,
+      gearEnhancementsByAvatar,
       talentsByAvatar,
       hp,
       maxHp,
@@ -254,12 +265,15 @@ export function initializeStatsPanelUI({ getState } = {}) {
         : 1;
 
     const activeGear = viewState.equippedGearByAvatar?.[activeAvatar] || null;
+    const activeGearEnhancements =
+      viewState.gearEnhancementsByAvatar?.[activeAvatar] || null;
     const activeTalents = viewState.talentsByAvatar?.[activeAvatar] || null;
     const activeStats = computeCharacterStats({
       avatarId: activeAvatar,
       level: charLevel,
       skills: viewState.skills,
       equippedGear: activeGear,
+      gearEnhancements: activeGearEnhancements,
       talents: activeTalents,
     });
 
@@ -281,6 +295,7 @@ export function initializeStatsPanelUI({ getState } = {}) {
         level: charLevel,
         skills: viewState.skills,
         equippedGear: activeGear,
+        gearEnhancements: activeGearEnhancements,
         talents: activeTalents,
         hp: viewState.hp,
         maxHp: viewState.maxHp,

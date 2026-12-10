@@ -59,6 +59,7 @@ import {
   sanitizeAccountInventory,
   sanitizeAccountQuickSlotsMap,
   sanitizeCharacterGear,
+  sanitizeGearEnhancementsMap,
   sanitizeInventoryByAvatar,
   sanitizeQuickSlots,
   speedItemIdForTier,
@@ -1484,6 +1485,9 @@ export class Room {
       equippedGearByAvatar: p.accountGearByAvatar
         ? structuredClone(p.accountGearByAvatar)
         : {},
+      gearEnhancementsByAvatar: p.accountGearEnhancementsByAvatar
+        ? structuredClone(p.accountGearEnhancementsByAvatar)
+        : {},
       quickSlots,
       quickSlotsByAvatar: p.accountQuickSlotsByAvatar
         ? structuredClone(p.accountQuickSlotsByAvatar)
@@ -2453,6 +2457,7 @@ export class Room {
           inventory: structuredClone(p.accountInventory || []),
           inventoryByAvatar: structuredClone(p.accountInventoryByAvatar || {}),
           equippedGearByAvatar: structuredClone(p.accountGearByAvatar || {}),
+          gearEnhancementsByAvatar: structuredClone(p.accountGearEnhancementsByAvatar || {}),
           quickSlotsByAvatar: structuredClone(p.accountQuickSlotsByAvatar || {}),
           talentsByAvatar: structuredClone(p.accountTalentsByAvatar || {}),
           talentResetState: p.accountTalentResetState
@@ -2545,6 +2550,7 @@ export class Room {
       inventory,
       inventoryByAvatar,
       equippedGearByAvatar,
+      gearEnhancementsByAvatar,
       quickSlotsByAvatar,
     } = {},
   ) {
@@ -2567,6 +2573,33 @@ export class Room {
       } else {
         this.syncActiveAvatarToCharacters(p);
       }
+      if (inventoryByAvatar && typeof inventoryByAvatar === "object") {
+        p.accountInventoryByAvatar = sanitizeInventoryByAvatar(inventoryByAvatar, {
+          characters: p.accountCharacters || [],
+          fallbackAvatarId: cleanAvatarId(selectedAvatar || p.avatar),
+          updatedAt: now,
+        });
+      } else if (Array.isArray(inventory)) {
+        this._setPlayerAvatarInventory(p, inventory, selectedAvatar || p.avatar, now);
+      }
+      if (equippedGearByAvatar && typeof equippedGearByAvatar === "object") {
+        p.accountGearByAvatar = structuredClone(equippedGearByAvatar);
+      }
+      if (gearEnhancementsByAvatar && typeof gearEnhancementsByAvatar === "object") {
+        p.accountGearEnhancementsByAvatar = sanitizeGearEnhancementsMap(
+          gearEnhancementsByAvatar,
+          {
+            characters: p.accountCharacters || [],
+            inventoryByAvatar: p.accountInventoryByAvatar || undefined,
+          },
+        );
+      }
+      if (quickSlotsByAvatar && typeof quickSlotsByAvatar === "object") {
+        p.accountQuickSlotsByAvatar = sanitizeAccountQuickSlotsMap(
+          quickSlotsByAvatar,
+          p.accountCharacters || [],
+        );
+      }
       if (typeof selectedAvatar === "string") {
         const nextAv = cleanAvatarId(selectedAvatar);
         if (this.isPlayerAvatarUnlocked(p, nextAv)) {
@@ -2574,24 +2607,6 @@ export class Room {
           this.syncPlayerActiveCharacterStats(p);
           this.syncPlayerCombatStats(p, { resetHp: false });
         }
-      }
-      if (inventoryByAvatar && typeof inventoryByAvatar === "object") {
-        p.accountInventoryByAvatar = sanitizeInventoryByAvatar(inventoryByAvatar, {
-          characters: p.accountCharacters || [],
-          fallbackAvatarId: cleanAvatarId(p.avatar),
-          updatedAt: now,
-        });
-      } else if (Array.isArray(inventory)) {
-        this._setPlayerAvatarInventory(p, inventory, p.avatar, now);
-      }
-      if (equippedGearByAvatar && typeof equippedGearByAvatar === "object") {
-        p.accountGearByAvatar = structuredClone(equippedGearByAvatar);
-      }
-      if (quickSlotsByAvatar && typeof quickSlotsByAvatar === "object") {
-        p.accountQuickSlotsByAvatar = sanitizeAccountQuickSlotsMap(
-          quickSlotsByAvatar,
-          p.accountCharacters || [],
-        );
       }
       this._syncPlayerActiveInventory(p, now);
       p.profileUpdatedAt = now;
@@ -2750,6 +2765,7 @@ export class Room {
       inventory,
       inventoryByAvatar,
       equippedGearByAvatar,
+      gearEnhancementsByAvatar,
       quickSlotsByAvatar,
       reason = "shop",
       label = "",
@@ -2788,12 +2804,22 @@ export class Room {
       if (equippedGearByAvatar && typeof equippedGearByAvatar === "object") {
         p.accountGearByAvatar = structuredClone(equippedGearByAvatar);
       }
+      if (gearEnhancementsByAvatar && typeof gearEnhancementsByAvatar === "object") {
+        p.accountGearEnhancementsByAvatar = sanitizeGearEnhancementsMap(
+          gearEnhancementsByAvatar,
+          {
+            characters: p.accountCharacters || [],
+            inventoryByAvatar: p.accountInventoryByAvatar || undefined,
+          },
+        );
+      }
       if (quickSlotsByAvatar && typeof quickSlotsByAvatar === "object") {
         p.accountQuickSlotsByAvatar = sanitizeAccountQuickSlotsMap(
           quickSlotsByAvatar,
           p.accountCharacters || [],
         );
       }
+      this.syncPlayerCombatStats(p, { resetHp: false });
       p.profileUpdatedAt = now;
       p.profileDirty = false;
       this.send(p, {
@@ -2809,6 +2835,7 @@ export class Room {
         levelUp: false,
         profile: this.publicProfile(p),
       });
+      this.sendStatsSync(p, reason);
       this.sendInventorySync(p, reason);
       updated = true;
     }
@@ -2819,9 +2846,12 @@ export class Room {
     {
       avatarId,
       equippedGearByAvatar,
+      gearEnhancementsByAvatar,
       inventory,
       inventoryByAvatar,
       characters,
+      reason = "equipment",
+      label = "",
     } = {},
   ) {
     if (!accountId) return false;
@@ -2871,20 +2901,29 @@ export class Room {
         }
         p.accountGearByAvatar = cleanGearMap;
       }
+      if (gearEnhancementsByAvatar && typeof gearEnhancementsByAvatar === "object") {
+        p.accountGearEnhancementsByAvatar = sanitizeGearEnhancementsMap(
+          gearEnhancementsByAvatar,
+          {
+            characters: p.accountCharacters || [],
+            inventoryByAvatar: p.accountInventoryByAvatar || undefined,
+          },
+        );
+      }
       this.syncPlayerCombatStats(p, { resetHp: false });
       p.profileUpdatedAt = now;
       p.profileDirty = false;
       this.send(p, {
         type: "progression",
-        source: "equipment",
-        label: avatarId || "Cập nhật trang bị",
+        source: reason,
+        label: label || avatarId || "Cập nhật trang bị",
         gainedExp: 0,
         gainedCoins: 0,
         levelUp: false,
         profile: this.publicProfile(p),
       });
-      this.sendStatsSync(p, "equipment");
-      this.sendInventorySync(p, "equipment");
+      this.sendStatsSync(p, reason);
+      this.sendInventorySync(p, reason);
       updated = true;
     }
     if (updated) this.snapshot();
@@ -3357,12 +3396,14 @@ export class Room {
     const avatarId = cleanAvatarId(p.avatar);
     const level = Math.max(1, Math.floor(Number(p.accountLevel) || 1));
     const equippedGear = p.accountGearByAvatar?.[avatarId] || emptyGearLoadout();
+    const gearEnhancements = p.accountGearEnhancementsByAvatar?.[avatarId] || null;
     const talents = p.accountTalentsByAvatar?.[avatarId] || null;
     const stats = computeCharacterStats({
       avatarId,
       level,
       skills: Array.isArray(p.accountSkills) ? p.accountSkills : [],
       equippedGear,
+      gearEnhancements,
       talents,
     });
     const prevMaxHp =
@@ -3841,6 +3882,13 @@ export class Room {
       });
     }
     p.accountGearByAvatar = gearByAvatar;
+    p.accountGearEnhancementsByAvatar = sanitizeGearEnhancementsMap(
+      accountData.gearEnhancementsByAvatar || acc.gearEnhancementsByAvatar || {},
+      {
+        characters: p.accountCharacters,
+        inventoryByAvatar: invByAvatar,
+      },
+    );
     p.accountQuickSlotsByAvatar = sanitizeAccountQuickSlotsMap(
       accountData.quickSlotsByAvatar || acc.quickSlotsByAvatar || {},
       p.accountCharacters,
@@ -3873,6 +3921,7 @@ export class Room {
     const avatarId = cleanAvatarId(p.avatar);
     const level = Math.max(1, Math.floor(Number(p.accountLevel) || 1));
     const equippedGear = p.accountGearByAvatar?.[avatarId] || emptyGearLoadout();
+    const gearEnhancements = p.accountGearEnhancementsByAvatar?.[avatarId] || null;
     const quickSlots = sanitizeQuickSlots(
       p.accountQuickSlotsByAvatar?.[avatarId] || DEFAULT_QUICK_SLOTS,
     );
@@ -3884,6 +3933,7 @@ export class Room {
         level,
         skills: Array.isArray(p.accountSkills) ? p.accountSkills : [],
         equippedGear,
+        gearEnhancements,
         talents,
       });
     const maxHp = Math.max(50, Math.round(Number(p.maxHp ?? stats.maxHp) || 150));
@@ -3906,6 +3956,9 @@ export class Room {
       equippedGear: structuredClone(equippedGear),
       equippedGearByAvatar: p.accountGearByAvatar
         ? structuredClone(p.accountGearByAvatar)
+        : {},
+      gearEnhancementsByAvatar: p.accountGearEnhancementsByAvatar
+        ? structuredClone(p.accountGearEnhancementsByAvatar)
         : {},
       quickSlots,
       quickSlotsByAvatar: p.accountQuickSlotsByAvatar
@@ -3953,6 +4006,7 @@ export class Room {
       inventoryByAvatar: structuredClone(p.accountInventoryByAvatar || {}),
       legacyCharmInventory: { ...(p.inventory || emptyCharmInventory()) },
       equippedGearByAvatar: structuredClone(p.accountGearByAvatar || {}),
+      gearEnhancementsByAvatar: structuredClone(p.accountGearEnhancementsByAvatar || {}),
       quickSlotsByAvatar: structuredClone(p.accountQuickSlotsByAvatar || {}),
       bossKills: Math.max(0, Math.floor(Number(p.accountBossKills) || 0)),
       talentsByAvatar: structuredClone(p.accountTalentsByAvatar || {}),

@@ -123,6 +123,7 @@ export async function handleAccountApiRequest({
         characters: created.characters || created.account?.characters || [],
         loadouts: created.loadouts || {},
         equippedGearByAvatar: created.equippedGearByAvatar || {},
+        gearEnhancementsByAvatar: created.gearEnhancementsByAvatar || {},
         quickSlotsByAvatar: created.quickSlotsByAvatar || {},
         bossKills: created.bossKills ?? 0,
         talentsByAvatar: created.talentsByAvatar || {},
@@ -227,6 +228,7 @@ export async function handleAccountApiRequest({
         characters: restored.characters || restored.account?.characters || [],
         loadouts: restored.loadouts || {},
         equippedGearByAvatar: restored.equippedGearByAvatar || {},
+        gearEnhancementsByAvatar: restored.gearEnhancementsByAvatar || {},
         quickSlotsByAvatar: restored.quickSlotsByAvatar || {},
         bossKills: restored.bossKills ?? 0,
         talentsByAvatar: restored.talentsByAvatar || {},
@@ -276,6 +278,7 @@ export async function handleAccountApiRequest({
         characters: found.characters || found.account?.characters || [],
         loadouts: found.loadouts || {},
         equippedGearByAvatar: found.equippedGearByAvatar || {},
+        gearEnhancementsByAvatar: found.gearEnhancementsByAvatar || {},
         quickSlotsByAvatar: found.quickSlotsByAvatar || {},
         bossKills: found.bossKills ?? 0,
         talentsByAvatar: found.talentsByAvatar || {},
@@ -360,6 +363,7 @@ export async function handleAccountApiRequest({
           inventory: updated.inventory,
           inventoryByAvatar: updated.inventoryByAvatar,
           equippedGearByAvatar: updated.equippedGearByAvatar,
+          gearEnhancementsByAvatar: updated.gearEnhancementsByAvatar,
           quickSlotsByAvatar: updated.quickSlotsByAvatar,
         });
       }
@@ -373,6 +377,7 @@ export async function handleAccountApiRequest({
           inventory: updated.inventory || [],
           inventoryByAvatar: updated.inventoryByAvatar || {},
           equippedGearByAvatar: updated.equippedGearByAvatar || {},
+          gearEnhancementsByAvatar: updated.gearEnhancementsByAvatar || {},
           quickSlotsByAvatar: updated.quickSlotsByAvatar || {},
         },
         corsHeaders,
@@ -653,6 +658,7 @@ export async function handleAccountApiRequest({
           inventory: bought.inventory,
           inventoryByAvatar: bought.inventoryByAvatar,
           equippedGearByAvatar: bought.equippedGearByAvatar,
+          gearEnhancementsByAvatar: bought.gearEnhancementsByAvatar,
           quickSlotsByAvatar: bought.quickSlotsByAvatar,
           reason: "shop_buy",
           label: bought.item?.name || body.itemId,
@@ -668,6 +674,7 @@ export async function handleAccountApiRequest({
           inventory: bought.inventory,
           inventoryByAvatar: bought.inventoryByAvatar || {},
           equippedGearByAvatar: bought.equippedGearByAvatar || {},
+          gearEnhancementsByAvatar: bought.gearEnhancementsByAvatar || {},
           quickSlotsByAvatar: bought.quickSlotsByAvatar || {},
           characters: bought.characters || bought.account?.characters || [],
           npcId: bought.npcId,
@@ -690,7 +697,11 @@ export async function handleAccountApiRequest({
       );
     }
     const body = await readJsonBody();
-    const isQuickSell = body?.mode === "quick-sell-loot";
+    const sellMode =
+      body?.mode === "quick-sell-loot" || body?.mode === "quick-sell-gear-epic"
+        ? body.mode
+        : "single";
+    const isQuickSell = sellMode !== "single";
     if (
       body === null ||
       typeof body.npcId !== "string" ||
@@ -719,7 +730,7 @@ export async function handleAccountApiRequest({
         npcId: body.npcId,
         itemId: body.itemId ?? null,
         qty: body.qty ?? 1,
-        mode: isQuickSell ? "quick-sell-loot" : "single",
+        mode: sellMode,
         avatarId: typeof body.avatarId === "string" ? body.avatarId : null,
         coinsOverride: liveSnapshot?.coins,
       });
@@ -738,6 +749,7 @@ export async function handleAccountApiRequest({
           inventory: sold.inventory,
           inventoryByAvatar: sold.inventoryByAvatar,
           equippedGearByAvatar: sold.equippedGearByAvatar,
+          gearEnhancementsByAvatar: sold.gearEnhancementsByAvatar,
           quickSlotsByAvatar: sold.quickSlotsByAvatar,
           reason: "shop_sell",
           label: sold.soldItems?.[0]?.name || "Bán vật phẩm",
@@ -753,6 +765,7 @@ export async function handleAccountApiRequest({
           inventory: sold.inventory,
           inventoryByAvatar: sold.inventoryByAvatar || {},
           equippedGearByAvatar: sold.equippedGearByAvatar || {},
+          gearEnhancementsByAvatar: sold.gearEnhancementsByAvatar || {},
           quickSlotsByAvatar: sold.quickSlotsByAvatar || {},
           characters: sold.characters || sold.account?.characters || [],
           npcId: sold.npcId,
@@ -830,6 +843,7 @@ export async function handleAccountApiRequest({
           itemId: equipped.itemId,
           equippedGear: equipped.equippedGear,
           equippedGearByAvatar: equipped.equippedGearByAvatar,
+          gearEnhancementsByAvatar: equipped.gearEnhancementsByAvatar,
           inventory: equipped.inventory,
           inventoryByAvatar: equipped.inventoryByAvatar,
           characters: equipped.characters,
@@ -845,10 +859,104 @@ export async function handleAccountApiRequest({
           itemId: equipped.itemId,
           equippedGear: equipped.equippedGear,
           equippedGearByAvatar: equipped.equippedGearByAvatar || {},
+          gearEnhancementsByAvatar: equipped.gearEnhancementsByAvatar || {},
           quickSlotsByAvatar: equipped.quickSlotsByAvatar || {},
           inventory: equipped.inventory || [],
           inventoryByAvatar: equipped.inventoryByAvatar || {},
           characters: equipped.characters || equipped.account?.characters || [],
+        },
+        corsHeaders,
+      );
+    });
+  }
+
+  if (pathname === "/api/account/equipment/enhance" && method === "POST") {
+    const token = extractBearerToken(headers);
+    if (!token) {
+      return jsonResponse(
+        401,
+        { ok: false, error: "UNAUTHORIZED", message: "Thiếu phiên đăng nhập." },
+        corsHeaders,
+      );
+    }
+    const body = await readJsonBody();
+    if (
+      body === null ||
+      typeof body.avatarId !== "string" ||
+      !body.avatarId ||
+      typeof body.itemId !== "string" ||
+      !body.itemId
+    ) {
+      return jsonResponse(
+        400,
+        { ok: false, error: "BAD_JSON", message: "Thiếu thông tin cường hoá trang bị hợp lệ." },
+        corsHeaders,
+      );
+    }
+    const found = await store.getBySessionToken({ sessionToken: token });
+    if (!found?.account?.id) {
+      return jsonResponse(
+        401,
+        { ok: false, error: "UNAUTHORIZED", message: "Phiên đăng nhập không hợp lệ." },
+        corsHeaders,
+      );
+    }
+    return withApiMutationLock(found.account.id, async () => {
+      await sessionHooks?.flushAccountProfile?.(found.account.id);
+      const liveSnapshot = sessionHooks?.getLiveAccountSnapshot?.(found.account.id) || null;
+      const enhanced = await store.enhanceEquipment({
+        sessionToken: token,
+        avatarId: body.avatarId,
+        itemId: body.itemId,
+        characterLevelsOverride: liveSnapshot?.characterLevels,
+      });
+      if (enhanced?.error) {
+        return jsonResponse(
+          enhanced.status || 400,
+          {
+            ok: false,
+            error: enhanced.error,
+            message: enhanced.message,
+            currentLevel: enhanced.currentLevel,
+            nextLevel: enhanced.nextLevel,
+            requiredDuplicates: enhanced.requiredDuplicates,
+            spareCopies: enhanced.spareCopies,
+          },
+          corsHeaders,
+        );
+      }
+      if (sessionHooks?.applyEquipmentToRoom) {
+        await sessionHooks.applyEquipmentToRoom(enhanced.account.id, {
+          avatarId: enhanced.avatarId,
+          itemId: enhanced.itemId,
+          equippedGear: enhanced.equippedGear,
+          equippedGearByAvatar: enhanced.equippedGearByAvatar,
+          gearEnhancementsByAvatar: enhanced.gearEnhancementsByAvatar,
+          inventory: enhanced.inventory,
+          inventoryByAvatar: enhanced.inventoryByAvatar,
+          characters: enhanced.characters,
+          reason: "equipment_enhance",
+          label: enhanced.item?.name || body.itemId,
+        });
+      }
+      return jsonResponse(
+        200,
+        {
+          ok: true,
+          account: enhanced.account,
+          avatarId: enhanced.avatarId,
+          itemId: enhanced.itemId,
+          item: enhanced.item || null,
+          previousLevel: enhanced.previousLevel ?? 0,
+          enhanceLevel: enhanced.enhanceLevel ?? 0,
+          consumedDuplicates: enhanced.consumedDuplicates ?? 0,
+          equippedGear: enhanced.equippedGear || {},
+          equippedGearByAvatar: enhanced.equippedGearByAvatar || {},
+          gearEnhancementsByAvatar: enhanced.gearEnhancementsByAvatar || {},
+          quickSlotsByAvatar: enhanced.quickSlotsByAvatar || {},
+          inventory: enhanced.inventory || [],
+          inventoryByAvatar: enhanced.inventoryByAvatar || {},
+          characters: enhanced.characters || enhanced.account?.characters || [],
         },
         corsHeaders,
       );

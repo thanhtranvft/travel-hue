@@ -20,6 +20,8 @@ import {
 } from "../progression/progressionCatalog.js";
 import {
   canCharacterEquipItem,
+  canEnhanceEquipment,
+  computeQuickSellEquipmentPlan,
   countEquippedCopiesForAvatar,
   GEAR_SLOTS,
   getItemDefinition,
@@ -30,6 +32,7 @@ import {
   sanitizeAccountInventory,
   sanitizeAccountQuickSlotsMap,
   sanitizeCharacterGear,
+  sanitizeGearEnhancementsMap,
   sanitizeInventoryByAvatar,
   sanitizeQuickSlots,
 } from "../progression/itemsCatalog.js";
@@ -173,6 +176,13 @@ export function sanitizePublicAccount(raw) {
           inventoryByAvatar,
         })
       : null;
+  const gearEnhancementsByAvatar =
+    raw.gearEnhancementsByAvatar && typeof raw.gearEnhancementsByAvatar === "object"
+      ? sanitizeGearEnhancementsMap(raw.gearEnhancementsByAvatar, {
+          characters,
+          ...(inventoryByAvatar ? { inventoryByAvatar } : {}),
+        })
+      : null;
   const quickSlotsByAvatar =
     raw.quickSlotsByAvatar && typeof raw.quickSlotsByAvatar === "object"
       ? sanitizeAccountQuickSlotsMap(raw.quickSlotsByAvatar, characters)
@@ -204,6 +214,7 @@ export function sanitizePublicAccount(raw) {
     ...(inventory ? { inventory } : {}),
     ...(inventoryByAvatar ? { inventoryByAvatar } : {}),
     ...(equippedGearByAvatar ? { equippedGearByAvatar } : {}),
+    ...(gearEnhancementsByAvatar ? { gearEnhancementsByAvatar } : {}),
     ...(quickSlotsByAvatar ? { quickSlotsByAvatar } : {}),
     ...(talentsByAvatar ? { talentsByAvatar } : {}),
     ...(talentResetState ? { talentResetState } : {}),
@@ -287,6 +298,10 @@ export function loadStoredAccount(storage = globalThis.localStorage) {
       raw.equippedGearByAvatar || account?.equippedGearByAvatar || {},
       { characters, inventory, inventoryByAvatar },
     );
+    const gearEnhancementsByAvatar = sanitizeGearEnhancementsMap(
+      raw.gearEnhancementsByAvatar || account?.gearEnhancementsByAvatar || {},
+      { characters, inventoryByAvatar },
+    );
     const quickSlotsByAvatar = sanitizeAccountQuickSlotsMap(
       raw.quickSlotsByAvatar || account?.quickSlotsByAvatar || {},
       characters,
@@ -315,6 +330,7 @@ export function loadStoredAccount(storage = globalThis.localStorage) {
               inventory,
               inventoryByAvatar,
               equippedGearByAvatar,
+              gearEnhancementsByAvatar,
               quickSlotsByAvatar,
               talentsByAvatar,
               talentResetState,
@@ -327,6 +343,7 @@ export function loadStoredAccount(storage = globalThis.localStorage) {
                 inventory,
                 inventoryByAvatar,
                 equippedGearByAvatar,
+                gearEnhancementsByAvatar,
                 quickSlotsByAvatar,
                 talentsByAvatar,
                 talentResetState,
@@ -338,6 +355,7 @@ export function loadStoredAccount(storage = globalThis.localStorage) {
       inventory,
       inventoryByAvatar,
       equippedGearByAvatar,
+      gearEnhancementsByAvatar,
       quickSlotsByAvatar,
       bossKills,
       talentsByAvatar,
@@ -360,6 +378,7 @@ export function saveStoredAccount(patch, storage = globalThis.localStorage) {
     inventory: [],
     inventoryByAvatar: {},
     equippedGearByAvatar: {},
+    gearEnhancementsByAvatar: {},
     quickSlotsByAvatar: {},
     bossKills: 0,
     talentsByAvatar: {},
@@ -448,6 +467,16 @@ export function saveStoredAccount(patch, storage = globalThis.localStorage) {
     inventory: nextInventory,
     inventoryByAvatar: nextInventoryByAvatar,
   });
+  const rawEnhancements =
+    patch.gearEnhancementsByAvatar !== undefined
+      ? patch.gearEnhancementsByAvatar
+      : patch.account?.gearEnhancementsByAvatar !== undefined
+        ? patch.account.gearEnhancementsByAvatar
+        : existing.gearEnhancementsByAvatar || {};
+  const nextGearEnhancementsByAvatar = sanitizeGearEnhancementsMap(rawEnhancements, {
+    characters: nextCharacters,
+    inventoryByAvatar: nextInventoryByAvatar,
+  });
   const rawQuickSlots =
     patch.quickSlotsByAvatar !== undefined
       ? patch.quickSlotsByAvatar
@@ -494,6 +523,7 @@ export function saveStoredAccount(patch, storage = globalThis.localStorage) {
       inventory: nextInventory,
       inventoryByAvatar: nextInventoryByAvatar,
       equippedGearByAvatar: nextEquippedGearByAvatar,
+      gearEnhancementsByAvatar: nextGearEnhancementsByAvatar,
       quickSlotsByAvatar: nextQuickSlotsByAvatar,
       talentsByAvatar: nextTalentsByAvatar,
       talentResetState: nextTalentResetState,
@@ -510,6 +540,7 @@ export function saveStoredAccount(patch, storage = globalThis.localStorage) {
     inventory: nextInventory,
     inventoryByAvatar: nextInventoryByAvatar,
     equippedGearByAvatar: nextEquippedGearByAvatar,
+    gearEnhancementsByAvatar: nextGearEnhancementsByAvatar,
     quickSlotsByAvatar: nextQuickSlotsByAvatar,
     bossKills: nextBossKills,
     talentsByAvatar: nextTalentsByAvatar,
@@ -704,6 +735,11 @@ export async function createCharacterAccount({
             data.account?.equippedGearByAvatar ||
             sanitized.equippedGearByAvatar ||
             {},
+          gearEnhancementsByAvatar:
+            data.gearEnhancementsByAvatar ||
+            data.account?.gearEnhancementsByAvatar ||
+            sanitized.gearEnhancementsByAvatar ||
+            {},
           quickSlotsByAvatar:
             data.quickSlotsByAvatar ||
             data.account?.quickSlotsByAvatar ||
@@ -735,6 +771,7 @@ export async function createCharacterAccount({
         inventory: saved.inventory,
         inventoryByAvatar: saved.inventoryByAvatar,
         equippedGearByAvatar: saved.equippedGearByAvatar,
+        gearEnhancementsByAvatar: saved.gearEnhancementsByAvatar,
         quickSlotsByAvatar: saved.quickSlotsByAvatar,
         bossKills: saved.bossKills,
         talentsByAvatar: saved.talentsByAvatar,
@@ -833,6 +870,8 @@ export async function restoreCharacterAccount({
           data.inventoryByAvatar || data.account?.inventoryByAvatar || undefined,
         equippedGearByAvatar:
           data.equippedGearByAvatar || data.account?.equippedGearByAvatar || {},
+        gearEnhancementsByAvatar:
+          data.gearEnhancementsByAvatar || data.account?.gearEnhancementsByAvatar || {},
         quickSlotsByAvatar:
           data.quickSlotsByAvatar || data.account?.quickSlotsByAvatar || {},
         bossKills: data.bossKills ?? data.account?.bossKills ?? 0,
@@ -851,6 +890,7 @@ export async function restoreCharacterAccount({
       inventory: saved.inventory,
       inventoryByAvatar: saved.inventoryByAvatar,
       equippedGearByAvatar: saved.equippedGearByAvatar,
+      gearEnhancementsByAvatar: saved.gearEnhancementsByAvatar,
       quickSlotsByAvatar: saved.quickSlotsByAvatar,
       skills: saved.skills,
       characters: saved.characters,
@@ -929,6 +969,12 @@ export async function fetchCurrentAccount({
                 data.equippedGearByAvatar || data.account?.equippedGearByAvatar,
             }
           : {}),
+        ...(data.gearEnhancementsByAvatar || data.account?.gearEnhancementsByAvatar
+          ? {
+              gearEnhancementsByAvatar:
+                data.gearEnhancementsByAvatar || data.account?.gearEnhancementsByAvatar,
+            }
+          : {}),
         ...(data.quickSlotsByAvatar || data.account?.quickSlotsByAvatar
           ? {
               quickSlotsByAvatar:
@@ -964,6 +1010,7 @@ export async function fetchCurrentAccount({
       inventory: saved.inventory,
       inventoryByAvatar: saved.inventoryByAvatar,
       equippedGearByAvatar: saved.equippedGearByAvatar,
+      gearEnhancementsByAvatar: saved.gearEnhancementsByAvatar,
       quickSlotsByAvatar: saved.quickSlotsByAvatar,
       skills: saved.skills,
       characters: saved.characters,
@@ -1059,6 +1106,9 @@ export async function updateCharacterSelection({
             : {}),
           ...(data.equippedGearByAvatar || data.account?.equippedGearByAvatar
             ? { equippedGearByAvatar: data.equippedGearByAvatar || data.account?.equippedGearByAvatar }
+            : {}),
+          ...(data.gearEnhancementsByAvatar || data.account?.gearEnhancementsByAvatar
+            ? { gearEnhancementsByAvatar: data.gearEnhancementsByAvatar || data.account?.gearEnhancementsByAvatar }
             : {}),
           ...(data.quickSlotsByAvatar || data.account?.quickSlotsByAvatar
             ? { quickSlotsByAvatar: data.quickSlotsByAvatar || data.account?.quickSlotsByAvatar }
@@ -1484,6 +1534,7 @@ export async function buyShopItem({
       inventory: saved.inventory,
       inventoryByAvatar: saved.inventoryByAvatar,
       equippedGearByAvatar: saved.equippedGearByAvatar,
+      gearEnhancementsByAvatar: saved.gearEnhancementsByAvatar,
       quickSlotsByAvatar: saved.quickSlotsByAvatar,
       characters: saved.characters,
       npcId: npc.id,
@@ -1528,6 +1579,8 @@ export async function buyShopItem({
         inventory: Array.isArray(data.inventory) ? data.inventory : data.account?.inventory,
         inventoryByAvatar: data.inventoryByAvatar || data.account?.inventoryByAvatar,
         equippedGearByAvatar: data.equippedGearByAvatar || data.account?.equippedGearByAvatar,
+        gearEnhancementsByAvatar:
+          data.gearEnhancementsByAvatar || data.account?.gearEnhancementsByAvatar,
         quickSlotsByAvatar: data.quickSlotsByAvatar || data.account?.quickSlotsByAvatar,
         characters: Array.isArray(data.characters) ? data.characters : data.account?.characters,
       },
@@ -1541,6 +1594,7 @@ export async function buyShopItem({
       inventory: saved.inventory,
       inventoryByAvatar: saved.inventoryByAvatar,
       equippedGearByAvatar: saved.equippedGearByAvatar,
+      gearEnhancementsByAvatar: saved.gearEnhancementsByAvatar,
       quickSlotsByAvatar: saved.quickSlotsByAvatar,
       characters: saved.characters,
       npcId: data.npcId || npc.id,
@@ -1568,7 +1622,8 @@ export async function sellShopItem({
   if (!npc) {
     return { ok: false, error: "UNKNOWN_NPC", message: "Không tìm thấy NPC thu mua này." };
   }
-  const isQuickSell = mode === "quick-sell-loot";
+  const sellMode =
+    mode === "quick-sell-loot" || mode === "quick-sell-gear-epic" ? mode : "single";
   const targetAvatarParam = typeof avatarId === "string" && avatarId ? cleanAvatarId(avatarId) : null;
 
   const commitLocal = () => {
@@ -1602,10 +1657,14 @@ export async function sellShopItem({
     );
     const invMap = inventoryListToMap(invByAvatar[activeAvatarId] || []);
     const gearMap = existing?.equippedGearByAvatar || {};
+    const enhMap = sanitizeGearEnhancementsMap(
+      existing?.gearEnhancementsByAvatar || baseAccount.gearEnhancementsByAvatar || {},
+      { characters: existingChars, inventoryByAvatar: invByAvatar },
+    );
     let gainedCoins = 0;
     const soldItems = [];
 
-    if (isQuickSell) {
+    if (sellMode === "quick-sell-loot") {
       for (const [id, curQty] of Object.entries(invMap)) {
         const def = getItemDefinition(id);
         if (!def || def.category !== "loot_material" || def.sellPrice <= 0 || curQty <= 0) {
@@ -1623,6 +1682,25 @@ export async function sellShopItem({
           message: "Không có chiến lợi phẩm nào trong balo để bán nhanh.",
         };
       }
+    } else if (sellMode === "quick-sell-gear-epic") {
+      const plan = computeQuickSellEquipmentPlan(invMap, {
+        equippedGear: gearMap[activeAvatarId] || {},
+        gearEnhancements: enhMap[activeAvatarId] || {},
+      });
+      if (plan.soldItems.length === 0) {
+        return {
+          ok: false,
+          error: "NO_GEAR_TO_SELL",
+          message: "Không có trang bị từ Sử thi trở về trước nào dư để bán nhanh.",
+        };
+      }
+      for (const sold of plan.soldItems) {
+        const nextQty = (invMap[sold.itemId] || 0) - sold.qty;
+        if (nextQty > 0) invMap[sold.itemId] = nextQty;
+        else delete invMap[sold.itemId];
+        soldItems.push(sold);
+      }
+      gainedCoins = plan.gainedCoins;
     } else {
       const def = getItemDefinition(itemId);
       const cleanQty = Math.floor(Number(qty) || 0);
@@ -1651,8 +1729,16 @@ export async function sellShopItem({
       }
       gainedCoins = def.sellPrice * cleanQty;
       const nextQty = owned - cleanQty;
-      if (nextQty > 0) invMap[def.id] = nextQty;
-      else delete invMap[def.id];
+      if (nextQty > 0) {
+        invMap[def.id] = nextQty;
+      } else {
+        delete invMap[def.id];
+        if (enhMap[activeAvatarId]?.[def.id]) {
+          const nextAvEnh = { ...enhMap[activeAvatarId] };
+          delete nextAvEnh[def.id];
+          enhMap[activeAvatarId] = nextAvEnh;
+        }
+      }
       soldItems.push({ itemId: def.id, name: def.name, qty: cleanQty, coins: gainedCoins });
     }
 
@@ -1668,6 +1754,10 @@ export async function sellShopItem({
     );
     const selectedId = cleanAvatarId(baseAccount.selectedAvatar || activeAvatarId);
     const selectedChar = nextChars.find((c) => c.avatarId === selectedId) || null;
+    const cleanEnhMap = sanitizeGearEnhancementsMap(enhMap, {
+      characters: nextChars,
+      inventoryByAvatar: invByAvatar,
+    });
     const saved = saveStoredAccount(
       {
         account: {
@@ -1675,10 +1765,12 @@ export async function sellShopItem({
           coins: selectedChar ? selectedChar.coins : nextCoins,
           inventory: invByAvatar[selectedId] || [],
           inventoryByAvatar: invByAvatar,
+          gearEnhancementsByAvatar: cleanEnhMap,
           ...(nextChars.length > 0 ? { characters: nextChars } : {}),
         },
         inventory: invByAvatar[selectedId] || [],
         inventoryByAvatar: invByAvatar,
+        gearEnhancementsByAvatar: cleanEnhMap,
         ...(nextChars.length > 0 ? { characters: nextChars } : {}),
       },
       storage,
@@ -1691,6 +1783,7 @@ export async function sellShopItem({
       inventory: saved.inventory,
       inventoryByAvatar: saved.inventoryByAvatar,
       equippedGearByAvatar: saved.equippedGearByAvatar,
+      gearEnhancementsByAvatar: saved.gearEnhancementsByAvatar,
       quickSlotsByAvatar: saved.quickSlotsByAvatar,
       characters: saved.characters,
       npcId: npc.id,
@@ -1713,7 +1806,7 @@ export async function sellShopItem({
       body: JSON.stringify({
         npcId: npc.id,
         ...(targetAvatarParam ? { avatarId: targetAvatarParam } : {}),
-        ...(isQuickSell ? { mode: "quick-sell-loot" } : { itemId, qty, mode: "single" }),
+        ...(sellMode !== "single" ? { mode: sellMode } : { itemId, qty, mode: "single" }),
       }),
     });
     const { isHtmlFallback, data } = await readJsonSafe(res);
@@ -1733,6 +1826,8 @@ export async function sellShopItem({
         inventory: Array.isArray(data.inventory) ? data.inventory : data.account?.inventory,
         inventoryByAvatar: data.inventoryByAvatar || data.account?.inventoryByAvatar,
         equippedGearByAvatar: data.equippedGearByAvatar || data.account?.equippedGearByAvatar,
+        gearEnhancementsByAvatar:
+          data.gearEnhancementsByAvatar || data.account?.gearEnhancementsByAvatar,
         quickSlotsByAvatar: data.quickSlotsByAvatar || data.account?.quickSlotsByAvatar,
         characters: Array.isArray(data.characters) ? data.characters : data.account?.characters,
       },
@@ -1746,6 +1841,7 @@ export async function sellShopItem({
       inventory: saved.inventory,
       inventoryByAvatar: saved.inventoryByAvatar,
       equippedGearByAvatar: saved.equippedGearByAvatar,
+      gearEnhancementsByAvatar: saved.gearEnhancementsByAvatar,
       quickSlotsByAvatar: saved.quickSlotsByAvatar,
       characters: saved.characters,
       npcId: data.npcId || npc.id,
@@ -1848,6 +1944,7 @@ export async function equipCharacterGear({
       itemId: nextGear[slot],
       equippedGear: saved.equippedGearByAvatar?.[cleanId] || nextGear,
       equippedGearByAvatar: saved.equippedGearByAvatar,
+      gearEnhancementsByAvatar: saved.gearEnhancementsByAvatar,
       quickSlotsByAvatar: saved.quickSlotsByAvatar,
       inventory: saved.inventory,
       inventoryByAvatar: saved.inventoryByAvatar,
@@ -1886,6 +1983,8 @@ export async function equipCharacterGear({
         inventory: Array.isArray(data.inventory) ? data.inventory : data.account?.inventory,
         inventoryByAvatar: data.inventoryByAvatar || data.account?.inventoryByAvatar,
         equippedGearByAvatar: data.equippedGearByAvatar || data.account?.equippedGearByAvatar,
+        gearEnhancementsByAvatar:
+          data.gearEnhancementsByAvatar || data.account?.gearEnhancementsByAvatar,
         quickSlotsByAvatar: data.quickSlotsByAvatar || data.account?.quickSlotsByAvatar,
         characters: Array.isArray(data.characters) ? data.characters : data.account?.characters,
       },
@@ -1900,6 +1999,172 @@ export async function equipCharacterGear({
       itemId: data.itemId ?? null,
       equippedGear: data.equippedGear || saved.equippedGearByAvatar?.[cleanId] || null,
       equippedGearByAvatar: saved.equippedGearByAvatar,
+      gearEnhancementsByAvatar: saved.gearEnhancementsByAvatar,
+      quickSlotsByAvatar: saved.quickSlotsByAvatar,
+      inventory: saved.inventory,
+      inventoryByAvatar: saved.inventoryByAvatar,
+      characters: saved.characters,
+    };
+  } catch {
+    return commitLocal();
+  }
+}
+
+export async function enhanceCharacterGear({
+  avatarId,
+  itemId,
+  sessionToken,
+  fetchImpl = globalThis.fetch,
+  apiBaseUrl = getAccountApiBaseUrl(),
+  storage = globalThis.localStorage,
+} = {}) {
+  const cleanId = cleanAvatarId(avatarId || DEFAULT_AVATAR_ID);
+  const def = getItemDefinition(itemId);
+  if (!def || def.category !== "equipment") {
+    return {
+      ok: false,
+      error: "INVALID_GEAR",
+      message: "Trang bị cường hóa không hợp lệ.",
+    };
+  }
+
+  const commitLocal = () => {
+    const existing = loadStoredAccount(storage);
+    const baseAccount = existing?.account || {
+      name: "Khách Huế",
+      level: 1,
+      exp: 0,
+      coins: 0,
+      selectedAvatar: cleanId,
+    };
+    const chars = existing?.characters || baseAccount.characters || [];
+    const invByAvatar = sanitizeInventoryByAvatar(
+      existing?.inventoryByAvatar || baseAccount.inventoryByAvatar || {},
+      {
+        characters: chars,
+        fallbackInventory: existing?.inventory || baseAccount.inventory || [],
+        fallbackAvatarId: cleanAvatarId(baseAccount.selectedAvatar || cleanId),
+      },
+    );
+    const invMap = inventoryListToMap(invByAvatar[cleanId] || []);
+    const enhMap = sanitizeGearEnhancementsMap(
+      existing?.gearEnhancementsByAvatar || baseAccount.gearEnhancementsByAvatar || {},
+      { characters: chars, inventoryByAvatar: invByAvatar },
+    );
+    const avEnh = { ...(enhMap[cleanId] || {}) };
+    const currentLevel = avEnh[def.id] || 0;
+    const check = canEnhanceEquipment({
+      itemId: def.id,
+      inventoryMap: invMap,
+      currentLevel,
+    });
+    if (!check.ok) {
+      return {
+        ok: false,
+        error: check.error,
+        message: check.message,
+        currentLevel: check.currentLevel,
+        requiredDuplicates: check.requiredDuplicates,
+        spareCopies: check.spareCopies,
+      };
+    }
+
+    const nextQty = Math.max(1, (invMap[def.id] || 0) - check.requiredDuplicates);
+    invMap[def.id] = nextQty;
+    const now = Date.now();
+    invByAvatar[cleanId] = inventoryMapToList(invMap, now);
+    avEnh[def.id] = check.nextLevel;
+    enhMap[cleanId] = avEnh;
+    const cleanEnhMap = sanitizeGearEnhancementsMap(enhMap, {
+      characters: chars,
+      inventoryByAvatar: invByAvatar,
+    });
+    const selectedId = cleanAvatarId(baseAccount.selectedAvatar || cleanId);
+    const saved = saveStoredAccount(
+      {
+        account: {
+          ...baseAccount,
+          inventory: invByAvatar[selectedId] || [],
+          inventoryByAvatar: invByAvatar,
+          gearEnhancementsByAvatar: cleanEnhMap,
+        },
+        inventory: invByAvatar[selectedId] || [],
+        inventoryByAvatar: invByAvatar,
+        gearEnhancementsByAvatar: cleanEnhMap,
+        characters: chars,
+      },
+      storage,
+    );
+    return {
+      ok: true,
+      localOnly: true,
+      account: saved.account,
+      avatarId: cleanId,
+      itemId: def.id,
+      item: def,
+      previousLevel: check.currentLevel,
+      enhanceLevel: check.nextLevel,
+      consumedDuplicates: check.requiredDuplicates,
+      equippedGear: saved.equippedGearByAvatar?.[cleanId] || null,
+      equippedGearByAvatar: saved.equippedGearByAvatar,
+      gearEnhancementsByAvatar: saved.gearEnhancementsByAvatar,
+      quickSlotsByAvatar: saved.quickSlotsByAvatar,
+      inventory: saved.inventory,
+      inventoryByAvatar: saved.inventoryByAvatar,
+      characters: saved.characters,
+    };
+  };
+
+  if (!sessionToken || typeof fetchImpl !== "function") {
+    return commitLocal();
+  }
+
+  try {
+    const res = await fetchImpl(`${apiBaseUrl}/api/account/equipment/enhance`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${sessionToken}`,
+      },
+      body: JSON.stringify({ avatarId: cleanId, itemId: def.id }),
+    });
+    const { isHtmlFallback, data } = await readJsonSafe(res);
+    if (isHtmlFallback || res.status === 404 || res.status === 405 || res.status >= 500) {
+      return commitLocal();
+    }
+    if (!res.ok || !data?.ok || !data.account) {
+      return {
+        ok: false,
+        error: data?.error || "ENHANCE_FAILED",
+        message: data?.message || "Không thể cường hóa trang bị lúc này.",
+      };
+    }
+    const saved = saveStoredAccount(
+      {
+        account: data.account,
+        inventory: Array.isArray(data.inventory) ? data.inventory : data.account?.inventory,
+        inventoryByAvatar: data.inventoryByAvatar || data.account?.inventoryByAvatar,
+        equippedGearByAvatar: data.equippedGearByAvatar || data.account?.equippedGearByAvatar,
+        gearEnhancementsByAvatar:
+          data.gearEnhancementsByAvatar || data.account?.gearEnhancementsByAvatar,
+        quickSlotsByAvatar: data.quickSlotsByAvatar || data.account?.quickSlotsByAvatar,
+        characters: Array.isArray(data.characters) ? data.characters : data.account?.characters,
+      },
+      storage,
+    );
+    return {
+      ok: true,
+      localOnly: false,
+      account: saved.account,
+      avatarId: cleanId,
+      itemId: data.itemId || def.id,
+      item: data.item || def,
+      previousLevel: data.previousLevel ?? 0,
+      enhanceLevel: data.enhanceLevel ?? 1,
+      consumedDuplicates: data.consumedDuplicates ?? 0,
+      equippedGear: data.equippedGear || saved.equippedGearByAvatar?.[cleanId] || null,
+      equippedGearByAvatar: saved.equippedGearByAvatar,
+      gearEnhancementsByAvatar: saved.gearEnhancementsByAvatar,
       quickSlotsByAvatar: saved.quickSlotsByAvatar,
       inventory: saved.inventory,
       inventoryByAvatar: saved.inventoryByAvatar,

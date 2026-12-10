@@ -1,6 +1,7 @@
 import { AVATAR_CATALOG, cleanAvatarId, DEFAULT_AVATAR_ID } from "../core/network/protocol.js";
 import {
   buyShopItem,
+  enhanceCharacterGear,
   equipCharacterGear,
   resetCharacterTalents,
   sellShopItem,
@@ -31,8 +32,12 @@ import {
 } from "../core/progression/talentsCatalog.js";
 import {
   canCharacterEquipItem,
+  canEnhanceEquipment,
+  clampEquipmentEnhanceLevel,
+  computeQuickSellEquipmentPlan,
   countEquippedCopiesForAvatar,
   DEFAULT_QUICK_SLOTS,
+  EQUIPMENT_ENHANCE_MAX_LEVEL,
   formatEquipmentModifiers,
   GEAR_SLOT_LABELS,
   GEAR_SLOTS,
@@ -153,6 +158,7 @@ export function selectBestEquipmentPlan({
   skills = [],
   inventory = [],
   equippedGear = {},
+  gearEnhancements = null,
 } = {}) {
   const safeAvatar = cleanAvatarId(avatarId);
   const safeLevel = Math.max(1, Math.floor(Number(level) || 1));
@@ -189,6 +195,7 @@ export function selectBestEquipmentPlan({
             level: safeLevel,
             skills,
             equippedGear: currentGear,
+            gearEnhancements,
           }),
         )
       : -1;
@@ -205,6 +212,7 @@ export function selectBestEquipmentPlan({
           level: safeLevel,
           skills,
           equippedGear: candidateGear,
+          gearEnhancements,
         }),
       );
       const rOrder = rarityMeta(def.rarity).order;
@@ -710,6 +718,7 @@ export function initializeInventoryShopUI({
     inventory: [],
     inventoryByAvatar: {},
     equippedGearByAvatar: {},
+    gearEnhancementsByAvatar: {},
     quickSlotsByAvatar: {},
     bossKills: 0,
     talentsByAvatar: {},
@@ -795,6 +804,13 @@ export function initializeInventoryShopUI({
           account?.equippedGearByAvatar ||
           viewState.equippedGearByAvatar ||
           {};
+    const gearEnhancementsByAvatar =
+      override.gearEnhancementsByAvatar !== undefined
+        ? override.gearEnhancementsByAvatar
+        : ext.gearEnhancementsByAvatar ||
+          account?.gearEnhancementsByAvatar ||
+          viewState.gearEnhancementsByAvatar ||
+          {};
     const quickSlotsByAvatar =
       override.quickSlotsByAvatar !== undefined
         ? override.quickSlotsByAvatar
@@ -849,6 +865,7 @@ export function initializeInventoryShopUI({
       inventory: inventory || [],
       inventoryByAvatar: inventoryByAvatar || {},
       equippedGearByAvatar,
+      gearEnhancementsByAvatar,
       quickSlotsByAvatar,
       bossKills,
       talentsByAvatar,
@@ -893,14 +910,48 @@ export function initializeInventoryShopUI({
     };
   };
 
-  const renderPaperDollSlotHtml = (slot, equippedGear) => {
+  const renderEnhancePanelHtml = (def, invMap, gearEnhancements) => {
+    const enhLv = clampEquipmentEnhanceLevel(gearEnhancements?.[def.id] || 0);
+    const isMax = enhLv >= EQUIPMENT_ENHANCE_MAX_LEVEL;
+    const check = canEnhanceEquipment({
+      itemId: def.id,
+      inventoryMap: invMap,
+      currentLevel: enhLv,
+    });
+    const nextModText = !isMax ? formatEquipmentModifiers(def, enhLv + 1) : "";
+    return `
+      <div class="inv-enhance-box">
+        <div class="inv-enhance-head">
+          <strong>⚒️ Cường hóa trang bị</strong>
+          <span class="inv-enhance-level-pill${enhLv > 0 ? " is-active" : ""}">+${enhLv} / +${EQUIPMENT_ENHANCE_MAX_LEVEL}</span>
+        </div>
+        ${
+          isMax
+            ? `<p class="inv-enhance-max-note">✨ Trang bị đã đạt cấp cường hóa tối đa (+${EQUIPMENT_ENHANCE_MAX_LEVEL}).</p>`
+            : `<div class="inv-enhance-preview">
+                 <span>Khi lên <strong>+${enhLv + 1}</strong>: <em>${escapeHtml(nextModText)}</em></span>
+                 <span>Nguyên liệu: Cần <strong>${check.requiredDuplicates}</strong> bản sao giống nhau · Đang dư <strong>${check.spareCopies}/${check.requiredDuplicates}</strong></span>
+               </div>
+               <button
+                 type="button"
+                 class="inv-btn is-enhance"
+                 data-enhance-gear="${escapeHtml(def.id)}"
+                 ${busy || !check.ok ? "disabled" : ""}
+               >⚒️ Cường hóa +${enhLv + 1} (Cần ${check.requiredDuplicates} bản sao)</button>`
+        }
+      </div>
+    `;
+  };
+
+  const renderPaperDollSlotHtml = (slot, equippedGear, gearEnhancements = null) => {
     const itemId = equippedGear?.[slot] || null;
     const def = itemId ? getItemDefinition(itemId) : null;
     const rMeta = def ? rarityMeta(def.rarity) : null;
+    const enhLv = def ? clampEquipmentEnhanceLevel(gearEnhancements?.[def.id] || 0) : 0;
     const activeFilter = gearSlotFilter === slot;
     const slotTitle = GEAR_SLOT_LABELS[slot] || slot;
     const shortSlot = SHORT_SLOT_LABELS[slot] || slotTitle;
-    const modText = def ? formatEquipmentModifiers(def) : "Ô trống · Nhấn để lọc";
+    const modText = def ? formatEquipmentModifiers(def, enhLv) : "Ô trống · Nhấn để lọc";
 
     return `
       <div class="inv-doll-slot-wrap${def ? " is-filled" : ""}${activeFilter ? " is-selected" : ""}" style="--rarity-color:${escapeHtml(rMeta?.color || "#64748b")}">
@@ -909,9 +960,9 @@ export function initializeInventoryShopUI({
           class="inv-doll-slot"
           data-filter-gear-slot="${escapeHtml(slot)}"
           aria-pressed="${String(activeFilter)}"
-          title="${escapeHtml(def ? `${slotTitle}: ${def.name} (${modText})` : `${slotTitle}: Trống · Nhấn để lọc kho`)}"
+          title="${escapeHtml(def ? `${slotTitle}: ${def.name}${enhLv > 0 ? ` +${enhLv}` : ""} (${modText})` : `${slotTitle}: Trống · Nhấn để lọc kho`)}"
         >
-          <span class="inv-doll-slot-corner" aria-hidden="true">${def ? `Lv.${def.minLevel || 1}` : ""}</span>
+          <span class="inv-doll-slot-corner" aria-hidden="true">${def ? `Lv.${def.minLevel || 1}${enhLv > 0 ? ` · +${enhLv}` : ""}` : ""}</span>
           <span class="inv-doll-slot-icon" aria-hidden="true">${def ? renderItemIconSvg(def) : renderEmptySlotSvg(slot)}</span>
           <span class="inv-doll-slot-name">${escapeHtml(def ? def.shortName || def.name : shortSlot)}</span>
         </button>
@@ -928,6 +979,8 @@ export function initializeInventoryShopUI({
     const activeId = getActiveAvatarId();
     const charMeta = resolveCharacterMeta(activeId);
     const equippedGear = viewState.equippedGearByAvatar?.[charMeta.avatarId] || {};
+    const gearEnhancements =
+      viewState.gearEnhancementsByAvatar?.[charMeta.avatarId] || {};
     const activeTalents = viewState.talentsByAvatar?.[charMeta.avatarId] || null;
     const invMap = inventoryListToMap(viewState.inventory);
 
@@ -943,6 +996,7 @@ export function initializeInventoryShopUI({
       level: charMeta.level,
       skills: viewState.skills,
       equippedGear,
+      gearEnhancements,
       talents: activeTalents,
     });
 
@@ -968,6 +1022,7 @@ export function initializeInventoryShopUI({
       skills: viewState.skills,
       inventory: viewState.inventory,
       equippedGear,
+      gearEnhancements,
     });
 
     const ownedGearAll = Object.entries(invMap)
@@ -999,6 +1054,8 @@ export function initializeInventoryShopUI({
         if (aOk !== bOk) return bOk - aOk;
         return (
           rarityMeta(b.def.rarity).order - rarityMeta(a.def.rarity).order ||
+          clampEquipmentEnhanceLevel(gearEnhancements?.[b.def.id] || 0) -
+            clampEquipmentEnhanceLevel(gearEnhancements?.[a.def.id] || 0) ||
           (b.def.minLevel || 1) - (a.def.minLevel || 1)
         );
       });
@@ -1023,6 +1080,7 @@ export function initializeInventoryShopUI({
         : `<div class="inv-shop-gallery inv-gear-gallery">${filteredGear
             .map(({ def, qty }) => {
               const rMeta = rarityMeta(def.rarity);
+              const enhLv = clampEquipmentEnhanceLevel(gearEnhancements?.[def.id] || 0);
               const isEquippedHere = equippedGear?.[def.slot] === def.id;
               const selected = selectedGearEntry?.def.id === def.id;
               const equipCheck = canCharacterEquipItem(def, {
@@ -1045,13 +1103,13 @@ export function initializeInventoryShopUI({
                   style="--rarity-color:${escapeHtml(rMeta.color)}"
                   data-inspect-gear-item="${escapeHtml(def.id)}"
                   aria-pressed="${String(selected)}"
-                  title="${escapeHtml(unequippable ? `${def.name} · ${equipCheck.message}` : def.name)}"
+                  title="${escapeHtml(unequippable ? `${def.name} · ${equipCheck.message}` : `${def.name}${enhLv > 0 ? ` +${enhLv}` : ""}`)}"
                 >
                   <span class="inv-shop-tile-top">
-                    <span class="inv-shop-tile-price">Lv.${def.minLevel || 1}</span>
+                    <span class="inv-shop-tile-price">Lv.${def.minLevel || 1}${enhLv > 0 ? ` <em class="inv-enhance-badge">+${enhLv}</em>` : ""}</span>
                     ${
                       isEquippedHere
-                        ? `<span class="inv-shop-tile-owned is-equipped">Đang mặc</span>`
+                        ? `<span class="inv-shop-tile-owned is-equipped">Đang mặc${qty > 1 ? ` · ×${qty}` : ""}</span>`
                         : qty > 1
                           ? `<span class="inv-shop-tile-owned">×${qty}</span>`
                           : `<span class="inv-shop-tile-owned">${escapeHtml(SHORT_SLOT_LABELS[def.slot] || def.slot)}</span>`
@@ -1069,6 +1127,7 @@ export function initializeInventoryShopUI({
     if (selectedGearEntry) {
       const { def, qty } = selectedGearEntry;
       const rMeta = rarityMeta(def.rarity);
+      const enhLv = clampEquipmentEnhanceLevel(gearEnhancements?.[def.id] || 0);
       const isEquippedHere = equippedGear?.[def.slot] === def.id;
       const equipCheck = canCharacterEquipItem(def, {
         avatarId: charMeta.avatarId,
@@ -1077,7 +1136,7 @@ export function initializeInventoryShopUI({
         unlocked: charMeta.unlocked,
       });
       const restrictionLabel = getEquipmentRestrictionLabel(def);
-      const modText = formatEquipmentModifiers(def);
+      const modText = formatEquipmentModifiers(def, enhLv);
       let actionLabel = "Trang bị";
       let canEquip = true;
       if (isEquippedHere) {
@@ -1094,7 +1153,7 @@ export function initializeInventoryShopUI({
               <span class="inv-shop-detail-icon" aria-hidden="true">${renderItemIconSvg(def)}</span>
               <div>
                 <span class="inv-item-rarity">${escapeHtml(rMeta.label)} · ${escapeHtml(GEAR_SLOT_LABELS[def.slot] || def.slot)} · Yêu cầu Lv.${def.minLevel || 1}${restrictionLabel ? ` · ${escapeHtml(restrictionLabel)}` : ""}</span>
-                <h4>${escapeHtml(def.name)}</h4>
+                <h4>${escapeHtml(def.name)}${enhLv > 0 ? ` <span class="inv-enhance-title-tag">+${enhLv}</span>` : ""}</h4>
               </div>
             </div>
             <button type="button" class="inv-shop-detail-close" data-close-gear-detail="1" aria-label="Đóng chi tiết trang bị">✕</button>
@@ -1106,6 +1165,7 @@ export function initializeInventoryShopUI({
             <span>Đang có: <strong>×${qty}</strong>${isEquippedHere ? " (Đang mặc)" : ""}</span>
             <span>Giá bán: <strong>+${def.sellPrice} Xu</strong></span>
           </div>
+          ${renderEnhancePanelHtml(def, invMap, gearEnhancements)}
           <div class="inv-shop-detail-actions">
             ${
               isEquippedHere
@@ -1116,7 +1176,7 @@ export function initializeInventoryShopUI({
         </aside>
       `;
     } else if (filteredGear.length > 0) {
-      gearDetailHtml = `<div class="inv-shop-tap-hint">👆 Nhấn hoặc chạm vào một trang bị ở trên để xem chi tiết chỉ số và mặc hoặc tháo.</div>`;
+      gearDetailHtml = `<div class="inv-shop-tap-hint">👆 Nhấn hoặc chạm vào một trang bị ở trên để xem chi tiết, mặc hoặc cường hóa (+1 đến +10).</div>`;
     }
 
     return `
@@ -1164,7 +1224,7 @@ export function initializeInventoryShopUI({
             <div class="inv-doll-halo" aria-hidden="true"></div>
             <div class="inv-doll-grid">
               <div class="inv-doll-col is-left">
-                ${LEFT_DOLL_SLOTS.map((slot) => renderPaperDollSlotHtml(slot, equippedGear)).join("")}
+                ${LEFT_DOLL_SLOTS.map((slot) => renderPaperDollSlotHtml(slot, equippedGear, gearEnhancements)).join("")}
               </div>
 
               <div class="inv-doll-center">
@@ -1178,7 +1238,7 @@ export function initializeInventoryShopUI({
               </div>
 
               <div class="inv-doll-col is-right">
-                ${RIGHT_DOLL_SLOTS.map((slot) => renderPaperDollSlotHtml(slot, equippedGear)).join("")}
+                ${RIGHT_DOLL_SLOTS.map((slot) => renderPaperDollSlotHtml(slot, equippedGear, gearEnhancements)).join("")}
               </div>
             </div>
 
@@ -1202,7 +1262,7 @@ export function initializeInventoryShopUI({
         <section class="inv-gear-bag-pane" aria-label="Kho trang bị trong balo">
           <div class="inv-section-head">
             <h3>Kho Trang Bị Trong Balo (${ownedGearAll.length})</h3>
-            <span class="inv-section-sub">Chạm vào biểu tượng để xem chi tiết · <strong>${escapeHtml(charMeta.label)}</strong></span>
+            <span class="inv-section-sub">Chạm vào biểu tượng để xem chi tiết &amp; cường hóa · <strong>${escapeHtml(charMeta.label)}</strong></span>
           </div>
           <div class="inv-filter-strip" role="group" aria-label="Lọc theo ô trang bị">${slotFilterHtml}</div>
           <div class="inv-gear-cards-scroll">
@@ -1264,6 +1324,8 @@ export function initializeInventoryShopUI({
     if (!selectedBagEntry) selectedBagItemId = null;
 
     const activeEquippedGear = viewState.equippedGearByAvatar?.[activeAvatar] || {};
+    const gearEnhancements =
+      viewState.gearEnhancementsByAvatar?.[activeAvatar] || {};
     const charMeta = resolveCharacterMeta(activeAvatar);
 
     const bagGridHtml =
@@ -1273,6 +1335,10 @@ export function initializeInventoryShopUI({
             .map(({ def, qty }) => {
               const rMeta = rarityMeta(def.rarity);
               const slottedIdx = quickSlots.indexOf(def.id);
+              const enhLv =
+                def.category === "equipment"
+                  ? clampEquipmentEnhanceLevel(gearEnhancements?.[def.id] || 0)
+                  : 0;
               const equippedCopies =
                 def.category === "equipment"
                   ? countEquippedCopiesForAvatar(activeEquippedGear, def.id)
@@ -1313,10 +1379,10 @@ export function initializeInventoryShopUI({
                   style="--rarity-color:${escapeHtml(rMeta.color)}"
                   data-inspect-bag-item="${escapeHtml(def.id)}"
                   aria-pressed="${String(selected)}"
-                  title="${escapeHtml(unequippable ? `${def.name} · ${equipCheck.message}` : def.name)}"
+                  title="${escapeHtml(unequippable ? `${def.name} · ${equipCheck.message}` : `${def.name}${enhLv > 0 ? ` +${enhLv}` : ""}`)}"
                 >
                   <span class="inv-shop-tile-top">
-                    <span class="inv-shop-tile-price">${escapeHtml(topLeftLabel)}</span>
+                    <span class="inv-shop-tile-price">${escapeHtml(topLeftLabel)}${enhLv > 0 ? ` <em class="inv-enhance-badge">+${enhLv}</em>` : ""}</span>
                     <span class="inv-shop-tile-owned">×${qty}</span>
                   </span>
                   <span class="inv-shop-tile-icon" aria-hidden="true">${renderItemIconSvg(def)}</span>
@@ -1333,8 +1399,12 @@ export function initializeInventoryShopUI({
       const rMeta = rarityMeta(def.rarity);
       const isConsumable = isConsumableCharm(def);
       const slottedIdx = quickSlots.indexOf(def.id);
+      const enhLv =
+        def.category === "equipment"
+          ? clampEquipmentEnhanceLevel(gearEnhancements?.[def.id] || 0)
+          : 0;
       const modText =
-        def.category === "equipment" ? formatEquipmentModifiers(def) : "";
+        def.category === "equipment" ? formatEquipmentModifiers(def, enhLv) : "";
       const equippedCopies =
         def.category === "equipment"
           ? countEquippedCopiesForAvatar(activeEquippedGear, def.id)
@@ -1361,7 +1431,7 @@ export function initializeInventoryShopUI({
               <span class="inv-shop-detail-icon" aria-hidden="true">${renderItemIconSvg(def)}</span>
               <div>
                 <span class="inv-item-rarity">${escapeHtml(rMeta.label)}${restrictionLabel ? ` · ${escapeHtml(restrictionLabel)}` : ""}${slottedIdx >= 0 ? ` · Phím [${slottedIdx + 1}]` : ""}${equippedCopies > 0 ? ` · Đang mặc ${equippedCopies}` : ""}${escapeHtml(cdText)}</span>
-                <h4>${escapeHtml(def.name)}</h4>
+                <h4>${escapeHtml(def.name)}${enhLv > 0 ? ` <span class="inv-enhance-title-tag">+${enhLv}</span>` : ""}</h4>
               </div>
             </div>
             <button type="button" class="inv-shop-detail-close" data-close-bag-detail="1" aria-label="Đóng chi tiết vật phẩm">✕</button>
@@ -1373,6 +1443,7 @@ export function initializeInventoryShopUI({
             <span>Số lượng: <strong>×${qty}</strong></span>
             <span>${def.sellPrice > 0 ? `Bán NPC: <strong>+${def.sellPrice} Xu</strong>` : "Không thể bán"}</span>
           </div>
+          ${def.category === "equipment" ? renderEnhancePanelHtml(def, invMap, gearEnhancements) : ""}
           <div class="inv-shop-detail-actions">
             ${
               isConsumable
@@ -1387,7 +1458,7 @@ export function initializeInventoryShopUI({
         </aside>
       `;
     } else if (allOwned.length > 0) {
-      bagDetailHtml = `<div class="inv-shop-tap-hint">👆 Nhấn hoặc chạm vào một vật phẩm ở trên để xem chi tiết, dùng ngay hoặc gắn phím 1–4.</div>`;
+      bagDetailHtml = `<div class="inv-shop-tap-hint">👆 Nhấn hoặc chạm vào một vật phẩm ở trên để xem chi tiết, cường hóa hoặc gắn phím 1–4.</div>`;
     }
 
     return `
@@ -1466,10 +1537,14 @@ export function initializeInventoryShopUI({
     });
   };
 
-  const renderShopDetailPanel = (mode, def, { owned, equippedCopies, spareQty, charMeta }) => {
+  const renderShopDetailPanel = (mode, def, { owned, equippedCopies, spareQty, charMeta, gearEnhancements = null }) => {
     if (!def) return "";
     const rMeta = rarityMeta(def.rarity);
-    const modText = def.category === "equipment" ? formatEquipmentModifiers(def) : "";
+    const enhLv =
+      mode === "sell" && def.category === "equipment"
+        ? clampEquipmentEnhanceLevel(gearEnhancements?.[def.id] || 0)
+        : 0;
+    const modText = def.category === "equipment" ? formatEquipmentModifiers(def, enhLv) : "";
     const canBuyBulk = isConsumableCharm(def) && owned + 5 <= def.maxStack;
     const reqText = def.minLevel ? `Yêu cầu Lv.${def.minLevel}+` : "Mọi cấp độ";
     const equipCheck =
@@ -1528,7 +1603,7 @@ export function initializeInventoryShopUI({
             <span class="inv-shop-detail-icon" aria-hidden="true">${renderItemIconSvg(def)}</span>
             <div>
               <span class="inv-item-rarity">${escapeHtml(rMeta.label)} · ${escapeHtml(reqText)}${restrictionLabel ? ` · ${escapeHtml(restrictionLabel)}` : ""}${cdText ? ` · ${escapeHtml(cdText)}` : ""}</span>
-              <h4>${escapeHtml(def.name)}</h4>
+              <h4>${escapeHtml(def.name)}${enhLv > 0 ? ` <span class="inv-enhance-title-tag">+${enhLv}</span>` : ""}</h4>
             </div>
           </div>
           <button type="button" class="inv-shop-detail-close" data-close-shop-detail="1" aria-label="Đóng chi tiết vật phẩm">✕</button>
@@ -1550,6 +1625,8 @@ export function initializeInventoryShopUI({
     const activeAvatarId = getActiveAvatarId();
     const charMeta = resolveCharacterMeta(activeAvatarId);
     const activeEquippedGear = viewState.equippedGearByAvatar?.[activeAvatarId] || {};
+    const gearEnhancements =
+      viewState.gearEnhancementsByAvatar?.[activeAvatarId] || {};
     const nearNpc = viewState.nearNpc || null;
     const selectedNpc = getNpcMerchant(selectedNpcId) || NPC_MERCHANTS[0];
     const isAtCounter = Boolean(nearNpc && nearNpc.id === selectedNpc.id);
@@ -1562,6 +1639,10 @@ export function initializeInventoryShopUI({
         totalLootCoins += def.sellPrice * qty;
       }
     }
+    const quickSellGearPlan = computeQuickSellEquipmentPlan(invMap, {
+      equippedGear: activeEquippedGear,
+      gearEnhancements,
+    });
 
     const npcStripHtml = NPC_MERCHANTS.map((npc) => {
       const selected = npc.id === selectedNpc.id;
@@ -1637,6 +1718,10 @@ export function initializeInventoryShopUI({
               .map(({ def, qty }) => {
                 const rMeta = rarityMeta(def.rarity);
                 const selected = selectedSellEntry?.def.id === def.id;
+                const enhLv =
+                  def.category === "equipment"
+                    ? clampEquipmentEnhanceLevel(gearEnhancements?.[def.id] || 0)
+                    : 0;
                 const equipCheck =
                   def.category === "equipment"
                     ? canCharacterEquipItem(def, {
@@ -1655,10 +1740,10 @@ export function initializeInventoryShopUI({
                     data-inspect-shop-item="${escapeHtml(def.id)}"
                     data-inspect-shop-mode="sell"
                     aria-pressed="${String(selected)}"
-                    title="${escapeHtml(unequippable ? `${def.name} · ${equipCheck.message}` : def.name)}"
+                    title="${escapeHtml(unequippable ? `${def.name} · ${equipCheck.message}` : `${def.name}${enhLv > 0 ? ` +${enhLv}` : ""}`)}"
                   >
                     <span class="inv-shop-tile-top">
-                      <span class="inv-shop-tile-price">+${def.sellPrice} Xu</span>
+                      <span class="inv-shop-tile-price">+${def.sellPrice} Xu${enhLv > 0 ? ` <em class="inv-enhance-badge">+${enhLv}</em>` : ""}</span>
                       <span class="inv-shop-tile-owned">×${qty}</span>
                     </span>
                     <span class="inv-shop-tile-icon" aria-hidden="true">${renderItemIconSvg(def)}</span>
@@ -1691,6 +1776,7 @@ export function initializeInventoryShopUI({
         equippedCopies,
         spareQty: Math.max(0, selectedSellEntry.qty - equippedCopies),
         charMeta,
+        gearEnhancements,
       });
     } else {
       const npcRegionText = REGION_LABELS[selectedNpc.region] || selectedNpc.region;
@@ -1704,7 +1790,7 @@ export function initializeInventoryShopUI({
                 ? `Quầy đang có <strong>${stockItems.length}</strong> mặt hàng · Mua ×1 hoặc ×5 với bùa.`
                 : `Đang có <strong>${sellableEntries.length}</strong> loại đồ bán được từ balo.`
             }</li>
-            <li>Trang bị đang mặc trên người luôn được bảo vệ, không bị bán nhầm.</li>
+            <li>Bán nhanh TB ≤ Sử thi luôn giữ lại đồ <strong>Huyền thoại</strong>, đồ đang mặc và 1 bản chính của đồ đã cường hóa.</li>
             <li>Vị trí quầy: <strong>${escapeHtml(npcRegionText)}</strong> — vẫn có thể giao dịch trực tiếp từ Balo.</li>
           </ul>
         </aside>
@@ -1725,12 +1811,21 @@ export function initializeInventoryShopUI({
             <span class="inv-shop-npc-loc${isAtCounter ? " is-ready" : ""}">${escapeHtml(proximityLabel)}</span>
           </p>
         </div>
-        <button
-          type="button"
-          class="inv-btn is-gold inv-shop-quicksell"
-          data-quick-sell-loot="1"
-          ${busy || totalLootCoins <= 0 ? "disabled" : ""}
-        >💰 Bán hết Chiến lợi phẩm (+${totalLootCoins} Xu)</button>
+        <div class="inv-shop-quicksell-group">
+          <button
+            type="button"
+            class="inv-btn is-gold inv-shop-quicksell"
+            data-quick-sell-loot="1"
+            ${busy || totalLootCoins <= 0 ? "disabled" : ""}
+          >💰 Bán hết Chiến lợi phẩm (+${totalLootCoins} Xu)</button>
+          <button
+            type="button"
+            class="inv-btn is-danger inv-shop-quicksell"
+            data-quick-sell-gear-epic="1"
+            ${busy || quickSellGearPlan.gainedCoins <= 0 ? "disabled" : ""}
+            title="Bán nhanh mọi trang bị từ Sử thi trở về trước chưa mặc (giữ lại đồ Huyền thoại và 1 bản chính của đồ đã cường hóa)"
+          >♻️ Bán nhanh TB ≤ Sử thi (+${quickSellGearPlan.gainedCoins} Xu)</button>
+        </div>
       </div>
 
       <div class="inv-shop-split">
@@ -1883,6 +1978,9 @@ export function initializeInventoryShopUI({
       };
     }
     if (res.equippedGearByAvatar) viewState.equippedGearByAvatar = res.equippedGearByAvatar;
+    if (res.gearEnhancementsByAvatar) {
+      viewState.gearEnhancementsByAvatar = res.gearEnhancementsByAvatar;
+    }
     if (res.quickSlotsByAvatar) viewState.quickSlotsByAvatar = res.quickSlotsByAvatar;
     if (Array.isArray(res.skills)) viewState.skills = res.skills;
     if (res.loadouts) viewState.loadouts = res.loadouts;
@@ -1907,6 +2005,8 @@ export function initializeInventoryShopUI({
       inventory: viewState.inventory,
       inventoryByAvatar: res.inventoryByAvatar || viewState.inventoryByAvatar,
       equippedGearByAvatar: res.equippedGearByAvatar || viewState.equippedGearByAvatar,
+      gearEnhancementsByAvatar:
+        res.gearEnhancementsByAvatar || viewState.gearEnhancementsByAvatar,
       quickSlotsByAvatar: res.quickSlotsByAvatar || viewState.quickSlotsByAvatar,
       skills: res.skills || viewState.skills,
       loadouts: res.loadouts || viewState.loadouts,
@@ -2373,6 +2473,8 @@ export function initializeInventoryShopUI({
         skills: viewState.skills,
         inventory: viewState.inventory,
         equippedGear,
+        gearEnhancements:
+          viewState.gearEnhancementsByAvatar?.[charMeta.avatarId] || {},
       });
       if (plan.changes.length === 0) {
         statusTone = "info";
@@ -2435,6 +2537,36 @@ export function initializeInventoryShopUI({
           statusMessage = res?.message || "Không thể tháo trang bị lúc này.";
         } else {
           notifyMutationSuccess(res, `Đã tháo trang bị ô ${GEAR_SLOT_LABELS[slot] || slot}.`);
+        }
+      } finally {
+        busy = false;
+        if (!disposed) render();
+      }
+      return;
+    }
+
+    // Enhance equipment (+1 .. +10 using duplicate copies)
+    const enhanceBtn = event.target.closest?.("[data-enhance-gear]");
+    if (enhanceBtn && !enhanceBtn.disabled) {
+      const itemId = enhanceBtn.dataset.enhanceGear;
+      const def = getItemDefinition(itemId);
+      if (!def || def.category !== "equipment") return;
+      busy = true;
+      render();
+      try {
+        const res = await enhanceCharacterGear({
+          avatarId: activeAvatarId,
+          itemId: def.id,
+          sessionToken: viewState.sessionToken,
+        });
+        if (!res?.ok) {
+          statusTone = "error";
+          statusMessage = res?.message || "Không thể cường hóa trang bị lúc này.";
+        } else {
+          notifyMutationSuccess(
+            res,
+            `⚒️ Đã cường hóa ${def.shortName || def.name} lên +${res.enhanceLevel} (tiêu hao ${res.consumedDuplicates} bản sao)!`,
+          );
         }
       } finally {
         busy = false;
@@ -2628,6 +2760,38 @@ export function initializeInventoryShopUI({
           notifyMutationSuccess(
             res,
             `💰 Đã bán hết chiến lợi phẩm, nhận +${res.gainedCoins || 0} Xu!`,
+          );
+        }
+      } finally {
+        busy = false;
+        if (!disposed) render();
+      }
+      return;
+    }
+
+    // Quick sell all spare equipment <= Epic (rarity order <= 4)
+    const quickSellGearBtn = event.target.closest?.("[data-quick-sell-gear-epic]");
+    if (quickSellGearBtn && !quickSellGearBtn.disabled) {
+      busy = true;
+      render();
+      try {
+        const res = await sellShopItem({
+          npcId: selectedNpcId,
+          mode: "quick-sell-gear-epic",
+          avatarId: activeAvatarId,
+          sessionToken: viewState.sessionToken,
+        });
+        if (!res?.ok) {
+          statusTone = "error";
+          statusMessage =
+            res?.message || "Không có trang bị từ Sử thi trở về trước nào để bán.";
+        } else {
+          const soldCount = Array.isArray(res.soldItems)
+            ? res.soldItems.reduce((sum, item) => sum + (Number(item?.qty) || 0), 0)
+            : 0;
+          notifyMutationSuccess(
+            res,
+            `♻️ Đã bán nhanh ${soldCount} trang bị ≤ Sử thi, nhận +${res.gainedCoins || 0} Xu!`,
           );
         }
       } finally {

@@ -19,6 +19,7 @@ export class CombatStatsController {
     this.accountSkills = [];
     this.equippedGearByAvatar = {};
     this.equippedGear = null;
+    this.gearEnhancementsByAvatar = {};
     this.talentsByAvatar = {};
     this.talentResetState = null;
     this.bossKills = 0;
@@ -68,12 +69,15 @@ export class CombatStatsController {
   recomputeStats({ resetHp = false, healDiff = false, fullHeal = false } = {}) {
     const resolvedGear =
       this.equippedGearByAvatar?.[this.avatarId] || this.equippedGear || null;
+    const resolvedEnhancements =
+      this.gearEnhancementsByAvatar?.[this.avatarId] || null;
     const resolvedTalents = this.talentsByAvatar?.[this.avatarId] || null;
     const nextStats = computeCharacterStats({
       avatarId: this.avatarId,
       level: this.level,
       skills: this.accountSkills,
       equippedGear: resolvedGear,
+      gearEnhancements: resolvedEnhancements,
       talents: resolvedTalents,
     });
     const prevMaxHp = this.maxHp || nextStats.maxHp;
@@ -105,7 +109,7 @@ export class CombatStatsController {
     bike.setEquippedGear(resolvedGear);
   }
 
-  syncGear(equippedGearOrMap = null) {
+  syncGear(equippedGearOrMap = null, gearEnhancementsByAvatar = undefined) {
     if (
       equippedGearOrMap &&
       typeof equippedGearOrMap === "object" &&
@@ -120,6 +124,9 @@ export class CombatStatsController {
     } else if (equippedGearOrMap && typeof equippedGearOrMap === "object") {
       this.equippedGearByAvatar = { ...equippedGearOrMap };
       this.equippedGear = this.equippedGearByAvatar[this.avatarId] || null;
+    }
+    if (gearEnhancementsByAvatar && typeof gearEnhancementsByAvatar === "object") {
+      this.gearEnhancementsByAvatar = { ...gearEnhancementsByAvatar };
     }
     return this.recomputeStats({ resetHp: false });
   }
@@ -164,6 +171,12 @@ export class CombatStatsController {
     } else if (profile.equippedGear && typeof profile.equippedGear === "object") {
       this.equippedGear = { ...profile.equippedGear };
       this.equippedGearByAvatar[this.avatarId] = { ...profile.equippedGear };
+    }
+    if (
+      profile.gearEnhancementsByAvatar &&
+      typeof profile.gearEnhancementsByAvatar === "object"
+    ) {
+      this.gearEnhancementsByAvatar = { ...profile.gearEnhancementsByAvatar };
     }
     if (profile.stats && typeof profile.stats === "object") {
       this.stats = { ...profile.stats };

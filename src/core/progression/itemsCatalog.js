@@ -1752,7 +1752,7 @@ function buildTieredItems() {
             ...(tierGlow ? { glow: tierGlow } : {}),
           },
           modifiers: { flat, pct },
-          maxStack: 10,
+          maxStack: 99,
           buyPrice: 0,
           sellPrice: 120 + tierIdx * 75,
         });
@@ -1792,7 +1792,7 @@ function buildTieredItems() {
               glow: tierGlow || theme.palette.glow,
             },
             modifiers: computeSlotStatTemplate(slot, theme.archetype, mult, rarity),
-            maxStack: 10,
+            maxStack: 99,
             buyPrice: 0,
             sellPrice: (isLeg ? 290 : 185) + tierIdx * (isLeg ? 120 : 85),
           });
@@ -1809,7 +1809,10 @@ const ALL_RAW_ITEMS = buildTieredItems();
 export const ITEM_DEFINITIONS = Object.freeze(
   ALL_RAW_ITEMS.map((item) => Object.freeze({
     ...item,
-    maxStack: Math.max(1, Math.floor(Number(item.maxStack) || 99)),
+    maxStack:
+      item.category === "equipment"
+        ? Math.max(99, Math.floor(Number(item.maxStack) || 99))
+        : Math.max(1, Math.floor(Number(item.maxStack) || 99)),
     buyPrice: Math.max(0, Math.floor(Number(item.buyPrice) || 0)),
     sellPrice: Math.max(0, Math.floor(Number(item.sellPrice) || 0)),
   })),
@@ -2229,7 +2232,270 @@ export function sanitizeAccountQuickSlotsMap(rawMap = {}, characters = []) {
   return result;
 }
 
-export function aggregateEquipmentModifiers(equippedGear = null) {
+export const EQUIPMENT_ENHANCE_MAX_LEVEL = 10;
+export const QUICK_SELL_MAX_EQUIPMENT_RARITY_ORDER = 4; // Sử thi (epic) trở về trước
+
+export function clampEquipmentEnhanceLevel(level = 0) {
+  const n = Math.floor(Number(level) || 0);
+  if (!Number.isFinite(n) || n <= 0) return 0;
+  return Math.min(EQUIPMENT_ENHANCE_MAX_LEVEL, n);
+}
+
+export function getEnhanceRequiredDuplicates(currentLevel = 0) {
+  const safeLv = clampEquipmentEnhanceLevel(currentLevel);
+  if (safeLv >= EQUIPMENT_ENHANCE_MAX_LEVEL) return 0;
+  return safeLv + 1;
+}
+
+export function getEquipmentEnhanceStatMultiplier(enhanceLevel = 0) {
+  const safeLv = clampEquipmentEnhanceLevel(enhanceLevel);
+  return 1 + safeLv * 0.12;
+}
+
+export function getEnhancedEquipmentModifiers(itemOrId, enhanceLevel = 0) {
+  const def = typeof itemOrId === "string" ? getItemDefinition(itemOrId) : itemOrId;
+  const baseMods = def?.modifiers || def;
+  const flat = {
+    hp: 0,
+    atk: 0,
+    def: 0,
+    agi: 0,
+    critRate: 0,
+    critDmg: 0,
+    skillPowerPct: 0,
+  };
+  const pct = {
+    hpPct: 0,
+    atkPct: 0,
+    defPct: 0,
+    agiPct: 0,
+  };
+  if (!baseMods || typeof baseMods !== "object") {
+    return { flat, pct };
+  }
+  const safeLv = clampEquipmentEnhanceLevel(enhanceLevel);
+  const flatMult = getEquipmentEnhanceStatMultiplier(safeLv);
+  const pctMult = 1 + safeLv * 0.08;
+  const f = baseMods.flat || {};
+  const p = baseMods.pct || {};
+
+  const scaleIntFlat = (rawVal) => {
+    const val = Math.max(0, Number(rawVal) || 0);
+    if (val <= 0) return 0;
+    if (safeLv === 0) return Math.round(val);
+    return Math.max(Math.round(val) + safeLv, Math.round(val * flatMult));
+  };
+
+  flat.hp = scaleIntFlat(f.hp);
+  flat.atk = scaleIntFlat(f.atk);
+  flat.def = scaleIntFlat(f.def);
+  flat.agi = scaleIntFlat(f.agi);
+  flat.critRate =
+    (Number(f.critRate) || 0) > 0
+      ? Math.round((Number(f.critRate) || 0) * flatMult * 10) / 10
+      : 0;
+  flat.critDmg = scaleIntFlat(f.critDmg);
+  flat.skillPowerPct = scaleIntFlat(f.skillPowerPct);
+
+  const scalePct = (rawVal) => {
+    const val = Math.max(0, Number(rawVal) || 0);
+    if (val <= 0) return 0;
+    if (safeLv === 0) return Math.round(val);
+    return Math.max(
+      Math.round(val) + Math.floor(safeLv / 2),
+      Math.round(val * pctMult),
+    );
+  };
+
+  pct.hpPct = scalePct(p.hpPct);
+  pct.atkPct = scalePct(p.atkPct);
+  pct.defPct = scalePct(p.defPct);
+  pct.agiPct = scalePct(p.agiPct);
+  return { flat, pct };
+}
+
+export function sanitizeCharacterGearEnhancements(
+  raw = null,
+  { inventoryMap = null } = {},
+) {
+  const out = {};
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return out;
+  const invMap = inventoryMap ? inventoryListToMap(inventoryMap) : null;
+  for (const [rawId, rawLv] of Object.entries(raw)) {
+    const def = getItemDefinition(rawId);
+    if (!def || def.category !== "equipment") continue;
+    if (invMap && (invMap[def.id] || 0) <= 0) continue;
+    const lv = clampEquipmentEnhanceLevel(rawLv);
+    if (lv > 0) {
+      out[def.id] = lv;
+    }
+  }
+  return out;
+}
+
+export function sanitizeGearEnhancementsMap(
+  rawMap = {},
+  { characters = [], inventoryByAvatar = null } = {},
+) {
+  const result = {};
+  const avatarIds = new Set([DEFAULT_AVATAR_ID]);
+  if (Array.isArray(characters)) {
+    for (const c of characters) {
+      if (c?.avatarId) avatarIds.add(cleanAvatarId(c.avatarId));
+    }
+  }
+  if (rawMap && typeof rawMap === "object" && !Array.isArray(rawMap)) {
+    for (const avId of Object.keys(rawMap)) {
+      if (avId) avatarIds.add(cleanAvatarId(avId));
+    }
+  }
+  for (const avId of avatarIds) {
+    const avInvMap =
+      inventoryByAvatar && typeof inventoryByAvatar === "object"
+        ? inventoryListToMap(inventoryByAvatar[avId] || [])
+        : null;
+    const clean = sanitizeCharacterGearEnhancements(rawMap?.[avId], {
+      inventoryMap: avInvMap,
+    });
+    if (Object.keys(clean).length > 0) {
+      result[avId] = clean;
+    }
+  }
+  return result;
+}
+
+export function canEnhanceEquipment({
+  itemId,
+  inventoryMap = null,
+  currentLevel = 0,
+} = {}) {
+  const def = getItemDefinition(itemId);
+  if (!def || def.category !== "equipment") {
+    return {
+      ok: false,
+      error: "INVALID_ITEM",
+      message: "Trang bị không tồn tại.",
+      currentLevel: 0,
+      nextLevel: 0,
+      maxLevel: EQUIPMENT_ENHANCE_MAX_LEVEL,
+      requiredDuplicates: 0,
+      ownedQty: 0,
+      spareCopies: 0,
+    };
+  }
+  const safeCur = clampEquipmentEnhanceLevel(currentLevel);
+  const invMap = inventoryListToMap(inventoryMap || {});
+  const ownedQty = invMap[def.id] || 0;
+  const spareCopies = Math.max(0, ownedQty - 1);
+  if (ownedQty <= 0) {
+    return {
+      ok: false,
+      error: "NOT_OWNED",
+      message: "Nhân vật chưa sở hữu trang bị này.",
+      currentLevel: safeCur,
+      nextLevel: safeCur,
+      maxLevel: EQUIPMENT_ENHANCE_MAX_LEVEL,
+      requiredDuplicates: 0,
+      ownedQty: 0,
+      spareCopies: 0,
+    };
+  }
+  if (safeCur >= EQUIPMENT_ENHANCE_MAX_LEVEL) {
+    return {
+      ok: false,
+      error: "MAX_ENHANCE_LEVEL",
+      message: `${def.name} đã đạt cường hoá tối đa +${EQUIPMENT_ENHANCE_MAX_LEVEL}.`,
+      currentLevel: safeCur,
+      nextLevel: safeCur,
+      maxLevel: EQUIPMENT_ENHANCE_MAX_LEVEL,
+      requiredDuplicates: 0,
+      ownedQty,
+      spareCopies,
+    };
+  }
+  const nextLevel = safeCur + 1;
+  const requiredDuplicates = getEnhanceRequiredDuplicates(safeCur);
+  if (spareCopies < requiredDuplicates) {
+    return {
+      ok: false,
+      error: "INSUFFICIENT_DUPLICATES",
+      message: `Cần ${requiredDuplicates} trang bị giống nhau để cường hoá +${nextLevel} (đang có ${spareCopies}/${requiredDuplicates} bản sao dư).`,
+      currentLevel: safeCur,
+      nextLevel,
+      maxLevel: EQUIPMENT_ENHANCE_MAX_LEVEL,
+      requiredDuplicates,
+      ownedQty,
+      spareCopies,
+    };
+  }
+  return {
+    ok: true,
+    error: null,
+    message: "",
+    currentLevel: safeCur,
+    nextLevel,
+    maxLevel: EQUIPMENT_ENHANCE_MAX_LEVEL,
+    requiredDuplicates,
+    ownedQty,
+    spareCopies,
+    remainingQty: ownedQty - requiredDuplicates,
+  };
+}
+
+export function isQuickSellableEquipment(
+  itemOrId,
+  { maxRarityOrder = QUICK_SELL_MAX_EQUIPMENT_RARITY_ORDER } = {},
+) {
+  const def = typeof itemOrId === "string" ? getItemDefinition(itemOrId) : itemOrId;
+  if (!def || def.category !== "equipment" || def.sellPrice <= 0) return false;
+  const rOrder = RARITY_META[def.rarity]?.order || 1;
+  return rOrder <= maxRarityOrder;
+}
+
+export function computeQuickSellEquipmentPlan(
+  inventoryMapOrList = {},
+  {
+    equippedGear = null,
+    gearEnhancements = null,
+    maxRarityOrder = QUICK_SELL_MAX_EQUIPMENT_RARITY_ORDER,
+  } = {},
+) {
+  const invMap = inventoryListToMap(inventoryMapOrList);
+  const soldItems = [];
+  let gainedCoins = 0;
+  let totalQty = 0;
+  for (const [itemId, ownedQty] of Object.entries(invMap)) {
+    const def = getItemDefinition(itemId);
+    if (!def || ownedQty <= 0 || !isQuickSellableEquipment(def, { maxRarityOrder })) {
+      continue;
+    }
+    const equippedCopies = countEquippedCopiesForAvatar(equippedGear, def.id);
+    const enhanceLv = clampEquipmentEnhanceLevel(gearEnhancements?.[def.id] || 0);
+    const protectedCopies = Math.max(equippedCopies, enhanceLv > 0 ? 1 : 0);
+    const sellQty = Math.max(0, ownedQty - protectedCopies);
+    if (sellQty <= 0) continue;
+    const coins = def.sellPrice * sellQty;
+    gainedCoins += coins;
+    totalQty += sellQty;
+    soldItems.push({
+      itemId: def.id,
+      name: def.name,
+      rarity: def.rarity,
+      qty: sellQty,
+      coins,
+    });
+  }
+  return {
+    soldItems,
+    gainedCoins,
+    totalQty,
+  };
+}
+
+export function aggregateEquipmentModifiers(
+  equippedGear = null,
+  gearEnhancements = null,
+) {
   const flat = {
     hp: 0,
     atk: 0,
@@ -2252,12 +2518,17 @@ export function aggregateEquipmentModifiers(equippedGear = null) {
     ? equippedGear
     : GEAR_SLOTS.map((slot) => equippedGear[slot]);
 
+  const enhancements =
+    gearEnhancements && typeof gearEnhancements === "object" ? gearEnhancements : null;
+
   for (const itemOrId of slotsSource) {
     if (!itemOrId) continue;
     const def = typeof itemOrId === "string" ? getItemDefinition(itemOrId) : itemOrId;
     if (!def || def.category !== "equipment" || !def.modifiers) continue;
-    const f = def.modifiers.flat || {};
-    const p = def.modifiers.pct || {};
+    const enhanceLv = enhancements ? clampEquipmentEnhanceLevel(enhancements[def.id] || 0) : 0;
+    const scaled = enhanceLv > 0 ? getEnhancedEquipmentModifiers(def, enhanceLv) : def.modifiers;
+    const f = scaled.flat || {};
+    const p = scaled.pct || {};
     flat.hp += Number(f.hp) || 0;
     flat.atk += Number(f.atk) || 0;
     flat.def += Number(f.def) || 0;
@@ -2273,8 +2544,13 @@ export function aggregateEquipmentModifiers(equippedGear = null) {
   return { flat, pct };
 }
 
-export function formatEquipmentModifiers(itemOrModifiers) {
-  const mods = itemOrModifiers?.modifiers || itemOrModifiers;
+export function formatEquipmentModifiers(itemOrModifiers, enhanceLevel = 0) {
+  const safeLv = clampEquipmentEnhanceLevel(enhanceLevel);
+  const mods = itemOrModifiers?.modifiers
+    ? safeLv > 0
+      ? getEnhancedEquipmentModifiers(itemOrModifiers, safeLv)
+      : itemOrModifiers.modifiers
+    : itemOrModifiers;
   if (!mods) return "";
   const f = mods.flat || {};
   const p = mods.pct || {};

@@ -188,9 +188,14 @@ export class OnlineSession {
         ...detail,
         avatarId: game.bike?.avatarId || game.session?.account?.selectedAvatar,
       });
-      if (detail.equippedGearByAvatar || detail.equippedGear) {
+      if (
+        detail.equippedGearByAvatar ||
+        detail.equippedGear ||
+        detail.gearEnhancementsByAvatar
+      ) {
         game.combatStats?.syncGear?.(
-          detail.equippedGearByAvatar || detail.equippedGear,
+          detail.equippedGearByAvatar || detail.equippedGear || null,
+          detail.gearEnhancementsByAvatar,
         );
       }
       if (game.session?.account) {
@@ -214,6 +219,10 @@ export class OnlineSession {
             : {}),
           ...(detail.equippedGearByAvatar
             ? { equippedGearByAvatar: detail.equippedGearByAvatar }
+            : {}),
+          ...(detail.gearEnhancementsByAvatar &&
+          typeof detail.gearEnhancementsByAvatar === "object"
+            ? { gearEnhancementsByAvatar: detail.gearEnhancementsByAvatar }
             : {}),
           ...(detail.quickSlotsByAvatar
             ? { quickSlotsByAvatar: detail.quickSlotsByAvatar }
