@@ -140,6 +140,14 @@ export async function probeOnlineAvailability(
   if (typeof fetchImpl !== "function" || !healthUrl) {
     return { available: true, summary: null };
   }
+  if (globalThis.navigator?.onLine === false) {
+    return {
+      available: false,
+      reason: "offline",
+      transient: false,
+      summary: null,
+    };
+  }
   if (useCache && probeCache.has(healthUrl)) {
     const cached = probeCache.get(healthUrl);
     if (cached && cached.expiresAt > Date.now()) {
@@ -202,8 +210,13 @@ export async function probeOnlineAvailability(
         };
       }
       return { available: true, summary: null };
-    } catch {
-      return { available: true, transient: true, summary: null };
+    } catch (err) {
+      return {
+        available: false,
+        reason: err?.name === "AbortError" ? "timeout" : "unreachable",
+        transient: true,
+        summary: null,
+      };
     } finally {
       if (timer) clearTimeout(timer);
     }

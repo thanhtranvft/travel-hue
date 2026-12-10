@@ -1132,3 +1132,233 @@ test("OnlineSession unlocks awaitingRegion and switches to solo cleanly on error
     globalThis.removeEventListener = prevRemoveEventListener;
   }
 });
+
+test("probeOnlineAvailability reports unavailable on offline, network error, and timeout instead of faking availability", async () => {
+  resetOnlineProbeCache();
+  const prevNavigator = globalThis.navigator;
+  try {
+    Object.defineProperty(globalThis, "navigator", {
+      value: { onLine: false },
+      configurable: true,
+    });
+    const offlineProbe = await probeOnlineAvailability(
+      "https://offline.example/health",
+      {
+        useCache: false,
+        fetchImpl: async () => {
+          throw new Error("should not fetch when offline");
+        },
+      },
+    );
+    assert.equal(offlineProbe.available, false);
+    assert.equal(offlineProbe.reason, "offline");
+    assert.equal(offlineProbe.transient, false);
+
+    Object.defineProperty(globalThis, "navigator", {
+      value: { onLine: true },
+      configurable: true,
+    });
+    const unreachableProbe = await probeOnlineAvailability(
+      "https://unreachable.example/health",
+      {
+        useCache: false,
+        fetchImpl: async () => {
+          throw new TypeError("Failed to fetch");
+        },
+      },
+    );
+    assert.equal(unreachableProbe.available, false);
+    assert.equal(unreachableProbe.reason, "unreachable");
+    assert.equal(unreachableProbe.transient, true);
+
+    const abortProbe = await probeOnlineAvailability(
+      "https://timeout.example/health",
+      {
+        useCache: false,
+        fetchImpl: async () => {
+          const err = new Error("The operation was aborted");
+          err.name = "AbortError";
+          throw err;
+        },
+      },
+    );
+    assert.equal(abortProbe.available, false);
+    assert.equal(abortProbe.reason, "timeout");
+    assert.equal(abortProbe.transient, true);
+  } finally {
+    if (prevNavigator === undefined) {
+      delete globalThis.navigator;
+    } else {
+      Object.defineProperty(globalThis, "navigator", {
+        value: prevNavigator,
+        configurable: true,
+      });
+    }
+  }
+});
+
+test("OnlineClient handles stalled WebSocket handshake without onclose via fallback timer and emits UNAVAILABLE", async () => {
+  const prevWebSocket = globalThis.WebSocket;
+  const prevFetch = globalThis.fetch;
+  const prevLocation = globalThis.location;
+  const prevDocument = globalThis.document;
+  const prevSetTimeout = globalThis.setTimeout;
+  const prevAddEventListener = globalThis.addEventListener;
+  const prevRemoveEventListener = globalThis.removeEventListener;
+
+  let closeCalls = 0;
+  class SilentStallWebSocket {
+    static OPEN = 1;
+    constructor() {
+      this.readyState = 0;
+    }
+    send() {}
+    close() {
+      closeCalls++;
+      // Intentionally do not fire onclose to verify fallbackCloseTimer
+    }
+  }
+
+  globalThis.WebSocket = SilentStallWebSocket;
+  globalThis.fetch = async () =>
+    new Response(JSON.stringify({ ok: true, players: 0 }), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    });
+  globalThis.location = {
+    protocol: "https:",
+    host: "ais-pre-stall-test.asia-northeast1.run.app",
+  };
+  globalThis.document = {
+    hidden: false,
+    addEventListener() {},
+    removeEventListener() {},
+  };
+  globalThis.addEventListener = () => {};
+  globalThis.removeEventListener = () => {};
+  // Compress long timers while keeping short ordering intact
+  globalThis.setTimeout = (fn, ms, ...args) =>
+    prevSetTimeout(fn, ms >= 1000 ? 15 : ms, ...args);
+
+  try {
+    const client = new OnlineClient("Cún", "quoc-hoc", "boy");
+    const unavailablePromise = new Promise((resolve) => {
+      client.addEventListener("error", (ev) => {
+        if (ev.detail?.code === "UNAVAILABLE") resolve(ev.detail);
+      });
+    });
+    await client.connect();
+    const err = await unavailablePromise;
+    assert.equal(err.code, "UNAVAILABLE");
+    assert.equal(closeCalls, 1);
+    assert.equal(client.status, "error");
+    assert.equal(client.stopped, true);
+  } finally {
+    globalThis.setTimeout = prevSetTimeout;
+    globalThis.WebSocket = prevWebSocket;
+    globalThis.fetch = prevFetch;
+    globalThis.location = prevLocation;
+    globalThis.document = prevDocument;
+    globalThis.addEventListener = prevAddEventListener;
+    globalThis.removeEventListener = prevRemoveEventListener;
+  }
+});
+
+test("OnlineSession falls back to solo and restores pose on pre-join fatal errors while preserving SESSION_REPLACED", () => {
+  const prevDocument = globalThis.document;
+  const prevAddEventListener = globalThis.addEventListener;
+  const prevRemoveEventListener = globalThis.removeEventListener;
+  const prevConnect = OnlineClient.prototype.connect;
+
+  globalThis.document = {
+    hidden: false,
+    addEventListener() {},
+    removeEventListener() {},
+  };
+  globalThis.addEventListener = () => {};
+  globalThis.removeEventListener = () => {};
+  OnlineClient.prototype.connect = function () {
+    this.status = "connecting";
+    this.hasJoined = false;
+  };
+
+  try {
+    let restoredPose = null;
+    const mockGame = {
+      scene: { add() {} },
+      world: { region: { id: "quoc-hoc" } },
+      bike: { avatarId: "boy", motion: { speed: 0 } },
+      input: { reset() {} },
+      combat: { reset() {} },
+      monsters: { onRegionChanged() {} },
+      charms: { onRegionChanged() {} },
+      expOrbs: { onRegionChanged() {} },
+      session: {
+        mode: "online",
+        restored: true,
+        region: "quoc-hoc",
+        pose: { x: 12, y: 0.5, z: -8, heading: 1.2 },
+      },
+      setPose(x, z, heading, y) {
+        restoredPose = { x, z, heading, y };
+      },
+      onlinePending: true,
+    };
+    const panel = { status() {}, snapshot() {}, fallback() {}, remove() {} };
+
+    // 1. Pre-join fatal error (e.g. SESSION/VERSION) must trigger solo fallback and restore saved pose
+    const s1 = new OnlineSession(mockGame, "Tester", panel, []);
+    mockGame.online = s1;
+    s1.client.stopped = true;
+    s1.client.status = "error";
+    s1.client.emit("error", {
+      type: "error",
+      code: "VERSION",
+      message: "Phiên bản trò chơi đã cập nhật.",
+    });
+    assert.equal(s1.disposed, true);
+    assert.equal(mockGame.online, null);
+    assert.equal(mockGame.onlinePending, false);
+    assert.equal(mockGame.session.mode, "explore");
+    assert.deepEqual(restoredPose, { x: 12, z: -8, heading: 1.2, y: 0.5 });
+
+    // 2. SESSION_REPLACED must invoke onSessionReplaced instead of fallbackToSolo
+    let replacedDetail = null;
+    let fallbackCalled = false;
+    mockGame.session.mode = "online";
+    const s2 = new OnlineSession(
+      mockGame,
+      "Tester",
+      {
+        status() {},
+        snapshot() {},
+        fallback() {
+          fallbackCalled = true;
+        },
+        remove() {},
+      },
+      [],
+      {
+        onSessionReplaced: (detail) => {
+          replacedDetail = detail;
+        },
+      },
+    );
+    mockGame.online = s2;
+    s2.client.emit("error", {
+      type: "error",
+      code: "SESSION_REPLACED",
+      message: "Đăng nhập nơi khác",
+    });
+    assert.equal(s2.disposed, true);
+    assert.equal(replacedDetail?.code, "SESSION_REPLACED");
+    assert.equal(fallbackCalled, false);
+    assert.equal(mockGame.session.mode, "online");
+  } finally {
+    OnlineClient.prototype.connect = prevConnect;
+    globalThis.document = prevDocument;
+    globalThis.addEventListener = prevAddEventListener;
+    globalThis.removeEventListener = prevRemoveEventListener;
+  }
+});
+

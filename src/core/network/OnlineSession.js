@@ -352,14 +352,20 @@ export class OnlineSession {
         );
         return;
       }
-      if (this.client.hasJoined && (detail?.code === "FULL" || detail?.code === "AREA")) {
+      if (
+        !this.client.hasJoined ||
+        this.client.stopped ||
+        this.client.status === "error" ||
+        detail?.code === "FULL" ||
+        detail?.code === "AREA"
+      ) {
         this.fallbackToSolo(
-          `${detail.message || "Phòng khu vực đã đầy"} · Đang chơi chế độ Một mình.`,
+          `${detail?.message || "Không thể kết nối phòng Online"} · Đang chơi chế độ Một mình.`,
         );
         return;
       }
       panel.status(
-        detail.message +
+        (detail?.message || "Lỗi kết nối phòng Online.") +
           " Chọn Về Trang chủ / Đổi chế độ để thử lại hoặc đổi khu vực.",
       );
     });
@@ -518,6 +524,7 @@ export class OnlineSession {
   fallbackToSolo(message = "Đang chơi chế độ Một mình.") {
     if (this.disposed) return;
     const { game, panel } = this;
+    const hadJoined = Boolean(this.client?.hasJoined);
     this.awaitingRegion = false;
     this.awaitingRegionSince = 0;
     this.dispose({ keepPanel: true });
@@ -528,6 +535,21 @@ export class OnlineSession {
     game.onlineResetRequested = false;
     if (game.session) {
       game.session.mode = "explore";
+    }
+    if (
+      !hadJoined &&
+      game.session?.restored &&
+      game.session?.pose &&
+      game.world?.region?.id &&
+      game.session.region === game.world.region.id &&
+      typeof game.setPose === "function"
+    ) {
+      game.setPose(
+        game.session.pose.x,
+        game.session.pose.z,
+        game.session.pose.heading,
+        game.session.pose.y,
+      );
     }
     game.charms?.onRegionChanged?.();
     game.expOrbs?.onRegionChanged?.();

@@ -677,7 +677,10 @@ export class GamePresenter {
     if (!this._inFrameLoop) {
       this.traffic.step(dt, this.bike);
     }
-    if ((this.online && !this.online.canMove) || this.onlinePending) {
+    if (
+      (this.online && !this.online.disposed && !this.online.canMove) ||
+      this.onlinePending
+    ) {
       this.bike.motion.speed = 0;
       return;
     }

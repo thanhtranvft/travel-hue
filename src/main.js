@@ -999,6 +999,7 @@ if (game) {
         Boolean(session) &&
         Boolean(activePanel) &&
         (previousSnapshot.mode !== "online" ||
+          session.mode === "explore" ||
           (Boolean(game.online) && !game.online.disposed) ||
           game.onlinePending);
       if (canResumeInPlace) {
@@ -1181,8 +1182,13 @@ if (game) {
         try {
           let resolvedToken = activeAccountToken;
           let resolvedAccount = activeAccount;
-          if (resolvedToken) {
-            const check = await fetchCurrentAccount({ sessionToken: resolvedToken });
+          const shouldCheckStoredAccount =
+            Boolean(resolvedToken) && (Boolean(session.restored) || !resolvedAccount);
+          if (shouldCheckStoredAccount) {
+            const check = await fetchCurrentAccount({
+              sessionToken: resolvedToken,
+              timeoutMs: 1800,
+            });
             if (game.session !== session) return;
             if (check?.ok && check.account) {
               resolvedAccount = check.account;
@@ -1212,17 +1218,19 @@ if (game) {
               });
               return;
             }
-          } else if (resolvedAccount?.id) {
+          } else if (!resolvedToken && resolvedAccount?.id) {
             game.onlinePending = false;
             handleSessionReplaced({
               message:
                 "Phiên nhân vật đã hết hạn hoặc đã được khôi phục ở trình duyệt khác. Vui lòng đăng nhập lại.",
             });
             return;
-          } else if (session.name) {
+          } else if (!resolvedToken && !resolvedAccount?.id && session.name) {
             const created = await createCharacterAccount({
               name: session.name,
               selectedAvatar: avatarId,
+              timeoutMs: 1800,
+              maxAttempts: 1,
             });
             if (game.session !== session) return;
             if (created?.ok && created.sessionToken) {
@@ -1242,8 +1250,7 @@ if (game) {
             }
           }
           const { OnlineSession } = await import("./core/network/OnlineSession.js");
-          game.onlinePending = false;
-          if (game.session !== session) return;
+          if (game.session !== session || session.mode !== "online") return;
           let autoLinkAttempted = false;
           const onlineSession = new OnlineSession(
             game,
@@ -1348,9 +1355,21 @@ if (game) {
               },
             },
           );
-          game.online = onlineSession;
+          if (
+            !onlineSession.disposed &&
+            game.session === session &&
+            session.mode === "online"
+          ) {
+            game.online = onlineSession;
+          } else {
+            if (!onlineSession.disposed) {
+              onlineSession.dispose?.({ keepPanel: false });
+            }
+            if (game.online === onlineSession) {
+              game.online = null;
+            }
+          }
         } catch {
-          game.onlinePending = false;
           if (game.online) game.online = null;
           if (game.session === session) {
             session.mode = "explore";
@@ -1361,6 +1380,10 @@ if (game) {
             panel?.fallback?.(
               "Không thể khởi tạo kết nối Online · Đang chơi chế độ Một mình.",
             );
+          }
+        } finally {
+          if (game.session === session) {
+            game.onlinePending = false;
           }
         }
       })();

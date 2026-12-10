@@ -43,6 +43,7 @@ export class OnlineClient extends EventTarget {
       this.socket.send(JSON.stringify(message));
   }
   async connect() {
+    clearTimeout(this.retry);
     this.stopped = false;
     this.setStatus(this.token ? "reconnecting" : "connecting");
     const { wsUrl: endpoint, healthUrl } = resolveOnlineEndpoints({
@@ -60,19 +61,26 @@ export class OnlineClient extends EventTarget {
       });
       return;
     }
+    const probeTimeoutMs = this.hasJoined ? 2200 : 1800;
     const probe = await probeOnlineAvailability(healthUrl, {
       useCache: false,
-      timeoutMs: 2500,
+      timeoutMs: probeTimeoutMs,
     });
     if (this.stopped) return;
     if (probe && probe.available === false) {
-      const maxProbeRetries = probe.transient ? 3 : 1;
+      const maxProbeRetries = !probe.transient
+        ? 0
+        : this.hasJoined
+          ? 2
+          : probe.reason === "timeout"
+            ? 0
+            : 1;
       if (this.attempt < maxProbeRetries) {
         this.setStatus("reconnecting");
         clearTimeout(this.retry);
         this.retry = setTimeout(
           () => this.connect(),
-          Math.min(2500, 450 * 2 ** this.attempt++),
+          Math.min(1800, 300 * 2 ** this.attempt++),
         );
         return;
       }
@@ -100,11 +108,62 @@ export class OnlineClient extends EventTarget {
       });
       return;
     }
-    let timeout = setTimeout(() => socket.close(), 6000);
+    let settled = false;
+    let timedOut = false;
+    let fallbackCloseTimer = null;
+    const handleDisconnect = (event = { code: 1006, reason: "" }) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timeout);
+      clearTimeout(fallbackCloseTimer);
+      if (socket !== this.socket || this.stopped) return;
+      if (event?.code === 4009) {
+        this.stopped = true;
+        clearTimeout(this.retry);
+        this.setStatus("error");
+        this.emit("error", {
+          type: "error",
+          code: "SESSION_REPLACED",
+          message:
+            "Nhân vật này vừa đăng nhập ở trình duyệt hoặc thiết bị khác. Phiên này đã được lưu tiến trình và đăng xuất.",
+        });
+        return;
+      }
+      const maxReconnectAttempts = this.hasJoined ? 2 : timedOut ? 0 : 1;
+      if (this.attempt >= maxReconnectAttempts) {
+        this.stopped = true;
+        this.setStatus("error");
+        this.emit("error", {
+          type: "error",
+          code: "UNAVAILABLE",
+          message: "Không kết nối được máy chủ Online.",
+        });
+        return;
+      }
+      this.setStatus("reconnecting");
+      this.retry = setTimeout(
+        () => this.connect(),
+        Math.min(2000, (this.hasJoined ? 350 : 250) * 2 ** Math.min(this.attempt++, 3)),
+      );
+    };
+    const handshakeMs = this.hasJoined ? 4500 : 3000;
+    const triggerTimeout = () => {
+      if (settled || socket !== this.socket || this.stopped) return;
+      timedOut = true;
+      try {
+        socket.close();
+      } catch {}
+      clearTimeout(fallbackCloseTimer);
+      fallbackCloseTimer = setTimeout(
+        () => handleDisconnect({ code: 1006, reason: "Timeout" }),
+        200,
+      );
+    };
+    let timeout = setTimeout(triggerTimeout, handshakeMs);
     socket.onopen = () => {
       clearTimeout(timeout);
-      if (socket !== this.socket || this.stopped) return;
-      timeout = setTimeout(() => socket.close(), 6000);
+      if (socket !== this.socket || this.stopped || settled) return;
+      timeout = setTimeout(triggerTimeout, handshakeMs);
       this.send({
         type: "join",
         version: PROTOCOL_VERSION,
@@ -127,6 +186,7 @@ export class OnlineClient extends EventTarget {
       }
       if (message.type === "welcome") {
         clearTimeout(timeout);
+        clearTimeout(fallbackCloseTimer);
         this.id = message.id;
         this.token = message.token;
         this.hasJoined = true;
@@ -135,6 +195,8 @@ export class OnlineClient extends EventTarget {
         this.setStatus("connected");
       }
       if (message.type === "error") {
+        clearTimeout(timeout);
+        clearTimeout(fallbackCloseTimer);
         const fatalAfterJoin =
           message.code === "SESSION_REPLACED" ||
           message.code === "SESSION" ||
@@ -147,37 +209,7 @@ export class OnlineClient extends EventTarget {
       this.emit(message.type, message);
     };
     socket.onerror = () => {};
-    socket.onclose = (event) => {
-      clearTimeout(timeout);
-      if (socket !== this.socket || this.stopped) return;
-      if (event?.code === 4009) {
-        this.stopped = true;
-        clearTimeout(this.retry);
-        this.setStatus("error");
-        this.emit("error", {
-          type: "error",
-          code: "SESSION_REPLACED",
-          message:
-            "Nhân vật này vừa đăng nhập ở trình duyệt hoặc thiết bị khác. Phiên này đã được lưu tiến trình và đăng xuất.",
-        });
-        return;
-      }
-      if (this.attempt >= 3) {
-        this.stopped = true;
-        this.setStatus("error");
-        this.emit("error", {
-          type: "error",
-          code: "UNAVAILABLE",
-          message: "Không kết nối được máy chủ Online.",
-        });
-        return;
-      }
-      this.setStatus("reconnecting");
-      this.retry = setTimeout(
-        () => this.connect(),
-        Math.min(2000, 350 * 2 ** Math.min(this.attempt++, 3)),
-      );
-    };
+    socket.onclose = (event) => handleDisconnect(event);
   }
   disconnectForReload() {
     this.stopped = true;

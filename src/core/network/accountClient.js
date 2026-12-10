@@ -551,6 +551,8 @@ export async function createCharacterAccount({
   fetchImpl = globalThis.fetch,
   apiBaseUrl = getAccountApiBaseUrl(),
   storage = globalThis.localStorage,
+  timeoutMs = 5000,
+  maxAttempts = 3,
 } = {}) {
   const cleanName = cleanPlayerName(name || "");
   const avatarId = cleanAvatarId(selectedAvatar);
@@ -623,10 +625,14 @@ export async function createCharacterAccount({
     };
   };
 
-  for (let attempt = 0; attempt < 3; attempt++) {
+  const totalAttempts = Math.max(1, Math.floor(Number(maxAttempts) || 3));
+  const reqTimeoutMs = Math.max(400, Number(timeoutMs) || 5000);
+  for (let attempt = 0; attempt < totalAttempts; attempt++) {
     const controller =
       typeof AbortController === "function" ? new AbortController() : null;
-    const timer = controller ? setTimeout(() => controller.abort(), 5000) : null;
+    const timer = controller
+      ? setTimeout(() => controller.abort(), reqTimeoutMs)
+      : null;
     try {
       const res = await fetchImpl(`${apiBaseUrl}/api/account/guest`, {
         method: "POST",
@@ -655,7 +661,7 @@ export async function createCharacterAccount({
         return saveLocalFallback();
       }
       if (isWarmupHtml || res.status >= 500 || res.status === 429) {
-        if (attempt < 2) {
+        if (attempt < totalAttempts - 1) {
           await new Promise((r) => setTimeout(r, 350 * (attempt + 1)));
           continue;
         }
@@ -733,7 +739,7 @@ export async function createCharacterAccount({
         talentResetState: saved.talentResetState,
       };
     } catch {
-      if (attempt < 1) {
+      if (attempt < totalAttempts - 1 && attempt < 1) {
         await new Promise((r) => setTimeout(r, 250));
         continue;
       }
@@ -866,13 +872,15 @@ export async function fetchCurrentAccount({
   fetchImpl = globalThis.fetch,
   apiBaseUrl = getAccountApiBaseUrl(),
   storage = globalThis.localStorage,
+  timeoutMs = 5000,
 } = {}) {
   if (!sessionToken || typeof fetchImpl !== "function") {
     return { ok: false, offline: true };
   }
+  const reqTimeoutMs = Math.max(400, Number(timeoutMs) || 5000);
   const controller =
     typeof AbortController === "function" ? new AbortController() : null;
-  const timer = controller ? setTimeout(() => controller.abort(), 5000) : null;
+  const timer = controller ? setTimeout(() => controller.abort(), reqTimeoutMs) : null;
   try {
     const res = await fetchImpl(`${apiBaseUrl}/api/account/me`, {
       method: "GET",
