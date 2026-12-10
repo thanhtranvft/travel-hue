@@ -594,11 +594,21 @@ test("AutoNavigateController clears thin walls, 45-deg barriers, unwalkable goal
   assert.equal(snapRes.lastReason, "arrived", "Nav must snap goal to walkable perimeter around Boss");
 });
 
-test("Bosses unlock more skills and higher drop rates at higher levels, reflected in BossDirectoryUI", async () => {
+test("Bosses unlock more skills and higher drop rates at higher levels, with level-bracketed and character-exclusive drops", async () => {
   const {
     getBossAttacksForLevel,
     getEffectiveMonsterLootTable,
+    rollMonsterLoot,
   } = await import("../src/core/combat/monstersCatalog.js");
+  const {
+    BOSS_LOOT_LEVEL_BRACKETS,
+    RARITY_META,
+    getAllowedAvatarsForItem,
+    getBossLootLevelRange,
+    getItemDefinition,
+  } = await import("../src/core/progression/itemsCatalog.js");
+  const { AVATAR_IDS, PROTOCOL_VERSION } = await import("../src/core/network/protocol.js");
+  const { Room } = await import("../server/Room.js");
 
   for (const kind of BOSS_ARCHETYPE_KINDS) {
     const spec = getMonsterSpec(kind);
@@ -614,26 +624,93 @@ test("Bosses unlock more skills and higher drop rates at higher levels, reflecte
     assert.equal(lv70Skills.length, 6, `${kind} Lv.70 should unlock 6 skills`);
     assert.equal(lv90Skills.length, 7, `${kind} Lv.90 should unlock 7 skills`);
 
-    const loot10 = getEffectiveMonsterLootTable(spec, { level: 10 });
-    const loot100 = getEffectiveMonsterLootTable(spec, { level: 100 });
-    assert.equal(loot10.length, loot100.length);
+    const loot10 = getEffectiveMonsterLootTable(spec, { level: 10, avatarId: "boy" });
+    const loot100 = getEffectiveMonsterLootTable(spec, { level: 100, avatarId: "boy" });
+    assert.ok(loot10.length >= 6 && loot100.length >= 6);
+    assert.equal(loot10[0].itemId, loot100[0].itemId, "Boss trophy stays consistent across tiers");
+    assert.equal(loot10[0].chance, 1);
+    assert.equal(loot100[0].chance, 1);
+    assert.ok(loot100[0].maxQty >= loot10[0].maxQty);
 
-    let sawHigherChance = false;
-    for (let i = 0; i < loot10.length; i++) {
-      const r10 = loot10[i];
-      const r100 = loot100[i];
-      assert.equal(r10.itemId, r100.itemId);
-      if (r10.chance === 1) {
-        assert.equal(r100.chance, 1, "Guaranteed Boss trophy drops keep chance === 1");
-      } else {
-        assert.ok(r100.chance >= r10.chance, `${kind} ${r10.itemId} drop chance should not decrease at Lv.100`);
-        if (r10.chance < 0.95) {
-          assert.ok(r100.chance > r10.chance, `${kind} ${r10.itemId} drop chance should rise at Lv.100`);
-          sawHigherChance = true;
+    const avgChance10 = loot10.slice(1).reduce((s, r) => s + r.chance, 0) / Math.max(1, loot10.length - 1);
+    const avgChance100 = loot100.slice(1).reduce((s, r) => s + r.chance, 0) / Math.max(1, loot100.length - 1);
+    assert.ok(avgChance100 > avgChance10, `${kind} average non-trophy drop chance should rise at Lv.100`);
+
+    // Every boss tier bracket drops equipment strictly within that boss level bracket
+    for (const bracket of BOSS_LOOT_LEVEL_BRACKETS) {
+      const range = getBossLootLevelRange(bracket.tier);
+      for (const avatarId of AVATAR_IDS) {
+        const table = getEffectiveMonsterLootTable(spec, { level: bracket.tier, avatarId });
+        const equipRows = table.filter((r) => getItemDefinition(r.itemId)?.category === "equipment");
+        assert.ok(equipRows.length >= 5, `${kind} Lv.${bracket.tier} (${avatarId}) should offer >= 5 gear drops`);
+
+        for (const row of equipRows) {
+          const def = getItemDefinition(row.itemId);
+          assert.ok(
+            def.minLevel >= range.minLevel && def.minLevel <= range.maxLevel,
+            `${kind} Lv.${bracket.tier} dropped out-of-bracket ${def.id} (Lv.${def.minLevel}, expected ${range.minLevel}..${range.maxLevel})`,
+          );
+          const rOrder = RARITY_META[def.rarity]?.order || 1;
+          if (rOrder >= 4) {
+            const allowed = getAllowedAvatarsForItem(def);
+            assert.deepEqual(
+              allowed,
+              [avatarId],
+              `${kind} Lv.${bracket.tier} for ${avatarId} must never drop Epic+ gear for another avatar (${def.id} -> ${allowed})`,
+            );
+          } else {
+            assert.equal(getAllowedAvatarsForItem(def), null);
+          }
+        }
+
+        // Deterministic roll never emits wrong-avatar Epic+ gear
+        const rolled = rollMonsterLoot(spec, () => 0, { level: bracket.tier, avatarId });
+        const rolledEpicPlus = rolled.filter((d) => {
+          const def = getItemDefinition(d.itemId);
+          return def?.category === "equipment" && (RARITY_META[def.rarity]?.order || 1) >= 4;
+        });
+        assert.ok(rolledEpicPlus.length >= 2, `Should roll Epic+ gear for ${avatarId} at ${kind} Lv.${bracket.tier}`);
+        for (const drop of rolledEpicPlus) {
+          assert.deepEqual(getAllowedAvatarsForItem(drop.itemId), [avatarId]);
         }
       }
     }
-    assert.ok(sawHigherChance);
+  }
+
+  // Multiplayer Room grants per-contributor avatar-matched Epic+ loot at Lv.20 bracket
+  const region = { path: [[0, 0], [0, 100]], radius: 10, extensions: [] };
+  const areas = new Map([["quoc-hoc", { spawn: { x: 0, z: 0, heading: 0 }, region }]]);
+  const room = new Room(areas, { now: () => 5000 });
+  const msgsA = [];
+  const msgsB = [];
+  const pA = room.join({ version: PROTOCOL_VERSION, name: "Hổ Miêu", avatar: "cat", region: "quoc-hoc" }, (m) => msgsA.push(m));
+  const pB = room.join({ version: PROTOCOL_VERSION, name: "Nữ Sinh", avatar: "girl", region: "quoc-hoc" }, (m) => msgsB.push(m));
+  pA.player.accountId = "acc-cat";
+  pB.player.accountId = "acc-girl";
+
+  const origRandom = Math.random;
+  Math.random = () => 0;
+  try {
+    const boss20 = { id: "boss-20", kind: "boss-cow", name: "Boss Bò Vàng", level: 20, isBoss: true, x: 5, z: 5 };
+    room.grantMonsterLoot(pA.player, boss20);
+    room.grantMonsterLoot(pB.player, boss20);
+  } finally {
+    Math.random = origRandom;
+  }
+
+  const lootMsgA = msgsA.find((m) => m.type === "loot_drop");
+  const lootMsgB = msgsB.find((m) => m.type === "loot_drop");
+  assert.ok(lootMsgA && lootMsgB, "Both contributors should receive loot_drop events");
+  for (const [msg, avId] of [[lootMsgA, "cat"], [lootMsgB, "girl"]]) {
+    const equipDrops = (msg.drops || []).filter((d) => getItemDefinition(d.itemId)?.category === "equipment");
+    assert.ok(equipDrops.length >= 4);
+    for (const d of equipDrops) {
+      const def = getItemDefinition(d.itemId);
+      assert.ok(def.minLevel >= 16 && def.minLevel <= 25, `Lv.20 boss must drop Lv.16..25 gear, got ${def.minLevel}`);
+      if ((RARITY_META[def.rarity]?.order || 1) >= 4) {
+        assert.deepEqual(getAllowedAvatarsForItem(def), [avId]);
+      }
+    }
   }
 
   // MonsterWorldSim exposes level-scaled skillCount and unlocked skills in public snapshot

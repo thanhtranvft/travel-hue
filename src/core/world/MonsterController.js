@@ -563,7 +563,10 @@ export class MonsterController {
             { x: mob.x, y: mob.y + 1.1, z: mob.z },
             "#7cffb2",
           );
-          const drops = rollMonsterLoot(spec, Math.random, { level: mob.level });
+          const drops = rollMonsterLoot(spec, Math.random, {
+            level: mob.level,
+            avatarId: g.bike?.avatarId,
+          });
           if (drops.length > 0) {
             g.handleLocalLootDrop?.(mob, drops);
             this._showLootToast({
@@ -719,7 +722,10 @@ export class MonsterController {
         : null;
     const bossLevel = m.level || scaled.level;
     const skills = getBossAttacksForLevel(spec, bossLevel);
-    const effectiveLoot = getEffectiveMonsterLootTable(spec, { level: bossLevel });
+    const effectiveLoot = getEffectiveMonsterLootTable(spec, {
+      level: bossLevel,
+      avatarId: this.game?.bike?.avatarId || null,
+    });
     return {
       id: entry.id,
       kind: m.kind,

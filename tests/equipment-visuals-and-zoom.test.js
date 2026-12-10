@@ -284,11 +284,11 @@ test("multiplayer Room broadcasts active avatar gear and RemotePlayers syncs 3D 
     avatarId: "boy",
     equippedGearByAvatar: {
       boy: {
-        head: "gear-head-tiger-hood",
-        armor: "gear-armor-tiger-cloak",
+        head: "gear-head-bronze",
+        armor: "gear-armor-guardian",
         weapon: "gear-weapon-boy-dragon-spear",
         boots: "gear-boots-wind",
-        accessory: "gear-acc-tiger-fang",
+        accessory: "gear-acc-lotus",
       },
       girl: {
         head: "gear-head-straw",
@@ -299,18 +299,18 @@ test("multiplayer Room broadcasts active avatar gear and RemotePlayers syncs 3D 
 
   const pubBoy = room.publicPlayer(joined.player);
   assert.deepEqual(pubBoy.gear, {
-    head: "gear-head-tiger-hood",
-    armor: "gear-armor-tiger-cloak",
+    head: "gear-head-bronze",
+    armor: "gear-armor-guardian",
     weapon: "gear-weapon-boy-dragon-spear",
     boots: "gear-boots-wind",
-    accessory: "gear-acc-tiger-fang",
+    accessory: "gear-acc-lotus",
   });
   assert.ok(
     sentMessages.filter((m) => m.type === "snapshot").length > snapshotsBefore,
     "applyEquipmentChange should trigger an immediate room snapshot broadcast",
   );
 
-  // Wrong-avatar legendary weapon is stripped by Room sanitization while cat keeps it
+  // Wrong-avatar Epic & Legendary gear is stripped by Room sanitization while cat keeps it
   room.applyEquipmentChange("acc-test-gear", {
     avatarId: "boy",
     equippedGearByAvatar: {
@@ -319,6 +319,7 @@ test("multiplayer Room broadcasts active avatar gear and RemotePlayers syncs 3D 
         weapon: "gear-weapon-claw",
       },
       cat: {
+        head: "gear-head-tiger-hood",
         weapon: "gear-weapon-claw",
       },
       girl: {
@@ -326,7 +327,9 @@ test("multiplayer Room broadcasts active avatar gear and RemotePlayers syncs 3D 
       },
     },
   });
-  assert.equal(room.publicPlayer(joined.player).gear.weapon, undefined);
+  assert.equal(room.publicPlayer(joined.player).gear?.head, undefined);
+  assert.equal(room.publicPlayer(joined.player).gear?.weapon, undefined);
+  assert.equal(joined.player.accountGearByAvatar.cat.head, "gear-head-tiger-hood");
   assert.equal(joined.player.accountGearByAvatar.cat.weapon, "gear-weapon-claw");
 
   // Restore full boy loadout for RemotePlayers sync check
@@ -334,11 +337,11 @@ test("multiplayer Room broadcasts active avatar gear and RemotePlayers syncs 3D 
     avatarId: "boy",
     equippedGearByAvatar: {
       boy: {
-        head: "gear-head-tiger-hood",
-        armor: "gear-armor-tiger-cloak",
+        head: "gear-head-bronze",
+        armor: "gear-armor-guardian",
         weapon: "gear-weapon-boy-dragon-spear",
         boots: "gear-boots-wind",
-        accessory: "gear-acc-tiger-fang",
+        accessory: "gear-acc-lotus",
       },
       girl: {
         head: "gear-head-straw",
@@ -396,20 +399,24 @@ test("every catalog item including Hai Lan Hai and all 5 gear slots render crisp
   }
 });
 
-test("Epic and lower equipment fits all 8 avatars while Legendary gear is bespoke per character", async () => {
+test("Rare and lower equipment fits all 8 avatars while Epic+ gear is bespoke and distinct per character", async () => {
   const {
     RARITY_META,
+    BOSS_LOOT_LEVEL_BRACKETS,
     canCharacterEquipItem,
     getAllowedAvatarsForItem,
     getEquipmentRestrictionLabel,
   } = await import("../src/core/progression/itemsCatalog.js");
 
   const equipment = ITEM_DEFINITIONS.filter((item) => item.category === "equipment");
-  const universalItems = equipment.filter((item) => (RARITY_META[item.rarity]?.order || 1) <= 4);
-  const legendaryItems = equipment.filter((item) => (RARITY_META[item.rarity]?.order || 1) > 4);
+  const universalItems = equipment.filter((item) => (RARITY_META[item.rarity]?.order || 1) <= 3);
+  const exclusiveItems = equipment.filter((item) => (RARITY_META[item.rarity]?.order || 1) >= 4);
 
   assert.ok(universalItems.length >= 20);
-  assert.equal(legendaryItems.length, 24, "Expected 3 bespoke legendary items per avatar across 8 avatars");
+  assert.ok(
+    exclusiveItems.length >= AVATAR_IDS.length * GEAR_SLOTS.length * 2,
+    "Expected full Epic + Legendary coverage across all 8 avatars and 5 slots",
+  );
 
   for (const item of universalItems) {
     assert.equal(getAllowedAvatarsForItem(item), null, `${item.id} (${item.rarity}) must be universal`);
@@ -420,16 +427,29 @@ test("Epic and lower equipment fits all 8 avatars while Legendary gear is bespok
     }
   }
 
-  const perAvatarCount = Object.fromEntries(AVATAR_IDS.map((id) => [id, 0]));
-  for (const item of legendaryItems) {
+  // Zero universal Epics or Legendaries, and every Epic+ piece belongs strictly to a single owner
+  const baseStyleOwnersBySlot = new Map();
+  for (const item of exclusiveItems) {
     const allowed = getAllowedAvatarsForItem(item);
-    assert.ok(Array.isArray(allowed) && allowed.length >= 1, `${item.id} must restrict allowedAvatars`);
+    assert.ok(Array.isArray(allowed) && allowed.length === 1, `${item.id} (${item.rarity}) must belong to 1 avatar`);
     assert.ok(getEquipmentRestrictionLabel(item).startsWith("Riêng "), `${item.id} should show owner label`);
-    for (const av of allowed) perAvatarCount[av] += 1;
+    const owner = allowed[0];
+
+    const baseStyle = item.skin?.baseStyle || item.skin?.style;
+    const slotKey = `${item.slot}:${baseStyle}`;
+    if (!baseStyleOwnersBySlot.has(slotKey)) {
+      baseStyleOwnersBySlot.set(slotKey, owner);
+    } else {
+      assert.equal(
+        baseStyleOwnersBySlot.get(slotKey),
+        owner,
+        `Epic+ baseStyle ${slotKey} must not be shared across different characters`,
+      );
+    }
 
     for (const avatarId of AVATAR_IDS) {
       const check = canCharacterEquipItem(item, { avatarId, characterLevel: 99, unlocked: true });
-      if (allowed.includes(avatarId)) {
+      if (avatarId === owner) {
         assert.equal(check.ok, true, `${avatarId} should equip bespoke ${item.id}`);
       } else {
         assert.equal(check.ok, false);
@@ -438,16 +458,37 @@ test("Epic and lower equipment fits all 8 avatars while Legendary gear is bespok
     }
   }
 
-  for (const avatarId of AVATAR_IDS) {
-    assert.equal(perAvatarCount[avatarId], 3, `${avatarId} should have exactly 3 bespoke legendary items`);
+  // Every avatar x slot x boss bracket has both Epic & Legendary gear
+  for (const bracket of BOSS_LOOT_LEVEL_BRACKETS) {
+    for (const avatarId of AVATAR_IDS) {
+      for (const slot of GEAR_SLOTS) {
+        for (const rarity of ["epic", "legendary"]) {
+          const match = exclusiveItems.find(
+            (item) =>
+              item.slot === slot &&
+              item.rarity === rarity &&
+              item.minLevel >= bracket.minLevel &&
+              item.minLevel <= bracket.maxLevel &&
+              getAllowedAvatarsForItem(item)?.includes(avatarId),
+          );
+          assert.ok(match, `Missing ${rarity} ${slot} for ${avatarId} in boss tier Lv.${bracket.tier}`);
+        }
+      }
+    }
   }
 
-  // Every bespoke legendary piece renders cleanly on its owner's 3D rig
-  for (const item of legendaryItems) {
-    const owner = getAllowedAvatarsForItem(item)[0];
-    const bike = new TouringBike({ avatar: owner, mode: "foot" });
-    bike.setEquippedGear({ [item.slot]: item.id });
-    const visual = bike.rig.equippedGearVisuals[item.slot];
-    assert.ok(visual && visual.nodes.length > 0, `${item.id} should attach 3D mesh for ${owner}`);
+  // Every distinct Epic+ baseStyle renders cleanly in 3D on its owner's TouringBike rig
+  const seenBaseStyles = new Set();
+  for (const avatarId of AVATAR_IDS) {
+    const bike = new TouringBike({ avatar: avatarId, mode: "foot" });
+    const sampleBySlot = exclusiveItems.filter((item) => getAllowedAvatarsForItem(item)[0] === avatarId);
+    for (const item of sampleBySlot) {
+      const key = `${avatarId}:${item.slot}:${item.skin?.baseStyle || item.skin?.style}`;
+      if (seenBaseStyles.has(key)) continue;
+      seenBaseStyles.add(key);
+      bike.setEquippedGear({ [item.slot]: item.id });
+      const visual = bike.rig.equippedGearVisuals[item.slot];
+      assert.ok(visual && visual.nodes.length > 0, `${item.id} should attach 3D mesh for ${avatarId}`);
+    }
   }
 });

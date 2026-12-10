@@ -313,7 +313,7 @@ export function initializeBossDirectoryUI({
               : "";
             return `
               <div class="boss-loot-item" style="--loot-color:${escapeHtml(rarity.color || "#d4e6dd")}">
-                <span class="boss-loot-icon">${renderItemIconSvg(drop.itemId, "boss-loot-svg")}</span>
+                <span class="boss-loot-icon">${renderItemIconSvg(def || drop.itemId, { className: "boss-loot-svg" })}</span>
                 <div class="boss-loot-copy">
                   <strong>${escapeHtml(def?.name || drop.itemId)}</strong>
                   <span>${escapeHtml(rarity.label || "Phổ thông")} · ${pct}%</span>
@@ -396,7 +396,7 @@ export function initializeBossDirectoryUI({
         </div>
 
         <div class="boss-detail-loot-section">
-          <div class="boss-detail-section-title">Vật phẩm có thể rơi</div>
+          <div class="boss-detail-section-title">Vật phẩm có thể rơi (Bậc Lv.${boss.level} · Theo nhân vật hiện tại)</div>
           <div class="boss-detail-loot-grid">
             ${lootMarkup}
           </div>

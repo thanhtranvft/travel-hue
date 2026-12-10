@@ -250,10 +250,11 @@ function renderPortraitHeadSvg(id) {
 function renderPaperDollHeadgearSvg(headDef) {
   const skin = headDef?.skin;
   if (!skin) return "";
+  const styleKey = skin.baseStyle || skin.style;
   const p = escapeHtml(skin.primary || "#e7ca88");
   const s = escapeHtml(skin.secondary || "#b98a47");
   const a = escapeHtml(skin.accent || "#f6cf6b");
-  switch (skin.style) {
+  switch (styleKey) {
     case "non-la":
       return `
         <path d="M22 25 L70 -2 L118 25 Q70 30 22 25 Z" fill="${p}" stroke="${s}" stroke-width="2.2"/>
@@ -267,6 +268,7 @@ function renderPaperDollHeadgearSvg(headDef) {
         <circle cx="70" cy="14" r="4" fill="${a}"/>
       `;
     case "bull-helm":
+    case "molten-bull-helm":
       return `
         <path d="M40 24 Q70 4 100 24 L98 31 Q70 25 42 31 Z" fill="${p}" stroke="${s}" stroke-width="2.2"/>
         <path d="M44 19 Q26 12 31 -2 Q39 8 50 15 Z" fill="${a}" stroke="${s}" stroke-width="1.6"/>
@@ -342,10 +344,11 @@ function renderPaperDollHeadgearSvg(headDef) {
 function renderPaperDollWeaponSvg(weaponDef) {
   const skin = weaponDef?.skin;
   if (!skin) return "";
+  const styleKey = skin.baseStyle || skin.style;
   const p = escapeHtml(skin.primary || "#d49b38");
   const s = escapeHtml(skin.secondary || "#3b2820");
   const a = escapeHtml(skin.accent || "#fff3cc");
-  switch (skin.style) {
+  switch (styleKey) {
     case "bamboo-staff":
       return `
         <line x1="94" y1="126" x2="118" y2="38" stroke="${p}" stroke-width="5.5" stroke-linecap="round"/>
@@ -356,6 +359,11 @@ function renderPaperDollWeaponSvg(weaponDef) {
       return `
         <path d="M94 106 L124 78 A24 24 0 0 0 92 64 Z" fill="${p}" stroke="${s}" stroke-width="2"/>
         <path d="M94 106 L112 73" stroke="${a}" stroke-width="1.8"/>
+      `;
+    case "celestial-silk-ribbon":
+      return `
+        <path d="M94 108 Q126 84 114 54 Q134 74 122 104" fill="none" stroke="${p}" stroke-width="4.5" stroke-linecap="round"/>
+        <path d="M46 108 Q14 84 26 54 Q6 74 18 104" fill="none" stroke="${a}" stroke-width="4" stroke-linecap="round"/>
       `;
     case "jade-brush":
       return `
@@ -427,10 +435,11 @@ function renderPaperDollWeaponSvg(weaponDef) {
 function renderPaperDollAccessorySvg(accDef) {
   const skin = accDef?.skin;
   if (!skin) return "";
+  const styleKey = skin.baseStyle || skin.style;
   const p = escapeHtml(skin.primary || "#f472b6");
   const s = escapeHtml(skin.secondary || "#10b981");
   const a = escapeHtml(skin.accent || "#fce7f3");
-  switch (skin.style) {
+  switch (styleKey) {
     case "bronze-bell":
       return `
         <circle cx="70" cy="104" r="5.5" fill="${p}" stroke="${s}" stroke-width="1.6"/>
@@ -441,6 +450,18 @@ function renderPaperDollAccessorySvg(accDef) {
         <circle cx="24" cy="54" r="9" fill="${p}" opacity="0.22"/>
         <path d="M24 45 L29 55 L24 62 L19 55 Z" fill="${p}" stroke="${a}" stroke-width="1.4"/>
         <path d="M17 56 Q24 64 31 56" fill="none" stroke="${s}" stroke-width="2"/>
+      `;
+    case "dragon-banner-halo":
+      return `
+        <circle cx="24" cy="54" r="10.5" fill="none" stroke="${a}" stroke-width="2.2" stroke-dasharray="4 2"/>
+        <polygon points="20,44 33,51 20,58" fill="${p}" stroke="${a}" stroke-width="1.4"/>
+        <line x1="20" y1="42" x2="20" y2="66" stroke="${a}" stroke-width="2.2" stroke-linecap="round"/>
+      `;
+    case "phoenix-plumage-halo":
+      return `
+        <circle cx="24" cy="54" r="10.5" fill="none" stroke="${a}" stroke-width="2"/>
+        <path d="M15 58 Q24 41 33 58" fill="${p}" stroke="${a}" stroke-width="1.4"/>
+        <circle cx="24" cy="54" r="2.8" fill="${a}"/>
       `;
     case "celestial-lotus-halo":
       return `
@@ -475,6 +496,11 @@ function renderPaperDollAccessorySvg(accDef) {
         <path d="M18 61 Q23 49 30 45" fill="none" stroke="${p}" stroke-width="3.8" stroke-linecap="round"/>
         <circle cx="24" cy="55" r="2.5" fill="${a}"/>
       `;
+    case "citadel-totem-ring":
+      return `
+        <polygon points="24,42 34,48 34,60 24,66 14,60 14,48" fill="${s}" stroke="${a}" stroke-width="1.8"/>
+        <polygon points="24,47 30,54 24,61 18,54" fill="${p}" stroke="${a}" stroke-width="1.3"/>
+      `;
     default:
       return `<circle cx="24" cy="55" r="6" fill="${p}" stroke="${a}" stroke-width="1.6"/>`;
   }
@@ -501,8 +527,10 @@ function renderPaperDollFigureSvg(avatarId, equippedGear = null) {
   const torsoColor = armorDef?.skin?.primary || basePal.torso;
   const trimColor = armorDef?.skin?.accent || armorDef?.skin?.secondary || basePal.trim;
   const pauldronColor = armorDef?.skin?.secondary || trimColor;
+  const armorStyle = armorDef?.skin?.baseStyle || armorDef?.skin?.style || "";
   const bootsColor = bootsDef?.skin?.primary || basePal.boots;
   const bootsAccent = bootsDef?.skin?.accent || bootsDef?.skin?.secondary || null;
+  const bootsStyle = bootsDef?.skin?.baseStyle || bootsDef?.skin?.style || "";
   const hasCape = [
     "crimson-silk",
     "indigo-robe",
@@ -512,17 +540,19 @@ function renderPaperDollFigureSvg(avatarId, equippedGear = null) {
     "starlight-silk",
     "celestial-aodai",
     "celestial-scholar-robe",
+    "wind-scout-coat",
     "molten-bull-armor",
     "bastion-buffalo-plate",
-  ].includes(armorDef?.skin?.style);
+  ].includes(armorStyle);
   const isHeavyArmor = [
     "buffalo-plate",
     "tiger-cloak",
     "guardian-armor",
     "imperial-dragon",
+    "wind-scout-coat",
     "molten-bull-armor",
     "bastion-buffalo-plate",
-  ].includes(armorDef?.skin?.style);
+  ].includes(armorStyle);
 
   const headInner = renderPortraitHeadSvg(avatarId)
     .replace('<svg viewBox="0 0 64 64" aria-hidden="true">', "")
@@ -565,17 +595,22 @@ function renderPaperDollFigureSvg(avatarId, equippedGear = null) {
             : ""
         }
         ${
-          bootsDef?.skin?.style === "wind-boots" || bootsDef?.skin?.style === "lion-boots"
+          ["wind-boots", "lion-boots", "vanguard-greaves", "cloud-scroll-boots"].includes(bootsStyle)
             ? `
           <path d="M48 134 L38 124 L42 137 Z" fill="${escapeHtml(bootsAccent || "#fff3c4")}" stroke="${escapeHtml(bootsColor)}" stroke-width="1.2"/>
           <path d="M92 134 L102 124 L98 137 Z" fill="${escapeHtml(bootsAccent || "#fff3c4")}" stroke="${escapeHtml(bootsColor)}" stroke-width="1.2"/>
         `
-            : bootsDef?.skin?.style === "shadow-boots" || bootsDef?.skin?.style === "phantom-paws"
+            : ["shadow-boots", "phantom-paws", "molten-hoof-greaves", "citadel-iron-boots"].includes(bootsStyle)
               ? `
           <polygon points="48,136 39,129 47,140" fill="${escapeHtml(bootsAccent || "#e879f9")}"/>
           <polygon points="92,136 101,129 93,140" fill="${escapeHtml(bootsAccent || "#e879f9")}"/>
         `
-              : ""
+              : ["blossom-slippers", "jade-lotus-heels"].includes(bootsStyle)
+                ? `
+          <circle cx="48" cy="136" r="3" fill="${escapeHtml(bootsAccent || "#fde047")}"/>
+          <circle cx="92" cy="136" r="3" fill="${escapeHtml(bootsAccent || "#fde047")}"/>
+        `
+                : ""
         }
 
         <path d="M47 68 Q70 62 93 68 L97 110 Q70 116 43 110 Z" fill="${escapeHtml(torsoColor)}" stroke="rgba(15,23,42,0.48)" stroke-width="2.2"/>

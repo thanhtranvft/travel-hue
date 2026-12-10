@@ -2924,7 +2924,7 @@ export class Room {
     const spec = getMonsterSpec(mob?.kind);
     const drops = Array.isArray(preRolledDrops)
       ? preRolledDrops
-      : rollMonsterLoot(spec, Math.random, { level: mob?.level });
+      : rollMonsterLoot(spec, Math.random, { level: mob?.level, avatarId: p?.avatar });
     if (!Array.isArray(drops) || drops.length === 0) return [];
     const invMap = inventoryListToMap(this._syncPlayerActiveInventory(p, now));
     const applied = [];

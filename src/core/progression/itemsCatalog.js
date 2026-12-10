@@ -274,8 +274,9 @@ const RAW_ITEMS = [
     rarity: "epic",
     minLevel: 12,
     allowedClasses: null,
-    description: "Ngoại trang chiến binh rơi từ Boss Hổ Vằn, tăng công, tốc đánh và chí mạng.",
-    skin: { style: "tiger-hood", primary: "#eb6e18", secondary: "#1a1718", accent: "#ffd24a", glow: "#ff922b" },
+    allowedAvatars: ["cat"],
+    description: "Chiến mão hổ vằn chế tác riêng cho Chú mèo vàng, tăng công, tốc đánh và chí mạng.",
+    skin: { style: "tiger-hood", baseStyle: "tiger-hood", tier: 1, primary: "#eb6e18", secondary: "#1a1718", accent: "#ffd24a", glow: "#ff922b" },
     modifiers: { flat: { hp: 175, atk: 14, agi: 6, critRate: 4 }, pct: { atkPct: 3 } },
     maxStack: 10,
     buyPrice: 0,
@@ -291,8 +292,9 @@ const RAW_ITEMS = [
     rarity: "epic",
     minLevel: 15,
     allowedClasses: null,
-    description: "Vương miện bờm vàng rơi từ Boss Sư Tử Hoàng Kim, cộng công lực và chí mạng.",
-    skin: { style: "lion-crown", primary: "#f5b82e", secondary: "#91370e", accent: "#ff3b30", glow: "#ffe066" },
+    allowedAvatars: ["dog"],
+    description: "Vương miện bờm vàng thiết kế riêng cho Chú chó con, cộng công lực và chí mạng.",
+    skin: { style: "lion-crown", baseStyle: "lion-crown", tier: 1, primary: "#f5b82e", secondary: "#91370e", accent: "#ff3b30", glow: "#ffe066" },
     modifiers: { flat: { hp: 230, atk: 16, def: 15, critDmg: 14 }, pct: { atkPct: 4, hpPct: 4 } },
     maxStack: 10,
     buyPrice: 0,
@@ -486,8 +488,9 @@ const RAW_ITEMS = [
     rarity: "epic",
     minLevel: 12,
     allowedClasses: null,
-    description: "Áo choàng chiến lợi phẩm từ Boss Hổ Vằn, vừa ngầu vừa tăng ATK & AGI.",
-    skin: { style: "tiger-cloak", primary: "#d95f18", secondary: "#1a1414", accent: "#ffd24a", glow: "#ff8c2b" },
+    allowedAvatars: ["cat"],
+    description: "Áo choàng vằn hổ thiết kế riêng cho Chú mèo vàng, tăng mạnh ATK & AGI.",
+    skin: { style: "tiger-cloak", baseStyle: "tiger-cloak", tier: 1, primary: "#d95f18", secondary: "#1a1414", accent: "#ffd24a", glow: "#ff8c2b" },
     modifiers: { flat: { hp: 245, def: 18, atk: 14, agi: 5 }, pct: { atkPct: 4, hpPct: 4 } },
     maxStack: 10,
     buyPrice: 0,
@@ -503,8 +506,9 @@ const RAW_ITEMS = [
     rarity: "epic",
     minLevel: 15,
     allowedClasses: null,
-    description: "Chiến giáp Hoàng Thành tăng vững chắc cả HP% và DEF%.",
-    skin: { style: "guardian-armor", primary: "#4c566a", secondary: "#8f212b", accent: "#f0c14b", glow: "#ff6b4a" },
+    allowedAvatars: ["boy"],
+    description: "Chiến giáp Hoàng Thành thiết kế riêng cho Học sinh nam, tăng vững chắc HP% và DEF%.",
+    skin: { style: "guardian-armor", baseStyle: "guardian-armor", tier: 1, primary: "#4c566a", secondary: "#8f212b", accent: "#f0c14b", glow: "#ff6b4a" },
     modifiers: { flat: { hp: 340, def: 28 }, pct: { hpPct: 8, defPct: 6 } },
     maxStack: 10,
     buyPrice: 640,
@@ -698,8 +702,9 @@ const RAW_ITEMS = [
     rarity: "epic",
     minLevel: 12,
     allowedClasses: null,
-    description: "Vũ khí hạng nặng mang sức công phá và sát thương chí mạng cao.",
-    skin: { style: "horn-halberd", primary: "#d49b38", secondary: "#3b2820", accent: "#ff6633", glow: "#ff9e2c" },
+    allowedAvatars: ["cow"],
+    description: "Vũ khí hạng nặng thiết kế riêng cho Chú bò vàng, tăng công phá và chí mạng.",
+    skin: { style: "horn-halberd", baseStyle: "horn-halberd", tier: 1, primary: "#d49b38", secondary: "#3b2820", accent: "#ff6633", glow: "#ff9e2c" },
     modifiers: { flat: { atk: 26, critDmg: 14 }, pct: { atkPct: 7 } },
     maxStack: 10,
     buyPrice: 560,
@@ -715,8 +720,9 @@ const RAW_ITEMS = [
     rarity: "epic",
     minLevel: 14,
     allowedClasses: null,
-    description: "Thương mũi vàng tua đỏ của đội quân Hoàng Thành, tầm đánh và kỹ năng vượt trội.",
-    skin: { style: "imperial-spear", primary: "#f2c14e", secondary: "#7c1c24", accent: "#fff3cc", glow: "#ffbe3b" },
+    allowedAvatars: ["boy"],
+    description: "Thương mũi vàng tua đỏ thiết kế riêng cho Học sinh nam, tầm đánh và kỹ năng vượt trội.",
+    skin: { style: "imperial-spear", baseStyle: "imperial-spear", tier: 1, primary: "#f2c14e", secondary: "#7c1c24", accent: "#fff3cc", glow: "#ffbe3b" },
     modifiers: { flat: { atk: 28, skillPowerPct: 12, critRate: 4 }, pct: { atkPct: 7 } },
     maxStack: 10,
     buyPrice: 600,
@@ -1017,8 +1023,9 @@ const RAW_ITEMS = [
     rarity: "epic",
     minLevel: 12,
     allowedClasses: null,
-    description: "Ba linh tinh hổ phách xoay quanh thân rơi từ Boss Hổ Vằn Sơn Lâm.",
-    skin: { style: "tiger-charm", primary: "#fb923c", secondary: "#451a03", accent: "#fef08a", glow: "#ff7b1c" },
+    allowedAvatars: ["cat"],
+    description: "Ba linh tinh hổ phách chế tác riêng cho Chú mèo vàng, tăng chí mạng và nhanh nhẹn.",
+    skin: { style: "tiger-charm", baseStyle: "tiger-charm", tier: 1, primary: "#fb923c", secondary: "#451a03", accent: "#fef08a", glow: "#ff7b1c" },
     modifiers: { flat: { atk: 14, critRate: 5, critDmg: 16, agi: 4 }, pct: { atkPct: 4 } },
     maxStack: 10,
     buyPrice: 0,
@@ -1034,8 +1041,9 @@ const RAW_ITEMS = [
     rarity: "epic",
     minLevel: 14,
     allowedClasses: null,
-    description: "Ấn tín cao cấp cộng đồng thời công lực, kỹ năng và chí mạng.",
-    skin: { style: "imperial-seal", primary: "#38bdf8", secondary: "#0f766e", accent: "#bae6fd", glow: "#22d3ee" },
+    allowedAvatars: ["scholar"],
+    description: "Ấn tín cao cấp thiết kế riêng cho Thầy đồ, cộng đồng thời công lực, kỹ năng và chí mạng.",
+    skin: { style: "imperial-seal", baseStyle: "imperial-seal", tier: 1, primary: "#38bdf8", secondary: "#0f766e", accent: "#bae6fd", glow: "#22d3ee" },
     modifiers: { flat: { atk: 14, skillPowerPct: 14, critRate: 4, critDmg: 16 }, pct: { atkPct: 5 } },
     maxStack: 10,
     buyPrice: 620,
@@ -1279,14 +1287,413 @@ const RAW_ITEMS = [
   },
 ];
 
+export const BOSS_LOOT_LEVEL_BRACKETS = Object.freeze([
+  Object.freeze({ tier: 10, minLevel: 5, maxLevel: 15, rareLv: 10, epicLv: 12, legLv: 15 }),
+  Object.freeze({ tier: 20, minLevel: 16, maxLevel: 25, rareLv: 19, epicLv: 20, legLv: 23 }),
+  Object.freeze({ tier: 30, minLevel: 26, maxLevel: 35, rareLv: 28, epicLv: 30, legLv: 33 }),
+  Object.freeze({ tier: 40, minLevel: 36, maxLevel: 45, rareLv: 38, epicLv: 40, legLv: 43 }),
+  Object.freeze({ tier: 50, minLevel: 46, maxLevel: 55, rareLv: 48, epicLv: 50, legLv: 53 }),
+  Object.freeze({ tier: 60, minLevel: 56, maxLevel: 65, rareLv: 58, epicLv: 60, legLv: 63 }),
+  Object.freeze({ tier: 70, minLevel: 66, maxLevel: 75, rareLv: 68, epicLv: 70, legLv: 73 }),
+  Object.freeze({ tier: 80, minLevel: 76, maxLevel: 85, rareLv: 78, epicLv: 80, legLv: 83 }),
+  Object.freeze({ tier: 90, minLevel: 86, maxLevel: 94, rareLv: 88, epicLv: 90, legLv: 93 }),
+  Object.freeze({ tier: 100, minLevel: 95, maxLevel: 99, rareLv: 95, epicLv: 97, legLv: 99 }),
+]);
+
+export function getBossLootLevelRange(bossLevel = 10) {
+  const lv = Math.max(1, Math.min(100, Math.round(Number(bossLevel) || 10)));
+  for (const bracket of BOSS_LOOT_LEVEL_BRACKETS) {
+    if (lv <= bracket.maxLevel) {
+      return bracket;
+    }
+  }
+  return BOSS_LOOT_LEVEL_BRACKETS[BOSS_LOOT_LEVEL_BRACKETS.length - 1];
+}
+
+const TIER_TITLES = Object.freeze({
+  10: Object.freeze({ rare: "Kinh Thành", epic: "Khởi Nguyên", leg: "Hoàng Thành" }),
+  20: Object.freeze({ rare: "Trường Tiền", epic: "Lữ Hành", leg: "Hùng Anh" }),
+  30: Object.freeze({ rare: "Đông Ba", epic: "Phong Vân", leg: "Vinh Quang" }),
+  40: Object.freeze({ rare: "Sông Hương", epic: "Kiên Cường", leg: "Bá Chủ" }),
+  50: Object.freeze({ rare: "Ngự Bình", epic: "Tinh Anh", leg: "Thiên Tướng" }),
+  60: Object.freeze({ rare: "Quốc Tử", epic: "Hào Kiệt", leg: "Thánh Vệ" }),
+  70: Object.freeze({ rare: "Cửu Đỉnh", epic: "Chấn Vũ", leg: "Chiến Thần" }),
+  80: Object.freeze({ rare: "Thiên Mụ", epic: "Bất Diệt", leg: "Vô Song" }),
+  90: Object.freeze({ rare: "Kinh Đô", epic: "Thái Cổ", leg: "Thần Thoại" }),
+  100: Object.freeze({ rare: "Chí Tôn", epic: "Hỗn Mang", leg: "Cửu Thiên" }),
+});
+
+const TIER_GLOW_ACCENTS = Object.freeze({
+  10: null,
+  20: "#60a5fa",
+  30: "#34d399",
+  40: "#38bdf8",
+  50: "#a855f7",
+  60: "#f472b6",
+  70: "#f59e0b",
+  80: "#fb7185",
+  90: "#facc15",
+  100: "#fde047",
+});
+
+const RARE_TIER_TEMPLATES = Object.freeze({
+  head: Object.freeze({
+    baseStyle: "bronze-helm",
+    icon: "🛡️",
+    prefix: "Mũ Đồng",
+    shortPrefix: "Mũ",
+    desc: "Chiến mũ phổ thông dùng cho mọi nhân vật ở bậc cấp cao.",
+    palette: { primary: "#b67e3c", secondary: "#6b4720", accent: "#f6cf6b" },
+    baseFlat: { hp: 165, def: 15, atk: 8 },
+    basePct: { hpPct: 4 },
+  }),
+  armor: Object.freeze({
+    baseStyle: "buffalo-plate",
+    icon: "🦺",
+    prefix: "Giáp Vệ Binh",
+    shortPrefix: "Giáp",
+    desc: "Chiến giáp phổ thông bền bỉ, mọi nhân vật đều có thể trang bị.",
+    palette: { primary: "#355c7d", secondary: "#6c5b7b", accent: "#f8b195" },
+    baseFlat: { hp: 240, def: 20, skillPowerPct: 6 },
+    basePct: { hpPct: 5, defPct: 3 },
+  }),
+  weapon: Object.freeze({
+    baseStyle: "brass-mace",
+    icon: "⚔️",
+    prefix: "Vũ Khí Chiến",
+    shortPrefix: "Binh",
+    desc: "Binh khí chuẩn mực giúp gia tăng công lực cho mọi nhân vật.",
+    palette: { primary: "#c78b2e", secondary: "#4f3222", accent: "#ffe074" },
+    baseFlat: { atk: 24, hp: 90, critRate: 3, critDmg: 10 },
+    basePct: { atkPct: 5 },
+  }),
+  boots: Object.freeze({
+    baseStyle: "iron-greaves",
+    icon: "🥾",
+    prefix: "Ủng Hành Quân",
+    shortPrefix: "Ủng",
+    desc: "Giày giáp phổ thông tăng độ bám trụ và linh hoạt.",
+    palette: { primary: "#5a6578", secondary: "#b8823c", accent: "#f2cb68" },
+    baseFlat: { hp: 130, def: 12, agi: 8, critRate: 2 },
+    basePct: { agiPct: 3 },
+  }),
+  accessory: Object.freeze({
+    baseStyle: "lotus-pendant",
+    icon: "🌸",
+    prefix: "Ngọc Bội",
+    shortPrefix: "Ngọc",
+    desc: "Ngọc bội phổ thông tăng nội lực, kỹ năng và chí mạng.",
+    palette: { primary: "#f472b6", secondary: "#10b981", accent: "#fce7f3" },
+    baseFlat: { hp: 130, atk: 10, skillPowerPct: 8, critDmg: 12 },
+    basePct: { hpPct: 3 },
+  }),
+});
+
+const AVATAR_EQUIPMENT_THEMES = Object.freeze({
+  boy: Object.freeze({
+    label: "Học sinh nam",
+    archetype: "vanguard",
+    palette: { primary: "#1d4ed8", secondary: "#991b1b", accent: "#f5c542", glow: "#60a5fa" },
+    slots: Object.freeze({
+      head: { baseStyle: "boy-captain-helm", icon: "🎖️", epicName: "Mũ Tiên Phong", legName: "Mão Long Tướng" },
+      armor: { baseStyle: "imperial-dragon", icon: "🐉", epicName: "Thiết Giáp Hổ Vệ", legName: "Long Bào Cố Đô" },
+      weapon: { baseStyle: "dragon-halberd", icon: "🔱", epicName: "Thương Ngự Lâm", legName: "Long Thương Hào Khí" },
+      boots: { baseStyle: "vanguard-greaves", icon: "🥾", epicName: "Ủng Tiên Phong", legName: "Chiến Ngoa Long Vũ" },
+      accessory: { baseStyle: "dragon-banner-halo", icon: "🚩", epicName: "Huy Hiệu Quốc Học", legName: "Long Kỳ Hộ Mệnh" },
+    }),
+  }),
+  girl: Object.freeze({
+    label: "Học sinh nữ",
+    archetype: "tactician",
+    palette: { primary: "#db2777", secondary: "#9f1239", accent: "#fde047", glow: "#f472b6" },
+    slots: Object.freeze({
+      head: { baseStyle: "phoenix-hairpin", icon: "🌺", epicName: "Trâm Hoa Mai", legName: "Phượng Quan Hồng Ngọc" },
+      armor: { baseStyle: "starlight-silk", icon: "🌸", epicName: "Lụa Vũ Hoa Mai", legName: "Vũ Y Phượng Hoàng" },
+      weapon: { baseStyle: "phoenix-fan", icon: "🪶", epicName: "Phiến Mai Hồng", legName: "Song Phiến Phượng Vũ" },
+      boots: { baseStyle: "blossom-slippers", icon: "🩰", epicName: "Hài Lụa Mai", legName: "Hài Phượng Đạp Hoa" },
+      accessory: { baseStyle: "phoenix-plumage-halo", icon: "✨", epicName: "Vòng Ngọc Mai", legName: "Hào Quang Phượng Vĩ" },
+    }),
+  }),
+  "ao-dai-woman": Object.freeze({
+    label: "Nữ sinh áo dài",
+    archetype: "vanguard",
+    palette: { primary: "#0f766e", secondary: "#f8fafc", accent: "#fde047", glow: "#2dd4bf" },
+    slots: Object.freeze({
+      head: { baseStyle: "lotus-coronet", icon: "🪷", epicName: "Mấn Bích Liên", legName: "Mấn Ngọc Liên Đài" },
+      armor: { baseStyle: "celestial-aodai", icon: "👘", epicName: "Áo Dài Thanh Ngọc", legName: "Áo Dài Liên Đài" },
+      weapon: { baseStyle: "celestial-silk-ribbon", icon: "🎀", epicName: "Dải Lụa Ngọc Bích", legName: "Thiên Lụa Bạch Liên" },
+      boots: { baseStyle: "jade-lotus-heels", icon: "👠", epicName: "Guốc Ngọc Hương", legName: "Liên Bộ Hài Ngọc" },
+      accessory: { baseStyle: "celestial-lotus-halo", icon: "💠", epicName: "Ngọc Bội Liên Tâm", legName: "Liên Hoa Ngọc Ấn" },
+    }),
+  }),
+  scholar: Object.freeze({
+    label: "Thầy đồ",
+    archetype: "tactician",
+    palette: { primary: "#1e3a5f", secondary: "#f59e0b", accent: "#38bdf8", glow: "#38bdf8" },
+    slots: Object.freeze({
+      head: { baseStyle: "laureate-hat", icon: "🎓", epicName: "Mão Tiến Sĩ", legName: "Mão Trạng Nguyên" },
+      armor: { baseStyle: "celestial-scholar-robe", icon: "📜", epicName: "Áo Bào Mặc Ngọc", legName: "Áo Bào Thiên Thư" },
+      weapon: { baseStyle: "divine-brush", icon: "🖌️", epicName: "Ngọc Bút Văn Chương", legName: "Thần Bút Phán Quan" },
+      boots: { baseStyle: "cloud-scroll-boots", icon: "👞", epicName: "Hài Đạp Mây", legName: "Hài Văn Võ Song Toàn" },
+      accessory: { baseStyle: "imperial-seal", icon: "🏮", epicName: "Linh Ấn Kỳ Đài", legName: "Thiên Ấn Bát Quái" },
+    }),
+  }),
+  dog: Object.freeze({
+    label: "Chú chó con",
+    archetype: "agile",
+    palette: { primary: "#f59e0b", secondary: "#92400e", accent: "#38bdf8", glow: "#fbbf24" },
+    slots: Object.freeze({
+      head: { baseStyle: "lion-crown", icon: "🦁", epicName: "Miện Sư Tử Vàng", legName: "Kim Miện Thiên Khuyển" },
+      armor: { baseStyle: "wind-scout-coat", icon: "🦺", epicName: "Giáp Khuyển Phong", legName: "Chiến Bào Lân Vũ" },
+      weapon: { baseStyle: "wind-fang-blade", icon: "⚔️", epicName: "Đoản Nha Phong", legName: "Song Nha Truy Phong" },
+      boots: { baseStyle: "lion-boots", icon: "⚡", epicName: "Hài Gió Lân", legName: "Hài Hoàng Kim Lân Vũ" },
+      accessory: { baseStyle: "celestial-collar", icon: "💫", epicName: "Vòng Phong Linh", legName: "Kim Hoàn Thiên Khuyển" },
+    }),
+  }),
+  cat: Object.freeze({
+    label: "Chú mèo vàng",
+    archetype: "agile",
+    palette: { primary: "#f97316", secondary: "#1f2937", accent: "#f0abfc", glow: "#fb923c" },
+    slots: Object.freeze({
+      head: { baseStyle: "lynx-shadow-mask", icon: "🐱", epicName: "Mão Hổ Phách", legName: "Mặt Nạ Linh Miêu" },
+      armor: { baseStyle: "tiger-cloak", icon: "🐅", epicName: "Choàng Hổ Vằn", legName: "Bào Ảnh Linh Miêu" },
+      weapon: { baseStyle: "golden-claws", icon: "🐾", epicName: "Trảo Hổ Phách", legName: "Trảo Hoàng Kim" },
+      boots: { baseStyle: "phantom-paws", icon: "⚡", epicName: "Hài Dạ Hành", legName: "Hài Ảnh Miêu Vô Thanh" },
+      accessory: { baseStyle: "tiger-charm", icon: "🔥", epicName: "Linh Phù Nanh Hổ", legName: "Hổ Phách Huyễn Ấn" },
+    }),
+  }),
+  cow: Object.freeze({
+    label: "Chú bò vàng",
+    archetype: "heavy",
+    palette: { primary: "#b45309", secondary: "#451a03", accent: "#fde047", glow: "#f59e0b" },
+    slots: Object.freeze({
+      head: { baseStyle: "molten-bull-helm", icon: "🐂", epicName: "Mũ Sừng Lôi Ngưu", legName: "Vương Mũ Kim Ngưu" },
+      armor: { baseStyle: "molten-bull-armor", icon: "🛡️", epicName: "Giáp Đồng Bò Chiến", legName: "Giáp Kim Ngưu Bất Khuất" },
+      weapon: { baseStyle: "thunder-cow-mace", icon: "🔨", epicName: "Chùy Sừng Cuồng Nộ", legName: "Đại Chùy Lôi Ngưu" },
+      boots: { baseStyle: "molten-hoof-greaves", icon: "🥾", epicName: "Ủng Thiết Đề", legName: "Ủng Chấn Địa Kim Ngưu" },
+      accessory: { baseStyle: "ancient-tusk", icon: "⭕", epicName: "Vòng Ngưu Thần", legName: "Ngà Voi Hộ Mệnh" },
+    }),
+  }),
+  buffalo: Object.freeze({
+    label: "Chú trâu đen",
+    archetype: "heavy",
+    palette: { primary: "#334155", secondary: "#0f172a", accent: "#38d9ff", glow: "#38d9ff" },
+    slots: Object.freeze({
+      head: { baseStyle: "elephant-helm", icon: "👑", epicName: "Mũ Thiết Tượng", legName: "Mũ Chiến Tượng Cổ" },
+      armor: { baseStyle: "bastion-buffalo-plate", icon: "🐃", epicName: "Giáp Huyền Thiết", legName: "Huyền Vũ Thiết Trâu Giáp" },
+      weapon: { baseStyle: "tusk-blade", icon: "🗡️", epicName: "Đại Đao Huyền Thiết", legName: "Đại Đao Ngà Chiến" },
+      boots: { baseStyle: "citadel-iron-boots", icon: "🥾", epicName: "Ủng Pháo Đài", legName: "Thiết Ngoa Bất Bại" },
+      accessory: { baseStyle: "citadel-totem-ring", icon: "💠", epicName: "Ấn Huyền Vũ", legName: "Đồ Đằng Pháo Đài" },
+    }),
+  }),
+});
+
+function computeSlotStatTemplate(slot, archetype, mult, rarity) {
+  const rBoost = rarity === "legendary" ? 1.28 : 1.0;
+  const m = mult * rBoost;
+  const flat = {};
+  const pct = {};
+  const isHeavy = archetype === "heavy";
+  const isVanguard = archetype === "vanguard";
+  const isAgile = archetype === "agile";
+  const isTact = archetype === "tactician";
+
+  if (slot === "head") {
+    flat.hp = Math.round((isHeavy ? 250 : isVanguard ? 235 : 185) * m);
+    flat.def = Math.round((isHeavy || isVanguard ? 18 : 11) * m);
+    if (isAgile || isTact) flat.agi = Math.round(9 * Math.sqrt(m));
+    if (isAgile) flat.critRate = Math.min(18, Math.round((4 + Math.log2(m + 1) * 2.2) * 10) / 10);
+    if (isTact) flat.skillPowerPct = Math.round(10 * Math.sqrt(m));
+    if (isHeavy || isVanguard) flat.atk = Math.round(12 * m);
+    pct.hpPct = Math.min(18, Math.round((rarity === "legendary" ? 5 : 4) + m * 1.4));
+  } else if (slot === "armor") {
+    flat.hp = Math.round((isHeavy ? 410 : isVanguard ? 380 : 300) * m);
+    flat.def = Math.round((isHeavy || isVanguard ? 30 : 20) * m);
+    if (isAgile) flat.agi = Math.round(10 * Math.sqrt(m));
+    if (isTact) flat.skillPowerPct = Math.round(12 * Math.sqrt(m));
+    if (isHeavy || isVanguard) flat.atk = Math.round(12 * m);
+    pct.hpPct = Math.min(22, Math.round((rarity === "legendary" ? 7 : 5) + m * 1.8));
+    pct.defPct = Math.min(18, Math.round((rarity === "legendary" ? 6 : 4) + m * 1.3));
+  } else if (slot === "weapon") {
+    flat.atk = Math.round((isHeavy ? 34 : isAgile ? 32 : 30) * m);
+    if (isHeavy || isVanguard) flat.hp = Math.round(130 * m);
+    if (isAgile) {
+      flat.critRate = Math.min(20, Math.round((5 + Math.log2(m + 1) * 2.4) * 10) / 10);
+      flat.critDmg = Math.round(16 * Math.sqrt(m));
+    } else if (isTact) {
+      flat.skillPowerPct = Math.round(16 * Math.sqrt(m));
+      flat.critDmg = Math.round(14 * Math.sqrt(m));
+    } else {
+      flat.critDmg = Math.round(12 * Math.sqrt(m));
+    }
+    pct.atkPct = Math.min(22, Math.round((rarity === "legendary" ? 7 : 5) + m * 1.6));
+  } else if (slot === "boots") {
+    flat.hp = Math.round((isHeavy ? 140 : 100) * m);
+    flat.agi = Math.round((isAgile ? 14 : isTact ? 11 : 8) * Math.sqrt(m));
+    flat.def = Math.round((isHeavy || isVanguard ? 14 : 9) * m);
+    if (isAgile) {
+      flat.critRate = Math.min(16, Math.round((4 + Math.log2(m + 1) * 2) * 10) / 10);
+      flat.critDmg = Math.round(14 * Math.sqrt(m));
+    }
+    pct.agiPct = Math.min(16, Math.round((rarity === "legendary" ? 5 : 3) + Math.sqrt(m) * 1.6));
+  } else {
+    flat.hp = Math.round((isHeavy || isVanguard ? 190 : 140) * m);
+    flat.atk = Math.round(15 * m);
+    if (isTact) flat.skillPowerPct = Math.round(14 * Math.sqrt(m));
+    if (isAgile || isTact) flat.critRate = Math.min(16, Math.round((4 + Math.log2(m + 1) * 2) * 10) / 10);
+    flat.critDmg = Math.round(15 * Math.sqrt(m));
+    pct.atkPct = Math.min(16, Math.round((rarity === "legendary" ? 4 : 3) + m * 1.2));
+    pct.hpPct = Math.min(14, Math.round((rarity === "legendary" ? 4 : 3) + m * 1.1));
+  }
+  return { flat, pct };
+}
+
+function buildTieredItems() {
+  const existing = RAW_ITEMS;
+  const generated = [];
+
+  // Track existing (avatar, slot, rarity, bracketTier) so we don't duplicate existing legacy IDs
+  const hasCoverage = (avatarId, slot, rarity, bracket) =>
+    existing.some((item) => {
+      if (item.category !== "equipment" || item.slot !== slot || item.rarity !== rarity) {
+        return false;
+      }
+      const lv = Number(item.minLevel) || 1;
+      if (lv < bracket.minLevel || lv > bracket.maxLevel) return false;
+      if (!avatarId) return !Array.isArray(item.allowedAvatars);
+      return Array.isArray(item.allowedAvatars) && item.allowedAvatars.includes(avatarId);
+    });
+
+  for (let tierIdx = 0; tierIdx < BOSS_LOOT_LEVEL_BRACKETS.length; tierIdx++) {
+    const bracket = BOSS_LOOT_LEVEL_BRACKETS[tierIdx];
+    const { tier, rareLv, epicLv, legLv } = bracket;
+    const titles = TIER_TITLES[tier];
+    const mult = 1 + tierIdx * 0.65;
+    const tierGlow = TIER_GLOW_ACCENTS[tier];
+
+    // 1. Universal Rare gear for Tier 20..100
+    if (tier >= 20) {
+      for (const slot of GEAR_SLOTS) {
+        if (hasCoverage(null, slot, "rare", bracket)) continue;
+        const tpl = RARE_TIER_TEMPLATES[slot];
+        const scale = 1 + tierIdx * 0.52;
+        const flat = {};
+        const pct = {};
+        for (const [k, v] of Object.entries(tpl.baseFlat)) {
+          flat[k] = k === "critRate" ? Math.min(15, Math.round(v * Math.sqrt(scale) * 10) / 10) : Math.round(v * (k === "agi" || k === "critDmg" || k === "skillPowerPct" ? Math.sqrt(scale) : scale));
+        }
+        for (const [k, v] of Object.entries(tpl.basePct)) {
+          pct[k] = Math.min(18, Math.round(v + tierIdx * 1.2));
+        }
+        generated.push({
+          id: `gear-${slot}-rare-t${tier}`,
+          category: "equipment",
+          slot,
+          name: `${tpl.prefix} ${titles.rare}`,
+          shortName: `${tpl.shortPrefix} ${titles.rare}`,
+          icon: tpl.icon,
+          rarity: "rare",
+          minLevel: rareLv,
+          allowedClasses: null,
+          allowedAvatars: null,
+          description: `${tpl.desc} (Bậc Lv.${tier})`,
+          skin: {
+            style: `${tpl.baseStyle}-r${tier}`,
+            baseStyle: tpl.baseStyle,
+            tier: tierIdx + 1,
+            primary: tpl.palette.primary,
+            secondary: tpl.palette.secondary,
+            accent: tierGlow || tpl.palette.accent,
+            ...(tierGlow ? { glow: tierGlow } : {}),
+          },
+          modifiers: { flat, pct },
+          maxStack: 10,
+          buyPrice: 0,
+          sellPrice: 120 + tierIdx * 75,
+        });
+      }
+    }
+
+    // 2. Character-exclusive Epic & Legendary gear for all 8 avatars & all 5 slots
+    for (const [avatarId, theme] of Object.entries(AVATAR_EQUIPMENT_THEMES)) {
+      for (const slot of GEAR_SLOTS) {
+        const slotSpec = theme.slots[slot];
+        for (const rarity of ["epic", "legendary"]) {
+          if (hasCoverage(avatarId, slot, rarity, bracket)) continue;
+          const isLeg = rarity === "legendary";
+          const baseName = isLeg ? slotSpec.legName : slotSpec.epicName;
+          const titleWord = isLeg ? titles.leg : titles.epic;
+          const lv = isLeg ? legLv : epicLv;
+          const skinAccent = isLeg && tierGlow ? tierGlow : theme.palette.accent;
+          generated.push({
+            id: `gear-${slot}-${avatarId}-${isLeg ? "leg" : "epic"}-t${tier}`,
+            category: "equipment",
+            slot,
+            name: `${baseName} · ${titleWord}`,
+            shortName: `${baseName.split(" ").slice(0, 2).join(" ")} ${tier}`,
+            icon: slotSpec.icon,
+            rarity,
+            minLevel: lv,
+            allowedClasses: null,
+            allowedAvatars: [avatarId],
+            description: `Trang bị ${isLeg ? "Truyền thuyết" : "Sử thi"} bậc Lv.${tier} thiết kế riêng cho ${theme.label}.`,
+            skin: {
+              style: `${slotSpec.baseStyle}-${isLeg ? "l" : "e"}-t${tier}`,
+              baseStyle: slotSpec.baseStyle,
+              tier: tierIdx + 1,
+              primary: isLeg ? theme.palette.primary : theme.palette.secondary,
+              secondary: isLeg ? theme.palette.secondary : theme.palette.primary,
+              accent: skinAccent,
+              glow: tierGlow || theme.palette.glow,
+            },
+            modifiers: computeSlotStatTemplate(slot, theme.archetype, mult, rarity),
+            maxStack: 10,
+            buyPrice: 0,
+            sellPrice: (isLeg ? 290 : 185) + tierIdx * (isLeg ? 120 : 85),
+          });
+        }
+      }
+    }
+  }
+
+  return [...existing, ...generated];
+}
+
+const ALL_RAW_ITEMS = buildTieredItems();
+
 export const ITEM_DEFINITIONS = Object.freeze(
-  RAW_ITEMS.map((item) => Object.freeze({
+  ALL_RAW_ITEMS.map((item) => Object.freeze({
     ...item,
     maxStack: Math.max(1, Math.floor(Number(item.maxStack) || 99)),
     buyPrice: Math.max(0, Math.floor(Number(item.buyPrice) || 0)),
     sellPrice: Math.max(0, Math.floor(Number(item.sellPrice) || 0)),
   })),
 );
+
+export function findEquipmentForBossDrop({
+  bossLevel = 10,
+  avatarId = null,
+  rarity = null,
+  slot = null,
+} = {}) {
+  const range = getBossLootLevelRange(bossLevel);
+  const cleanAv = avatarId ? cleanAvatarId(avatarId) : null;
+  const rOrderFilter = rarity ? RARITY_META[rarity]?.order || 0 : 0;
+  return ITEM_DEFINITIONS.filter((item) => {
+    if (item.category !== "equipment") return false;
+    const lv = Number(item.minLevel) || 1;
+    if (lv < range.minLevel || lv > range.maxLevel) return false;
+    if (slot && item.slot !== slot) return false;
+    if (rarity && item.rarity !== rarity) return false;
+    const rOrder = RARITY_META[item.rarity]?.order || 1;
+    if (rOrder >= 4 || rOrderFilter >= 4) {
+      if (!cleanAv) return false;
+      const allowed = getAllowedAvatarsForItem(item);
+      return Array.isArray(allowed) && allowed.includes(cleanAv);
+    }
+    return !getAllowedAvatarsForItem(item);
+  });
+}
 
 export const ITEM_BY_ID = Object.freeze(
   Object.fromEntries(ITEM_DEFINITIONS.map((item) => [item.id, item])),
@@ -1479,8 +1886,8 @@ export function getAllowedAvatarsForItem(itemOrId) {
   if (Array.isArray(def.allowedAvatars) && def.allowedAvatars.length > 0) {
     return def.allowedAvatars;
   }
-  // Equipment above Epic (order > 4) must specify character ownership
-  if (rOrder > 4) {
+  // Epic and above (order >= 4) must specify character ownership
+  if (rOrder >= 4) {
     return [DEFAULT_AVATAR_ID];
   }
   return null;

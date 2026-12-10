@@ -201,7 +201,10 @@ function tickCombat(room, now) {
                 { now, forceSync: true },
               );
               if (lootEligible) {
-                const drops = rollMonsterLoot(spec, Math.random, { level: mob.level });
+                const drops = rollMonsterLoot(spec, Math.random, {
+                  level: mob.level,
+                  avatarId: contributor.avatar,
+                });
                 if (drops.length > 0) {
                   room.grantMonsterLoot?.(contributor, mob, drops);
                 }

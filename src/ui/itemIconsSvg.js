@@ -1,3 +1,5 @@
+import { getItemDefinition } from "../core/progression/itemsCatalog.js";
+
 const SVG_OPEN = (className = "inv-item-svg") =>
   `<svg class="${className}" viewBox="0 0 64 64" fill="none" aria-hidden="true">`;
 
@@ -464,18 +466,176 @@ const EMPTY_SLOT_ART = {
   accessory: `<circle cx="32" cy="32" r="15" stroke="currentColor" stroke-width="2.4"/><polygon points="32,20 39,32 32,44 25,32" stroke="currentColor" stroke-width="2"/>`,
 };
 
+function renderDynamicEquipmentSvg(def) {
+  if (!def || def.category !== "equipment" || !def.skin) return null;
+  const skin = def.skin;
+  const styleKey = skin.baseStyle || skin.style || "";
+  const p = skin.primary || "#60a5fa";
+  const s = skin.secondary || "#1e293b";
+  const a = skin.accent || "#fde047";
+  const glow = skin.glow || (def.rarity === "legendary" ? "#fbbf24" : def.rarity === "epic" ? "#c084fc" : null);
+  const tier = Math.max(1, Number(skin.tier) || 1);
+  const aura = glow
+    ? `<circle cx="32" cy="32" r="26" fill="${glow}" opacity="${tier >= 6 ? 0.22 : 0.14}"${def.rarity === "legendary" ? ` stroke="${glow}" stroke-width="1.4" stroke-dasharray="4 3"` : ""}/>`
+    : "";
+
+  let shape = "";
+  if (def.slot === "head") {
+    switch (styleKey) {
+      case "boy-captain-helm":
+        shape = `<path d="M16 39c0-14 6-22 16-22s16 8 16 22l3 5H13l3-5z" fill="${p}" stroke="${a}" stroke-width="2.2"/><path d="M29 9h6v18h-6z" fill="${s}" stroke="${a}" stroke-width="1.2"/><path d="M14 42h36v6H14z" fill="${s}" stroke="${a}" stroke-width="1.8"/><polygon points="32,26 37,32 32,38 27,32" fill="${a}" stroke="#fff" stroke-width="1.2"/>`;
+        break;
+      case "phoenix-hairpin":
+        shape = `<path d="M12 38c6-12 13-18 20-18s14 6 20 18" stroke="${a}" stroke-width="3" fill="none" stroke-linecap="round"/><path d="M11 24c7-2 13 2 16 9-7 1-13-3-16-9zM53 24c-7-2-13 2-16 9 7 1 13-3 16-9z" fill="${p}" stroke="${a}" stroke-width="1.6"/><circle cx="32" cy="23" r="6" fill="${s}" stroke="${a}" stroke-width="2"/><polygon points="32,9 36,17 28,17" fill="${a}"/>`;
+        break;
+      case "lotus-coronet":
+        shape = `<path d="M14 40c2-15 9-23 18-23s16 8 18 23c-11 4-25 4-36 0z" fill="${s}" stroke="${p}" stroke-width="2.4"/><path d="M32 10c5 7 7 13 0 21-7-8-5-14 0-21z" fill="${p}" stroke="${a}" stroke-width="1.6"/><circle cx="32" cy="30" r="4.5" fill="${a}"/>`;
+        break;
+      case "laureate-hat":
+        shape = `<path d="M18 39c0-14 6-24 14-24s14 10 14 24H18z" fill="${p}" stroke="${a}" stroke-width="2.2"/><rect x="6" y="29" width="14" height="5" rx="2.5" fill="${s}"/><rect x="44" y="29" width="14" height="5" rx="2.5" fill="${s}"/><rect x="24" y="10" width="16" height="9" rx="2" fill="${s}" stroke="${a}" stroke-width="1.5"/><circle cx="32" cy="26" r="4" fill="${a}"/>`;
+        break;
+      case "lion-crown":
+        shape = `<polygon points="12,44 15,17 24,28 32,10 40,28 49,17 52,44" fill="${p}" stroke="${a}" stroke-width="2.2" stroke-linejoin="round"/><rect x="12" y="41" width="40" height="8" rx="3" fill="${s}" stroke="${a}" stroke-width="1.8"/><polygon points="32,27 37,34 32,40 27,34" fill="${a}" stroke="#fff" stroke-width="1.2"/>`;
+        break;
+      case "lynx-shadow-mask":
+        shape = `<polygon points="15,24 19,10 29,18" fill="${p}" stroke="${s}" stroke-width="2"/><polygon points="49,24 45,10 35,18" fill="${p}" stroke="${s}" stroke-width="2"/><path d="M14 42c0-15 8-24 18-24s18 9 18 24l-8 4H22l-8-4z" fill="${s}" stroke="${a}" stroke-width="2.2"/><polygon points="20,31 28,33 23,36" fill="${a}"/><polygon points="44,31 36,33 41,36" fill="${a}"/>`;
+        break;
+      case "molten-bull-helm":
+      case "bull-helm":
+        shape = `<path d="M18 28C9 21 10 11 16 8c-1 6 3 10 8 13zM46 28c9-7 8-17 2-20 1 6-3 10-8 13z" fill="${a}" stroke="${s}" stroke-width="2"/><path d="M18 42c0-14 6-22 14-22s14 8 14 22l-5 4H23l-5-4z" fill="${p}" stroke="${a}" stroke-width="2.2"/><rect x="17" y="37" width="30" height="6" rx="3" fill="${s}"/><polygon points="32,16 36,27 28,27" fill="${a}"/>`;
+        break;
+      case "elephant-helm":
+        shape = `<path d="M17 42c0-15 6-24 15-24s15 9 15 24H17z" fill="${p}" stroke="${a}" stroke-width="2.2"/><path d="M18 39c-8-1-10-9-7-16 1 5 4 9 8 10zM46 39c8-1 10-9 7-16-1 5-4 9-8 10z" fill="#fff6db" stroke="${s}" stroke-width="1.8"/><polygon points="32,8 37,20 27,20" fill="${a}"/><rect x="16" y="39" width="32" height="7" rx="3" fill="${a}"/>`;
+        break;
+      default:
+        shape = `<path d="M17 39c0-15 6-24 15-24s15 9 15 24l3 6H14l3-6z" fill="${p}" stroke="${a}" stroke-width="2.2"/><rect x="29" y="10" width="6" height="16" rx="2" fill="${a}"/><circle cx="32" cy="31" r="4" fill="${s}" stroke="${a}" stroke-width="1.5"/>`;
+        break;
+    }
+  } else if (def.slot === "armor") {
+    switch (styleKey) {
+      case "tiger-cloak":
+        shape = `<path d="M12 52L18 16l14-4 14 4 6 36c-12 4-28 4-40 0z" fill="${p}" stroke="${a}" stroke-width="2.2" stroke-linejoin="round"/><path d="M20 24l9 4M44 24l-9 4M18 35l10 3M46 35l-10 3" stroke="${s}" stroke-width="3" stroke-linecap="round"/><circle cx="32" cy="18" r="4.5" fill="${a}"/>`;
+        break;
+      case "wind-scout-coat":
+        shape = `<path d="M17 15l7-4h16l7 4 7 10-7 7-3-3v23H20V29l-3 3-7-7 7-10z" fill="${p}" stroke="${a}" stroke-width="2.2"/><path d="M14 23l8-5v8l-8 3zM50 23l-8-5v8l8 3z" fill="${s}" stroke="${a}" stroke-width="1.5"/><path d="M23 36h18" stroke="${a}" stroke-width="4" stroke-linecap="round"/>`;
+        break;
+      case "celestial-aodai":
+        shape = `<path d="M18 14l6-3h16l6 3 6 10-6 7-4-3v25l-10-4-10 4V28l-4 3-6-7 6-10z" fill="${p}" stroke="${s}" stroke-width="2.2"/><path d="M25 12l7 10 7-10" stroke="${a}" stroke-width="2.4"/><circle cx="32" cy="31" r="5" fill="${a}" stroke="${s}" stroke-width="1.5"/>`;
+        break;
+      case "starlight-silk":
+        shape = `<path d="M16 15l8-4h16l8 4 7 10-7 7-4-3v23H20V29l-4 3-7-7 7-10z" fill="${p}" stroke="${a}" stroke-width="2.2"/><circle cx="32" cy="28" r="5.5" fill="${a}" stroke="#fff" stroke-width="1.4"/><path d="M22 41h20" stroke="${a}" stroke-width="3.6" stroke-linecap="round"/>`;
+        break;
+      default:
+        shape = `<path d="M14 15l9-4h18l9 4 7 11-8 7-3-3v23H18V30l-3 3-8-7 7-11z" fill="${p}" stroke="${a}" stroke-width="2.2" stroke-linejoin="round"/><path d="M24 12l8 11 8-11" stroke="${a}" stroke-width="2.4"/><polygon points="32,23 38,30 32,37 26,30" fill="${s}" stroke="${a}" stroke-width="1.5"/><rect x="19" y="40" width="26" height="5" rx="2" fill="${a}"/>`;
+        break;
+    }
+  } else if (def.slot === "weapon") {
+    switch (styleKey) {
+      case "dragon-halberd":
+        shape = `<line x1="12" y1="52" x2="45" y2="19" stroke="${s}" stroke-width="5" stroke-linecap="round"/><polygon points="41,17 55,9 47,23" fill="${p}" stroke="${a}" stroke-width="2"/><path d="M36 16c8-1 13 4 13 13-6-3-10-7-13-13z" fill="${a}"/><circle cx="40" cy="24" r="3.5" fill="${p}" stroke="${a}" stroke-width="1.2"/>`;
+        break;
+      case "phoenix-fan":
+        shape = `<path d="M12 46L21 15c12-3 22 4 25 16L12 46z" fill="${p}" stroke="${a}" stroke-width="2.2" stroke-linejoin="round"/><path d="M24 52L33 21c12-3 21 4 24 16L24 52z" fill="${s}" opacity="0.9" stroke="${a}" stroke-width="2" stroke-linejoin="round"/><circle cx="32" cy="30" r="3.5" fill="${a}"/>`;
+        break;
+      case "celestial-silk-ribbon":
+        shape = `<path d="M14 48C14 26 28 16 49 14c-4 14-14 20-26 22 10 4 19 3 27-3-7 11-18 16-36 15z" fill="${p}" stroke="${a}" stroke-width="2" stroke-linejoin="round"/><circle cx="15" cy="48" r="4" fill="${a}"/>`;
+        break;
+      case "divine-brush":
+        shape = `<line x1="13" y1="51" x2="40" y2="24" stroke="${s}" stroke-width="5.5" stroke-linecap="round"/><rect x="36" y="18" width="9" height="9" rx="2" transform="rotate(45 40.5 22.5)" fill="${a}" stroke="${p}" stroke-width="1.6"/><path d="M40 17c7-8 14-8 15-7 1 1 0 8-7 15l-8-8z" fill="${p}" stroke="${a}" stroke-width="1.8"/>`;
+        break;
+      case "wind-fang-blade":
+        shape = `<path d="M15 47l18-26 9 4-15 24z" fill="${p}" stroke="${a}" stroke-width="2"/><path d="M26 51l21-28 8 5-17 26z" fill="${s}" stroke="${a}" stroke-width="2"/><circle cx="21" cy="44" r="3.5" fill="${a}"/>`;
+        break;
+      case "golden-claws":
+        shape = `<path d="M16 41l10-12 10 10-10 11z" fill="${s}" stroke="${a}" stroke-width="2.2"/><path d="M23 30L39 10M30 35L49 16M35 41L53 26" stroke="${a}" stroke-width="4" stroke-linecap="round"/><path d="M23 30L39 10M30 35L49 16M35 41L53 26" stroke="${p}" stroke-width="1.6" stroke-linecap="round"/>`;
+        break;
+      case "thunder-cow-mace":
+      case "brass-mace":
+        shape = `<line x1="13" y1="51" x2="36" y2="28" stroke="${s}" stroke-width="5.8" stroke-linecap="round"/><circle cx="42" cy="22" r="12" fill="${p}" stroke="${a}" stroke-width="2.4"/><polygon points="44,12 37,23 43,23 39,32 49,20 43,20" fill="${a}"/>`;
+        break;
+      case "tusk-blade":
+        shape = `<line x1="12" y1="52" x2="23" y2="41" stroke="${s}" stroke-width="5.2" stroke-linecap="round"/><line x1="18" y1="36" x2="28" y2="46" stroke="${a}" stroke-width="4.5" stroke-linecap="round"/><path d="M22 40C35 28 46 14 54 9c-2 13-11 26-26 35l-6-4z" fill="#fff3d6" stroke="${a}" stroke-width="2.2" stroke-linejoin="round"/>`;
+        break;
+      default:
+        shape = `<line x1="12" y1="52" x2="45" y2="19" stroke="${s}" stroke-width="5" stroke-linecap="round"/><polygon points="41,17 55,9 47,23" fill="${p}" stroke="${a}" stroke-width="2"/>`;
+        break;
+    }
+  } else if (def.slot === "boots") {
+    switch (styleKey) {
+      case "blossom-slippers":
+      case "jade-lotus-heels":
+        shape = `<path d="M20 22h13v16l15 4c3 1 4 4 3 7H17V25c0-2 1-3 3-3z" fill="${p}" stroke="${a}" stroke-width="2.2" stroke-linejoin="round"/><circle cx="42" cy="40" r="4" fill="${a}" stroke="${s}" stroke-width="1.3"/><rect x="17" y="46" width="35" height="5" rx="2.5" fill="${s}"/>`;
+        break;
+      case "phantom-paws":
+      case "lion-boots":
+        shape = `<path d="M20 15h15v21l14 5c3 1 4 4 3 8H18V18c0-2 1-3 2-3z" fill="${p}" stroke="${a}" stroke-width="2.2" stroke-linejoin="round"/><path d="M18 26L8 16l9 18z" fill="${a}" stroke="${s}" stroke-width="1.5"/><rect x="17" y="46" width="36" height="5" rx="2" fill="${s}"/>`;
+        break;
+      default:
+        shape = `<path d="M20 16h15v20l13 5c3 1 4 4 4 8H17V19c0-2 1-3 3-3z" fill="${p}" stroke="${a}" stroke-width="2.2" stroke-linejoin="round"/><rect x="19" y="16" width="17" height="6" rx="2" fill="${s}" stroke="${a}" stroke-width="1.4"/><rect x="16" y="46" width="37" height="5.5" rx="2.5" fill="${s}" stroke="${a}" stroke-width="1.2"/>`;
+        break;
+    }
+  } else {
+    switch (styleKey) {
+      case "dragon-banner-halo":
+        shape = `<circle cx="32" cy="32" r="20" stroke="${a}" stroke-width="2.2" stroke-dasharray="6 3"/><polygon points="24,14 44,24 24,34" fill="${p}" stroke="${a}" stroke-width="2"/><line x1="24" y1="12" x2="24" y2="52" stroke="${a}" stroke-width="3" stroke-linecap="round"/>`;
+        break;
+      case "phoenix-plumage-halo":
+        shape = `<circle cx="32" cy="32" r="20" stroke="${a}" stroke-width="2.2"/><path d="M16 36c4-14 14-22 16-24 2 2 12 10 16 24-7-5-12-7-16-7s-9 2-16 7z" fill="${p}" stroke="${a}" stroke-width="1.8"/><circle cx="32" cy="34" r="5" fill="${a}"/>`;
+        break;
+      case "celestial-lotus-halo":
+      case "lotus-pendant":
+        shape = `<circle cx="32" cy="32" r="21" stroke="${a}" stroke-width="2.2" stroke-dasharray="5 3"/><path d="M32 13c6 7 8 14 0 23-8-9-6-16 0-23z" fill="${p}" stroke="${a}" stroke-width="1.8"/><circle cx="32" cy="34" r="4.5" fill="${a}"/>`;
+        break;
+      case "imperial-seal":
+        shape = `<polygon points="32,9 53,32 32,55 11,32" fill="${p}" stroke="${a}" stroke-width="2.4" stroke-linejoin="round"/><polygon points="32,17 45,32 32,47 19,32" fill="${s}" opacity="0.4" stroke="${a}" stroke-width="1.6"/><circle cx="32" cy="32" r="6" fill="${a}"/>`;
+        break;
+      case "tiger-charm":
+        shape = `<circle cx="32" cy="32" r="18" stroke="${a}" stroke-width="2" stroke-dasharray="5 4"/><circle cx="32" cy="16" r="6" fill="${p}" stroke="${a}" stroke-width="1.8"/><circle cx="18" cy="40" r="6" fill="${s}" stroke="${a}" stroke-width="1.8"/><circle cx="46" cy="40" r="6" fill="${p}" stroke="${a}" stroke-width="1.8"/><polygon points="32,26 35,34 29,34" fill="#fff7ed"/>`;
+        break;
+      case "ancient-tusk":
+        shape = `<circle cx="32" cy="32" r="21" stroke="${a}" stroke-width="2.2" stroke-dasharray="6 4"/><path d="M23 47c-8-10-6-23 4-31-3 10-2 20 3 27zM41 47c8-10 6-23-4-31 3 10 2 20-3 27z" fill="#fff6db" stroke="${p}" stroke-width="1.8"/><polygon points="32,25 37,32 32,39 27,32" fill="${a}"/>`;
+        break;
+      case "citadel-totem-ring":
+        shape = `<polygon points="32,10 50,21 50,43 32,54 14,43 14,21" fill="${s}" stroke="${a}" stroke-width="2.4"/><polygon points="32,19 42,32 32,45 22,32" fill="${p}" stroke="${a}" stroke-width="1.8"/><circle cx="32" cy="32" r="4" fill="${a}"/>`;
+        break;
+      default:
+        shape = `<circle cx="32" cy="31" r="17" stroke="${p}" stroke-width="6"/><circle cx="32" cy="31" r="17" stroke="${a}" stroke-width="1.6"/><circle cx="32" cy="49" r="5.5" fill="${a}" stroke="${s}" stroke-width="1.8"/>`;
+        break;
+    }
+  }
+  return `${aura}${shape}`;
+}
+
 export function renderEmptySlotSvg(slot, className = "inv-item-svg is-slot-empty") {
   const inner = EMPTY_SLOT_ART[slot] || EMPTY_SLOT_ART.accessory;
   return `${SVG_OPEN(className)}${inner}</svg>`;
 }
 
-export function renderItemIconSvg(itemOrId, { slotHint = null, className = "inv-item-svg" } = {}) {
+export function renderItemIconSvg(itemOrId, options = {}) {
+  const opts =
+    typeof options === "string"
+      ? { className: options }
+      : options && typeof options === "object"
+        ? options
+        : {};
+  const slotHint = opts.slotHint ?? null;
+  const className = opts.className || "inv-item-svg";
   const itemId = typeof itemOrId === "string" ? itemOrId : itemOrId?.id;
   const inner = itemId && ITEM_ARTWORK[itemId] ? ITEM_ARTWORK[itemId] : null;
   if (inner) {
     return `${SVG_OPEN(className)}${inner}</svg>`;
   }
-  const slot = typeof itemOrId === "object" ? itemOrId?.slot || slotHint : slotHint;
+  const resolvedDef =
+    typeof itemOrId === "object" && itemOrId
+      ? itemOrId
+      : typeof itemId === "string"
+        ? getItemDefinition(itemId)
+        : null;
+  const dynamicInner = resolvedDef ? renderDynamicEquipmentSvg(resolvedDef) : null;
+  if (dynamicInner) {
+    return `${SVG_OPEN(className)}${dynamicInner}</svg>`;
+  }
+  const slot = resolvedDef?.slot || slotHint;
   if (slot && EMPTY_SLOT_ART[slot]) {
     return renderEmptySlotSvg(slot, className);
   }

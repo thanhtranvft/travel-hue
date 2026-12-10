@@ -1,3 +1,11 @@
+import { cleanAvatarId } from "../network/protocol.js";
+import {
+  findEquipmentForBossDrop,
+  getBossLootLevelRange,
+  getItemDefinition,
+  RARITY_META,
+} from "../progression/itemsCatalog.js";
+
 export const MONSTER_RESPAWN_MS = 60_000;
 export const BOSS_RESPAWN_MS = 180_000;
 export const MONSTER_RECOVERY_DELAY_MS = 30_000;
@@ -1741,7 +1749,62 @@ export function getBossAttacksForLevel(specOrKind, level = null) {
   return unlocked.length >= 3 ? unlocked : attacks.slice(0, 3);
 }
 
-export function getEffectiveMonsterLootTable(specOrKind, { level = null } = {}) {
+const BOSS_DEFAULT_LOOT_AVATAR = Object.freeze({
+  "boss-cow": "cow",
+  "boss-tiger": "cat",
+  "boss-buffalo": "buffalo",
+  "boss-lion": "dog",
+  "boss-elephant": "buffalo",
+  "boss-crocodile": "cat",
+  "boss-dinosaur": "cow",
+  "boss-rhino": "buffalo",
+  "boss-market-king": "boy",
+  "boss-blacksmith": "boy",
+  "boss-dong-ba": "ao-dai-woman",
+  "boss-ngu-binh": "scholar",
+});
+
+const BOSS_DROP_SLOT_FOCUS = Object.freeze({
+  "boss-cow": { rare: ["head", "weapon"], epic: ["head", "weapon"], leg: ["accessory"] },
+  "boss-tiger": { rare: ["armor", "boots"], epic: ["head", "armor"], leg: ["weapon", "accessory"] },
+  "boss-buffalo": { rare: ["armor"], epic: ["armor", "boots"], leg: ["head", "weapon"] },
+  "boss-lion": { rare: ["head"], epic: ["head", "accessory"], leg: ["boots", "armor"] },
+  "boss-elephant": { rare: ["armor"], epic: ["armor", "weapon"], leg: ["head", "accessory"] },
+  "boss-crocodile": { rare: ["boots"], epic: ["weapon", "boots"], leg: ["boots", "armor"] },
+  "boss-dinosaur": { rare: ["weapon"], epic: ["armor", "weapon"], leg: ["weapon", "head"] },
+  "boss-rhino": { rare: ["head"], epic: ["head", "boots"], leg: ["armor", "boots"] },
+  "boss-market-king": { rare: ["accessory"], epic: ["head", "accessory"], leg: ["accessory", "armor"] },
+  "boss-blacksmith": { rare: ["weapon"], epic: ["armor", "weapon"], leg: ["weapon", "boots"] },
+  "boss-dong-ba": { rare: ["accessory"], epic: ["head", "accessory"], leg: ["armor", "accessory"] },
+  "boss-ngu-binh": { rare: ["boots"], epic: ["boots", "weapon"], leg: ["head", "weapon"] },
+});
+
+function pickBracketEquipItem({
+  bossKind,
+  bossLevel,
+  avatarId,
+  rarity,
+  slot,
+  usedIds,
+}) {
+  const candidates = findEquipmentForBossDrop({
+    bossLevel,
+    avatarId,
+    rarity,
+    slot,
+  }).filter((item) => !usedIds.has(item.id));
+  if (candidates.length === 0) return null;
+  if (bossKind === "boss-cow" && rarity === "rare") {
+    const preferred = candidates.find((c) => c.id.includes("cow"));
+    if (preferred) return preferred;
+  }
+  return candidates[0];
+}
+
+export function getEffectiveMonsterLootTable(
+  specOrKind,
+  { level = null, avatarId = null } = {},
+) {
   const spec =
     typeof specOrKind === "string" ? getMonsterSpec(specOrKind) : specOrKind;
   const table = Array.isArray(spec?.lootTable) ? spec.lootTable : [];
@@ -1753,24 +1816,141 @@ export function getEffectiveMonsterLootTable(specOrKind, { level = null } = {}) 
     spec?.isBoss && safeLevel > 10
       ? 1 + Math.min(0.45, ((safeLevel - 10) / 90) * 0.45)
       : 1;
-  return table
-    .filter((row) => row?.itemId)
-    .map((row) => {
-      const baseChance = Math.max(0, Math.min(1, Number(row.chance) || 0));
-      const chance =
-        baseChance >= 1
-          ? 1
-          : Math.round(Math.min(0.95, baseChance * dropMult) * 1000) / 1000;
-      const bonusMaxQty =
-        spec?.isBoss && safeLevel >= 60 && baseChance >= 1
-          ? (Number(row.maxQty) || 1) + 1
-          : Number(row.maxQty) || 1;
-      return {
+
+  if (!spec?.isBoss) {
+    return table
+      .filter((row) => row?.itemId)
+      .map((row) => ({
         ...row,
-        chance,
-        maxQty: Math.max(Number(row.minQty) || 1, bonusMaxQty),
-      };
+        chance: Math.max(0, Math.min(1, Number(row.chance) || 0)),
+        maxQty: Math.max(Number(row.minQty) || 1, Number(row.maxQty) || 1),
+      }));
+  }
+
+  const range = getBossLootLevelRange(safeLevel);
+  const targetAvatar = avatarId
+    ? cleanAvatarId(avatarId)
+    : BOSS_DEFAULT_LOOT_AVATAR[spec.kind] || "boy";
+  const focus = BOSS_DROP_SLOT_FOCUS[spec.kind] || BOSS_DROP_SLOT_FOCUS["boss-cow"];
+  const scaleChance = (base) =>
+    base >= 1 ? 1 : Math.round(Math.min(0.95, base * dropMult) * 1000) / 1000;
+
+  const resolved = [];
+  const usedIds = new Set();
+
+  // 1. Guaranteed Boss trophy / material from spec.lootTable
+  for (const row of table) {
+    const def = row?.itemId ? getItemDefinition(row.itemId) : null;
+    if (!def || def.category !== "loot_material") continue;
+    const baseChance = Math.max(0, Math.min(1, Number(row.chance) || 0));
+    const bonusMaxQty =
+      safeLevel >= 60 && baseChance >= 1
+        ? (Number(row.maxQty) || 1) + 1
+        : Number(row.maxQty) || 1;
+    usedIds.add(def.id);
+    resolved.push({
+      itemId: def.id,
+      chance: scaleChance(baseChance),
+      minQty: Math.max(1, Number(row.minQty) || 1),
+      maxQty: Math.max(Number(row.minQty) || 1, bonusMaxQty),
     });
+  }
+
+  // 2. Level-scaled consumables (healing + speed charms)
+  const consumables =
+    range.tier <= 10
+      ? [
+          { itemId: "heal-lotus-m", chance: 0.72, minQty: 1, maxQty: 2 },
+          { itemId: "speed-20", chance: 0.65, minQty: 1, maxQty: 2 },
+        ]
+      : range.tier <= 30
+        ? [
+            { itemId: "heal-royal-l", chance: 0.72, minQty: 1, maxQty: 2 },
+            { itemId: "speed-30", chance: 0.65, minQty: 1, maxQty: 2 },
+          ]
+        : range.tier <= 60
+          ? [
+              { itemId: "heal-royal-l", chance: 0.76, minQty: 1, maxQty: 2 },
+              { itemId: "speed-100", chance: 0.58, minQty: 1, maxQty: 1 },
+            ]
+          : [
+              { itemId: "heal-elixir-xl", chance: 0.72, minQty: 1, maxQty: 2 },
+              { itemId: "speed-100", chance: 0.68, minQty: 1, maxQty: 2 },
+            ];
+  for (const row of consumables) {
+    usedIds.add(row.itemId);
+    resolved.push({
+      itemId: row.itemId,
+      chance: scaleChance(row.chance),
+      minQty: row.minQty,
+      maxQty: row.maxQty,
+    });
+  }
+
+  // 3. Universal Rare gear matching Boss level bracket
+  for (let i = 0; i < focus.rare.length; i++) {
+    const item = pickBracketEquipItem({
+      bossKind: spec.kind,
+      bossLevel: safeLevel,
+      avatarId: null,
+      rarity: "rare",
+      slot: focus.rare[i],
+      usedIds,
+    });
+    if (item) {
+      usedIds.add(item.id);
+      resolved.push({
+        itemId: item.id,
+        chance: scaleChance(i === 0 ? 0.58 : 0.52),
+        minQty: 1,
+        maxQty: 1,
+      });
+    }
+  }
+
+  // 4. Character-exclusive Epic gear matching Boss level bracket & active character
+  for (let i = 0; i < focus.epic.length; i++) {
+    const item = pickBracketEquipItem({
+      bossKind: spec.kind,
+      bossLevel: safeLevel,
+      avatarId: targetAvatar,
+      rarity: "epic",
+      slot: focus.epic[i],
+      usedIds,
+    });
+    if (item && (RARITY_META[item.rarity]?.order || 1) >= 4) {
+      usedIds.add(item.id);
+      resolved.push({
+        itemId: item.id,
+        chance: scaleChance(i === 0 ? 0.5 : 0.44),
+        minQty: 1,
+        maxQty: 1,
+      });
+    }
+  }
+
+  // 5. Character-exclusive Legendary gear matching Boss level bracket & active character
+  for (let i = 0; i < focus.leg.length; i++) {
+    const item = pickBracketEquipItem({
+      bossKind: spec.kind,
+      bossLevel: safeLevel,
+      avatarId: targetAvatar,
+      rarity: "legendary",
+      slot: focus.leg[i],
+      usedIds,
+    });
+    if (item && (RARITY_META[item.rarity]?.order || 1) >= 4) {
+      usedIds.add(item.id);
+      resolved.push({
+        itemId: item.id,
+        chance: scaleChance(i === 0 ? 0.34 : 0.28),
+        minQty: 1,
+        maxQty: 1,
+      });
+    }
+  }
+
+  return resolved;
 }
 
 export function computeMonsterRewards(
