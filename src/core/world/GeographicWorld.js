@@ -21,7 +21,7 @@ import {
   getCorridorCrossings,
 } from "../shared/geography/activeGeography.js";
 import { intersection } from "../shared/geography/map.js";
-import { inside, nearestPoint, project } from "../shared/geography/geometry.js";
+import { inside, nearestPoint, nearestSegmentPoint, project } from "../shared/geography/geometry.js";
 import { appendTrailPoint, renderAreaMap } from "./minimap.js";
 import { addStreetDetails } from "./StreetDetails.js";
 import { addIntersectionDirectionSigns } from "./IntersectionSigns.js";
@@ -283,6 +283,7 @@ export class GeographicWorld {
     this.trail = [];
     this.staticMapCache = {};
     this.bounds = { minX: -350, maxX: 1700, minZ: -1900, maxZ: 200 };
+    this._segHit = { x: 0, z: 0, t: 0, distance: 0, dx: 0, dz: 0 };
   }
   build() {
     const ctx = this._prepareBuildContext();
@@ -393,6 +394,8 @@ export class GeographicWorld {
         mesh = new THREE.Mesh(geometry, mat(color));
       mesh.material.side = THREE.DoubleSide;
       mesh.receiveShadow = true;
+      mesh.matrixAutoUpdate = false;
+      mesh.updateMatrix();
       this.scene.add(mesh);
       geometries.forEach((g) => g.dispose());
     };
@@ -413,10 +416,12 @@ export class GeographicWorld {
   }
   _buildTerrainAndWater(ctx) {
     const { scene, activeRiver } = ctx;
+    const isMobile = Boolean(this.quality?.mobile);
     scene.background = new THREE.Color(POETIC_BG_COLOR);
     scene.fog = new THREE.Fog(POETIC_HORIZON_COLOR, 520, 2000);
     this.poeticSky = createPoeticSky({
       radius: 2300,
+      mobile: isMobile,
     });
     scene.add(this.poeticSky.mesh);
     const ground = new THREE.Mesh(
@@ -426,13 +431,17 @@ export class GeographicWorld {
     ground.rotation.x = -Math.PI / 2;
     ground.position.y = -0.1;
     ground.receiveShadow = Boolean(this.quality?.shadows);
+    ground.matrixAutoUpdate = false;
+    ground.updateMatrix();
     scene.add(ground);
-    const waterMaterial = riverMaterial();
+    const waterMaterial = riverMaterial({ mobile: isMobile });
     this.waterMaterial = waterMaterial;
     this.riverRings = activeRiver;
     for (const ring of activeRiver) {
       const water = new THREE.Mesh(polygonGeometry(ring), waterMaterial);
       water.position.y = 0.02;
+      water.matrixAutoUpdate = false;
+      water.updateMatrix();
       scene.add(water);
     }
   }
@@ -483,6 +492,8 @@ export class GeographicWorld {
       );
       mergedParks.position.y = 0.08;
       mergedParks.receiveShadow = true;
+      mergedParks.matrixAutoUpdate = false;
+      mergedParks.updateMatrix();
       scene.add(mergedParks);
       parkGeos.forEach((g) => g.dispose());
     }
@@ -492,6 +503,8 @@ export class GeographicWorld {
         mat("#366d29", 0.88),
       );
       borderMesh.receiveShadow = true;
+      borderMesh.matrixAutoUpdate = false;
+      borderMesh.updateMatrix();
       scene.add(borderMesh);
       parkBorderGeos.forEach((g) => g.dispose());
     }
@@ -749,6 +762,8 @@ export class GeographicWorld {
       material.map = walls;
       const mesh = new THREE.Mesh(mergeGeometries(geometries), material);
       mesh.castShadow = mesh.receiveShadow = true;
+      mesh.matrixAutoUpdate = false;
+      mesh.updateMatrix();
       scene.add(mesh);
       this.cameraObstacles.push(mesh);
       geometries.forEach((g) => g.dispose());
@@ -1533,6 +1548,8 @@ export class GeographicWorld {
     this.sun.shadow.radius = 0.75;
     this.sun.position.set(-70, 160, 70);
     scene.add(this.sun, this.sun.target);
+    this._ensureBuildingGrid();
+    this._ensureRailGrid();
     this._built = true;
   }
   roadHeight(road, index) {
@@ -1550,15 +1567,39 @@ export class GeographicWorld {
     return roadSurfaceHeight(road, index);
   }
   nearestRoad(x, z) {
-    let result = { distance: Infinity };
-    for (const segment of this.roadGrid.get(
-      `${Math.floor(x / 64)},${Math.floor(z / 64)}`,
-    ) || []) {
-      const hit = nearestPoint({ x, z }, [segment.a, segment.b]);
-      if (hit.distance < result.distance)
-        result = { ...hit, index: segment.index, road: segment.road };
+    const cell = this.roadGrid?.get(`${Math.floor(x / 64)},${Math.floor(z / 64)}`);
+    if (!cell?.length) return { distance: Infinity };
+    const tmp = (this._segHit ??= { x: 0, z: 0, t: 0, distance: 0, dx: 0, dz: 0 });
+    let bestSeg = null;
+    let bestDist = Infinity;
+    let bestX = 0;
+    let bestZ = 0;
+    let bestT = 0;
+    let bestDx = 0;
+    let bestDz = 0;
+    for (let i = 0; i < cell.length; i++) {
+      const segment = cell[i];
+      nearestSegmentPoint(x, z, segment.a, segment.b, tmp);
+      if (tmp.distance < bestDist) {
+        bestDist = tmp.distance;
+        bestX = tmp.x;
+        bestZ = tmp.z;
+        bestT = tmp.t;
+        bestDx = tmp.dx;
+        bestDz = tmp.dz;
+        bestSeg = segment;
+      }
     }
-    return result;
+    if (!bestSeg) return { distance: Infinity };
+    return {
+      x: bestX,
+      z: bestZ,
+      distance: bestDist,
+      index: bestSeg.index,
+      t: bestT,
+      heading: Math.atan2(bestDx, bestDz),
+      road: bestSeg.road,
+    };
   }
   groundAt(x, z, referenceY) {
     const campusY =
@@ -1613,39 +1654,216 @@ export class GeographicWorld {
       return parkY;
     }
     const lateralBridgeIds = this._areaMods?.BoardwalkView?.LATERAL_BRIDGE_IDS || [];
-    const candidates = [];
-    for (const segment of this.roadGrid.get(
-      `${Math.floor(x / 64)},${Math.floor(z / 64)}`,
-    ) || []) {
-      if (
-        segment.road.id === TRUONG_TIEN_ID ||
-        TRUONG_TIEN_SIDEWALK_IDS.has(segment.road.id)
-      ) {
+    const cell = this.roadGrid?.get(`${Math.floor(x / 64)},${Math.floor(z / 64)}`);
+    if (!cell?.length) return 0.23;
+    const tmp = (this._segHit ??= { x: 0, z: 0, t: 0, distance: 0, dx: 0, dz: 0 });
+    const hasRef = Number.isFinite(referenceY);
+    const hideBoardwalkApproaches = Boolean(this.boardwalkView) && (!hasRef || referenceY < 2.2);
+    let bestY = null;
+    let bestAbsDiff = Infinity;
+    let bestDist = Infinity;
+    for (let i = 0; i < cell.length; i++) {
+      const segment = cell[i];
+      const road = segment.road;
+      if (road.id === TRUONG_TIEN_ID || TRUONG_TIEN_SIDEWALK_IDS.has(road.id)) {
         continue;
       }
       if (
-        this.boardwalkView &&
-        (!Number.isFinite(referenceY) || referenceY < 2.2) &&
-        ([683633953, 1167513733, 1167513732].includes(segment.road.id) ||
-          lateralBridgeIds.includes(segment.road.id))
+        hideBoardwalkApproaches &&
+        (road.id === 683633953 ||
+          road.id === 1167513733 ||
+          road.id === 1167513732 ||
+          lateralBridgeIds.includes(road.id))
       ) {
         continue;
       }
-      const hit = nearestPoint({ x, z }, [segment.a, segment.b]);
-      if (hit.distance > roadWidth(segment.road) / 2 + 0.6) continue;
+      nearestSegmentPoint(x, z, segment.a, segment.b, tmp);
+      if (tmp.distance > roadWidth(road) / 2 + 0.6) continue;
       const y =
-        this.roadHeight(segment.road, segment.index - 1) * (1 - hit.t) +
-        this.roadHeight(segment.road, segment.index) * hit.t;
-      candidates.push({ y, distance: hit.distance });
+        this.roadHeight(road, segment.index - 1) * (1 - tmp.t) +
+        this.roadHeight(road, segment.index) * tmp.t;
+      if (hasRef) {
+        const absDiff = Math.abs(y - referenceY);
+        if (absDiff < bestAbsDiff || (absDiff === bestAbsDiff && tmp.distance < bestDist)) {
+          bestAbsDiff = absDiff;
+          bestDist = tmp.distance;
+          bestY = y;
+        }
+      } else if (bestY === null || y < bestY || (y === bestY && tmp.distance < bestDist)) {
+        bestDist = tmp.distance;
+        bestY = y;
+      }
     }
-    if (!candidates.length) return 0.23;
-    candidates.sort((a, b) =>
-      Number.isFinite(referenceY)
-        ? Math.abs(a.y - referenceY) - Math.abs(b.y - referenceY) ||
-          a.distance - b.distance
-        : a.y - b.y || a.distance - b.distance,
-    );
-    return candidates[0].y;
+    return bestY === null ? 0.23 : bestY;
+  }
+  _ensureBuildingGrid() {
+    const list = this.buildingPolygons;
+    if (!list?.length) return null;
+    if (
+      this._buildingGrid &&
+      this._buildingGridSource === list &&
+      this._buildingGridLen === list.length
+    ) {
+      return this._buildingGrid;
+    }
+    const grid = new Map();
+    for (let i = 0; i < list.length; i++) {
+      const b = list[i];
+      const x0 = Math.floor(b.minX / 64);
+      const x1 = Math.floor(b.maxX / 64);
+      const z0 = Math.floor(b.minZ / 64);
+      const z1 = Math.floor(b.maxZ / 64);
+      for (let gx = x0; gx <= x1; gx++) {
+        for (let gz = z0; gz <= z1; gz++) {
+          const key = `${gx},${gz}`;
+          let bucket = grid.get(key);
+          if (!bucket) {
+            bucket = [];
+            grid.set(key, bucket);
+          }
+          bucket.push(b);
+        }
+      }
+    }
+    this._buildingGrid = grid;
+    this._buildingGridSource = list;
+    this._buildingGridLen = list.length;
+    return grid;
+  }
+  getBuildingsNear(x, z) {
+    const grid = this._ensureBuildingGrid();
+    if (!grid) return [];
+    return grid.get(`${Math.floor(x / 64)},${Math.floor(z / 64)}`) || [];
+  }
+  _ensureRailGrid() {
+    const list = this.boardwalkRails;
+    if (!list?.length) return null;
+    if (
+      this._railGrid &&
+      this._railGridSource === list &&
+      this._railGridLen === list.length
+    ) {
+      return this._railGrid;
+    }
+    const grid = new Map();
+    for (let i = 0; i < list.length; i++) {
+      const s = list[i];
+      const x0 = Math.floor((Math.min(s.a.x, s.b.x) - 1) / 32);
+      const x1 = Math.floor((Math.max(s.a.x, s.b.x) + 1) / 32);
+      const z0 = Math.floor((Math.min(s.a.z, s.b.z) - 1) / 32);
+      const z1 = Math.floor((Math.max(s.a.z, s.b.z) + 1) / 32);
+      for (let gx = x0; gx <= x1; gx++) {
+        for (let gz = z0; gz <= z1; gz++) {
+          const key = `${gx},${gz}`;
+          let bucket = grid.get(key);
+          if (!bucket) {
+            bucket = [];
+            grid.set(key, bucket);
+          }
+          bucket.push(s);
+        }
+      }
+    }
+    this._railGrid = grid;
+    this._railGridSource = list;
+    this._railGridLen = list.length;
+    return grid;
+  }
+  nearBoardwalkRails(x, z) {
+    const grid = this._ensureRailGrid();
+    if (!grid) return [];
+    return grid.get(`${Math.floor(x / 32)},${Math.floor(z / 32)}`) || [];
+  }
+  _ensureCameraObstacleGrid() {
+    const list = this.cameraObstacles;
+    if (!list?.length) return null;
+    if (
+      this._camGrid &&
+      this._camGridSource === list &&
+      this._camGridLen === list.length
+    ) {
+      return this._camGrid;
+    }
+    const grid = new Map();
+    const global = [];
+    const box = new THREE.Box3();
+    for (let i = 0; i < list.length; i++) {
+      const obj = list[i];
+      if (!obj) continue;
+      obj.updateWorldMatrix?.(true, false);
+      box.setFromObject(obj);
+      if (box.isEmpty()) {
+        global.push(obj);
+        continue;
+      }
+      const entry = {
+        obj,
+        minX: box.min.x,
+        maxX: box.max.x,
+        minY: box.min.y,
+        maxY: box.max.y,
+        minZ: box.min.z,
+        maxZ: box.max.z,
+        _stamp: 0,
+      };
+      const x0 = Math.floor(box.min.x / 64);
+      const x1 = Math.floor(box.max.x / 64);
+      const z0 = Math.floor(box.min.z / 64);
+      const z1 = Math.floor(box.max.z / 64);
+      for (let gx = x0; gx <= x1; gx++) {
+        for (let gz = z0; gz <= z1; gz++) {
+          const key = `${gx},${gz}`;
+          let bucket = grid.get(key);
+          if (!bucket) {
+            bucket = [];
+            grid.set(key, bucket);
+          }
+          bucket.push(entry);
+        }
+      }
+    }
+    this._camGrid = { grid, global };
+    this._camGridSource = list;
+    this._camGridLen = list.length;
+    return this._camGrid;
+  }
+  getCameraObstaclesNear(cx, cy, cz, maxDist, out) {
+    const data = this._ensureCameraObstacleGrid();
+    if (!data) return out;
+    const reach = maxDist + 4;
+    const stamp = (this._camStamp = (this._camStamp || 0) + 1);
+    const x0 = Math.floor((cx - reach) / 64);
+    const x1 = Math.floor((cx + reach) / 64);
+    const z0 = Math.floor((cz - reach) / 64);
+    const z1 = Math.floor((cz + reach) / 64);
+    for (let gx = x0; gx <= x1; gx++) {
+      for (let gz = z0; gz <= z1; gz++) {
+        const bucket = data.grid.get(`${gx},${gz}`);
+        if (!bucket) continue;
+        for (let i = 0; i < bucket.length; i++) {
+          const e = bucket[i];
+          if (e._stamp === stamp) continue;
+          e._stamp = stamp;
+          if (!e.obj.visible) continue;
+          if (
+            cx + reach < e.minX ||
+            cx - reach > e.maxX ||
+            cz + reach < e.minZ ||
+            cz - reach > e.maxZ ||
+            cy + reach < e.minY ||
+            cy - reach > e.maxY
+          ) {
+            continue;
+          }
+          out.push(e.obj);
+        }
+      }
+    }
+    for (let i = 0; i < data.global.length; i++) {
+      const obj = data.global[i];
+      if (obj.visible) out.push(obj);
+    }
+    return out;
   }
   isTreePositionSafe(p, roadMargin = 2.6, footwayMargin = 0.8) {
     if (
@@ -1657,7 +1875,7 @@ export class GeographicWorld {
       return false;
     if (this.riverRings?.some((r) => inside(p, r))) return false;
     if (
-      this.buildingPolygons.some(
+      this.getBuildingsNear(p.x, p.z).some(
         (b) =>
           p.x >= b.minX &&
           p.x <= b.maxX &&
@@ -1757,7 +1975,10 @@ export class GeographicWorld {
     return list.some((p) => (x - p.x) ** 2 + (z - p.z) ** 2 < 0.75 ** 2);
   }
   campusStudents() {
-    return [
+    if (this._built && this._campusStudentsCache) {
+      return this._campusStudentsCache;
+    }
+    const list = [
       this.quocHocCampus,
       this.haiBaTrungCampus,
       this.nguyenChiDieuCampus,
@@ -1767,6 +1988,10 @@ export class GeographicWorld {
         ? { students: this.dongDaCorridor.uniStudents }
         : null,
     ].flatMap((campus) => campus?.students?.students || []);
+    if (this._built) {
+      this._campusStudentsCache = list;
+    }
+    return list;
   }
   getVendorPoints() {
     if (this._built && this._vendorPointsCache) {
@@ -1923,10 +2148,12 @@ export class GeographicWorld {
     )
       return false;
     if (hitsCampusWall({ x, z }, this.nearCampusWalls(x, z))) return false;
+    const nearRails = this.nearBoardwalkRails(x, z);
     if (
+      nearRails.length &&
       hitsRail(
         { x, z, y: this.groundAt(x, z, referenceY) },
-        this.boardwalkRails || [],
+        nearRails,
       )
     )
       return false;
@@ -1994,7 +2221,7 @@ export class GeographicWorld {
       return true;
     }
     if (campusRide === true) {
-      const blockedByBuilding = this.buildingPolygons.some(
+      const blockedByBuilding = this.getBuildingsNear(x, z).some(
         (b) =>
           x > b.minX &&
           x < b.maxX &&
@@ -2031,7 +2258,7 @@ export class GeographicWorld {
       return false;
     }
     if (hit.road && hit.distance < roadWidth(hit.road) / 2 + 1.2) return true;
-    return !this.buildingPolygons.some(
+    return !this.getBuildingsNear(x, z).some(
       (b) =>
         x > b.minX &&
         x < b.maxX &&
@@ -2124,7 +2351,7 @@ export class GeographicWorld {
   }
   _shouldUpdateSubsystem(key, sub, position) {
     if (!sub || typeof sub.update !== "function") return false;
-    if (!this.quality?.mobile || !position) return true;
+    if (!position) return true;
     this._subBounds ??= new Map();
     let bounds = this._subBounds.get(key);
     if (!bounds) {
@@ -2146,7 +2373,8 @@ export class GeographicWorld {
             (box.max.x - box.min.x) * 0.5,
             (box.max.z - box.min.z) * 0.5,
           );
-          const r = halfDiag + 175;
+          const pad = this.quality?.mobile ? 175 : 260;
+          const r = halfDiag + pad;
           bounds = { cx, cz, cullDistSq: r * r, initialized: false };
         }
       }

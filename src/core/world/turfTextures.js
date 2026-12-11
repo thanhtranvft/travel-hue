@@ -1,4 +1,8 @@
 import * as THREE from "three";
+import { markSharedResource } from "../shared/resources/sceneResources.js";
+
+const _canvasCache = new Map();
+const _textureCache = new Map();
 
 export function createCanvasTexture(width, height, draw, repeatX = 1, repeatY = 1) {
   if (typeof document === "undefined") return null;
@@ -15,6 +19,32 @@ export function createCanvasTexture(width, height, draw, repeatX = 1, repeatY = 
   return tex;
 }
 
+function createCachedCanvasTexture(cacheKey, width, height, draw, repeatX = 1, repeatY = 1) {
+  if (typeof document === "undefined") return null;
+  const texKey = `${cacheKey}|${repeatX}|${repeatY}`;
+  const cachedTex = _textureCache.get(texKey);
+  if (cachedTex) return cachedTex;
+
+  let canvas = _canvasCache.get(cacheKey);
+  if (!canvas) {
+    canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext("2d");
+    if (ctx) draw(ctx, width, height);
+    _canvasCache.set(cacheKey, canvas);
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(repeatX, repeatY);
+  tex.anisotropy = 4;
+  markSharedResource(tex);
+  _textureCache.set(texKey, tex);
+  return tex;
+}
+
 /**
  * Shared manicured Hue emerald lawn texture inspired by the crisp, well-tended
  * Fountain Park lawns: balanced sunlit emerald mowed stripes, subtle fine blade
@@ -25,7 +55,8 @@ export function createManicuredLawnTexture(
   repeatY = 8,
   { striped = true, rich = true } = {},
 ) {
-  return createCanvasTexture(
+  return createCachedCanvasTexture(
+    `lawn|${striped ? 1 : 0}|${rich ? 1 : 0}`,
     256,
     256,
     (ctx, w, h) => {
@@ -107,7 +138,8 @@ export function applyWorldPlanarUVs(geometry, tileMeters = 14) {
  * Shared light-grey/warm-ivory granite walkway texture matching Fountain Park.
  */
 export function createParkGraniteTexture(repeatX = 10, repeatY = 10) {
-  return createCanvasTexture(
+  return createCachedCanvasTexture(
+    "park-granite",
     512,
     512,
     (ctx, w, h) => {
@@ -147,7 +179,8 @@ export function createIronwoodPlankTexture(
   repeatY = 1,
   { mobile = false, rich = true } = {},
 ) {
-  return createCanvasTexture(
+  return createCachedCanvasTexture(
+    `ironwood|${mobile ? 1 : 0}|${rich ? 1 : 0}`,
     mobile ? 256 : 512,
     mobile ? 256 : 512,
     (ctx, w, h) => {
@@ -256,7 +289,8 @@ export function createBrickCementWalkTexture(
   repeatY = 1,
   { mobile = false } = {},
 ) {
-  return createCanvasTexture(
+  return createCachedCanvasTexture(
+    `brick-cement|${mobile ? 1 : 0}`,
     mobile ? 256 : 512,
     mobile ? 256 : 512,
     (ctx, w, h) => {

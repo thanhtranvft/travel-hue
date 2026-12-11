@@ -219,6 +219,7 @@ export class GamePresenter {
     const jumpButton=document.querySelector("#touch-jump");
     if(jumpButton)bindMultiTouchAction(jumpButton,()=>this.jump());
     this.travelTo(this.world.region.id);
+    this.prewarmSceneShaders();
     addEventListener("resize", () => this.resize());
     const bgPromises = [this.bike.loadDetailedModel()];
     if (setup.assetsPromise) bgPromises.push(setup.assetsPromise);
@@ -650,6 +651,14 @@ export class GamePresenter {
     this.syncMode();
     this.updateHud();
     return next;
+  }
+  prewarmSceneShaders() {
+    try {
+      const p = this.renderer?.compileAsync?.(this.scene, this.camera);
+      if (p && typeof p.catch === "function") p.catch(() => {});
+    } catch {
+      // Ignore if renderer does not support async shader pre-compilation
+    }
   }
   start() {
     this.renderer.setAnimationLoop(() => this.frame());
@@ -1214,24 +1223,28 @@ export class GamePresenter {
       const cx = this.cameraTarget.x,
         cy = this.cameraTarget.y,
         cz = this.cameraTarget.z;
-      for (const obj of this.world.cameraObstacles) {
-        if (!obj || !obj.visible) continue;
-        const geo = obj.geometry;
-        if (geo) {
-          if (!geo.boundingSphere) geo.computeBoundingSphere();
-          const s = geo.boundingSphere;
-          if (s) {
-            const reach = s.radius + maxDistance + 4;
-            const wx = s.center.x + (obj.matrixWorld ? obj.matrixWorld.elements[12] : obj.position.x);
-            const wy = s.center.y + (obj.matrixWorld ? obj.matrixWorld.elements[13] : obj.position.y);
-            const wz = s.center.z + (obj.matrixWorld ? obj.matrixWorld.elements[14] : obj.position.z);
-            const dx = wx - cx,
-              dy = wy - cy,
-              dz = wz - cz;
-            if (dx * dx + dy * dy + dz * dz > reach * reach) continue;
+      if (this.world.getCameraObstaclesNear) {
+        this.world.getCameraObstaclesNear(cx, cy, cz, maxDistance, nearObstacles);
+      } else {
+        for (const obj of this.world.cameraObstacles) {
+          if (!obj || !obj.visible) continue;
+          const geo = obj.geometry;
+          if (geo) {
+            if (!geo.boundingSphere) geo.computeBoundingSphere();
+            const s = geo.boundingSphere;
+            if (s) {
+              const reach = s.radius + maxDistance + 4;
+              const wx = s.center.x + (obj.matrixWorld ? obj.matrixWorld.elements[12] : obj.position.x);
+              const wy = s.center.y + (obj.matrixWorld ? obj.matrixWorld.elements[13] : obj.position.y);
+              const wz = s.center.z + (obj.matrixWorld ? obj.matrixWorld.elements[14] : obj.position.z);
+              const dx = wx - cx,
+                dy = wy - cy,
+                dz = wz - cz;
+              if (dx * dx + dy * dy + dz * dz > reach * reach) continue;
+            }
           }
+          nearObstacles.push(obj);
         }
-        nearObstacles.push(obj);
       }
       for (const obj of this.traffic.cameraObstacles(p)) {
         nearObstacles.push(obj);

@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import { markSharedResource } from "../resources/sceneResources.js";
 import { nearestPoint } from "../geography/geometry.js";
 import { getRingsOf, getRoads } from "../geography/activeGeography.js";
 import {
@@ -9,6 +10,26 @@ import {
 import config from "../../../modules/areas/quoc-hoc/data/school-gates.json" with { type: "json" };
 import dongDaCampuses from "../../../modules/areas/nguyen-chi-dieu/data/campuses.json" with { type: "json" };
 import quangTrungCampuses from "../../../modules/areas/quang-trung/data/campuses.json" with { type: "json" };
+
+const _wallTextureCache = new Map();
+
+function getCachedWallTexture(key, width, height, draw, { repeat = true } = {}) {
+  if (typeof document === "undefined") return null;
+  const cached = _wallTextureCache.get(key);
+  if (cached) return cached;
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext("2d");
+  if (ctx) draw(ctx, width, height);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  if (repeat) tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.anisotropy = 4;
+  markSharedResource(tex);
+  _wallTextureCache.set(key, tex);
+  return tex;
+}
 
 const SUPPRESSED_WALL_ROAD_IDS = new Set([
   656794242,
@@ -20,12 +41,7 @@ const SUPPRESSED_WALL_ROAD_IDS = new Set([
 ]);
 
 function createQuocHocWallTexture() {
-  if (typeof document === "undefined") return null;
-  const canvas = document.createElement("canvas");
-  canvas.width = 512;
-  canvas.height = 256;
-  const ctx = canvas.getContext("2d");
-  if (ctx) {
+  return getCachedWallTexture("quoc-hoc-wall", 512, 256, (ctx) => {
     // Deep crimson wall field
     ctx.fillStyle = "#96292f";
     ctx.fillRect(0, 0, 512, 256);
@@ -54,12 +70,7 @@ function createQuocHocWallTexture() {
         ctx.strokeRect(x + 22, 56, w - 44, 108);
       }
     }
-  }
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-  tex.anisotropy = 4;
-  return tex;
+  });
 }
 
 // Split by arc length, including gates at corners or side edges of the closed ring.
@@ -235,12 +246,7 @@ function createQuocHocWallObject(segments, data) {
 }
 
 function createHaiBaTrungWallTexture() {
-  if (typeof document === "undefined") return null;
-  const canvas = document.createElement("canvas");
-  canvas.width = 512;
-  canvas.height = 256;
-  const ctx = canvas.getContext("2d");
-  if (ctx) {
+  return getCachedWallTexture("hai-ba-trung-wall", 512, 256, (ctx) => {
     // Upper sky-transparent-looking iron picket zone & white baluster railing
     ctx.fillStyle = "#8a272d";
     ctx.fillRect(0, 0, 512, 256);
@@ -279,12 +285,7 @@ function createHaiBaTrungWallTexture() {
     for (let x = 8; x < 512; x += 24) {
       ctx.fillRect(x, 2, 4, 40);
     }
-  }
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-  tex.anisotropy = 4;
-  return tex;
+  });
 }
 
 function createHaiBaTrungWallObject(segments, data) {
@@ -373,12 +374,7 @@ function createHaiBaTrungWallObject(segments, data) {
 }
 
 function createSplitStoneWallTexture() {
-  if (typeof document === "undefined") return null;
-  const canvas = document.createElement("canvas");
-  canvas.width = 512;
-  canvas.height = 128;
-  const ctx = canvas.getContext("2d");
-  if (ctx) {
+  return getCachedWallTexture("split-stone-wall", 512, 128, (ctx) => {
     ctx.fillStyle = "#6e6961";
     ctx.fillRect(0, 0, 512, 128);
     const tones = ["#8b857b", "#5c5750", "#9c958a", "#787268", "#655f57"];
@@ -390,21 +386,11 @@ function createSplitStoneWallTexture() {
         ctx.fillRect(x + 2, y + 2, 48, 28);
       }
     }
-  }
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-  tex.anisotropy = 4;
-  return tex;
+  });
 }
 
 function createWhitePicketFenceTexture() {
-  if (typeof document === "undefined") return null;
-  const canvas = document.createElement("canvas");
-  canvas.width = 512;
-  canvas.height = 256;
-  const ctx = canvas.getContext("2d");
-  if (ctx) {
+  return getCachedWallTexture("white-picket-fence", 512, 256, (ctx) => {
     // Open sky/garden backdrop behind vertical white steel pickets
     ctx.fillStyle = "#41563b";
     ctx.fillRect(0, 0, 512, 256);
@@ -432,66 +418,58 @@ function createWhitePicketFenceTexture() {
       ctx.fillStyle = "#d9dee3";
       ctx.fillRect(x + 10, 6, 3, 166);
     }
-  }
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-  tex.anisotropy = 4;
-  return tex;
+  });
 }
 
 function createHlcSignTexture() {
-  if (typeof document === "undefined") return null;
-  const canvas = document.createElement("canvas");
-  canvas.width = 1024;
-  canvas.height = 512;
-  const ctx = canvas.getContext("2d");
-  if (ctx) {
-    ctx.fillStyle = "#1769b8";
-    ctx.fillRect(0, 0, 1024, 512);
-    ctx.strokeStyle = "#e8f2fc";
-    ctx.lineWidth = 14;
-    ctx.strokeRect(14, 14, 996, 484);
+  return getCachedWallTexture(
+    "hlc-sign",
+    1024,
+    512,
+    (ctx) => {
+      ctx.fillStyle = "#1769b8";
+      ctx.fillRect(0, 0, 1024, 512);
+      ctx.strokeStyle = "#e8f2fc";
+      ctx.lineWidth = 14;
+      ctx.strokeRect(14, 14, 996, 484);
 
-    // Emblem circle on top-left
-    ctx.fillStyle = "#ffffff";
-    ctx.beginPath?.();
-    ctx.arc?.(118, 126, 54, 0, Math.PI * 2);
-    ctx.fill?.();
-    ctx.fillStyle = "#1769b8";
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.font = "bold 40px Arial, sans-serif";
-    ctx.fillText("HLC", 118, 128);
+      // Emblem circle on top-left
+      ctx.fillStyle = "#ffffff";
+      ctx.beginPath?.();
+      ctx.arc?.(118, 126, 54, 0, Math.PI * 2);
+      ctx.fill?.();
+      ctx.fillStyle = "#1769b8";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.font = "bold 40px Arial, sans-serif";
+      ctx.fillText("HLC", 118, 128);
 
-    // "TRUNG TÂM NGOẠI NGỮ" + big bold "HLC"
-    ctx.textAlign = "left";
-    ctx.fillStyle = "#ffffff";
-    ctx.font = "bold 44px 'Be Vietnam Pro', Arial, sans-serif";
-    ctx.fillText("TRUNG TÂM NGOẠI NGỮ", 200, 108);
-    ctx.fillStyle = "#ffe568";
-    ctx.font = "bold 36px 'Be Vietnam Pro', Arial, sans-serif";
-    ctx.fillText("TIẾNG ANH · TIN HỌC", 200, 162);
+      // "TRUNG TÂM NGOẠI NGỮ" + big bold "HLC"
+      ctx.textAlign = "left";
+      ctx.fillStyle = "#ffffff";
+      ctx.font = "bold 44px 'Be Vietnam Pro', Arial, sans-serif";
+      ctx.fillText("TRUNG TÂM NGOẠI NGỮ", 200, 108);
+      ctx.fillStyle = "#ffe568";
+      ctx.font = "bold 36px 'Be Vietnam Pro', Arial, sans-serif";
+      ctx.fillText("TIẾNG ANH · TIN HỌC", 200, 162);
 
-    ctx.textAlign = "right";
-    ctx.fillStyle = "#ffffff";
-    ctx.font = "900 124px Arial, sans-serif";
-    ctx.fillText("HLC", 965, 142);
+      ctx.textAlign = "right";
+      ctx.fillStyle = "#ffffff";
+      ctx.font = "900 124px Arial, sans-serif";
+      ctx.fillText("HLC", 965, 142);
 
-    ctx.fillStyle = "#e2effc";
-    ctx.fillRect(46, 226, 932, 8);
-    ctx.textAlign = "center";
-    ctx.fillStyle = "#ffffff";
-    ctx.font = "600 34px 'Be Vietnam Pro', Arial, sans-serif";
-    ctx.fillText("BOI DUONG KIENTHUC & NGOAI NGU THCS", 512, 304);
-    ctx.fillStyle = "#ffe77a";
-    ctx.font = "bold 36px 'Be Vietnam Pro', Arial, sans-serif";
-    ctx.fillText("11 ĐỐNG ĐA · THÀNH PHỐ HUẾ", 512, 390);
-  }
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
-  return tex;
+      ctx.fillStyle = "#e2effc";
+      ctx.fillRect(46, 226, 932, 8);
+      ctx.textAlign = "center";
+      ctx.fillStyle = "#ffffff";
+      ctx.font = "600 34px 'Be Vietnam Pro', Arial, sans-serif";
+      ctx.fillText("BOI DUONG KIENTHUC & NGOAI NGU THCS", 512, 304);
+      ctx.fillStyle = "#ffe77a";
+      ctx.font = "bold 36px 'Be Vietnam Pro', Arial, sans-serif";
+      ctx.fillText("11 ĐỐNG ĐA · THÀNH PHỐ HUẾ", 512, 390);
+    },
+    { repeat: false },
+  );
 }
 
 function createNguyenChiDieuWallObject(segments, data, gate) {
@@ -639,12 +617,7 @@ function createNguyenChiDieuWallObject(segments, data, gate) {
 }
 
 function createCaoThangWallTexture() {
-  if (typeof document === "undefined") return null;
-  const canvas = document.createElement("canvas");
-  canvas.width = 512;
-  canvas.height = 256;
-  const ctx = canvas.getContext("2d");
-  if (ctx) {
+  return getCachedWallTexture("cao-thang-wall", 512, 256, (ctx) => {
     ctx.fillStyle = "#3e4b3d";
     ctx.fillRect(0, 0, 512, 256);
     // Masonry wall base (lower 42%)
@@ -660,12 +633,7 @@ function createCaoThangWallTexture() {
     for (let x = 12; x < 512; x += 26) {
       ctx.fillRect(x, 6, 8, 136);
     }
-  }
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-  tex.anisotropy = 4;
-  return tex;
+  });
 }
 
 function createCaoThangWallObject(segments, data) {
@@ -747,12 +715,7 @@ function createCaoThangWallObject(segments, data) {
 }
 
 function createQuangTrungWallTexture() {
-  if (typeof document === "undefined") return null;
-  const canvas = document.createElement("canvas");
-  canvas.width = 512;
-  canvas.height = 256;
-  const ctx = canvas.getContext("2d");
-  if (ctx) {
+  return getCachedWallTexture("quang-trung-wall", 512, 256, (ctx) => {
     ctx.fillStyle = "#3f533a";
     ctx.fillRect(0, 0, 512, 256);
     // Crisp white concrete wall base (lower 38%)
@@ -770,12 +733,7 @@ function createQuangTrungWallTexture() {
       ctx.fillStyle = "#2b86db";
       ctx.fillRect(x, 6, 8, 144);
     }
-  }
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-  tex.anisotropy = 4;
-  return tex;
+  });
 }
 
 function createQuangTrungWallObject(segments, data) {

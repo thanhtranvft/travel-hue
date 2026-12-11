@@ -338,6 +338,7 @@ export class GeographicTraffic extends TrafficSystem {
     let dongDaBikeAssignIdx = 0;
     let bicycleAssignIdx = 0;
 
+    const trackByRoad = new Map();
     this.actors.forEach((actor, index) => {
       const pedVehiclePool = pedestrianVehicleRoads.length
           ? pedestrianVehicleRoads
@@ -377,20 +378,40 @@ export class GeographicTraffic extends TrafficSystem {
       const points = road.points;
       if (actor.type === "bicycle") bicycleAssignIdx++;
       actor.road = road;
-      actor.track = new THREE.CurvePath();
-      for (let i = 1; i < points.length; i++) {
-        const y0 = road.heights
-            ? road.heights[i - 1]
-            : this.world.roadHeight(road, i - 1),
-          y1 = road.heights ? road.heights[i] : this.world.roadHeight(road, i);
-        actor.track.add(
-          new THREE.LineCurve3(
-            new THREE.Vector3(points[i - 1].x, y0, points[i - 1].z),
-            new THREE.Vector3(points[i].x, y1, points[i].z),
-          ),
-        );
+      let track = trackByRoad.get(road);
+      if (!track) {
+        const count = points.length;
+        const segCount = Math.max(0, count - 1);
+        const xs = new Float64Array(count);
+        const ys = new Float64Array(count);
+        const zs = new Float64Array(count);
+        const cumArcs = new Float64Array(count);
+        const txs = new Float32Array(segCount);
+        const tzs = new Float32Array(segCount);
+        let acc = 0;
+        for (let i = 0; i < count; i++) {
+          xs[i] = points[i].x;
+          ys[i] = road.heights
+            ? road.heights[i]
+            : this.world.roadHeight(road, i);
+          zs[i] = points[i].z;
+          if (i > 0) {
+            const dx = xs[i] - xs[i - 1];
+            const dy = ys[i] - ys[i - 1];
+            const dz = zs[i] - zs[i - 1];
+            const segLen3 = Math.hypot(dx, dy, dz);
+            acc += segLen3;
+            cumArcs[i] = acc;
+            const hLen = Math.hypot(dx, dz) || 1;
+            txs[i - 1] = dx / hLen;
+            tzs[i - 1] = dz / hLen;
+          }
+        }
+        track = { xs, ys, zs, cumArcs, txs, tzs, segCount, totalLength: acc || 1 };
+        trackByRoad.set(road, track);
       }
-      actor.trackLength = actor.track.getLength();
+      actor.track = track;
+      actor.trackLength = track.totalLength;
       actor.direction = road.tags.oneway === "yes" ? 1 : index % 2 ? 1 : -1;
 
       const isDongDaOneway =
@@ -474,20 +495,57 @@ export class GeographicTraffic extends TrafficSystem {
     }
   }
   place(actor, { skipGround = false } = {}) {
-    const p = actor.track.getPointAt(actor.progress),
-      t = actor.track.getTangentAt(actor.progress),
-      hLen = Math.hypot(t.x, t.z) || 1,
-      tx = t.x / hLen,
-      tz = t.z / hLen,
-      x = p.x - tz * actor.lane * actor.direction,
-      z = p.z + tx * actor.lane * actor.direction,
+    const tr = actor.track;
+    let px = 0,
+      py = 0,
+      pz = 0,
+      tx = 0,
+      tz = 1;
+    if (tr && tr.cumArcs) {
+      const segCount = tr.segCount;
+      if (segCount > 0) {
+        const targetS = Math.max(0, Math.min(1, actor.progress)) * tr.totalLength;
+        let lo = 0;
+        let hi = segCount;
+        while (lo < hi) {
+          const mid = (lo + hi) >> 1;
+          if (tr.cumArcs[mid] < targetS) lo = mid + 1;
+          else hi = mid;
+        }
+        const segIdx = Math.max(0, Math.min(segCount - 1, lo - 1));
+        const s0 = tr.cumArcs[segIdx];
+        const s1 = tr.cumArcs[segIdx + 1];
+        const span = s1 - s0;
+        const frac = span > 1e-6 ? Math.max(0, Math.min(1, (targetS - s0) / span)) : 0;
+        px = tr.xs[segIdx] + (tr.xs[segIdx + 1] - tr.xs[segIdx]) * frac;
+        py = tr.ys[segIdx] + (tr.ys[segIdx + 1] - tr.ys[segIdx]) * frac;
+        pz = tr.zs[segIdx] + (tr.zs[segIdx + 1] - tr.zs[segIdx]) * frac;
+        tx = tr.txs[segIdx];
+        tz = tr.tzs[segIdx];
+      } else if (tr.xs.length > 0) {
+        px = tr.xs[0];
+        py = tr.ys[0];
+        pz = tr.zs[0];
+      }
+    } else if (tr?.getPointAt) {
+      const p = tr.getPointAt(actor.progress),
+        t = tr.getTangentAt(actor.progress),
+        hLen = Math.hypot(t.x, t.z) || 1;
+      px = p.x;
+      py = p.y;
+      pz = p.z;
+      tx = t.x / hLen;
+      tz = t.z / hLen;
+    }
+    const x = px - tz * actor.lane * actor.direction,
+      z = pz + tx * actor.lane * actor.direction,
       baseY = actor.road?.isBridgeRoute
-        ? p.y
-        : p.y > 0.45
-          ? p.y
+        ? py
+        : py > 0.45
+          ? py
           : skipGround
-            ? actor._lastBaseY ?? p.y
-            : this.world.groundAt(x, z, p.y);
+            ? actor._lastBaseY ?? py
+            : this.world.groundAt(x, z, py);
     if (!skipGround) actor._lastBaseY = baseY;
     const y =
       baseY +
@@ -495,7 +553,7 @@ export class GeographicTraffic extends TrafficSystem {
         ? TRUONG_TIEN_WALK_LIFT
         : actor.type === "pedestrian" &&
             actor.road?.tags?.name === "Cầu Phú Xuân" &&
-            p.y > 4
+            py > 4
           ? 0.16
           : 0);
     actor.mesh.position.set(x, y, z);
@@ -609,7 +667,12 @@ export class GeographicTraffic extends TrafficSystem {
         actor.previous.x = oldX;
         actor.previous.z = oldZ;
       }
-      if (actor.type === "pedestrian" && !isFar && actor.mesh.visible !== false) {
+      if (
+        actor.type === "pedestrian" &&
+        !isFar &&
+        actor.mesh.visible !== false &&
+        (distSq <= 1764 || ((this._stepTick + i) & 1) === 0)
+      ) {
         animateWalker(actor.mesh, this.time * 4 + actor.progress * 10);
       }
     }

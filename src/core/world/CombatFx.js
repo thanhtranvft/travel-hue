@@ -243,6 +243,8 @@ class CombatFx {
     item.twinArc.visible = false;
     item.shockRing.visible = false;
     item.sigilRing.visible = false;
+    if (item._textSlot) item._textSlot.sprite.visible = false;
+    item.text = null;
     item.group.rotation.set(0, 0, 0);
     item.slashGroup.rotation.set(0, 0, 0);
     item.slashGroup.position.set(0, 0, 0);
@@ -260,34 +262,24 @@ class CombatFx {
 
   show(text, position, color = "#ffe39c") {
     const item = this.items[this.index++ % this.items.length];
-    if (item.text) {
-      item.text.material.map?.dispose();
-      item.text.material.dispose();
-      item.text.removeFromParent();
-    }
-    item.text = null;
+    const hasText = typeof text === "string" ? text.length > 0 : Boolean(text);
+    const label = typeof text === "string" ? text.trim() : "";
     this._resetItemVisuals(item);
     item.life = 0.85;
     item.duration = 0.85;
     item.ring.visible = true;
     item.group.visible = true;
-    item.ghost.visible = !text;
+    item.ghost.visible = !hasText;
     item.group.position.set(position.x, position.y || 0, position.z);
     item.ring.material.color.set(color);
     item.ring.material.opacity = 1;
-    if (text && typeof document !== "undefined") {
-      const canvas = document.createElement("canvas");
-      canvas.width = 512;
-      canvas.height = 96;
-      const ctx = canvas.getContext("2d");
-      if (ctx) {
-        ctx.font = "bold 42px sans-serif";
-        ctx.textAlign = "center";
-        ctx.lineWidth = 7;
-        ctx.strokeStyle = "#17272a";
-        ctx.fillStyle = color;
-        ctx.strokeText(text, 256, 60);
-        ctx.fillText(text, 256, 60);
+    if (label && typeof document !== "undefined") {
+      let slot = item._textSlot;
+      if (!slot) {
+        const canvas = document.createElement("canvas");
+        canvas.width = 512;
+        canvas.height = 96;
+        const ctx = canvas.getContext("2d");
         const texture = new THREE.CanvasTexture(canvas);
         const sprite = new THREE.Sprite(
           new THREE.SpriteMaterial({
@@ -299,8 +291,29 @@ class CombatFx {
         );
         sprite.scale.set(2.6, 0.49, 1);
         sprite.position.y = 1.4;
+        sprite.visible = false;
         item.group.add(sprite);
-        item.text = sprite;
+        slot = { canvas, ctx, texture, sprite, lastLabel: "", lastColor: "" };
+        item._textSlot = slot;
+      }
+      if (slot.ctx && (slot.lastLabel !== label || slot.lastColor !== color)) {
+        slot.ctx.clearRect(0, 0, 512, 96);
+        slot.ctx.font = "bold 42px sans-serif";
+        slot.ctx.textAlign = "center";
+        slot.ctx.lineWidth = 7;
+        slot.ctx.strokeStyle = "#17272a";
+        slot.ctx.fillStyle = color;
+        slot.ctx.strokeText(label, 256, 60);
+        slot.ctx.fillText(label, 256, 60);
+        slot.texture.needsUpdate = true;
+        slot.lastLabel = label;
+        slot.lastColor = color;
+      }
+      if (slot.ctx) {
+        slot.sprite.visible = true;
+        slot.sprite.position.y = 1.4;
+        slot.sprite.material.opacity = 1;
+        item.text = slot.sprite;
       }
     }
     return item;
@@ -625,6 +638,8 @@ class CombatFx {
     for (const i of this.items) {
       i.life = 0;
       i.group.visible = false;
+      if (i._textSlot) i._textSlot.sprite.visible = false;
+      i.text = null;
     }
   }
 }

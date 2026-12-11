@@ -65,6 +65,7 @@ export class AreaPresenter {
         game.isLoadingRegion = false;
         game.travelTo(id);
         game.lastDisposedResources = disposeOldScene(oldScene, game.scene);
+        game.prewarmSceneShaders?.();
         const notice = document.querySelector("#asset-notice");
         if (notice) notice.hidden = !candidate.assetFailures;
         void candidate.assetsPromise?.then((results) => {

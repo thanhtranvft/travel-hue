@@ -155,6 +155,36 @@ export class LivingGrass {
       this._parkingBounds = world.parkingAreas.map(ringBounds);
     }
 
+    let localBuildings;
+    if (world._ensureBuildingGrid) {
+      const grid = world._ensureBuildingGrid();
+      if (grid) {
+        const seen = new Set();
+        localBuildings = [];
+        const gx0 = Math.floor(minX / 64);
+        const gx1 = Math.floor(maxX / 64);
+        const gz0 = Math.floor(minZ / 64);
+        const gz1 = Math.floor(maxZ / 64);
+        for (let gx = gx0; gx <= gx1; gx++) {
+          for (let gz = gz0; gz <= gz1; gz++) {
+            const bucket = grid.get(`${gx},${gz}`);
+            if (!bucket) continue;
+            for (let k = 0; k < bucket.length; k++) {
+              const b = bucket[k];
+              if (!seen.has(b) && b.maxX >= minX && b.minX <= maxX && b.maxZ >= minZ && b.minZ <= maxZ) {
+                seen.add(b);
+                localBuildings.push(b);
+              }
+            }
+          }
+        }
+      } else {
+        localBuildings = [];
+      }
+    } else {
+      localBuildings = filterBoxes(world.buildingPolygons);
+    }
+
     this._job = {
       cx: position.x,
       cz: position.z,
@@ -163,7 +193,7 @@ export class LivingGrass {
       i: 0,
       count: 0,
       seed: 71,
-      buildings: filterBoxes(world.buildingPolygons),
+      buildings: localBuildings,
       parks: filterBoxes(world.parkPolygons),
       rivers: filterBoxes(this._riverBounds),
       clearances:
@@ -241,6 +271,7 @@ export class LivingGrass {
       return seed / 4294967296;
     };
 
+    const p = (this._grassPt ??= { x: 0, z: 0 });
     for (let i = job.i; i < endI; i++) {
       const px = cx + (random() - 0.5) * span;
       const pz = cz + (random() - 0.5) * span;
@@ -248,7 +279,8 @@ export class LivingGrass {
       if (road.road && road.distance < roadWidth(road.road) / 2 + 2.5) continue;
       if (world.station?.blocks(px, pz)) continue;
 
-      const p = { x: px, z: pz };
+      p.x = px;
+      p.z = pz;
       let skip = false;
       for (let j = 0; j < rivers.length; j++) {
         const r = rivers[j];

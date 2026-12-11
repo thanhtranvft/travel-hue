@@ -272,14 +272,21 @@ export class GameView {
     const summary = game.skills?.getHudSummary?.();
     if (!bar || !summary || typeof bar.querySelector !== "function") return;
 
-    const passiveBtn = bar.querySelector("[data-skill-passive]");
+    const passiveRefs = (bar._passiveRefs ??= (() => {
+      const btn = bar.querySelector("[data-skill-passive]");
+      return {
+        btn,
+        name: btn?.querySelector("[data-skill-passive-name]") || null,
+        rank: btn?.querySelector("[data-skill-passive-rank]") || null,
+      };
+    })());
+    const passiveBtn = passiveRefs.btn;
     if (passiveBtn) {
       passiveBtn.classList?.toggle?.("is-active", Boolean(summary.passive?.active));
-      const pName = passiveBtn.querySelector("[data-skill-passive-name]");
-      const pRank = passiveBtn.querySelector("[data-skill-passive-rank]");
-      this._setText(pName, summary.passive?.shortLabel || summary.passive?.name || "Bị động");
-      this._setText(pRank, `Bậc ${summary.passive?.rank || 1}`);
-      passiveBtn.title = `${summary.passive?.name || "Bị động"} (Bậc ${summary.passive?.rank || 1})`;
+      this._setText(passiveRefs.name, summary.passive?.shortLabel || summary.passive?.name || "Bị động");
+      this._setText(passiveRefs.rank, `Bậc ${summary.passive?.rank || 1}`);
+      const nextPassiveTitle = `${summary.passive?.name || "Bị động"} (Bậc ${summary.passive?.rank || 1})`;
+      if (passiveBtn.title !== nextPassiveTitle) passiveBtn.title = nextPassiveTitle;
     }
 
     const circumference = 125.66;
@@ -289,8 +296,14 @@ export class GameView {
       slot3: summary.rage,
       slot4: null,
     };
+    const slotBtns = (bar._skillSlotBtns ??= {
+      slot1: bar.querySelector('[data-skill-slot="slot1"]'),
+      slot2: bar.querySelector('[data-skill-slot="slot2"]'),
+      slot3: bar.querySelector('[data-skill-slot="slot3"]'),
+      slot4: bar.querySelector('[data-skill-slot="slot4"]'),
+    });
     for (const slotKey of ["slot1", "slot2", "slot3", "slot4"]) {
-      const btn = bar.querySelector(`[data-skill-slot="${slotKey}"]`);
+      const btn = slotBtns[slotKey];
       const slot = slotMap[slotKey];
       if (!btn || !slot) continue;
 
@@ -379,13 +392,19 @@ export class GameView {
       }
     }
 
-    const feedbackEl = game.hud?.skillFeedback || bar.querySelector("#skill-feedback-pill");
+    const feedbackEl =
+      game.hud?.skillFeedback ||
+      bar._skillFeedbackEl ||
+      (bar._skillFeedbackEl = bar.querySelector("#skill-feedback-pill"));
     if (feedbackEl) {
       if (summary.feedback?.text) {
-        feedbackEl.hidden = false;
-        if (feedbackEl.dataset) feedbackEl.dataset.tone = summary.feedback.tone || "info";
+        if (feedbackEl.hidden) feedbackEl.hidden = false;
+        const tone = summary.feedback.tone || "info";
+        if (feedbackEl.dataset && feedbackEl.dataset.tone !== tone) {
+          feedbackEl.dataset.tone = tone;
+        }
         this._setText(feedbackEl, summary.feedback.text);
-      } else {
+      } else if (!feedbackEl.hidden) {
         feedbackEl.hidden = true;
       }
     }
@@ -396,7 +415,7 @@ export class GameView {
     const { inventory, quickSlotEntries, activeBoost, refreshNoticeActive, quickFeedback } = summary;
     const bar = game.hud.charmBar;
     if (bar) {
-      const quickBtns = bar.querySelectorAll("[data-quick-slot]");
+      const quickBtns = bar._quickBtns || (bar._quickBtns = bar.querySelectorAll("[data-quick-slot]"));
       if (quickBtns.length > 0 && Array.isArray(quickSlotEntries)) {
         quickBtns.forEach((btn) => {
           const idx = Math.floor(Number(btn.dataset.quickSlot));

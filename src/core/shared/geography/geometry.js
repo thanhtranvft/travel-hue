@@ -31,6 +31,23 @@ export function nearestPoint(point, line) {
   }
   return result;
 }
+export function nearestSegmentPoint(px, pz, a, b, out) {
+  const dx = b.x - a.x;
+  const dz = b.z - a.z;
+  const lenSq = dx * dx + dz * dz || 1;
+  let t = ((px - a.x) * dx + (pz - a.z) * dz) / lenSq;
+  if (t < 0) t = 0;
+  else if (t > 1) t = 1;
+  const x = a.x + t * dx;
+  const z = a.z + t * dz;
+  out.x = x;
+  out.z = z;
+  out.t = t;
+  out.distance = Math.hypot(x - px, z - pz);
+  out.dx = dx;
+  out.dz = dz;
+  return out;
+}
 export function inside(point, polygon) {
   let hit = false;
   for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {

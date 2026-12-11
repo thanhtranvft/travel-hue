@@ -127,7 +127,10 @@ export function pedestrianSafe(world, p, park, walkwayRoad) {
   if (world.dongDaCorridor?.blocksPedestrian?.(p.x, p.z)) return false;
   if (world.hitsTree?.(p.x, p.z, bridge ? bridgeY : 0)) return false;
   if (world.hoChiMinhMuseum?.canRide?.(p.x, p.z) === false) return false;
-  return !world.buildingPolygons.some(
+  const nearBuildings = world.getBuildingsNear
+    ? world.getBuildingsNear(p.x, p.z)
+    : world.buildingPolygons;
+  return !nearBuildings.some(
     (b) =>
       p.x > b.minX &&
       p.x < b.maxX &&
@@ -636,8 +639,10 @@ export class PedestrianLife {
         : Math.min(0.15, time - this.prevTime);
     this.prevTime = time;
     this.lastUpdate = time;
+    this._animTick = (this._animTick || 0) + 1;
     const visDist = this.world.quality?.crowdDistance || config.visibleDistance;
     const visDistSq = visDist * visDist;
+    const animLodSq = this.world.quality?.mobile ? 900 : 1764;
     for (let idx = 0; idx < this.people.length; idx++) {
       const person = this.people[idx];
       const { mesh, origin, phase } = person;
@@ -668,20 +673,27 @@ export class PedestrianLife {
         mesh.position.y = sample.y;
         const jdx = mesh.position.x - bike.x;
         const jdz = mesh.position.z - bike.z;
-        mesh.visible = jdx * jdx + jdz * jdz < visDistSq;
-        if (mesh.visible && person.pause <= 0) {
+        const jDistSq = jdx * jdx + jdz * jdz;
+        mesh.visible = jDistSq < visDistSq;
+        if (
+          mesh.visible &&
+          person.pause <= 0 &&
+          (jDistSq <= animLodSq || ((this._animTick + idx) & 1) === 0)
+        ) {
           animateJogger(mesh, person.arcDist * 2.1 + phase);
         }
         continue;
       }
       const pdx = origin.x - bike.x;
       const pdz = origin.z - bike.z;
-      mesh.visible = pdx * pdx + pdz * pdz < visDistSq;
+      const pDistSq = pdx * pdx + pdz * pdz;
+      mesh.visible = pDistSq < visDistSq;
       if (!mesh.visible) continue;
       if (person.pause > 0) {
         person.pause = Math.max(0, person.pause - 0.02);
         continue;
       }
+      const animThisFrame = pDistSq <= animLodSq || ((this._animTick + idx) & 1) === 0;
       if (person.mode === "walk") {
         const length =
             person._walkLen ??
@@ -698,7 +710,7 @@ export class PedestrianLife {
           (person.end.x - person.start.x) * direction,
           (person.end.z - person.start.z) * direction,
         );
-        animateWalker(mesh, time * 3.5 + phase);
+        if (animThisFrame) animateWalker(mesh, time * 3.5 + phase);
       } else if (person.mode === "play") {
         const px = origin.x + Math.sin(time * 0.8 + phase) * 0.7;
         const pz = origin.z + Math.cos(time * 0.8 + phase) * 0.7;
@@ -706,10 +718,12 @@ export class PedestrianLife {
           mesh.position.x = px;
           mesh.position.z = pz;
         }
-        animateWalker(mesh, time * 5 + phase);
+        if (animThisFrame) animateWalker(mesh, time * 5 + phase);
       } else {
-        for (const [i, arm] of mesh.userData.limbs.arms.entries())
-          arm.rotation.x = Math.sin(time * 1.6 + phase + i) * 0.22 - 0.2;
+        if (animThisFrame) {
+          for (const [i, arm] of mesh.userData.limbs.arms.entries())
+            arm.rotation.x = Math.sin(time * 1.6 + phase + i) * 0.22 - 0.2;
+        }
         if (person._cachedY === undefined) {
           person._cachedY = pedestrianSurface(this.world, person);
         }
