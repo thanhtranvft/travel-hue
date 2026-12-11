@@ -88,7 +88,7 @@ document.querySelector("#app").innerHTML = `
   <div class="hud">
     <div class="topbar">
       <div class="topbar-left">
-        <div class="brand"><div class="brand-area-head"><small>Huế · City Tour</small><h1 id="brand-area-title">${defaultArea?.title || "Huế · City Tour"}</h1><div class="map-note">Tọa độ OSM · kiến trúc ước lượng</div></div><div class="brand-account" id="brand-account" hidden><div class="brand-user-meta" id="brand-user-meta">${renderHudPlayerProfile()}</div><div class="brand-actions"><button id="stats-panel-open-btn" type="button" title="Xem 6 chỉ số RPG nhân vật">📊 Chỉ số</button><button id="inventory-shop-open-btn" type="button" title="Mở Balo, Trang bị &amp; Phím tắt 1–4 [P]" aria-label="Mở Balo và Cửa hàng [P]"><span class="hud-btn-icon" aria-hidden="true">🎒</span><span class="hud-btn-label">Balo [P]</span></button><button id="home-btn" type="button" title="Về Trang chủ / Đổi chế độ" aria-label="Về Trang chủ / Đổi chế độ"><span class="hud-btn-icon" aria-hidden="true">🏠</span><span class="hud-btn-label">Về Trang chủ / Đổi chế độ</span></button></div></div></div>
+        <div class="brand"><div class="brand-area-head"><small>Huế · City Tour</small><h1 id="brand-area-title">${defaultArea?.title || "Huế · City Tour"}</h1><div class="map-note">Tọa độ OSM · kiến trúc ước lượng</div></div><div class="brand-account" id="brand-account" hidden><div class="brand-user-meta" id="brand-user-meta">${renderHudPlayerProfile()}</div><div class="brand-actions"><button id="stats-panel-open-btn" type="button" title="Xem 6 chỉ số RPG nhân vật">📊 Chỉ số</button><button id="inventory-shop-open-btn" type="button" title="Mở Balo, Trang bị &amp; Phím tắt 1–4 [P]" aria-label="Mở Balo và Cửa hàng [P]"><span class="hud-btn-icon" aria-hidden="true">🎒</span><span class="hud-btn-label">Balo [P]</span></button><button id="hud-character-btn" class="hud-nav-icon-btn" type="button" title="Về trang chọn nhân vật" aria-label="Về trang chọn nhân vật"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="3.6"/><path d="M5.5 20a6.5 6.5 0 0 1 13 0"/><path d="M16.8 5.2l1.2 1.2 2.2-2.2"/></svg><span class="hud-btn-label">Chọn nhân vật</span></button><button id="hud-map-btn" class="hud-nav-icon-btn" type="button" title="Về trang chọn map khu vực" aria-label="Về trang chọn map khu vực"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="3 6.5 9 4 15 6.5 21 4 21 17.5 15 20 9 17.5 3 20"/><line x1="9" y1="4" x2="9" y2="17.5"/><line x1="15" y1="6.5" x2="15" y2="20"/></svg><span class="hud-btn-label">Chọn map khu vực</span></button></div></div></div>
         <div class="boss-left-hud" id="boss-left-hud" hidden>
           <button id="boss-directory-open-btn" class="boss-hud-btn" type="button" title="Danh sách Boss quái &amp; tự động dẫn đường" aria-label="Mở danh sách Boss quái">
             <span class="boss-hud-icon-wrap" aria-hidden="true">${renderBossHudIconSvg()}</span>
@@ -926,7 +926,12 @@ if (game) {
 
   const openSessionPicker = async (
     previousName,
-    { cleared = false, forceStep1 = false, allowCancel = false } = {},
+    {
+      cleared = false,
+      forceStep1 = false,
+      allowCancel = false,
+      initialStep = "",
+    } = {},
   ) => {
     const previousSnapshot = session
       ? {
@@ -1003,6 +1008,7 @@ if (game) {
       initialActivity: currentGameMode,
       initialAvatar: game.bike?.avatarId || getSavedAvatar(),
       forceStep1,
+      initialStep,
       allowCancel,
       previousAccount: session?.account || null,
       onRegionSelect: prefetchRegionAssets,
@@ -1440,8 +1446,18 @@ if (game) {
     }
   };
 
-  document.querySelector("#home-btn").addEventListener("click", async () => {
-    await openSessionPicker(session.name, { allowCancel: true });
+  document.querySelector("#hud-character-btn")?.addEventListener("click", async () => {
+    await openSessionPicker(session.name, {
+      allowCancel: true,
+      initialStep: "character",
+    });
+  });
+
+  document.querySelector("#hud-map-btn")?.addEventListener("click", async () => {
+    await openSessionPicker(session.name, {
+      allowCancel: true,
+      initialStep: "map",
+    });
   });
 
   await activateSession(initialSession);

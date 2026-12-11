@@ -17,8 +17,11 @@ import {
   updateCharacterSelection,
 } from "../src/core/network/accountClient.js";
 import {
+  AVATAR_INTRODUCTIONS,
   formatRestoreOnlineConfirmText,
+  getAvatarIntroduction,
   renderAvatarGrid,
+  renderCharacterSpotlight,
   renderHudPlayerProfile,
   renderLobbyCharacterCard,
   resolveInitialLobbyStep,
@@ -75,40 +78,81 @@ test("resolveAccountApiBaseUrl and client restore code validation handle cross-o
   assert.equal(normalizeClientRestoreCode("0O1IL-23456"), "");
 });
 
-test("resolveInitialLobbyStep and renderAvatarGrid support 2-step flow and level-gated avatars", () => {
+test("resolveInitialLobbyStep, unlocked roster, and character introductions support the 3-step home flow", () => {
   assert.equal(resolveInitialLobbyStep({ savedName: "", storedAccount: null }), "entry");
   assert.equal(
     resolveInitialLobbyStep({ savedName: "Bảo", storedAccount: null }),
-    "lobby",
+    "character",
   );
   assert.equal(
     resolveInitialLobbyStep({
       savedName: "",
       storedAccount: { account: { name: "Huế" } },
     }),
-    "lobby",
+    "character",
+  );
+  assert.equal(
+    resolveInitialLobbyStep({
+      savedName: "Bảo",
+      storedAccount: { account: { name: "Bảo" } },
+      initialStep: "map",
+    }),
+    "map",
+  );
+  assert.equal(
+    resolveInitialLobbyStep({
+      savedName: "Bảo",
+      storedAccount: { account: { name: "Bảo" } },
+      initialStep: "character",
+    }),
+    "character",
   );
   assert.equal(
     resolveInitialLobbyStep({
       savedName: "Bảo",
       storedAccount: { account: { name: "Bảo" } },
       forceStep1: true,
+      initialStep: "map",
     }),
     "entry",
   );
 
-  const lockedHtml = renderAvatarGrid("boy", {
-    playerLevel: 1,
-    avatarMinLevels: { scholar: 5 },
-  });
-  assert.match(lockedHtml, /data-avatar="scholar"[^>]*disabled/);
-  assert.match(lockedHtml, /Mở khóa ở Lv\.5/);
+  // All 8 characters are unlocked from Lv.1 by default
+  const defaultGridHtml = renderAvatarGrid("scholar", { playerLevel: 1 });
+  assert.doesNotMatch(defaultGridHtml, /\bdisabled\b/);
+  assert.match(defaultGridHtml, /data-avatar="scholar"[^>]*aria-checked="true"/);
+  assert.match(defaultGridHtml, /data-avatar="ao-dai-woman"/);
+  assert.match(defaultGridHtml, /data-avatar="buffalo"/);
 
-  const unlockedHtml = renderAvatarGrid("scholar", {
-    playerLevel: 5,
-    avatarMinLevels: { scholar: 5 },
+  // Character introductions & spotlight card cover all 8 characters
+  assert.equal(Object.keys(AVATAR_INTRODUCTIONS).length, 8);
+  const scholarIntro = getAvatarIntroduction("scholar");
+  assert.match(scholarIntro.combatRange, /Pháp sư/);
+  assert.match(scholarIntro.weapons, /Bút lông.*Quạt.*Nghiên mực/);
+  const scholarSpotlightHtml = renderCharacterSpotlight({
+    avatarId: "scholar",
+    accountName: "Minh Huế",
+    level: 1,
+    exp: 0,
+    nextLevelExp: 100,
+    coins: 0,
   });
-  assert.match(unlockedHtml, /data-avatar="scholar"[^>]*aria-checked="true"/);
+  assert.match(scholarSpotlightHtml, /Thầy đồ/);
+  assert.match(scholarSpotlightHtml, /Bút lông · Quạt · Nghiên mực/);
+  assert.match(scholarSpotlightHtml, /Thiên Bút Lạc Ấn/);
+  assert.match(scholarSpotlightHtml, /Sinh lực/);
+
+  const aoDaiSpotlightHtml = renderCharacterSpotlight({
+    avatarId: "ao-dai-woman",
+    accountName: "Lan",
+    level: 3,
+    exp: 40,
+    nextLevelExp: 260,
+    coins: 55,
+  });
+  assert.match(aoDaiSpotlightHtml, /Nữ sinh áo dài/);
+  assert.match(aoDaiSpotlightHtml, /Nón lá · Lon bia · Bắn cung/);
+  assert.match(aoDaiSpotlightHtml, /Cung thủ/);
 
   const lobbyCardHtml = renderLobbyCharacterCard({
     name: "Minh Huế",

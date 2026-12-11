@@ -222,6 +222,94 @@ async function defaultFetchLobbySummary() {
   return null;
 }
 
+export const AVATAR_INTRODUCTIONS = Object.freeze({
+  boy: Object.freeze({
+    combatRange: "Cận chiến",
+    weapons: "Nhành Trúc · Trường Thương · Khiên Hộ Thân",
+    tagline: "Tiên phong giữ tuyến đầu bền bỉ với giáp dày và thế thủ vững chãi.",
+    intro:
+      "Cậu học trò Quốc Học mang khăn quàng đỏ nổi bật với khả năng trụ giao tranh trước quái vật và Boss. Lối đánh chắc tay, tăng giáp theo cấp và có kỹ năng dựng khiên bảo vệ bản thân lẫn đồng đội.",
+    strengths: "Giáp và HP vững, phản kích tốt, dễ làm quen",
+    weaknesses: "Tốc độ ra chiêu và tỉ lệ chí mạng ở mức trung bình",
+    highlights: Object.freeze(["Liên Quyền Tiên Phong", "Thế Thủ Hộ Thân", "Hào Khí Quốc Học"]),
+  }),
+  girl: Object.freeze({
+    combatRange: "Cận chiến · Kỹ thuật",
+    weapons: "Quạt Giấy · Song Phiến Phượng Mai · Trâm Ngọc",
+    tagline: "Chiến thuật gia cân bằng công thủ, bùng nổ sát thương kỹ năng và hỗ trợ.",
+    intro:
+      "Cô bạn năng động với dải lụa và cánh hoa mai kết hợp linh hoạt giữa né tránh, khống chế diện rộng và khuếch đại sức mạnh kỹ năng. Phù hợp với người chơi thích combo chiêu thức liên hoàn.",
+    strengths: "Sức mạnh kỹ năng cao, công thủ cân đối, đa dụng",
+    weaknesses: "Máu và giáp không chuyên sâu bằng tuyến đầu thuần chịu đòn",
+    highlights: Object.freeze(["Vũ Điệu Cánh Mai", "Vòng Hoa Hộ Thể", "Bão Hoa Cố Đô"]),
+  }),
+  dog: Object.freeze({
+    combatRange: "Cận chiến · Áp sát",
+    weapons: "Nanh Vuốt · Song Trảo Truy Kích",
+    tagline: "Sát thủ nhanh nhẹn truy kích liên hoàn, tỉ lệ né và chí mạng cao.",
+    intro:
+      "Chú cún vàng nhanh nhẹn luôn dẫn đầu trong những pha áp sát và truy đuổi mục tiêu. Tốc độ di chuyển, hồi chiêu lướt né và sát thương đòn liên hoàn giúp tối ưu lối đánh cơ động.",
+    strengths: "Nhanh nhẹn cao, đánh nhanh, cơ động áp sát tốt",
+    weaknesses: "Phòng thủ mỏng, dễ hao máu khi đứng yên chịu đòn",
+    highlights: Object.freeze(["Liên Trảo Truy Kích", "Tiếng Gầm Uy Hiếp", "Cuồng Nha"]),
+  }),
+  cat: Object.freeze({
+    combatRange: "Cận chiến · Bạo kích",
+    weapons: "Vuốt Vàng · Ảnh Trảo",
+    tagline: "Sát thủ chí mạng hàng đầu, dồn sát thương bùng nổ trong nháy mắt.",
+    intro:
+      "Chú mèo mướp cam với phản xạ thần tốc sở hữu tỉ lệ và sát thương chí mạng thuộc nhóm cao nhất Cố Đô. Cần di chuyển lách đòn khéo léo vì lượng máu và giáp tương đối mỏng.",
+    strengths: "Tỉ lệ chí mạng và nhanh nhẹn cực cao, dứt điểm nhanh",
+    weaknesses: "HP và phòng thủ thấp, đòi hỏi né chiêu Boss chuẩn",
+    highlights: Object.freeze(["Tam Trảo Chớp Nhoáng", "Phản Xạ Linh Miêu", "Nguyệt Ảnh Không Trảm"]),
+  }),
+  "ao-dai-woman": Object.freeze({
+    combatRange: "Đánh xa · Cung thủ",
+    weapons: "Nón lá · Lon bia · Bắn cung",
+    tagline: "Cung thủ Cố Đô cơ động tầm xa, nhanh nhẹn cao và chí mạng vượt trội.",
+    intro:
+      "Nữ sinh áo dài trắng kết hợp Nón lá, Lon bia và Cung tre tung ra những phát bắn tầm xa chuẩn xác. Tốc độ, độ nhanh nhẹn, tỉ lệ chí mạng và sát thương chí mạng vượt trội; bù lại sức mạnh nền vừa phải, máu và thủ thấp.",
+    strengths: "Đánh xa linh hoạt, nhanh nhẹn, tỉ lệ & ST chí mạng cao",
+    weaknesses: "Sức mạnh nền vừa phải, máu và phòng thủ thấp",
+    highlights: Object.freeze(["Liên Xạ Xuyên Phong", "Mưa Tên Bạch Liên", "Cửu Phẩm Thần Tiễn"]),
+  }),
+  cow: Object.freeze({
+    combatRange: "Cận chiến · Chống chịu",
+    weapons: "Chùy Đồng · Sừng Đồng Cuồng Nộ",
+    tagline: "Đấu sĩ hạng nặng vừa chịu đòn bền bỉ vừa húc đẩy phá đội hình.",
+    intro:
+      "Chú bò vàng chuông cổ mang nguồn sinh lực dồi dào cùng lớp giáp đồng chắc chắn. Sở hữu các đòn húc càn lướt và làm choáng giúp mở giao tranh an toàn trước Boss mạnh.",
+    strengths: "Máu lớn, giáp khá, húc đẩy và khống chế ổn định",
+    weaknesses: "Nhanh nhẹn và tầm đánh ngắn, xoay trở chậm",
+    highlights: Object.freeze(["Song Giác Xung Kích", "Thế Thủ Đồng Chung", "Kim Ngưu Chấn Địa"]),
+  }),
+  buffalo: Object.freeze({
+    combatRange: "Cận chiến · Thuần lực",
+    weapons: "Đại Đao · Thiết Giác",
+    tagline: "Pháo đài sinh lực cao nhất đội hình với đòn vật lý uy lực.",
+    intro:
+      "Chú trâu đồng Việt Nam đại diện cho sức mạnh thuần túy và sức bền vô song. Có lượng HP cơ bản và tấn công cận chiến rất cao để solo Boss lâu dài, đổi lại tốc độ và tỉ lệ chí mạng thấp.",
+    strengths: "HP tối đa cao nhất, sát thương vật lý mạnh mẽ",
+    weaknesses: "Rất chậm chạp, thời gian hồi né dài, dễ trúng đòn diện rộng",
+    highlights: Object.freeze(["Húc Sừng Phá Trận", "Giậm Đất", "Huyền Vũ Trâu Đồng"]),
+  }),
+  scholar: Object.freeze({
+    combatRange: "Đánh xa · Pháp sư",
+    weapons: "Bút lông · Quạt · Nghiên mực",
+    tagline: "Pháp sư Cổ Tự đánh xa uy lực nhất, kỹ năng mạnh và hồi chiêu nhanh.",
+    intro:
+      "Bậc túc nho xứ Huế thi triển mặc pháp tầm xa bằng Bút lông, Quạt và Nghiên mực, phóng chiêu thẳng tới đích với hiệu ứng theo vũ khí. Sức mạnh và kỹ năng cực cao cùng hồi chiêu nhanh, nhưng máu, phòng thủ và nhanh nhẹn rất thấp.",
+    strengths: "Tầm đánh xa, công & kỹ năng cực cao, hồi chiêu nhanh",
+    weaknesses: "Máu, phòng thủ và nhanh nhẹn rất thấp, ngại bị áp sát",
+    highlights: Object.freeze(["Linh Bút Phi Họa", "Huyền Phiến Hộ Trận", "Thiên Bút Lạc Ấn"]),
+  }),
+});
+
+export function getAvatarIntroduction(avatarId = DEFAULT_AVATAR_ID) {
+  const cleaned = cleanAvatarId(avatarId);
+  return AVATAR_INTRODUCTIONS[cleaned] || AVATAR_INTRODUCTIONS.boy;
+}
+
 export function renderAvatarGrid(
   selectedId = DEFAULT_AVATAR_ID,
   {
@@ -259,14 +347,14 @@ export function renderAvatarGrid(
         : a.id === active
           ? currentCoins
           : 0;
+      const stats = computeCharacterStats({ avatarId: a.id, level: charLvl });
+      const introMeta = getAvatarIntroduction(a.id);
       const isSelected = !locked && a.id === active;
       const subtitle = locked
         ? unlockCost > 0
           ? `Mở khóa ở Lv.${minLvl} · hoặc ${unlockCost} Xu`
           : `Mở khóa ở Lv.${minLvl}`
-        : charList
-          ? `${a.subtitle} · ${charCoins} Xu`
-          : a.subtitle;
+        : `${stats.classLabel} · ${introMeta.combatRange}${charList ? ` · ${charCoins} Xu` : ""}`;
       const canUnlockCoins =
         locked &&
         unlockCost > 0 &&
@@ -282,7 +370,7 @@ export function renderAvatarGrid(
           : "";
       return `<div class="avatar-slot${locked ? " is-locked" : ""}">
         <button type="button" class="avatar-card${locked ? " is-locked" : ""}" data-avatar="${a.id}" data-min-level="${minLvl}" role="radio" aria-checked="${String(isSelected)}" ${locked ? 'disabled aria-disabled="true"' : ""} style="--avatar-accent:${a.accent}">
-          <span class="avatar-level-pill${locked ? " is-locked" : ""}">Lv.${charLvl}</span>
+          <span class="avatar-level-tag${locked ? " is-locked" : ""}">Lv.${charLvl}</span>
           <span class="avatar-icon">${chibiBadgeSvg(a.id)}</span>
           <span class="avatar-meta"><strong>${escapeHtml(a.label)}</strong><small>${escapeHtml(subtitle)}</small></span>
         </button>
@@ -353,20 +441,89 @@ export function resolveInitialLobbyStep({
   savedName = "",
   storedAccount = null,
   forceStep1 = false,
+  initialStep = "",
 } = {}) {
   if (forceStep1) return "entry";
-  if (storedAccount?.account?.name || savedName) return "lobby";
-  return "entry";
+  const hasIdentity = Boolean(storedAccount?.account?.name || savedName);
+  if (!hasIdentity) return "entry";
+  if (
+    initialStep === "entry" ||
+    initialStep === "character" ||
+    initialStep === "map"
+  ) {
+    return initialStep;
+  }
+  return "character";
 }
 
 export function renderLobbyCharacterStatsStrip(stats) {
   if (!stats) return "";
-  return `<span class="char-stat-pill is-hp">❤️ ${stats.maxHp}</span>
-    <span class="char-stat-pill is-atk">⚔️ ${stats.atk}</span>
-    <span class="char-stat-pill is-def">🛡️ ${stats.def}</span>
-    <span class="char-stat-pill is-agi">💨 ${stats.agi}</span>
-    <span class="char-stat-pill is-crit">🎯 ${stats.critRate}%</span>
-    <span class="char-stat-pill is-cdmg">💥 ${stats.critDmg}%</span>`;
+  return `<div class="char-stat-cell is-hp"><span class="char-stat-k">Sinh lực</span><strong class="char-stat-v">${stats.maxHp}</strong></div>
+    <div class="char-stat-cell is-atk"><span class="char-stat-k">Sức mạnh</span><strong class="char-stat-v">${stats.atk}</strong></div>
+    <div class="char-stat-cell is-def"><span class="char-stat-k">Phòng thủ</span><strong class="char-stat-v">${stats.def}</strong></div>
+    <div class="char-stat-cell is-agi"><span class="char-stat-k">Nhanh nhẹn</span><strong class="char-stat-v">${stats.agi}</strong></div>
+    <div class="char-stat-cell is-crit"><span class="char-stat-k">Tỉ lệ CM</span><strong class="char-stat-v">${stats.critRate}%</strong></div>
+    <div class="char-stat-cell is-cdmg"><span class="char-stat-k">ST Chí mạng</span><strong class="char-stat-v">${stats.critDmg}%</strong></div>`;
+}
+
+export function renderCharacterSpotlight({
+  avatarId = DEFAULT_AVATAR_ID,
+  accountName = "Khách Huế",
+  level = 1,
+  exp = 0,
+  nextLevelExp = 100,
+  coins = 0,
+  title = "",
+  skills = [],
+} = {}) {
+  const safeAvatar = cleanAvatarId(avatarId);
+  const meta = AVATAR_CATALOG.find((a) => a.id === safeAvatar) || AVATAR_CATALOG[0];
+  const intro = getAvatarIntroduction(safeAvatar);
+  const lvl = Math.max(1, Math.floor(Number(level) || 1));
+  const curExp = Math.max(0, Math.floor(Number(exp) || 0));
+  const nextExp = Math.max(1, Math.floor(Number(nextLevelExp) || 100));
+  const curCoins = Math.max(0, Math.floor(Number(coins) || 0));
+  const rankTitle = title || getLevelTitle(lvl);
+  const stats = computeCharacterStats({
+    avatarId: safeAvatar,
+    level: lvl,
+    skills: Array.isArray(skills) ? skills : [],
+  });
+
+  return `<div class="spotlight-card" style="--avatar-accent:${escapeHtml(meta?.accent || "#e7bd77")}">
+    <div class="spotlight-head">
+      <div class="spotlight-portrait">${chibiBadgeSvg(safeAvatar)}</div>
+      <div class="spotlight-title-col">
+        <span class="spotlight-archetype">${escapeHtml(stats.classLabel)} · ${escapeHtml(intro.combatRange)}</span>
+        <h3 class="spotlight-name">${escapeHtml(meta?.label || safeAvatar)}</h3>
+        <p class="spotlight-account-meta">${escapeHtml(cleanPlayerName(accountName) || "Khách Huế")} · Lv.<span class="tabular-nums">${lvl}</span> ${escapeHtml(rankTitle)} · <span class="tabular-nums">${curExp}/${nextExp}</span> EXP · <span class="tabular-nums">${curCoins}</span> Xu</p>
+      </div>
+    </div>
+
+    <p class="spotlight-tagline">${escapeHtml(intro.tagline)}</p>
+    <p class="spotlight-intro">${escapeHtml(intro.intro)}</p>
+
+    <dl class="spotlight-specs">
+      <div class="spotlight-spec-row">
+        <dt>Vũ khí chính</dt>
+        <dd>${escapeHtml(intro.weapons)}</dd>
+      </div>
+      <div class="spotlight-spec-row">
+        <dt>Thế mạnh</dt>
+        <dd class="is-pro">${escapeHtml(intro.strengths)}</dd>
+      </div>
+      <div class="spotlight-spec-row">
+        <dt>Điểm yếu</dt>
+        <dd class="is-con">${escapeHtml(intro.weaknesses)}</dd>
+      </div>
+      <div class="spotlight-spec-row">
+        <dt>Kỹ năng tiêu biểu</dt>
+        <dd>${escapeHtml(intro.highlights.join(" · "))}</dd>
+      </div>
+    </dl>
+
+    <div class="spotlight-stats-grid" aria-label="6 chỉ số RPG cơ bản">${renderLobbyCharacterStatsStrip(stats)}</div>
+  </div>`;
 }
 
 export function renderLobbyCharacterCard({
@@ -382,6 +539,7 @@ export function renderLobbyCharacterCard({
 } = {}) {
   const safeName = cleanPlayerName(name) || "Khách Huế";
   const safeAvatar = cleanAvatarId(avatarId);
+  const avatarEntry = AVATAR_CATALOG.find((a) => a.id === safeAvatar);
   const lvl = Math.max(1, Math.floor(Number(level) || 1));
   const curExp = Math.max(0, Math.floor(Number(exp) || 0));
   const nextExp = Math.max(1, Math.floor(Number(nextLevelExp) || 100));
@@ -398,11 +556,11 @@ export function renderLobbyCharacterCard({
       <div class="char-identity-meta">
         <strong id="lobby-char-name">${escapeHtml(safeName)}</strong>
         <span class="char-level-line" id="lobby-char-level">Lv.${lvl} · ${escapeHtml(rankTitle)} · <span class="tabular-nums">${curExp}/${nextExp}</span> EXP · <span class="tabular-nums">${curCoins}</span> Xu</span>
-        <span class="char-class-pill" id="lobby-char-class">${escapeHtml(stats.classBadge)} · ${escapeHtml(stats.classLabel)}</span>
+        <span class="char-class-line" id="lobby-char-class">${escapeHtml(avatarEntry?.label || safeAvatar)} · ${escapeHtml(stats.classBadge)} · ${escapeHtml(stats.classLabel)}</span>
       </div>
       <div class="char-top-actions">
         <button type="button" id="lobby-stats-btn" class="identity-edit-btn lobby-stats-btn">📊 Chỉ số</button>
-        <button type="button" id="switch-character-btn" class="identity-edit-btn">Đổi / Khôi phục</button>
+        <button type="button" id="switch-character-btn" class="identity-edit-btn">Đổi tài khoản</button>
       </div>
     </div>
     <div class="char-stats-strip" id="lobby-char-stats-strip" aria-label="6 chỉ số RPG cơ bản">${renderLobbyCharacterStatsStrip(stats)}</div>
@@ -498,6 +656,7 @@ export function chooseSession(
     savedName,
     storedAccount: initialStored,
     forceStep1: Boolean(options.forceStep1),
+    initialStep: options.initialStep || "",
   });
   let entryTab = options.initialEntryTab === "restore" ? "restore" : "create";
   let avatarExplicitlyChanged = false;
@@ -557,49 +716,76 @@ export function chooseSession(
     overlay.setAttribute("aria-modal", "true");
     overlay.setAttribute(
       "aria-label",
-      "Trang chủ · Đăng nhập nhân vật và chọn khu vực dạo phố Huế",
+      "Trang chủ · Đăng nhập, chọn nhân vật và chọn khu vực dạo phố Huế",
     );
 
     const displayName = activeAccount?.name || savedName || "Khách Huế";
     const initialLvl = Math.max(1, Number(activeAccount?.level) || 1);
     const initialExp = Math.max(0, Number(activeAccount?.exp) || 0);
     const initialNextExp = Math.max(1, Number(activeAccount?.nextLevelExp) || 100);
-    const initialExpPct = Math.min(100, Math.round((initialExp / initialNextExp) * 100));
+    const initialCoins = Math.max(0, Number(activeAccount?.coins) || 0);
+    const initialSkills = activeAccount?.skills || initialStored?.skills || [];
+    const selectedAvatarMeta =
+      AVATAR_CATALOG.find((a) => a.id === selectedAvatar) || AVATAR_CATALOG[0];
 
     overlay.innerHTML = `<div class="session-form lobby-shell" data-lobby-root>
+      <nav class="lobby-stepper" id="lobby-stepper" aria-label="Các bước bắt đầu">
+        <div class="lobby-stepper-track">
+          <button type="button" class="lobby-step-pill" data-step-nav="entry" aria-current="${currentStep === "entry" ? "step" : "false"}">
+            <span class="step-num">01</span>
+            <span class="step-label">Đăng nhập</span>
+          </button>
+          <span class="step-sep" aria-hidden="true">→</span>
+          <button type="button" class="lobby-step-pill" data-step-nav="character" aria-current="${currentStep === "character" ? "step" : "false"}" ${canReturnExisting ? "" : 'disabled aria-disabled="true"'}>
+            <span class="step-num">02</span>
+            <span class="step-label">Chọn nhân vật</span>
+          </button>
+          <span class="step-sep" aria-hidden="true">→</span>
+          <button type="button" class="lobby-step-pill" data-step-nav="map" aria-current="${currentStep === "map" ? "step" : "false"}" ${canReturnExisting ? "" : 'disabled aria-disabled="true"'}>
+            <span class="step-num">03</span>
+            <span class="step-label">Chọn map khu vực</span>
+          </button>
+        </div>
+        ${
+          allowCancel
+            ? `<button type="button" id="lobby-close-btn" class="entry-close-btn lobby-close-btn" title="Đóng và quay lại game" aria-label="Đóng và quay lại game">✕</button>`
+            : ""
+        }
+      </nav>
+
       <section class="lobby-step-entry" data-lobby-step="entry" ${currentStep === "entry" ? "" : "hidden"}>
         <header class="entry-header">
           <div class="entry-header-top">
             <div>
-              <small class="lobby-kicker">Huế Heritage · Dạo phố Online</small>
+              <small class="lobby-kicker">Huế Heritage · Bước 1 / 3 · Đăng nhập</small>
               <h1>Chibi dạo phố Huế</h1>
             </div>
             ${
-              canReturnExisting
-                ? `<button type="button" id="entry-close-btn" class="entry-close-btn" title="Đóng và trở về nhân vật trước đó" aria-label="Đóng và trở về nhân vật trước đó">✕</button>`
+              canReturnExisting && !allowCancel
+                ? `<button type="button" id="entry-close-btn" class="entry-close-btn" title="Quay lại chọn nhân vật" aria-label="Quay lại chọn nhân vật">✕</button>`
                 : ""
             }
           </div>
-          <p class="lobby-lead">Tạo nhân vật để lưu tiến trình, hoặc nhập mã khôi phục 10 ký tự đã có để tiếp tục.</p>
+          <p class="lobby-lead">Tạo tài khoản nhân vật để lưu tiến trình, hoặc nhập mã khôi phục 10 ký tự đã có để tiếp tục.</p>
         </header>
 
         <div class="entry-tabs" role="tablist" aria-label="Chọn cách vào nhân vật">
-          <button type="button" class="entry-tab-btn" data-entry-tab="create" role="tab" aria-selected="${String(entryTab === "create")}">Tạo nhân vật mới</button>
-          <button type="button" class="entry-tab-btn" data-entry-tab="restore" role="tab" aria-selected="${String(entryTab === "restore")}">Khôi phục nhân vật (Mã 10 ký tự)</button>
+          <button type="button" class="entry-tab-btn" data-entry-tab="create" role="tab" aria-selected="${String(entryTab === "create")}">Tạo tài khoản mới</button>
+          <button type="button" class="entry-tab-btn" data-entry-tab="restore" role="tab" aria-selected="${String(entryTab === "restore")}">Khôi phục bằng mã 10 ký tự</button>
         </div>
 
         <form id="entry-create-form" class="entry-panel" data-entry-panel="create" novalidate ${entryTab === "create" ? "" : "hidden"}>
           <div class="entry-field">
-            <label for="entry-create-name">Tên nhân vật</label>
+            <label for="entry-create-name">Tên người chơi</label>
             <input id="entry-create-name" name="characterName" maxlength="36" autocomplete="nickname" placeholder="Nhập tên hiển thị (1–18 ký tự)" value="${escapeHtml(options.forceStep1 ? "" : savedName)}" required>
-            <p class="entry-helper">Sau khi vào game, mở <strong>Cài đặt (⚙)</strong> để xem, sao chép hoặc đổi mã khôi phục 10 ký tự gắn với nhân vật này.</p>
+            <p class="entry-helper">Sau khi vào game, mở <strong>Cài đặt (⚙)</strong> để xem, sao chép hoặc đổi mã khôi phục 10 ký tự.</p>
           </div>
           <p class="entry-step-error" id="entry-create-error" role="alert"></p>
           <div class="entry-actions">
-            <button type="submit" id="entry-create-submit" class="lobby-cta">Tiếp tục chọn nhân vật &amp; khu vực</button>
+            <button type="submit" id="entry-create-submit" class="lobby-cta">Đăng nhập &amp; Chọn nhân vật →</button>
             ${
               canReturnExisting
-                ? `<button type="button" id="entry-back-lobby-btn" class="identity-edit-btn">${allowCancel ? `Đóng · Giữ nhân vật ${escapeHtml(displayName)}` : "Quay lại nhân vật hiện tại"}</button>`
+                ? `<button type="button" id="entry-back-lobby-btn" class="identity-edit-btn">${allowCancel ? `Đóng · Giữ ${escapeHtml(displayName)}` : `Tiếp tục với ${escapeHtml(displayName)}`}</button>`
                 : ""
             }
           </div>
@@ -607,13 +793,13 @@ export function chooseSession(
 
         <form id="entry-restore-form" class="entry-panel" data-entry-panel="restore" novalidate ${entryTab === "restore" ? "" : "hidden"}>
           <div class="entry-field">
-            <label for="entry-restore-code">Mã khôi phục nhân vật (10 ký tự)</label>
+            <label for="entry-restore-code">Mã khôi phục tài khoản (10 ký tự)</label>
             <input id="entry-restore-code" name="restoreCode" class="entry-code-input" maxlength="16" autocomplete="off" spellcheck="false" autocapitalize="characters" placeholder="Ví dụ: 7K4P9-M2X8Q" required>
-            <p class="entry-helper">Nhập 10 chữ/số của nhân vật (không dùng 0, O, 1, I, L; có thể bỏ dấu gạch nối).</p>
+            <p class="entry-helper">Nhập 10 chữ/số của tài khoản (không dùng 0, O, 1, I, L; có thể bỏ dấu gạch nối).</p>
           </div>
           <p class="entry-step-error" id="entry-restore-error" role="alert"></p>
           <div id="entry-restore-confirm" class="entry-confirm-box" role="alertdialog" aria-labelledby="entry-restore-confirm-title" hidden>
-            <strong id="entry-restore-confirm-title" class="entry-confirm-title">Nhân vật này đang online</strong>
+            <strong id="entry-restore-confirm-title" class="entry-confirm-title">Tài khoản này đang online</strong>
             <p id="entry-restore-confirm-message" class="entry-confirm-message"></p>
             <div class="entry-confirm-actions">
               <button type="button" id="entry-restore-confirm-btn" class="lobby-cta">Vẫn đăng nhập &amp; đăng xuất phiên cũ</button>
@@ -621,48 +807,98 @@ export function chooseSession(
             </div>
           </div>
           <div class="entry-actions" id="entry-restore-actions">
-            <button type="submit" id="entry-restore-submit" class="lobby-cta">Khôi phục nhân vật</button>
+            <button type="submit" id="entry-restore-submit" class="lobby-cta">Khôi phục &amp; Chọn nhân vật →</button>
             ${
               canReturnExisting
-                ? `<button type="button" id="entry-restore-back-btn" class="identity-edit-btn">${allowCancel ? `Đóng · Giữ nhân vật ${escapeHtml(displayName)}` : "Quay lại"}</button>`
+                ? `<button type="button" id="entry-restore-back-btn" class="identity-edit-btn">${allowCancel ? `Đóng · Giữ ${escapeHtml(displayName)}` : "Quay lại"}</button>`
                 : ""
             }
           </div>
         </form>
       </section>
 
-      <form id="lobby-launch-form" class="lobby-step-main" data-lobby-step="lobby" novalidate ${currentStep === "lobby" ? "" : "hidden"}>
-        <header class="lobby-header">
-          <div class="lobby-title-group">
-            <small class="lobby-kicker">Huế Heritage · Sảnh nhân vật</small>
-            <h1>Chibi dạo phố Huế</h1>
-            <p class="lobby-lead">Chọn nhân vật, phương tiện và khu vực trước khi vào bản đồ · Tối đa ${maxPerRegion} người mỗi khu vực</p>
-          </div>
-          <div class="lobby-header-right">
-            ${renderLobbyCharacterCard({
-              name: displayName,
-              avatarId: selectedAvatar,
-              level: initialLvl,
-              exp: initialExp,
-              nextLevelExp: initialNextExp,
-              coins: Number(activeAccount?.coins) || 0,
-              title: activeAccount?.title || getLevelTitle(initialLvl),
-              skills: activeAccount?.skills || initialStored?.skills || [],
-            })}
-            ${
-              allowCancel
-                ? `<button type="button" id="lobby-close-btn" class="entry-close-btn lobby-close-btn" title="Đóng và quay lại game" aria-label="Đóng và quay lại game">✕</button>`
-                : ""
-            }
-          </div>
-        </header>
+      <form id="lobby-launch-form" class="lobby-step-main" novalidate ${currentStep === "entry" ? "hidden" : ""}>
+        <section class="lobby-step-character" data-lobby-step="character" ${currentStep === "character" ? "" : "hidden"}>
+          <header class="lobby-header">
+            <div class="lobby-title-group">
+              <small class="lobby-kicker">Huế Heritage · Bước 2 / 3 · Chọn nhân vật</small>
+              <h1>Chọn nhân vật đồng hành</h1>
+              <p class="lobby-lead">Tất cả 8 nhân vật đều đã mở khóa. Chạm từng nhân vật để xem giới thiệu chức nghiệp, vũ khí và chỉ số riêng.</p>
+            </div>
+            <div class="lobby-header-right">
+              ${renderLobbyCharacterCard({
+                name: displayName,
+                avatarId: selectedAvatar,
+                level: initialLvl,
+                exp: initialExp,
+                nextLevelExp: initialNextExp,
+                coins: initialCoins,
+                title: activeAccount?.title || getLevelTitle(initialLvl),
+                skills: initialSkills,
+              })}
+            </div>
+          </header>
 
-        <div class="lobby-grid">
-          <div class="lobby-main">
+          <div class="lobby-char-stage">
+            <section class="lobby-section lobby-char-roster" aria-labelledby="lobby-avatar-heading">
+              <div class="lobby-section-head">
+                <h2 id="lobby-avatar-heading">Danh sách 8 nhân vật (Đã mở khóa)</h2>
+                <span class="lobby-hint">Cấp độ, Xu, kỹ năng &amp; balo tách riêng theo nhân vật</span>
+              </div>
+              <div id="lobby-avatar-grid-wrap">${renderAvatarGrid(selectedAvatar, {
+                playerLevel: initialLvl,
+                characters: activeCharacters,
+                coins: initialCoins,
+                hasSessionToken: Boolean(activeSessionToken),
+                allowLocalUnlock: Boolean(activeAccount && !activeAccount.id),
+              })}</div>
+            </section>
+
+            <aside class="lobby-char-spotlight-col" aria-label="Giới thiệu nhân vật đang chọn">
+              <div class="lobby-section-head">
+                <h2>Giới thiệu nhân vật</h2>
+                <button type="button" id="lobby-skills-btn" class="lobby-skills-btn">✨ Kỹ năng &amp; Nâng cấp</button>
+              </div>
+              <div id="lobby-character-spotlight">${renderCharacterSpotlight({
+                avatarId: selectedAvatar,
+                accountName: displayName,
+                level: initialLvl,
+                exp: initialExp,
+                nextLevelExp: initialNextExp,
+                coins: initialCoins,
+                title: activeAccount?.title || getLevelTitle(initialLvl),
+                skills: initialSkills,
+              })}</div>
+              <div class="char-stage-footer">
+                <button type="button" id="character-back-entry-btn" class="identity-edit-btn">← Đổi tài khoản</button>
+                <button type="button" id="character-next-map-btn" class="lobby-cta">Tiếp tục chọn map khu vực →</button>
+              </div>
+            </aside>
+          </div>
+        </section>
+
+        <section class="lobby-step-map" data-lobby-step="map" ${currentStep === "map" ? "" : "hidden"}>
+          <header class="lobby-header">
+            <div class="lobby-title-group">
+              <small class="lobby-kicker">Huế Heritage · Bước 3 / 3 · Chọn khu vực</small>
+              <h1>Chọn map khu vực bắt đầu</h1>
+              <p class="lobby-lead">Chọn tuyến đường di sản tại Huế để khởi hành cùng nhân vật bạn đã chọn · Tối đa ${maxPerRegion} người / khu.</p>
+            </div>
+            <div class="lobby-selected-char-bar" id="map-selected-char-bar">
+              <span class="selected-char-icon" id="map-selected-char-icon">${chibiBadgeSvg(selectedAvatar)}</span>
+              <div class="selected-char-info">
+                <strong id="map-selected-char-label">${escapeHtml(selectedAvatarMeta?.label || selectedAvatar)}</strong>
+                <span id="map-selected-char-meta">${escapeHtml(displayName)} · Lv.${initialLvl} · ${initialCoins} Xu</span>
+              </div>
+              <button type="button" id="map-back-character-btn" class="identity-edit-btn">← Đổi nhân vật</button>
+            </div>
+          </header>
+
+          <div class="lobby-map-stage">
             <section class="lobby-section" aria-labelledby="lobby-maps-heading">
               <div class="lobby-section-head">
-                <h2 id="lobby-maps-heading">1. Chọn map khu vực</h2>
-                <span class="lobby-hint">Tối đa ${maxPerRegion} người / khu</span>
+                <h2 id="lobby-maps-heading">Bản đồ khu vực Huế</h2>
+                <span class="lobby-hint" data-room-occupancy>Tối đa ${maxPerRegion} người / khu</span>
               </div>
               <div class="map-picker-grid" role="radiogroup" aria-label="Chọn khu vực">
                 ${areas
@@ -683,39 +919,30 @@ export function chooseSession(
               </div>
             </section>
 
-            <section class="lobby-section" aria-labelledby="lobby-avatar-heading">
-              <div class="lobby-section-head">
-                <h2 id="lobby-avatar-heading">2. Nhân vật</h2>
-                <span class="lobby-hint">🚶 Đi bộ</span>
-                <button type="button" id="lobby-skills-btn" class="lobby-skills-btn">✨ Kỹ năng &amp; Nâng cấp</button>
+            <aside class="lobby-aside">
+              <div class="lobby-launch">
+                <div class="lobby-launch-head">
+                  <span class="lobby-kicker">Sẵn sàng khởi hành</span>
+                  <span class="lobby-hint" data-selected-map-occupancy>0/${maxPerRegion} người</span>
+                </div>
+                <p class="lobby-selection-summary" id="lobby-selection-summary"></p>
+                <p id="entry-error" role="alert"></p>
+                <button type="submit" id="lobby-launch-submit" class="lobby-cta">Vào Map Online</button>
+                <p class="session-note">Mã khôi phục tài khoản được giữ riêng trong Cài đặt (⚙) khi vào game · Tự do khám phá · Xuất phát đi bộ.</p>
               </div>
-              <div id="lobby-avatar-grid-wrap">${renderAvatarGrid(selectedAvatar, {
-                playerLevel: initialLvl,
-                characters: activeCharacters,
-                coins: Number(activeAccount?.coins) || 0,
-                hasSessionToken: Boolean(activeSessionToken),
-                allowLocalUnlock: Boolean(activeAccount && !activeAccount.id),
-              })}</div>
-            </section>
+            </aside>
           </div>
-
-          <aside class="lobby-aside">
-            <div class="lobby-launch">
-              <p class="lobby-selection-summary" id="lobby-selection-summary"></p>
-              <p id="entry-error" role="alert"></p>
-              <button type="submit" class="lobby-cta">Vào Map Online</button>
-              <p class="session-note">Mã khôi phục nhân vật được giữ riêng trong Cài đặt (⚙) khi vào game · Tự do khám phá · Xuất phát đi bộ.</p>
-            </div>
-          </aside>
-        </div>
-        <section id="game-mode-rules" class="lobby-rules-footer" aria-labelledby="lobby-rules-heading"></section>
+          <section id="game-mode-rules" class="lobby-rules-footer" aria-labelledby="lobby-rules-heading"></section>
+        </section>
       </form>
     </div>`;
 
     parentEl.append(overlay);
 
+    const stepNavBtns = [...overlay.querySelectorAll("[data-step-nav]")];
     const stepEntryEl = overlay.querySelector('[data-lobby-step="entry"]');
-    const stepLobbyEl = overlay.querySelector('[data-lobby-step="lobby"]');
+    const stepCharacterEl = overlay.querySelector('[data-lobby-step="character"]');
+    const stepMapEl = overlay.querySelector('[data-lobby-step="map"]');
     const entryTabBtns = [...overlay.querySelectorAll("[data-entry-tab]")];
     const entryCreateForm = overlay.querySelector("#entry-create-form");
     const entryRestoreForm = overlay.querySelector("#entry-restore-form");
@@ -745,6 +972,13 @@ export function chooseSession(
     const switchCharacterBtn = overlay.querySelector("#switch-character-btn");
     const lobbyStatsBtn = overlay.querySelector("#lobby-stats-btn");
     const lobbySkillsBtn = overlay.querySelector("#lobby-skills-btn");
+    const spotlightWrap = overlay.querySelector("#lobby-character-spotlight");
+    const characterNextMapBtn = overlay.querySelector("#character-next-map-btn");
+    const characterBackEntryBtn = overlay.querySelector("#character-back-entry-btn");
+    const mapBackCharacterBtn = overlay.querySelector("#map-back-character-btn");
+    const mapSelectedCharIcon = overlay.querySelector("#map-selected-char-icon");
+    const mapSelectedCharLabel = overlay.querySelector("#map-selected-char-label");
+    const mapSelectedCharMeta = overlay.querySelector("#map-selected-char-meta");
 
     const avatarGridWrap = overlay.querySelector("#lobby-avatar-grid-wrap");
     const errorEl = overlay.querySelector("#entry-error");
@@ -782,14 +1016,37 @@ export function chooseSession(
       else restoreCodeInput?.focus();
     };
 
+    const syncStepNav = () => {
+      const hasName = Boolean(getCurrentCharacterName());
+      stepNavBtns.forEach((btn) => {
+        const navStep = btn.dataset.stepNav;
+        const isActive = navStep === currentStep;
+        const canVisit = navStep === "entry" || hasName;
+        btn.setAttribute("aria-current", isActive ? "step" : "false");
+        btn.disabled = !canVisit;
+        btn.setAttribute("aria-disabled", String(!canVisit));
+      });
+    };
+
     const setStep = (step) => {
-      currentStep = step === "entry" ? "entry" : "lobby";
+      if (step === "entry") {
+        currentStep = "entry";
+      } else if (step === "map") {
+        currentStep = "map";
+      } else {
+        currentStep = "character";
+      }
       stepEntryEl.hidden = currentStep !== "entry";
-      stepLobbyEl.hidden = currentStep !== "lobby";
+      launchForm.hidden = currentStep === "entry";
+      stepCharacterEl.hidden = currentStep !== "character";
+      stepMapEl.hidden = currentStep !== "map";
+      syncStepNav();
       if (currentStep === "entry") {
         setEntryTab(entryTab);
+      } else if (currentStep === "character") {
+        characterNextMapBtn?.focus();
       } else {
-        overlay.querySelector("#lobby-launch-form .lobby-cta")?.focus();
+        overlay.querySelector("#lobby-launch-submit")?.focus();
       }
     };
 
@@ -807,16 +1064,44 @@ export function chooseSession(
         level: lvl,
         skills,
       });
+      const avatarMeta =
+        AVATAR_CATALOG.find((a) => a.id === selectedAvatar) || AVATAR_CATALOG[0];
 
-      charNameEl.textContent = name;
-      charLevelEl.textContent = `Lv.${lvl} · ${rankTitle} · ${exp}/${nextExp} EXP · ${coins} Xu`;
+      if (charNameEl) charNameEl.textContent = name;
+      if (charLevelEl) {
+        charLevelEl.textContent = `Lv.${lvl} · ${rankTitle} · ${exp}/${nextExp} EXP · ${coins} Xu`;
+      }
       if (charClassEl) {
-        charClassEl.textContent = `${stats.classBadge} · ${stats.classLabel}`;
+        charClassEl.textContent = `${avatarMeta?.label || selectedAvatar} · ${stats.classBadge} · ${stats.classLabel}`;
       }
       if (charStatsStripEl) {
         charStatsStripEl.innerHTML = renderLobbyCharacterStatsStrip(stats);
       }
-      charExpBarEl.style.width = `${pct}%`;
+      if (charExpBarEl) {
+        charExpBarEl.style.width = `${pct}%`;
+      }
+      if (spotlightWrap) {
+        spotlightWrap.innerHTML = renderCharacterSpotlight({
+          avatarId: selectedAvatar,
+          accountName: name,
+          level: lvl,
+          exp,
+          nextLevelExp: nextExp,
+          coins,
+          title: rankTitle,
+          skills,
+        });
+      }
+      if (mapSelectedCharIcon) {
+        mapSelectedCharIcon.innerHTML = chibiBadgeSvg(selectedAvatar);
+      }
+      if (mapSelectedCharLabel) {
+        mapSelectedCharLabel.textContent = avatarMeta?.label || selectedAvatar;
+      }
+      if (mapSelectedCharMeta) {
+        mapSelectedCharMeta.textContent = `${name} · Lv.${lvl} ${stats.classLabel} · ${coins} Xu`;
+      }
+      syncStepNav();
     };
 
     const refreshAvatarGrid = () => {
@@ -858,14 +1143,16 @@ export function chooseSession(
           if (btn.disabled) return;
           avatarExplicitlyChanged = true;
           selectedAvatar = cleanAvatarId(btn.dataset.avatar);
-          saveAvatar(selectedAvatar);
+          if (!allowCancel) {
+            saveAvatar(selectedAvatar);
+            void accountApi.updateCharacterSelection({
+              sessionToken: activeSessionToken,
+              selectedAvatar,
+            });
+          }
           syncSelectedCharToAccount(selectedAvatar);
           refreshAvatarGrid();
           syncRadios();
-          void accountApi.updateCharacterSelection({
-            sessionToken: activeSessionToken,
-            selectedAvatar,
-          });
         });
       });
 
@@ -1100,7 +1387,7 @@ export function chooseSession(
         return;
       }
       if (getCurrentCharacterName()) {
-        setStep("lobby");
+        setStep("character");
       }
     };
 
@@ -1116,17 +1403,48 @@ export function chooseSession(
       if (currentStep === "entry" && canReturnExisting) {
         event.preventDefault();
         cancelEntry();
-      } else if (currentStep === "lobby" && allowCancel && !entryAccountSwitched) {
+      } else if (
+        (currentStep === "character" || currentStep === "map") &&
+        allowCancel &&
+        !entryAccountSwitched
+      ) {
         event.preventDefault();
         cancelLobby();
       }
     };
     window.addEventListener("keydown", onOverlayKeyDown);
 
+    stepNavBtns.forEach((btn) => {
+      btn.addEventListener("click", () => {
+        if (btn.disabled) return;
+        const target = btn.dataset.stepNav;
+        if (target === "entry") {
+          setEntryTab("restore");
+          setStep("entry");
+        } else if (target === "character" || target === "map") {
+          if (!getCurrentCharacterName()) return;
+          setStep(target);
+        }
+      });
+    });
+
     entryCloseBtn?.addEventListener("click", cancelEntry);
     backLobbyBtn?.addEventListener("click", cancelEntry);
     restoreBackBtn?.addEventListener("click", cancelEntry);
     lobbyCloseBtn?.addEventListener("click", cancelLobby);
+    characterNextMapBtn?.addEventListener("click", () => {
+      errorEl.textContent = "";
+      setStep("map");
+    });
+    characterBackEntryBtn?.addEventListener("click", () => {
+      if (charNoticeEl) charNoticeEl.textContent = "";
+      setEntryTab("restore");
+      setStep("entry");
+    });
+    mapBackCharacterBtn?.addEventListener("click", () => {
+      errorEl.textContent = "";
+      setStep("character");
+    });
 
     lobbyStatsBtn?.addEventListener("click", () => {
       if (!localStatsPanel) {
@@ -1194,7 +1512,7 @@ export function chooseSession(
       }
       entryBusy = true;
       createSubmitBtn.disabled = true;
-      createSubmitBtn.textContent = "Đang tạo nhân vật…";
+      createSubmitBtn.textContent = "Đang tạo tài khoản…";
       createErrorEl.textContent = "";
       try {
         if (!isAvatarUnlockedForLevel(selectedAvatar, 1)) {
@@ -1206,7 +1524,7 @@ export function chooseSession(
         });
         if (!res.ok) {
           createErrorEl.textContent =
-            res.message || "Không thể tạo nhân vật. Vui lòng thử lại.";
+            res.message || "Không thể tạo tài khoản. Vui lòng thử lại.";
           return;
         }
         activeAccount = res.account;
@@ -1219,16 +1537,16 @@ export function chooseSession(
         saveAvatar(res.account.selectedAvatar || selectedAvatar);
         if (charNoticeEl) {
           charNoticeEl.textContent = activeRestoreCode
-            ? "Nhân vật mới đã sẵn sàng · Xem mã khôi phục trong Cài đặt (⚙) sau khi vào game."
+            ? "Tài khoản mới đã sẵn sàng · Xem mã khôi phục trong Cài đặt (⚙) sau khi vào game."
             : "";
         }
         refreshAvatarGrid();
         syncRadios();
-        setStep("lobby");
+        setStep("character");
       } finally {
         entryBusy = false;
         createSubmitBtn.disabled = false;
-        createSubmitBtn.textContent = "Tiếp tục chọn nhân vật & khu vực";
+        createSubmitBtn.textContent = "Đăng nhập & Chọn nhân vật →";
       }
     });
 
@@ -1263,7 +1581,7 @@ export function chooseSession(
         if (!res.ok) {
           clearRestoreConfirm();
           restoreErrorEl.textContent =
-            res.message || "Không tìm thấy nhân vật khớp với mã này.";
+            res.message || "Không tìm thấy tài khoản khớp với mã này.";
           return;
         }
         clearRestoreConfirm();
@@ -1294,11 +1612,11 @@ export function chooseSession(
           charNoticeEl.textContent = `Đã khôi phục ${res.account.name} (Lv.${activeAccount.level}).`;
         }
         syncRadios();
-        setStep("lobby");
+        setStep("character");
       } finally {
         entryBusy = false;
         restoreSubmitBtn.disabled = false;
-        restoreSubmitBtn.textContent = "Khôi phục nhân vật";
+        restoreSubmitBtn.textContent = "Khôi phục & Chọn nhân vật →";
         if (restoreConfirmBtn) {
           restoreConfirmBtn.disabled = false;
           restoreConfirmBtn.textContent = "Vẫn đăng nhập & đăng xuất phiên cũ";
@@ -1507,6 +1825,12 @@ export function chooseSession(
       window.removeEventListener("keydown", onOverlayKeyDown);
       savePlayerName(name);
       saveAvatar(selectedAvatar);
+      if (activeSessionToken) {
+        void accountApi.updateCharacterSelection({
+          sessionToken: activeSessionToken,
+          selectedAvatar,
+        });
+      }
       onStart();
       overlay.remove();
       const canvasEl = document.querySelector("#game");
@@ -1534,8 +1858,10 @@ export function chooseSession(
     if (currentStep === "entry") {
       if (entryTab === "create") createNameInput?.focus();
       else restoreCodeInput?.focus();
+    } else if (currentStep === "character") {
+      characterNextMapBtn?.focus();
     } else {
-      launchForm.querySelector(".lobby-cta")?.focus();
+      overlay.querySelector("#lobby-launch-submit")?.focus();
     }
   });
 }

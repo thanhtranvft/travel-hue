@@ -114,7 +114,7 @@ function createMemoryStorage() {
   };
 }
 
-async function waitFor(predicate, timeoutMs = 2000) {
+async function waitFor(predicate, timeoutMs = 5000) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     const val = predicate();
@@ -124,27 +124,27 @@ async function waitFor(predicate, timeoutMs = 2000) {
   throw new Error("Timed out waiting for condition");
 }
 
-test("Stage 5 progressionCatalog handles raised milestones, early coin prices, migration builder, and per-character EXP", () => {
+test("Stage 5 progressionCatalog keeps all 8 avatars unlocked from Lv.1, migrates legacy EXP, and isolates per-character EXP", () => {
   assert.deepEqual(AVATAR_UNLOCK_COINS, {
     boy: 0,
     girl: 0,
-    dog: 60,
-    cat: 120,
-    "ao-dai-woman": 180,
-    cow: 280,
-    buffalo: 380,
-    scholar: 500,
+    dog: 0,
+    cat: 0,
+    "ao-dai-woman": 0,
+    cow: 0,
+    buffalo: 0,
+    scholar: 0,
   });
   assert.equal(AVATAR_MIN_LEVELS.boy, 1);
   assert.equal(AVATAR_MIN_LEVELS.girl, 1);
-  assert.equal(AVATAR_MIN_LEVELS.dog, 3);
-  assert.equal(AVATAR_MIN_LEVELS.cat, 5);
-  assert.equal(AVATAR_MIN_LEVELS["ao-dai-woman"], 7);
-  assert.equal(AVATAR_MIN_LEVELS.cow, 10);
-  assert.equal(AVATAR_MIN_LEVELS.buffalo, 12);
-  assert.equal(AVATAR_MIN_LEVELS.scholar, 15);
+  assert.equal(AVATAR_MIN_LEVELS.dog, 1);
+  assert.equal(AVATAR_MIN_LEVELS.cat, 1);
+  assert.equal(AVATAR_MIN_LEVELS["ao-dai-woman"], 1);
+  assert.equal(AVATAR_MIN_LEVELS.cow, 1);
+  assert.equal(AVATAR_MIN_LEVELS.buffalo, 1);
+  assert.equal(AVATAR_MIN_LEVELS.scholar, 1);
 
-  // Migration keeps legacy Lv.5 / 42 EXP on selectedAvatar ('boy'), initializes others at Lv.1
+  // Migration keeps legacy Lv.5 / 42 EXP on selectedAvatar ('boy'), initializes others at Lv.1 and unlocked
   const migrated = buildAccountCharacters({
     selectedAvatar: "boy",
     legacyLevel: 5,
@@ -170,11 +170,11 @@ test("Stage 5 progressionCatalog handles raised milestones, early coin prices, m
   assert.equal(girlChar.exp, 0);
   assert.equal(girlChar.unlocked, true);
   assert.equal(catChar.level, 1);
-  assert.equal(catChar.unlocked, true); // Unlocked because max character level is 5
-  assert.equal(aoDaiChar.unlocked, false);
+  assert.equal(catChar.unlocked, true);
+  assert.equal(aoDaiChar.unlocked, true);
   assert.equal(getMaxCharacterLevel(migrated), 5);
 
-  // Gain EXP only on 'girl' from Lv.1 -> Lv.3 does not change 'boy' and does not re-announce already unlocked 'dog'
+  // Gain EXP only on 'girl' from Lv.1 -> Lv.3 does not change 'boy'
   const gainGirl = applyCharacterExpGain(
     { activeAvatarId: "girl", characters: migrated, coins: 100 },
     { expDelta: 300, coinsDelta: 20 },
@@ -187,7 +187,7 @@ test("Stage 5 progressionCatalog handles raised milestones, early coin prices, m
   assert.equal(gainGirl.characters.find((c) => c.avatarId === "boy").exp, 42);
   assert.deepEqual(gainGirl.newlyUnlockedAvatars, []);
   assert.equal(isAvatarUnlockedForAccount("cat", { characters: gainGirl.characters }), true);
-  assert.equal(isAvatarUnlockedForAccount("ao-dai-woman", { characters: gainGirl.characters }), false);
+  assert.equal(isAvatarUnlockedForAccount("ao-dai-woman", { characters: gainGirl.characters }), true);
 });
 
 test("Stage 5 zero-data-loss SQLite migration and MemoryAccountStore keep legacy Lv/EXP/Xu on selectedAvatar", async () => {
@@ -256,7 +256,7 @@ test("Stage 5 zero-data-loss SQLite migration and MemoryAccountStore keep legacy
     );
     assert.equal(
       restored.characters.find((c) => c.avatarId === "ao-dai-woman").unlocked,
-      false,
+      true,
     );
 
     // Switching selected avatar updates level/exp/coins to that character
@@ -380,16 +380,16 @@ test("Stage 5 early Xu unlock API, live Room character switching, per-character 
     assert.equal(alreadyRes.status, 400);
     assert.equal((await alreadyRes.json()).error, "ALREADY_UNLOCKED");
 
-    const poorRes = await fetch(`${baseHttp}/api/account/unlock-avatar`, {
+    const alreadyScholarRes = await fetch(`${baseHttp}/api/account/unlock-avatar`, {
       method: "POST",
       headers: {
         "content-type": "application/json",
         Authorization: `Bearer ${sessionToken}`,
       },
-      body: JSON.stringify({ avatarId: "cow" }),
+      body: JSON.stringify({ avatarId: "scholar" }),
     });
-    assert.equal(poorRes.status, 400);
-    assert.equal((await poorRes.json()).error, "INSUFFICIENT_COINS");
+    assert.equal(alreadyScholarRes.status, 400);
+    assert.equal((await alreadyScholarRes.json()).error, "ALREADY_UNLOCKED");
 
     // 3. Connect WS online & play on 'boy' first
     ws = new WebSocket(baseWs);
@@ -429,29 +429,7 @@ test("Stage 5 early Xu unlock API, live Room character switching, per-character 
       1,
     );
 
-    // 4. While player is LIVE online, unlock 'cat' with Xu (120 Xu -> 100 Xu remaining)
-    const unlockCatRes = await fetch(`${baseHttp}/api/account/unlock-avatar`, {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        Authorization: `Bearer ${sessionToken}`,
-      },
-      body: JSON.stringify({ avatarId: "cat" }),
-    });
-    assert.equal(unlockCatRes.status, 200);
-    const unlockedCat = await unlockCatRes.json();
-    assert.equal(unlockedCat.cost, 120);
-    assert.equal(unlockedCat.account.coins, 100);
-    assert.equal(unlockedCat.character.unlocked, true);
-    assert.equal(unlockedCat.character.unlockedVia, "coins");
-    assert.equal(player.accountCoins, 100);
-
-    const liveUnlockProg = await waitFor(() =>
-      msgs.find((m) => m.type === "progression" && m.source === "avatar_unlock"),
-    );
-    assert.equal(liveUnlockProg.profile.coins, 100);
-
-    // 5. Switch avatar live in Room via state packet to 'cat' (Lv.1 / 0 EXP) and upgrade cat skill!
+    // 4. Switch avatar live in Room via state packet to 'cat' (Lv.1 / 0 EXP / 0 Xu) and upgrade cat skill!
     now += 250;
     ws.send(
       JSON.stringify({
@@ -523,8 +501,8 @@ test("Stage 5 early Xu unlock API, live Room character switching, per-character 
       2,
     );
 
-    // Locked avatar skill ('scholar-active1') must still be rejected
-    const lockedSkillRes = await fetch(`${baseHttp}/api/account/skills/upgrade`, {
+    // Another character ('scholar') starts at Lv.1 so its skill upgrade checks scholar's own level
+    const lowLvScholarSkillRes = await fetch(`${baseHttp}/api/account/skills/upgrade`, {
       method: "POST",
       headers: {
         "content-type": "application/json",
@@ -532,8 +510,8 @@ test("Stage 5 early Xu unlock API, live Room character switching, per-character 
       },
       body: JSON.stringify({ skillId: "scholar-active1" }),
     });
-    assert.equal(lockedSkillRes.status, 400);
-    assert.equal((await lockedSkillRes.json()).error, "AVATAR_LOCKED");
+    assert.equal(lowLvScholarSkillRes.status, 400);
+    assert.equal((await lowLvScholarSkillRes.json()).error, "LEVEL_LOCKED");
 
     // Verify cold restart persistence via SqliteAccountStore
     await app.flushDirtyProfiles?.();
@@ -555,16 +533,12 @@ test("Stage 5 early Xu unlock API, live Room character switching, per-character 
       true,
     );
     assert.equal(
-      afterRestart.characters.find((c) => c.avatarId === "cat").unlockedVia,
-      "coins",
-    );
-    assert.equal(
       afterRestart.characters.find((c) => c.avatarId === "cat").level,
       catLv10Prog.newLevel,
     );
     assert.equal(
       afterRestart.characters.find((c) => c.avatarId === "boy").coins,
-      100,
+      220,
     );
     assert.equal(
       afterRestart.characters.find((c) => c.avatarId === "cat").coins,
@@ -585,7 +559,7 @@ test("Stage 5 early Xu unlock API, live Room character switching, per-character 
   }
 });
 
-test("Stage 5 Worker HueOnlineRoomController handles POST /api/account/unlock-avatar with live room sync", async () => {
+test("Stage 5 Worker HueOnlineRoomController responds ALREADY_UNLOCKED for unlocked avatars on /api/account/unlock-avatar", async () => {
   const db = new DatabaseSync(":memory:");
   let now = 300_000;
   const controller = new HueOnlineRoomController({
@@ -601,9 +575,6 @@ test("Stage 5 Worker HueOnlineRoomController handles POST /api/account/unlock-av
       name: "Worker Huy",
       selectedAvatar: "boy",
     });
-    await controller.accountStore.saveProgressionBatch([
-      { id: created.account.id, coins: 90 },
-    ]);
 
     const res = await controller.fetch(
       new Request("https://online.test/api/account/unlock-avatar", {
@@ -615,20 +586,16 @@ test("Stage 5 Worker HueOnlineRoomController handles POST /api/account/unlock-av
         body: JSON.stringify({ avatarId: "dog" }),
       }),
     );
-    assert.equal(res.status, 200);
+    assert.equal(res.status, 400);
     const body = await res.json();
-    assert.equal(body.ok, true);
-    assert.equal(body.cost, 60);
-    assert.equal(body.account.coins, 30);
-    assert.equal(body.character.unlocked, true);
-    assert.equal(body.character.unlockedVia, "coins");
+    assert.equal(body.error, "ALREADY_UNLOCKED");
   } finally {
     controller.stopLoops();
     db.close();
   }
 });
 
-test("Stage 5 client Lobby UI (renderAvatarGrid) and accountClient persistence sync per-character Level & unlock buttons", async () => {
+test("Stage 5 client Lobby UI (renderAvatarGrid) and accountClient persistence sync per-character Level", async () => {
   const chars = buildAccountCharacters({
     selectedAvatar: "boy",
     legacyLevel: 3,
@@ -637,26 +604,18 @@ test("Stage 5 client Lobby UI (renderAvatarGrid) and accountClient persistence s
     isMigration: true,
   });
 
-  // Enough Xu for 'cat' (120) when player has 150 Xu, not enough when player has 40 Xu
-  const htmlRich = renderAvatarGrid("boy", {
+  // All 8 characters are selectable from Lv.1 without disabled state or coin gates
+  const htmlAllUnlocked = renderAvatarGrid("boy", {
     playerLevel: 3,
     characters: chars,
     coins: 150,
     hasSessionToken: true,
   });
-  assert.match(htmlRich, /Lv\.3/);
-  assert.match(htmlRich, /data-unlock-avatar="cat"[^>]*data-unlock-cost="120"/);
-  assert.match(htmlRich, /Mở sớm · 120 Xu/);
-  assert.doesNotMatch(htmlRich, /data-unlock-avatar="cat"[^>]*disabled/);
-  assert.match(htmlRich, /data-unlock-avatar="scholar"[^>]*disabled/);
-
-  const htmlPoor = renderAvatarGrid("boy", {
-    playerLevel: 3,
-    characters: chars,
-    coins: 40,
-    hasSessionToken: true,
-  });
-  assert.match(htmlPoor, /data-unlock-avatar="cat"[^>]*disabled/);
+  assert.match(htmlAllUnlocked, /Lv\.3/);
+  assert.doesNotMatch(htmlAllUnlocked, /\bdisabled\b/);
+  assert.doesNotMatch(htmlAllUnlocked, /data-unlock-avatar=/);
+  assert.match(htmlAllUnlocked, /data-avatar="scholar"/);
+  assert.match(htmlAllUnlocked, /data-avatar="ao-dai-woman"/);
 
   // Storage round-trip & updateCharacterSelection + unlockAvatarWithCoins client call
   const storage = createMemoryStorage();

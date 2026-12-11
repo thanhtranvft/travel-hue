@@ -7,22 +7,22 @@
   "avatarMinLevels": {
     "boy": 1,
     "girl": 1,
-    "dog": 3,
-    "cat": 5,
-    "ao-dai-woman": 7,
-    "cow": 10,
-    "buffalo": 12,
-    "scholar": 15
+    "dog": 1,
+    "cat": 1,
+    "ao-dai-woman": 1,
+    "cow": 1,
+    "buffalo": 1,
+    "scholar": 1
   },
   "avatarUnlockCoins": {
     "boy": 0,
     "girl": 0,
-    "dog": 60,
-    "cat": 120,
-    "ao-dai-woman": 180,
-    "cow": 280,
-    "buffalo": 380,
-    "scholar": 500
+    "dog": 0,
+    "cat": 0,
+    "ao-dai-woman": 0,
+    "cow": 0,
+    "buffalo": 0,
+    "scholar": 0
   },
   "levelTitles": {
     "1": "Du khách mới",

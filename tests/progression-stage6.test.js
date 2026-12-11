@@ -528,8 +528,8 @@ test("Stage 6 HUD HP bar, Lobby character card, and 6-stat detail modal HTML ren
   });
   assert.match(lobbyCardHtml, /id="lobby-stats-btn"/);
   assert.match(lobbyCardHtml, /Sát thủ Chí mạng/);
-  assert.match(lobbyCardHtml, /⚔️ 56/);
-  assert.match(lobbyCardHtml, /🎯 29\.5%/);
+  assert.match(lobbyCardHtml, /Sức mạnh<\/span><strong[^>]*>56<\/strong>/);
+  assert.match(lobbyCardHtml, /Tỉ lệ CM<\/span><strong[^>]*>29\.5%<\/strong>/);
 
   const detailHtml = renderStatsDetailHtml({
     avatarId: "scholar",

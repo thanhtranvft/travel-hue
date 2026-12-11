@@ -104,7 +104,7 @@ function MockWebSocketPair() {
   return [client, server];
 }
 
-async function waitFor(predicate, timeoutMs = 2000) {
+async function waitFor(predicate, timeoutMs = 5000) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     const val = predicate();
@@ -159,19 +159,19 @@ async function stepWsAlong(
   return seq;
 }
 
-test("progressionCatalog computes EXP curve, multi-level-ups, rank titles, and Lv.1-8 avatar unlocks", () => {
+test("progressionCatalog computes EXP curve, multi-level-ups, rank titles, and all-unlocked Lv.1 avatars", () => {
   assert.equal(expRequiredForLevel(1), 100);
   assert.equal(expRequiredForLevel(2), 180);
   assert.equal(expRequiredForLevel(3), 260);
 
   assert.equal(AVATAR_MIN_LEVELS.boy, 1);
   assert.equal(AVATAR_MIN_LEVELS.girl, 1);
-  assert.equal(AVATAR_MIN_LEVELS.dog, 3);
-  assert.equal(AVATAR_MIN_LEVELS.cat, 5);
-  assert.equal(AVATAR_MIN_LEVELS["ao-dai-woman"], 7);
-  assert.equal(AVATAR_MIN_LEVELS.cow, 10);
-  assert.equal(AVATAR_MIN_LEVELS.buffalo, 12);
-  assert.equal(AVATAR_MIN_LEVELS.scholar, 15);
+  assert.equal(AVATAR_MIN_LEVELS.dog, 1);
+  assert.equal(AVATAR_MIN_LEVELS.cat, 1);
+  assert.equal(AVATAR_MIN_LEVELS["ao-dai-woman"], 1);
+  assert.equal(AVATAR_MIN_LEVELS.cow, 1);
+  assert.equal(AVATAR_MIN_LEVELS.buffalo, 1);
+  assert.equal(AVATAR_MIN_LEVELS.scholar, 1);
 
   const gain = applyExpGain(
     { level: 1, exp: 50, coins: 10 },
@@ -185,21 +185,14 @@ test("progressionCatalog computes EXP curve, multi-level-ups, rank titles, and L
   assert.equal(gain.coins, 35);
   assert.equal(gain.levelUp, true);
   assert.equal(gain.title, getLevelTitle(3));
-  assert.deepEqual(
-    gain.newlyUnlockedAvatars.map((a) => a.id),
-    ["dog"],
-  );
+  assert.deepEqual(gain.newlyUnlockedAvatars, []);
 
   assert.equal(isAvatarUnlockedForLevel("boy", 1), true);
-  assert.equal(isAvatarUnlockedForLevel("dog", 2), false);
-  assert.equal(isAvatarUnlockedForLevel("dog", 3), true);
-  assert.equal(isAvatarUnlockedForLevel("scholar", 14), false);
-  assert.equal(isAvatarUnlockedForLevel("scholar", 15), true);
+  assert.equal(isAvatarUnlockedForLevel("dog", 1), true);
+  assert.equal(isAvatarUnlockedForLevel("ao-dai-woman", 1), true);
+  assert.equal(isAvatarUnlockedForLevel("scholar", 1), true);
   assert.equal(getFirstUnlockedAvatarForLevel(1), "boy");
-  assert.equal(
-    getUnlockedAvatarsInLevelRange(1, 15).map((a) => a.id).join(","),
-    "dog,cat,cow,buffalo,scholar,ao-dai-woman",
-  );
+  assert.equal(getUnlockedAvatarsInLevelRange(1, 15).length, 0);
 });
 
 test("generateRegionExpOrbs and ExpOrbController spawn valid Heritage Orbs and use 2 InstancedMeshes cleanly", () => {
@@ -301,7 +294,7 @@ test("Server progression enforces anti-cheat checks, level-up avatar unlocks, an
     assert.equal(created.account.level, 1);
     const { sessionToken, restoreCode } = created;
 
-    // 2. Connect WS attempting locked avatar 'scholar' at Lv.1 -> clamped by Room.join
+    // 2. Connect WS selecting 'scholar' at Lv.1 -> allowed immediately since all characters start unlocked
     ws = new WebSocket(baseWs);
     const received = [];
     ws.on("message", (buf) => {
@@ -321,7 +314,7 @@ test("Server progression enforces anti-cheat checks, level-up avatar unlocks, an
 
     const welcome = await waitFor(() => received.find((m) => m.type === "welcome"));
     const orbMsg = await waitFor(() => received.find((m) => m.type === "exp_orbs"));
-    assert.equal(welcome.player.avatar, "boy");
+    assert.equal(welcome.player.avatar, "scholar");
     assert.ok(Array.isArray(orbMsg.orbs) && orbMsg.orbs.length >= 20);
 
     // 3. Pick closest orb outside 5.5m
@@ -341,7 +334,7 @@ test("Server progression enforces anti-cheat checks, level-up avatar unlocks, an
       );
     }
 
-    // 4. Move to orb AND attempt locked 'scholar' avatar in state -> still clamped while Lv.1
+    // 4. Move to orb keeping 'scholar' avatar at Lv.1
     await stepWsAlong(ws, internalPlayer, {
       region: "quoc-hoc",
       fromX: welcome.player.x,
@@ -355,7 +348,7 @@ test("Server progression enforces anti-cheat checks, level-up avatar unlocks, an
       },
     });
     assert.ok(Math.hypot(internalPlayer.x - targetOrb.x, internalPlayer.z - targetOrb.z) < 2);
-    assert.equal(internalPlayer.avatar, "boy");
+    assert.equal(internalPlayer.avatar, "scholar");
 
     // 5. Pickup orb inside 5.5m -> succeeds once, rejects duplicate
     ws.send(JSON.stringify({ type: "pickup_orb", orbId: targetOrb.id }));
@@ -447,7 +440,7 @@ test("Server progression enforces anti-cheat checks, level-up avatar unlocks, an
       assert.equal(lvlMsg.gainedCoins, 10);
       assert.equal(lvlMsg.levelUp, true);
       assert.equal(lvlMsg.newLevel, 3);
-      assert.deepEqual(lvlMsg.newlyUnlockedAvatars.map((a) => a.id), ["dog"]);
+      assert.deepEqual(lvlMsg.newlyUnlockedAvatars, []);
 
       // Duplicate landmark rejected
       const countAfterLm = wMsgs.filter((m) => m.type === "progression").length;

@@ -286,13 +286,13 @@ test("Stage 11 AccountStore (Memory & SQLite): shop buy/sell, equipped item prot
       });
       assert.equal(notOwned.error, "NOT_OWNED");
 
-      const lockedAvatar = await store.equipGear({
+      const scholarUnowned = await store.equipGear({
         sessionToken: token,
         avatarId: "scholar",
         slot: "head",
         itemId: "gear-head-straw",
       });
-      assert.equal(lockedAvatar.error, "AVATAR_LOCKED");
+      assert.equal(scholarUnowned.error, "NOT_OWNED");
 
       // Grant high-level gear directly via loot and verify AVATAR_MISMATCH (gear-acc-tusk -> cow only) & LEVEL_LOCKED (boy Lv.10 vs Lv.17 armor)
       const invBeforeLoot = (await store.getBySessionToken({ sessionToken: token })).inventory;

@@ -219,7 +219,7 @@ test("Mobile HUD stylesheets hide speedometer, place movement+dodge+jump left, s
   assert.match(touchCss, /\.ride-panel\{display:none!important\}/);
   assert.match(sessionCss, /\.brand-area-head\s*\{\s*display:\s*none\s*!important/);
   assert.match(sessionCss, /#stats-panel-open-btn\s*\{\s*display:\s*none\s*!important/);
-  assert.match(sessionCss, /#home-btn \.hud-btn-label\s*\{\s*display:\s*none/);
+  assert.match(sessionCss, /\.hud-nav-icon-btn \.hud-btn-label\s*\{\s*display:\s*none/);
   assert.match(touchCss, /\.touch-dodge\{left:calc\(max\(14px,env\(safe-area-inset-left\)\) \+ 134px\);right:auto;/);
   assert.match(touchCss, /\.touch-controls #touch-jump\{left:calc\(max\(14px,env\(safe-area-inset-left\)\) \+ 122px\);right:auto;/);
   assert.match(touchCss, /\.charm-bar\{right:max\(14px,env\(safe-area-inset-right\)\);left:auto;/);
@@ -228,6 +228,9 @@ test("Mobile HUD stylesheets hide speedometer, place movement+dodge+jump left, s
   assert.match(stylesCss, /\.boss-hud-bar\{width:min\(360px,100%\);max-width:100%;/);
   assert.match(mainJs, /class="map-info-line"/);
   assert.match(mainJs, /userMetaEl\?\.addEventListener\("click",\s*openCurrentAvatarStats\)/);
+  assert.match(mainJs, /id="hud-character-btn"[\s\S]*id="hud-map-btn"/);
+  assert.match(mainJs, /#hud-character-btn[\s\S]*initialStep:\s*"character"/);
+  assert.match(mainJs, /#hud-map-btn[\s\S]*initialStep:\s*"map"/);
 });
 
 test("Desktop/web HUD stylesheets match mobile declutter: compact brand, icon toggles, no KM/H bar, and bottom-right skills + charms", () => {
@@ -245,5 +248,6 @@ test("Desktop/web HUD stylesheets match mobile declutter: compact brand, icon to
   assert.match(skillCss, /\.skill-bar\s*\{[^}]*right:\s*20px;[^}]*bottom:\s*20px;/);
   assert.match(skillCss, /\.skill-feedback-pill\s*\{[^}]*right:\s*20px;[^}]*bottom:\s*152px;/);
   assert.match(sessionCss, /\.brand-area-head\s*\{\s*display:\s*none\s*!important;\s*\}/);
+  assert.match(sessionCss, /\.hud-nav-icon-btn \.hud-btn-label\s*\{\s*display:\s*none;\s*\}/);
   assert.match(riverCss, /#river-score-badge #river-score-text\s*\{\s*display:\s*none;\s*\}/);
 });
