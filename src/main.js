@@ -48,6 +48,7 @@ import {
   getItemDefinition,
   inventoryListToMap,
   inventoryMapToList,
+  sanitizeAccountInventory,
   sanitizeInventoryByAvatar,
 } from "./core/progression/itemsCatalog.js";
 import {
@@ -403,7 +404,7 @@ if (game) {
       },
     );
     const resolvedInventory = Array.isArray(profile?.inventory)
-      ? profile.inventory
+      ? sanitizeAccountInventory(profile.inventory, 0, { avatarId: resolvedAvatar })
       : resolvedInventoryByAvatar[resolvedAvatar] || [];
     const resolvedGearByAvatar =
       profile?.equippedGearByAvatar && typeof profile.equippedGearByAvatar === "object"

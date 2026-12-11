@@ -69,7 +69,9 @@ export class CharmController {
 
   _syncActiveAvatarBag(now = Date.now(), avatarId = null) {
     const avId = cleanAvatarId(avatarId || this._activeAvatarId());
-    const bag = sanitizeAccountInventory(this.inventoryByAvatar?.[avId] || [], now);
+    const bag = sanitizeAccountInventory(this.inventoryByAvatar?.[avId] || [], now, {
+      avatarId: avId,
+    });
     this.inventoryByAvatar[avId] = bag;
     this.accountInventory = bag;
     this.inventory = deriveLegacyCharmInventory(bag);
@@ -82,7 +84,7 @@ export class CharmController {
 
   _setAvatarBag(list, avatarId = null, now = Date.now()) {
     const avId = cleanAvatarId(avatarId || this._activeAvatarId());
-    const clean = sanitizeAccountInventory(list, now);
+    const clean = sanitizeAccountInventory(list, now, { avatarId: avId });
     this.inventoryByAvatar[avId] = clean;
     if (avId === this._activeAvatarId()) {
       this.accountInventory = clean;

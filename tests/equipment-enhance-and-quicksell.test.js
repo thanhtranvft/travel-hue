@@ -25,6 +25,7 @@ import {
 import { handleAccountApiRequest } from "../server/progression/accountApi.js";
 import { Room } from "../server/Room.js";
 import {
+  buyShopItem,
   enhanceCharacterGear,
   loadStoredAccount,
   saveStoredAccount,
@@ -326,7 +327,7 @@ test("AccountStore (Memory & SQLite) + API: full +1..+10 enhancement, cold reloa
         assert.equal(reloaded.gearEnhancementsByAvatar?.boy?.["gear-head-straw"], 10);
       }
 
-      // Seed gear of different rarities (unequipped rare with spare, epic spare, enhanced +1 unequipped, legendary)
+      // Seed gear of different rarities belonging to boy (unequipped rare with spare, epic spare, enhanced +1 unequipped, legendary)
       await activeStore.saveProgressionBatch([
         {
           id: accountId,
@@ -334,8 +335,8 @@ test("AccountStore (Memory & SQLite) + API: full +1..+10 enhancement, cold reloa
             boy: [
               ...(lastRes.inventory || []),
               { itemId: "gear-head-bronze", qty: 3 }, // enhance to +1 -> 2 remain -> quick-sell sells 1 spare, keeps 1 base
-              { itemId: "gear-acc-seal", qty: 2 }, // epic unequipped -> quick-sell sells both
-              { itemId: "gear-acc-tusk", qty: 1 }, // legendary -> quick-sell preserves
+              { itemId: "gear-weapon-imperial-spear", qty: 2 }, // epic boy-only unequipped -> quick-sell sells both
+              { itemId: "gear-armor-imperial-dragon", qty: 1 }, // legendary boy-only -> quick-sell preserves
             ],
           },
         },
@@ -375,8 +376,8 @@ test("AccountStore (Memory & SQLite) + API: full +1..+10 enhancement, cold reloa
       const postMap = inventoryListToMap(quickSellBody.inventory);
       assert.equal(postMap["gear-head-straw"], 1, "Equipped +10 hat preserved");
       assert.equal(postMap["gear-head-bronze"], 1, "Enhanced +1 unequipped hat keeps 1 base copy");
-      assert.equal(postMap["gear-acc-seal"] || 0, 0, "Spare epic gear sold");
-      assert.equal(postMap["gear-acc-tusk"], 1, "Legendary gear never quick-sold");
+      assert.equal(postMap["gear-weapon-imperial-spear"] || 0, 0, "Spare epic gear sold");
+      assert.equal(postMap["gear-armor-imperial-dragon"], 1, "Legendary gear never quick-sold");
       assert.equal(
         quickSellBody.gearEnhancementsByAvatar?.boy?.["gear-head-bronze"],
         1,
@@ -417,8 +418,8 @@ test("accountClient offline localStorage fallback supports enhanceCharacterGear 
       inventoryByAvatar: {
         boy: [
           { itemId: "gear-head-bronze", qty: 4 },
-          { itemId: "gear-acc-seal", qty: 1 },
-          { itemId: "gear-acc-tusk", qty: 1 },
+          { itemId: "gear-weapon-imperial-spear", qty: 1 },
+          { itemId: "gear-armor-imperial-dragon", qty: 1 },
         ],
       },
       equippedGearByAvatar: { boy: {} },
@@ -475,8 +476,8 @@ test("accountClient offline localStorage fallback supports enhanceCharacterGear 
   const reloaded = loadStoredAccount(storage);
   const map = inventoryListToMap(reloaded.inventory);
   assert.equal(map["gear-head-bronze"], 1, "Enhanced base copy retained");
-  assert.equal(map["gear-acc-seal"] || 0, 0, "Epic gear sold");
-  assert.equal(map["gear-acc-tusk"], 1, "Legendary gear retained");
+  assert.equal(map["gear-weapon-imperial-spear"] || 0, 0, "Epic gear sold");
+  assert.equal(map["gear-armor-imperial-dragon"], 1, "Legendary gear retained");
 });
 
 test("InventoryShopUI renders enhancement controls, quick-sell <= Epic button, and triggers enhance/quick-sell actions", async () => {
@@ -554,8 +555,8 @@ test("InventoryShopUI renders enhancement controls, quick-sell <= Epic button, a
     },
     inventory: [
       { itemId: "gear-head-bronze", qty: 3 },
-      { itemId: "gear-acc-seal", qty: 1 },
-      { itemId: "gear-acc-tusk", qty: 1 },
+      { itemId: "gear-weapon-imperial-spear", qty: 1 },
+      { itemId: "gear-armor-imperial-dragon", qty: 1 },
     ],
     equippedGearByAvatar: { boy: {} },
     gearEnhancementsByAvatar: { boy: {} },
@@ -568,8 +569,8 @@ test("InventoryShopUI renders enhancement controls, quick-sell <= Epic button, a
     if (String(url).includes("/api/account/equipment/enhance")) {
       state.inventory = [
         { itemId: "gear-head-bronze", qty: 2 },
-        { itemId: "gear-acc-seal", qty: 1 },
-        { itemId: "gear-acc-tusk", qty: 1 },
+        { itemId: "gear-weapon-imperial-spear", qty: 1 },
+        { itemId: "gear-armor-imperial-dragon", qty: 1 },
       ];
       state.gearEnhancementsByAvatar = { boy: { "gear-head-bronze": 1 } };
       return {
@@ -594,10 +595,10 @@ test("InventoryShopUI renders enhancement controls, quick-sell <= Epic button, a
       };
     }
     if (String(url).includes("/api/account/shop/sell")) {
-      state.account = { ...state.account, coins: 635 };
+      state.account = { ...state.account, coins: 700 };
       state.inventory = [
         { itemId: "gear-head-bronze", qty: 1 },
-        { itemId: "gear-acc-tusk", qty: 1 },
+        { itemId: "gear-armor-imperial-dragon", qty: 1 },
       ];
       return {
         ok: true,
@@ -607,8 +608,8 @@ test("InventoryShopUI renders enhancement controls, quick-sell <= Epic button, a
           ok: true,
           account: state.account,
           avatarId: "boy",
-          gainedCoins: 135,
-          soldItems: [{ itemId: "gear-acc-seal", qty: 1, coins: 135 }],
+          gainedCoins: 200,
+          soldItems: [{ itemId: "gear-weapon-imperial-spear", qty: 1, coins: 200 }],
           inventory: state.inventory,
           inventoryByAvatar: { boy: state.inventory },
           equippedGearByAvatar: state.equippedGearByAvatar,
@@ -671,5 +672,351 @@ test("InventoryShopUI renders enhancement controls, quick-sell <= Epic button, a
   } finally {
     globalThis.document = prevDoc;
     globalThis.fetch = prevFetch;
+  }
+});
+
+test("Foreign-avatar items are purged across SQLite migration, Memory store, localStorage, Room, and blocked from NPC purchase", async () => {
+  const db = new DatabaseSync(":memory:");
+  try {
+    const adapter = createDurableSqlAdapter(db);
+    // Bootstrap schema and create a scholar account + boy character
+    const initialStore = new SqliteAccountStore(adapter, { pepper: "purge-pepper" });
+    const created = await initialStore.createGuestAccount({
+      name: "ThayDoPurge",
+      selectedAvatar: "scholar",
+    });
+    const token = created.sessionToken;
+    const accountId = created.account.id;
+    await initialStore.saveProgressionBatch([
+      { id: accountId, level: 70, exp: 0, coins: 50000 },
+    ]);
+
+    // Seed legacy foreign-avatar rows directly into SQLite tables (as in older saves)
+    const now = Date.now();
+    const foreignItemsForScholar = [
+      "gear-weapon-tusk-blade",
+      "gear-armor-buffalo-bastion",
+      "gear-armor-cow-molten",
+      "gear-armor-imperial-dragon",
+      "gear-boots-golden-lion",
+      "gear-head-boy-crown",
+      "gear-head-elephant",
+      "gear-acc-tusk",
+    ];
+    for (const itemId of foreignItemsForScholar) {
+      db.prepare(
+        "INSERT OR REPLACE INTO account_inventory (account_id, avatar_id, item_id, qty, updated_at) VALUES (?, ?, ?, ?, ?)",
+      ).run(accountId, "scholar", itemId, 2, now);
+      db.prepare(
+        "INSERT OR REPLACE INTO account_gear_enhancements (account_id, avatar_id, item_id, enhance_level, updated_at) VALUES (?, ?, ?, ?, ?)",
+      ).run(accountId, "scholar", itemId, 3, now);
+    }
+    db.prepare(
+      "INSERT OR REPLACE INTO account_inventory (account_id, avatar_id, item_id, qty, updated_at) VALUES (?, ?, ?, ?, ?)",
+    ).run(accountId, "scholar", "gear-weapon-scholar-divine-brush", 1, now);
+    db.prepare(
+      "INSERT OR REPLACE INTO account_inventory (account_id, avatar_id, item_id, qty, updated_at) VALUES (?, ?, ?, ?, ?)",
+    ).run(accountId, "scholar", "gear-head-bronze", 1, now);
+    db.prepare(
+      "INSERT OR REPLACE INTO account_character_gear (account_id, avatar_id, slot, item_id, updated_at) VALUES (?, ?, ?, ?, ?)",
+    ).run(accountId, "scholar", "armor", "gear-armor-imperial-dragon", now);
+
+    // Re-open SqliteAccountStore -> ensureSchema purges all foreign-avatar rows
+    const migratedStore = new SqliteAccountStore(adapter, { pepper: "purge-pepper" });
+    const reloaded = await migratedStore.getBySessionToken({ sessionToken: token });
+    const scholarInvMap = inventoryListToMap(reloaded.inventoryByAvatar?.scholar || []);
+    for (const badId of foreignItemsForScholar) {
+      assert.equal(scholarInvMap[badId] || 0, 0, `${badId} should be purged from scholar`);
+      assert.equal(
+        reloaded.gearEnhancementsByAvatar?.scholar?.[badId],
+        undefined,
+        `${badId} enhancement should be purged from scholar`,
+      );
+    }
+    assert.equal(scholarInvMap["gear-weapon-scholar-divine-brush"], 1);
+    assert.equal(scholarInvMap["gear-head-bronze"], 1);
+    assert.equal(reloaded.equippedGearByAvatar?.scholar?.armor || null, null);
+
+    // NPC shop rejects buying foreign-avatar gear (e.g. scholar buying boy-only gear-armor-guardian)
+    const buyForeignSqlite = await migratedStore.buyItem({
+      sessionToken: token,
+      npcId: "npc-truong-tien",
+      itemId: "gear-armor-guardian",
+      qty: 1,
+    });
+    assert.equal(buyForeignSqlite.error, "AVATAR_MISMATCH");
+
+    // MemoryAccountStore strips foreign gear on saveProgressionBatch and blocks foreign buyItem
+    const memStore = new MemoryAccountStore({ pepper: "purge-mem" });
+    const memCreated = await memStore.createGuestAccount({
+      name: "HocSinhPurge",
+      selectedAvatar: "boy",
+    });
+    await memStore.saveProgressionBatch([
+      {
+        id: memCreated.account.id,
+        level: 70,
+        exp: 0,
+        coins: 50000,
+        inventoryByAvatar: {
+          boy: [
+            { itemId: "gear-weapon-tusk-blade", qty: 1 },
+            { itemId: "gear-boots-golden-lion", qty: 1 },
+            { itemId: "gear-acc-seal", qty: 1 },
+            { itemId: "gear-head-boy-crown", qty: 1 },
+            { itemId: "gear-head-bronze", qty: 2 },
+          ],
+        },
+      },
+    ]);
+    const memProfile = await memStore.getBySessionToken({ sessionToken: memCreated.sessionToken });
+    const boyInvMap = inventoryListToMap(memProfile.inventoryByAvatar?.boy || []);
+    assert.equal(boyInvMap["gear-weapon-tusk-blade"] || 0, 0);
+    assert.equal(boyInvMap["gear-boots-golden-lion"] || 0, 0);
+    assert.equal(boyInvMap["gear-acc-seal"] || 0, 0);
+    assert.equal(boyInvMap["gear-head-boy-crown"], 1);
+    assert.equal(boyInvMap["gear-head-bronze"], 2);
+
+    const buyForeignMem = await memStore.buyItem({
+      sessionToken: memCreated.sessionToken,
+      npcId: "npc-truong-tien",
+      itemId: "gear-acc-seal",
+      qty: 1,
+    });
+    assert.equal(buyForeignMem.error, "AVATAR_MISMATCH");
+
+    // localStorage loadStoredAccount / saveStoredAccount & offline buyShopItem
+    const storage = createMemoryStorage();
+    saveStoredAccount(
+      {
+        account: {
+          name: "LocalScholar",
+          level: 70,
+          exp: 0,
+          coins: 50000,
+          selectedAvatar: "scholar",
+          characters: [{ avatarId: "scholar", level: 70, exp: 0, coins: 50000, unlocked: true }],
+        },
+        inventoryByAvatar: {
+          scholar: [
+            { itemId: "gear-weapon-tusk-blade", qty: 1 },
+            { itemId: "gear-armor-imperial-dragon", qty: 1 },
+            { itemId: "gear-acc-seal", qty: 1 },
+          ],
+        },
+      },
+      storage,
+    );
+    const localLoaded = loadStoredAccount(storage);
+    const localMap = inventoryListToMap(localLoaded.inventoryByAvatar?.scholar || []);
+    assert.equal(localMap["gear-weapon-tusk-blade"] || 0, 0);
+    assert.equal(localMap["gear-armor-imperial-dragon"] || 0, 0);
+    assert.equal(localMap["gear-acc-seal"], 1);
+
+    const offlineBuyForeign = await buyShopItem({
+      npcId: "npc-truong-tien",
+      itemId: "gear-armor-guardian",
+      qty: 1,
+      avatarId: "scholar",
+      sessionToken: null,
+      fetchImpl: null,
+      storage,
+    });
+    assert.equal(offlineBuyForeign.ok, false);
+    assert.equal(offlineBuyForeign.error, "AVATAR_MISMATCH");
+
+    // Room strips foreign-avatar items on _setPlayerAvatarInventory and grantMonsterLoot
+    const room = new Room(createWorkerAreasMap());
+    const sent = [];
+    const player = {
+      id: "p-purge",
+      name: "RoomScholar",
+      avatar: "scholar",
+      region: "quoc-hoc",
+      gameMode: "tour",
+      x: 350,
+      y: 0.25,
+      z: -310,
+      ws: createFakeWs(sent),
+      send(msg) {
+        sent.push(msg);
+      },
+      accountLevel: 70,
+      accountCoins: 1000,
+      accountCharacters: [{ avatarId: "scholar", level: 70, exp: 0, coins: 1000, unlocked: true }],
+      accountInventoryByAvatar: {},
+      accountGearByAvatar: {},
+    };
+    room.players.set("p-purge", player);
+    room._setPlayerAvatarInventory(
+      player,
+      [
+        { itemId: "gear-weapon-tusk-blade", qty: 1 },
+        { itemId: "gear-acc-seal", qty: 1 },
+      ],
+      "scholar",
+    );
+    const roomMap = inventoryListToMap(player.accountInventoryByAvatar?.scholar || []);
+    assert.equal(roomMap["gear-weapon-tusk-blade"] || 0, 0);
+    assert.equal(roomMap["gear-acc-seal"], 1);
+
+    const dropped = room.grantMonsterLoot(player, { kind: "tiger_boss", name: "Hổ", x: 350, z: -310 }, [
+      { itemId: "gear-weapon-tusk-blade", qty: 1 },
+      { itemId: "gear-weapon-scholar-divine-brush", qty: 1 },
+    ]);
+    assert.deepEqual(dropped.map((d) => d.itemId), ["gear-weapon-scholar-divine-brush"]);
+  } finally {
+    db.close();
+  }
+});
+
+test("InventoryShopUI skips redundant DOM rebuilds on sync and preserves scrollTop across dialog, body, and scroll panes", () => {
+  const prevDoc = globalThis.document;
+  const registry = new Map();
+  let dialogEl;
+  let coinsEl;
+  let tabsEl;
+  let statusEl;
+  let bodyEl;
+  let closeBtn;
+  let cardsScrollEl;
+
+  const makeEl = (tag) => {
+    const attrs = new Map();
+    const el = {
+      tagName: tag.toUpperCase(),
+      id: "",
+      className: "",
+      hidden: false,
+      scrollTop: 0,
+      scrollLeft: 0,
+      _html: "",
+      set innerHTML(val) {
+        this._html = String(val);
+        this.renderWrites = (this.renderWrites || 0) + 1;
+      },
+      get innerHTML() {
+        return this._html;
+      },
+      renderWrites: 0,
+      textContent: "",
+      dataset: {},
+      classList: { toggle() {}, add() {}, remove() {} },
+      children: [],
+      setAttribute(k, v) {
+        attrs.set(k, String(v));
+      },
+      getAttribute(k) {
+        return attrs.get(k) ?? null;
+      },
+      append(...nodes) {
+        for (const n of nodes) {
+          this.children.push(n);
+          if (n.id) registry.set(`#${n.id}`, n);
+        }
+      },
+      addEventListener() {},
+      removeEventListener() {},
+      querySelector(sel) {
+        if (sel === ".inv-gear-cards-scroll") return cardsScrollEl;
+        return el._sub?.[sel] || registry.get(sel) || null;
+      },
+      querySelectorAll() {
+        return [];
+      },
+      focus() {},
+      remove() {},
+    };
+    return el;
+  };
+
+  globalThis.document = {
+    body: {
+      append(node) {
+        if (node.id) registry.set(`#${node.id}`, node);
+      },
+    },
+    createElement(tag) {
+      const el = makeEl(tag);
+      dialogEl = makeEl("div");
+      coinsEl = makeEl("span");
+      tabsEl = makeEl("div");
+      statusEl = makeEl("p");
+      bodyEl = makeEl("div");
+      closeBtn = makeEl("button");
+      cardsScrollEl = makeEl("div");
+      el._sub = {
+        ".inv-shop-dialog": dialogEl,
+        "#inventory-shop-coins": coinsEl,
+        "#inventory-shop-tabs": tabsEl,
+        "#inventory-shop-status": statusEl,
+        "#inventory-shop-body": bodyEl,
+        "#inventory-shop-close": closeBtn,
+      };
+      return el;
+    },
+    querySelector(sel) {
+      return registry.get(sel) || null;
+    },
+    addEventListener() {},
+    removeEventListener() {},
+  };
+
+  try {
+    const state = {
+      avatarId: "scholar",
+      account: {
+        name: "Thầy Đồ",
+        selectedAvatar: "scholar",
+        level: 60,
+        coins: 1200,
+        characters: [{ avatarId: "scholar", level: 60, coins: 1200, unlocked: true }],
+      },
+      inventory: [
+        { itemId: "gear-head-bronze", qty: 1 },
+        { itemId: "gear-acc-seal", qty: 1 },
+      ],
+      equippedGearByAvatar: { scholar: {} },
+      gearEnhancementsByAvatar: { scholar: {} },
+    };
+
+    const ui = initializeInventoryShopUI({ getState: () => state });
+    ui.open({ tab: "gear" });
+    const writesAfterOpen = bodyEl.renderWrites;
+    assert.equal(writesAfterOpen, 1);
+
+    // Simulate user scrolling inside dialog, body, and gear "Tất cả" scroll container
+    dialogEl.scrollTop = 180;
+    bodyEl.scrollTop = 95;
+    cardsScrollEl.scrollTop = 240;
+
+    // Identical state sync (e.g. periodic statsOnly tick) must NOT rebuild DOM or reset scrollTop
+    ui.sync();
+    assert.equal(bodyEl.renderWrites, writesAfterOpen);
+    assert.equal(dialogEl.scrollTop, 180);
+    assert.equal(bodyEl.scrollTop, 95);
+    assert.equal(cardsScrollEl.scrollTop, 240);
+
+    // Meaningful state change on the SAME tab rebuilds DOM AND restores scrollTop
+    state.account.coins = 1350;
+    state.account.characters[0].coins = 1350;
+    ui.sync();
+    assert.equal(bodyEl.renderWrites, writesAfterOpen + 1);
+    assert.equal(dialogEl.scrollTop, 180);
+    assert.equal(bodyEl.scrollTop, 95);
+    assert.equal(cardsScrollEl.scrollTop, 240);
+
+    // Switching to another tab resets scrollTop to 0
+    ui.open({ tab: "bag" });
+    assert.equal(dialogEl.scrollTop, 0);
+    assert.equal(bodyEl.scrollTop, 0);
+
+    dialogEl.scrollTop = 310;
+    ui.sync();
+    assert.equal(dialogEl.scrollTop, 310);
+
+    ui.dispose();
+  } finally {
+    globalThis.document = prevDoc;
   }
 });

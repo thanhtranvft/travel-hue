@@ -28,6 +28,7 @@ import {
   inventoryListToMap,
   inventoryMapToList,
   isConsumableCharm,
+  isItemOwnedByAvatar,
   migrateLegacyCharmInventory,
   sanitizeAccountInventory,
   sanitizeAccountQuickSlotsMap,
@@ -153,7 +154,7 @@ export function sanitizePublicAccount(raw) {
       : null;
   const rawFlatInventory =
     Array.isArray(raw.inventory) || (raw.inventory && typeof raw.inventory === "object")
-      ? sanitizeAccountInventory(raw.inventory)
+      ? sanitizeAccountInventory(raw.inventory, 0, { avatarId: selectedAvatar })
       : null;
   const hasInvByAvatar =
     (raw.inventoryByAvatar && typeof raw.inventoryByAvatar === "object") ||
@@ -268,14 +269,18 @@ export function loadStoredAccount(storage = globalThis.localStorage) {
       { characters },
     );
     const selectedAvatar = cleanAvatarId(account?.selectedAvatar || DEFAULT_AVATAR_ID);
-    const fallbackFlatInv = raw.legacyCharmInventory
-      ? migrateLegacyCharmInventory(
-          raw.legacyCharmInventory,
-          raw.inventory !== undefined ? raw.inventory : account?.inventory || [],
-        )
-      : sanitizeAccountInventory(
-          raw.inventory !== undefined ? raw.inventory : account?.inventory || [],
-        );
+    const fallbackFlatInv = sanitizeAccountInventory(
+      raw.legacyCharmInventory
+        ? migrateLegacyCharmInventory(
+            raw.legacyCharmInventory,
+            raw.inventory !== undefined ? raw.inventory : account?.inventory || [],
+          )
+        : raw.inventory !== undefined
+          ? raw.inventory
+          : account?.inventory || [],
+      0,
+      { avatarId: selectedAvatar },
+    );
     const rawInvMap =
       raw.inventoryByAvatar && typeof raw.inventoryByAvatar === "object"
         ? raw.inventoryByAvatar
@@ -288,9 +293,13 @@ export function loadStoredAccount(storage = globalThis.localStorage) {
       fallbackAvatarId: selectedAvatar,
     });
     if (raw.legacyCharmInventory) {
-      inventoryByAvatar[selectedAvatar] = migrateLegacyCharmInventory(
-        raw.legacyCharmInventory,
-        inventoryByAvatar[selectedAvatar] || fallbackFlatInv,
+      inventoryByAvatar[selectedAvatar] = sanitizeAccountInventory(
+        migrateLegacyCharmInventory(
+          raw.legacyCharmInventory,
+          inventoryByAvatar[selectedAvatar] || fallbackFlatInv,
+        ),
+        0,
+        { avatarId: selectedAvatar },
       );
     }
     const inventory = inventoryByAvatar[selectedAvatar] || [];
@@ -437,9 +446,9 @@ export function saveStoredAccount(patch, storage = globalThis.localStorage) {
     patch.inventory !== undefined || patch.account?.inventory !== undefined;
   const explicitFlatInv =
     patch.inventory !== undefined
-      ? sanitizeAccountInventory(patch.inventory)
+      ? sanitizeAccountInventory(patch.inventory, 0, { avatarId: activeAvatarId })
       : patch.account?.inventory !== undefined
-        ? sanitizeAccountInventory(patch.account.inventory)
+        ? sanitizeAccountInventory(patch.account.inventory, 0, { avatarId: activeAvatarId })
         : null;
   const hasExplicitMap =
     patch.inventoryByAvatar !== undefined ||
@@ -1450,6 +1459,19 @@ export async function buyShopItem({
   }
 
   const targetAvatarParam = typeof avatarId === "string" && avatarId ? cleanAvatarId(avatarId) : null;
+  if (targetAvatarParam && def.category === "equipment" && !isItemOwnedByAvatar(def, targetAvatarParam)) {
+    const mismatch = canCharacterEquipItem(def, {
+      avatarId: targetAvatarParam,
+      characterLevel: 99,
+      classId: getClassArchetypeForAvatar(targetAvatarParam)?.id || null,
+      unlocked: true,
+    });
+    return {
+      ok: false,
+      error: mismatch.reason || "AVATAR_MISMATCH",
+      message: mismatch.message || "Trang bị này thuộc về nhân vật khác.",
+    };
+  }
 
   const commitLocal = () => {
     const existing = loadStoredAccount(storage);
@@ -1463,6 +1485,19 @@ export async function buyShopItem({
     const activeAvatarId = cleanAvatarId(
       targetAvatarParam || baseAccount.selectedAvatar || DEFAULT_AVATAR_ID,
     );
+    if (def.category === "equipment" && !isItemOwnedByAvatar(def, activeAvatarId)) {
+      const mismatch = canCharacterEquipItem(def, {
+        avatarId: activeAvatarId,
+        characterLevel: 99,
+        classId: getClassArchetypeForAvatar(activeAvatarId)?.id || null,
+        unlocked: true,
+      });
+      return {
+        ok: false,
+        error: mismatch.reason || "AVATAR_MISMATCH",
+        message: mismatch.message || "Trang bị này thuộc về nhân vật khác.",
+      };
+    }
     const existingChars = sanitizeAccountCharacters(
       existing?.characters || baseAccount.characters,
       {
@@ -1901,6 +1936,19 @@ export async function equipCharacterGear({
       }
       if (def.slot !== slot) {
         return { ok: false, error: "WRONG_SLOT", message: "Vật phẩm không khớp ô trang bị này." };
+      }
+      if (!isItemOwnedByAvatar(def, cleanId)) {
+        const mismatch = canCharacterEquipItem(def, {
+          avatarId: cleanId,
+          characterLevel: charLevel,
+          classId,
+          unlocked: true,
+        });
+        return {
+          ok: false,
+          error: mismatch.reason || "AVATAR_MISMATCH",
+          message: mismatch.message,
+        };
       }
       if ((invMap[def.id] || 0) <= 0) {
         return { ok: false, error: "NOT_OWNED", message: "Nhân vật này chưa sở hữu trang bị này." };

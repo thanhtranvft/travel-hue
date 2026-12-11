@@ -319,7 +319,7 @@ test("Stage 11 AccountStore (Memory & SQLite): shop buy/sell, equipped item prot
       assert.equal(afterQuickSellMap["loot-ancient-tusk"] || 0, 0);
       assert.equal(afterQuickSellMap["heal-lotus-s"], 2);
       assert.equal(afterQuickSellMap["gear-head-straw"], 1);
-      assert.equal(afterQuickSellMap["gear-acc-tusk"], 1);
+      assert.equal(afterQuickSellMap["gear-acc-tusk"] || 0, 0);
       assert.equal(afterQuickSellMap["gear-armor-imperial-dragon"], 1);
 
       // Unequip hat -> now selling gear-head-straw succeeds (+18 Xu)

@@ -40,6 +40,7 @@ import {
   inventoryListToMap,
   inventoryMapToList,
   isConsumableCharm,
+  isItemOwnedByAvatar,
   migrateLegacyCharmInventory,
   QUICK_SELL_MAX_EQUIPMENT_RARITY_ORDER,
   sanitizeAccountInventory,
@@ -1210,6 +1211,19 @@ export class MemoryAccountStore {
       let characters = this._ensureCharacters(record);
       const activeId = cleanAvatarId(record.selectedAvatar);
       const targetId = avatarId ? cleanAvatarId(avatarId) : activeId;
+      if (def.category === "equipment" && !isItemOwnedByAvatar(def, targetId)) {
+        const mismatch = canCharacterEquipItem(def, {
+          avatarId: targetId,
+          characterLevel: 99,
+          classId: getClassArchetypeForAvatar(targetId).id,
+          unlocked: true,
+        });
+        return {
+          error: mismatch.reason || "AVATAR_MISMATCH",
+          status: 400,
+          message: mismatch.message || "Trang bị này thuộc về nhân vật khác.",
+        };
+      }
       const targetChar = characters.find((c) => c.avatarId === targetId);
       const effectiveCoins =
         targetId === activeId && Number.isFinite(coinsOverride)
@@ -1306,7 +1320,9 @@ export class MemoryAccountStore {
           ? Math.max(0, Math.floor(coinsOverride))
           : Math.max(0, Math.floor(Number(targetChar ? targetChar.coins : record.coins) || 0));
       const invByAvatar = this._ensureInventoryByAvatar(record.id, characters, activeId);
-      const invList = sanitizeAccountInventory(invByAvatar[targetId] || []);
+      const invList = sanitizeAccountInventory(invByAvatar[targetId] || [], 0, {
+        avatarId: targetId,
+      });
       const invMap = inventoryListToMap(invList);
       const equippedGearByAvatar = this._ensureGearByAvatar(record.id, characters, invByAvatar);
       let gearEnhancementsByAvatar = this._ensureGearEnhancementsByAvatar(record.id, characters, invByAvatar);
@@ -1476,7 +1492,9 @@ export class MemoryAccountStore {
         };
       }
       const invByAvatar = this._ensureInventoryByAvatar(record.id, characters, activeId);
-      const targetInvList = sanitizeAccountInventory(invByAvatar[avatarId] || []);
+      const targetInvList = sanitizeAccountInventory(invByAvatar[avatarId] || [], 0, {
+        avatarId,
+      });
       const invMap = inventoryListToMap(targetInvList);
       const equippedGearByAvatar = this._ensureGearByAvatar(record.id, characters, invByAvatar);
       const gearEnhancementsByAvatar = this._ensureGearEnhancementsByAvatar(record.id, characters, invByAvatar);
@@ -1491,10 +1509,23 @@ export class MemoryAccountStore {
         if (def.slot !== slot) {
           return { error: "WRONG_SLOT", status: 400, message: "Trang bị không đúng loại ô." };
         }
+        const classId = getClassArchetypeForAvatar(avatarId).id;
+        if (!isItemOwnedByAvatar(def, avatarId)) {
+          const mismatch = canCharacterEquipItem(def, {
+            avatarId,
+            characterLevel: charLevel,
+            classId,
+            unlocked: true,
+          });
+          return {
+            error: mismatch.reason || "AVATAR_MISMATCH",
+            status: 400,
+            message: mismatch.message,
+          };
+        }
         if ((invMap[def.id] || 0) <= 0) {
           return { error: "NOT_OWNED", status: 400, message: "Nhân vật này chưa sở hữu trang bị này." };
         }
-        const classId = getClassArchetypeForAvatar(avatarId).id;
         const equipCheck = canCharacterEquipItem(def, {
           avatarId,
           characterLevel: charLevel,
@@ -1573,7 +1604,9 @@ export class MemoryAccountStore {
         this.charactersByAccountId.set(record.id, characters);
       }
       const invByAvatar = this._ensureInventoryByAvatar(record.id, characters, activeId);
-      const targetInvList = sanitizeAccountInventory(invByAvatar[avatarId] || []);
+      const targetInvList = sanitizeAccountInventory(invByAvatar[avatarId] || [], 0, {
+        avatarId,
+      });
       const invMap = inventoryListToMap(targetInvList);
       const equippedGearByAvatar = this._ensureGearByAvatar(record.id, characters, invByAvatar);
       let gearEnhancementsByAvatar = this._ensureGearEnhancementsByAvatar(record.id, characters, invByAvatar);
@@ -1977,9 +2010,13 @@ export class MemoryAccountStore {
           const baseInv = Array.isArray(item.inventory)
             ? item.inventory
             : invByAvatar[nextSelectedAvatar] || [];
-          const migrated = item.legacyCharmInventory
-            ? migrateLegacyCharmInventory(item.legacyCharmInventory, baseInv)
-            : sanitizeAccountInventory(baseInv, updatedAt);
+          const migrated = sanitizeAccountInventory(
+            item.legacyCharmInventory
+              ? migrateLegacyCharmInventory(item.legacyCharmInventory, baseInv)
+              : baseInv,
+            updatedAt,
+            { avatarId: nextSelectedAvatar },
+          );
           invByAvatar[nextSelectedAvatar] = migrated.map((row) => ({ ...row, updatedAt }));
           this.inventoryByAccountId.set(record.id, invByAvatar);
         }
@@ -2209,6 +2246,44 @@ export class SqliteAccountStore {
           DROP TABLE account_inventory;
           ALTER TABLE account_inventory_v2 RENAME TO account_inventory;
         `);
+      }
+    } catch {}
+    try {
+      const stalePairs = new Set();
+      const checkRows = [
+        ...this._allRows(this.sql.exec("SELECT DISTINCT avatar_id, item_id FROM account_inventory")),
+        ...this._allRows(this.sql.exec("SELECT DISTINCT avatar_id, item_id FROM account_gear_enhancements")),
+        ...this._allRows(this.sql.exec("SELECT DISTINCT avatar_id, item_id FROM account_character_gear")),
+      ];
+      for (const r of checkRows) {
+        if (!r?.avatar_id || !r?.item_id) continue;
+        if (!isItemOwnedByAvatar(r.item_id, r.avatar_id)) {
+          stalePairs.add(`${r.avatar_id}\0${r.item_id}`);
+        }
+      }
+      if (stalePairs.size > 0) {
+        this._runAtomic(() => {
+          for (const key of stalePairs) {
+            const sep = key.indexOf("\0");
+            const avId = key.slice(0, sep);
+            const itemId = key.slice(sep + 1);
+            this.sql.exec(
+              "DELETE FROM account_inventory WHERE avatar_id = ? AND item_id = ?",
+              avId,
+              itemId,
+            );
+            this.sql.exec(
+              "DELETE FROM account_gear_enhancements WHERE avatar_id = ? AND item_id = ?",
+              avId,
+              itemId,
+            );
+            this.sql.exec(
+              "DELETE FROM account_character_gear WHERE avatar_id = ? AND item_id = ?",
+              avId,
+              itemId,
+            );
+          }
+        });
       }
     } catch {}
     this.schemaReady = true;
@@ -2462,7 +2537,7 @@ export class SqliteAccountStore {
 
   _saveCharacterInventory(accountId, avatarId, inventoryList, now = this.now()) {
     const avId = cleanAvatarId(avatarId || DEFAULT_AVATAR_ID);
-    const clean = sanitizeAccountInventory(inventoryList, now);
+    const clean = sanitizeAccountInventory(inventoryList, now, { avatarId: avId });
     this.sql.exec(
       "DELETE FROM account_inventory WHERE account_id = ? AND avatar_id = ?",
       accountId,
@@ -3454,6 +3529,19 @@ export class SqliteAccountStore {
         let characters = this._ensureAccountCharacters(row, now);
         const activeId = cleanAvatarId(row.selected_avatar);
         const targetId = avatarId ? cleanAvatarId(avatarId) : activeId;
+        if (def.category === "equipment" && !isItemOwnedByAvatar(def, targetId)) {
+          const mismatch = canCharacterEquipItem(def, {
+            avatarId: targetId,
+            characterLevel: 99,
+            classId: getClassArchetypeForAvatar(targetId).id,
+            unlocked: true,
+          });
+          return {
+            error: mismatch.reason || "AVATAR_MISMATCH",
+            status: 400,
+            message: mismatch.message || "Trang bị này thuộc về nhân vật khác.",
+          };
+        }
         const targetChar = characters.find((c) => c.avatarId === targetId);
         const effectiveCoins =
           targetId === activeId && Number.isFinite(coinsOverride)
@@ -3561,7 +3649,9 @@ export class SqliteAccountStore {
             ? Math.max(0, Math.floor(coinsOverride))
             : Math.max(0, Math.floor(Number(targetChar ? targetChar.coins : row.coins) || 0));
         const invByAvatar = this._ensureAccountInventoryByAvatar(row.id, characters, activeId);
-        const invList = sanitizeAccountInventory(invByAvatar[targetId] || []);
+        const invList = sanitizeAccountInventory(invByAvatar[targetId] || [], 0, {
+          avatarId: targetId,
+        });
         const invMap = inventoryListToMap(invList);
         const equippedGearByAvatar = this._ensureAccountGear(row.id, characters, invByAvatar);
         const gearEnhancementsByAvatar = this._ensureAccountGearEnhancements(row.id, characters, invByAvatar);
@@ -3750,7 +3840,9 @@ export class SqliteAccountStore {
           };
         }
         const invByAvatar = this._ensureAccountInventoryByAvatar(row.id, characters, activeId);
-        const targetInvList = sanitizeAccountInventory(invByAvatar[avatarId] || []);
+        const targetInvList = sanitizeAccountInventory(invByAvatar[avatarId] || [], 0, {
+          avatarId,
+        });
         const invMap = inventoryListToMap(targetInvList);
         const equippedGearByAvatar = this._ensureAccountGear(row.id, characters, invByAvatar);
         const gearEnhancementsByAvatar = this._ensureAccountGearEnhancements(row.id, characters, invByAvatar);
@@ -3765,10 +3857,23 @@ export class SqliteAccountStore {
           if (def.slot !== slot) {
             return { error: "WRONG_SLOT", status: 400, message: "Trang bị không đúng loại ô." };
           }
+          const classId = getClassArchetypeForAvatar(avatarId).id;
+          if (!isItemOwnedByAvatar(def, avatarId)) {
+            const mismatch = canCharacterEquipItem(def, {
+              avatarId,
+              characterLevel: charLevel,
+              classId,
+              unlocked: true,
+            });
+            return {
+              error: mismatch.reason || "AVATAR_MISMATCH",
+              status: 400,
+              message: mismatch.message,
+            };
+          }
           if ((invMap[def.id] || 0) <= 0) {
             return { error: "NOT_OWNED", status: 400, message: "Nhân vật này chưa sở hữu trang bị này." };
           }
-          const classId = getClassArchetypeForAvatar(avatarId).id;
           const equipCheck = canCharacterEquipItem(def, {
             avatarId,
             characterLevel: charLevel,
@@ -3850,7 +3955,9 @@ export class SqliteAccountStore {
           this._upsertCharacters(row.id, characters, now);
         }
         const invByAvatar = this._ensureAccountInventoryByAvatar(row.id, characters, activeId);
-        const targetInvList = sanitizeAccountInventory(invByAvatar[avatarId] || []);
+        const targetInvList = sanitizeAccountInventory(invByAvatar[avatarId] || [], 0, {
+          avatarId,
+        });
         const invMap = inventoryListToMap(targetInvList);
         const equippedGearByAvatar = this._ensureAccountGear(row.id, characters, invByAvatar);
         const gearEnhancementsByAvatar = this._ensureAccountGearEnhancements(row.id, characters, invByAvatar);
@@ -4344,9 +4451,13 @@ export class SqliteAccountStore {
             const baseInv = Array.isArray(item.inventory)
               ? item.inventory
               : currentInvByAvatar[selectedAvatar] || [];
-            const migrated = item.legacyCharmInventory
-              ? migrateLegacyCharmInventory(item.legacyCharmInventory, baseInv)
-              : sanitizeAccountInventory(baseInv, updatedAt);
+            const migrated = sanitizeAccountInventory(
+              item.legacyCharmInventory
+                ? migrateLegacyCharmInventory(item.legacyCharmInventory, baseInv)
+                : baseInv,
+              updatedAt,
+              { avatarId: selectedAvatar },
+            );
             currentInvByAvatar[selectedAvatar] = this._saveCharacterInventory(
               item.id,
               selectedAvatar,

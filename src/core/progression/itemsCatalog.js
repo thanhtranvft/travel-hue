@@ -1920,8 +1920,31 @@ export function inventoryMapToList(inventoryMap = {}, updatedAt = 0) {
   }));
 }
 
-export function sanitizeAccountInventory(rawInventory = [], updatedAt = 0) {
-  return inventoryMapToList(inventoryListToMap(rawInventory), updatedAt);
+export function isItemOwnedByAvatar(itemOrId, avatarId) {
+  const def = typeof itemOrId === "string" ? getItemDefinition(itemOrId) : itemOrId;
+  if (!def) return false;
+  if (def.category !== "equipment") return true;
+  const allowed = getAllowedAvatarsForItem(def);
+  if (!Array.isArray(allowed) || allowed.length === 0) return true;
+  const cleanAv = cleanAvatarId(avatarId || DEFAULT_AVATAR_ID);
+  return allowed.includes(cleanAv);
+}
+
+export function sanitizeAccountInventory(
+  rawInventory = [],
+  updatedAt = 0,
+  { avatarId = null } = {},
+) {
+  const map = inventoryListToMap(rawInventory);
+  if (avatarId) {
+    const cleanAv = cleanAvatarId(avatarId);
+    for (const itemId of Object.keys(map)) {
+      if (!isItemOwnedByAvatar(itemId, cleanAv)) {
+        delete map[itemId];
+      }
+    }
+  }
+  return inventoryMapToList(map, updatedAt);
 }
 
 export function sanitizeInventoryByAvatar(
@@ -1966,7 +1989,7 @@ export function sanitizeInventoryByAvatar(
       rawMap && typeof rawMap === "object" && !Array.isArray(rawMap) ? rawMap[avId] : null;
     const cleaned =
       Array.isArray(rawList) || (rawList && typeof rawList === "object")
-        ? sanitizeAccountInventory(rawList, updatedAt)
+        ? sanitizeAccountInventory(rawList, updatedAt, { avatarId: avId })
         : [];
     if (cleaned.length > 0) hasAnyNonEmpty = true;
     result[avId] = cleaned;
@@ -1984,7 +2007,9 @@ export function sanitizeInventoryByAvatar(
     (Array.isArray(fallbackInventory) ||
       (fallbackInventory && typeof fallbackInventory === "object"))
   ) {
-    const cleanFallback = sanitizeAccountInventory(fallbackInventory, updatedAt);
+    const cleanFallback = sanitizeAccountInventory(fallbackInventory, updatedAt, {
+      avatarId: fallbackId,
+    });
     if (cleanFallback.length > 0) {
       result[fallbackId] = cleanFallback;
     }

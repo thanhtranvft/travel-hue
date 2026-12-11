@@ -55,6 +55,7 @@ import {
   inventoryListToMap,
   inventoryMapToList,
   isConsumableCharm,
+  isItemOwnedByAvatar,
   migrateLegacyCharmInventory,
   sanitizeAccountInventory,
   sanitizeAccountQuickSlotsMap,
@@ -1454,7 +1455,9 @@ export class Room {
         updatedAt: now,
       },
     );
-    p.accountInventoryByAvatar[targetId] = sanitizeAccountInventory(nextInvList, now);
+    p.accountInventoryByAvatar[targetId] = sanitizeAccountInventory(nextInvList, now, {
+      avatarId: targetId,
+    });
     if (targetId === activeId) {
       p.accountInventory = structuredClone(p.accountInventoryByAvatar[targetId]);
       p.inventory = deriveLegacyCharmInventory(p.accountInventory);
@@ -2970,7 +2973,7 @@ export class Room {
     for (const d of drops) {
       const def = getItemDefinition(d?.itemId);
       const qty = Math.max(1, Math.floor(Number(d?.qty) || 1));
-      if (!def) continue;
+      if (!def || !isItemOwnedByAvatar(def, p.avatar)) continue;
       const cur = invMap[def.id] || 0;
       const next = Math.min(def.maxStack || 99, cur + qty);
       const actualQty = next - cur;

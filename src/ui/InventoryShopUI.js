@@ -702,6 +702,7 @@ export function initializeInventoryShopUI({
     document.body.append(modal);
   }
 
+  const dialogEl = modal.querySelector(".inv-shop-dialog");
   const coinsEl = modal.querySelector("#inventory-shop-coins");
   const tabsEl = modal.querySelector("#inventory-shop-tabs");
   const statusEl = modal.querySelector("#inventory-shop-status");
@@ -748,6 +749,8 @@ export function initializeInventoryShopUI({
   let statusMessage = "";
   let statusTone = "info";
   let lastOpenedAt = 0;
+  let lastRenderedKey = "";
+  let lastRenderedTab = null;
   let disposed = false;
 
   const pullState = (override = {}) => {
@@ -1565,10 +1568,18 @@ export function initializeInventoryShopUI({
 
     let actionsHtml = "";
     if (mode === "buy") {
+      const blockedOtherAvatar =
+        def.category === "equipment" &&
+        !equipCheck.ok &&
+        equipCheck.reason === "AVATAR_MISMATCH";
       actionsHtml = `
-        <button type="button" class="inv-btn" data-buy-item="${escapeHtml(def.id)}" data-buy-qty="1" ${busy ? "disabled" : ""}>Mua ×1 (${def.buyPrice} Xu)</button>
+        <button type="button" class="inv-btn" data-buy-item="${escapeHtml(def.id)}" data-buy-qty="1" ${busy || blockedOtherAvatar ? "disabled" : ""}>${
+          blockedOtherAvatar
+            ? escapeHtml(equipCheck.shortReason || "Nhân vật khác")
+            : `Mua ×1 (${def.buyPrice} Xu)`
+        }</button>
         ${
-          canBuyBulk
+          canBuyBulk && !blockedOtherAvatar
             ? `<button type="button" class="inv-btn is-secondary" data-buy-item="${escapeHtml(def.id)}" data-buy-qty="5" ${busy ? "disabled" : ""}>Mua ×5 (${def.buyPrice * 5} Xu)</button>`
             : ""
         }
@@ -1858,9 +1869,16 @@ export function initializeInventoryShopUI({
     `;
   };
 
-  const render = () => {
-    const activeId = getActiveAvatarId();
-    const charMeta = resolveCharacterMeta(activeId);
+  const SCROLLABLE_DESCENDANT_SELECTORS = [
+    ".inv-gear-cards-scroll",
+    ".inv-shop-gallery-scroll",
+    ".inv-gear-bag-pane",
+    ".inv-paperdoll-pane",
+    ".stree-canvas-scroll",
+    ".ttree-canvas-scroll",
+  ];
+
+  const resolveActiveCoins = (activeId) => {
     const charList =
       Array.isArray(viewState.characters) && viewState.characters.length > 0
         ? viewState.characters
@@ -1868,10 +1886,72 @@ export function initializeInventoryShopUI({
           ? viewState.account.characters
           : [];
     const activeChar = charList.find((c) => c && cleanAvatarId(c.avatarId) === activeId) || null;
-    const coins = Math.max(
+    return Math.max(
       0,
       Math.floor(Number(activeChar ? activeChar.coins : viewState.account?.coins) || 0),
     );
+  };
+
+  const getRenderSnapshotKey = () => {
+    const activeId = getActiveAvatarId();
+    const charMeta = resolveCharacterMeta(activeId);
+    const coins = resolveActiveCoins(activeId);
+    const invEntries = Object.entries(inventoryListToMap(viewState.inventory)).sort((a, b) =>
+      a[0].localeCompare(b[0]),
+    );
+    const equipped = viewState.equippedGearByAvatar?.[activeId] || {};
+    const enh = viewState.gearEnhancementsByAvatar?.[activeId] || {};
+    const quickSlots = viewState.quickSlotsByAvatar?.[activeId] || null;
+    const skillsList = (Array.isArray(viewState.skills) ? viewState.skills : [])
+      .map((s) => `${s?.skillId || s?.skill_id || ""}:${s?.skillLevel || s?.skill_level || 1}`)
+      .sort();
+    const loadout = viewState.loadouts?.[activeId] || null;
+    const talents = viewState.talentsByAvatar?.[activeId] || null;
+    return JSON.stringify({
+      activeTab,
+      gearSlotFilter,
+      bagFilter,
+      selectedQuickSlot,
+      selectedNpcId,
+      shopSubTab,
+      selectedGearItemId,
+      selectedBagItemId,
+      selectedShopItem,
+      selectedSkillId,
+      selectedSkillSlot,
+      selectedTalentId,
+      busy,
+      busySkillId,
+      busyLoadout,
+      busyTalentId,
+      busyTalentReset,
+      statusMessage,
+      statusTone,
+      activeId,
+      name: viewState.account?.name || "",
+      level: charMeta.level,
+      unlocked: charMeta.unlocked,
+      coins,
+      bossKills: viewState.bossKills,
+      regionId: viewState.regionId,
+      nearNpcId: viewState.nearNpc?.id || null,
+      inCombat: Boolean(viewState.inCombat),
+      hasToken: Boolean(viewState.sessionToken),
+      invEntries,
+      equipped,
+      enh,
+      quickSlots,
+      skillsList,
+      loadout,
+      talents,
+      talentReset: viewState.talentResetState || null,
+    });
+  };
+
+  const render = () => {
+    const activeId = getActiveAvatarId();
+    const charMeta = resolveCharacterMeta(activeId);
+    const coins = resolveActiveCoins(activeId);
     const talentSummary = computeTalentPointSummary({
       level: charMeta.level,
       bossKills: viewState.bossKills,
@@ -1894,16 +1974,56 @@ export function initializeInventoryShopUI({
       }).join("");
     }
     if (bodyEl) {
+      const sameTab = lastRenderedTab === activeTab;
+      const savedDialogScroll =
+        sameTab && dialogEl
+          ? { top: dialogEl.scrollTop || 0, left: dialogEl.scrollLeft || 0 }
+          : null;
+      const savedBodyScroll = sameTab
+        ? { top: bodyEl.scrollTop || 0, left: bodyEl.scrollLeft || 0 }
+        : null;
+      const savedDescendantScrolls = sameTab
+        ? SCROLLABLE_DESCENDANT_SELECTORS.map((selector) => {
+            const el = bodyEl.querySelector?.(selector);
+            return el ? [selector, el.scrollTop || 0, el.scrollLeft || 0] : null;
+          }).filter(Boolean)
+        : [];
+
       if (activeTab === "gear") bodyEl.innerHTML = renderGearTab();
       else if (activeTab === "bag") bodyEl.innerHTML = renderBagTab();
       else if (activeTab === "skills") bodyEl.innerHTML = renderSkillsTab();
       else if (activeTab === "talents") bodyEl.innerHTML = renderTalentsTab();
       else bodyEl.innerHTML = renderShopTab();
+
+      if (sameTab) {
+        for (const [selector, top, left] of savedDescendantScrolls) {
+          const el = bodyEl.querySelector?.(selector);
+          if (el) {
+            el.scrollTop = top;
+            el.scrollLeft = left;
+          }
+        }
+        if (savedBodyScroll) {
+          bodyEl.scrollTop = savedBodyScroll.top;
+          bodyEl.scrollLeft = savedBodyScroll.left;
+        }
+        if (savedDialogScroll && dialogEl) {
+          dialogEl.scrollTop = savedDialogScroll.top;
+          dialogEl.scrollLeft = savedDialogScroll.left;
+        }
+      } else {
+        bodyEl.scrollTop = 0;
+        if (dialogEl) dialogEl.scrollTop = 0;
+      }
     }
+    lastRenderedTab = activeTab;
+    lastRenderedKey = getRenderSnapshotKey();
   };
 
   const close = () => {
     if (!modal.hidden) modal.hidden = true;
+    lastRenderedTab = null;
+    lastRenderedKey = "";
   };
 
   const open = ({ tab = null, npcId = null, skillId = null, talentId = null } = {}) => {
@@ -1917,6 +2037,8 @@ export function initializeInventoryShopUI({
     selectedShopItem = null;
     selectedSkillId = skillId || null;
     selectedTalentId = talentId || null;
+    lastRenderedTab = null;
+    lastRenderedKey = "";
     const ext = pullState();
     ext?.onOpen?.();
 
@@ -1955,7 +2077,7 @@ export function initializeInventoryShopUI({
   const sync = (next = {}) => {
     if (disposed) return;
     pullState(next);
-    if (!modal.hidden) {
+    if (!modal.hidden && getRenderSnapshotKey() !== lastRenderedKey) {
       render();
     }
   };
