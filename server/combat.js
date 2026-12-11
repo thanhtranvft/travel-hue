@@ -194,26 +194,28 @@ function tickCombat(room, now) {
     state.tick(now, p, (action) => {
       const pathFn = combatPath(room, p);
       const skill = action.skillStats;
+      const isSkillAction = Boolean(skill || action.skillId || action.isSkill);
       const roomKey = room.roomKeyForPlayer(p);
       const dummy = p.combatDummy;
+      let dummyHit = false;
       if (dummy && dummy.region === p.region && inStrikeCone({ ...p, heading: action.heading }, dummy, skill?.range || meleeReach(p.avatar, action.combo), skill ? (skill.arc || 90) * Math.PI / 180 : COMBAT.arc)) {
         const path = sweepMove(p, dummy, pathFn);
         if (Math.hypot(path.x - dummy.x, path.z - dummy.z) <= 0.15) {
+          dummyHit = true;
           const hit = calculateCombatDamage({ attackerStats: effectiveCombatStats(p.rpgStats, p.combatBuff, now), defenderStats: { def: (dummy.def || 0) * (1 - (skill?.armorPiercePct || 0) / 100) }, rawMultiplier: skill?.damageMultiplier || (action.combo === 3 ? 1.2 : 1), isSkill: Boolean(skill) });
           dummy.hp = Math.max(0, dummy.hp - hit.damage);
           dummy.replyAt ||= now + COMBAT.trainingReplyMs;
           const contact = strikeContact(p, dummy);
           const weaponId = p.accountGearByAvatar?.[p.avatar]?.weapon || null;
-          const isSkill = Boolean(skill || action.skillId || action.isSkill);
-          room.send(p, { type: "combat_training", dummy: { ...dummy }, hit: { ...hit, x: dummy.x, y: dummy.y, z: dummy.z, contact, combo: action.combo, weaponId, isSkill } });
-          room.publishToRoom(roomKey, { type: "combat_contact", playerId: p.id, actionId: action.id, contact, isCrit: hit.isCrit, combo: action.combo, weaponId, isSkill });
+          room.send(p, { type: "combat_training", dummy: { ...dummy }, hit: { ...hit, x: dummy.x, y: dummy.y, z: dummy.z, contact, combo: action.combo, weaponId, isSkill: isSkillAction } });
+          room.publishToRoom(roomKey, { type: "combat_contact", playerId: p.id, actionId: action.id, contact, isCrit: hit.isCrit, combo: action.combo, weaponId, isSkill: isSkillAction });
           room.addRage(p, 8, "combat", { now, forceSync: true });
           p.lastCombatAt = now;
         }
       }
 
       const sim = (p.gameMode || DEFAULT_GAME_MODE_ID) === "free-roam" ? room.roomMonsters?.get(roomKey) : null;
-      if (sim) {
+      if (sim && (isSkillAction || !dummyHit)) {
         const attackerStats = p.rpgStats || room.syncPlayerCombatStats(p);
         const weaponId = p.accountGearByAvatar?.[p.avatar]?.weapon || null;
         const isSkill = Boolean(skill || action.skillId || action.isSkill);

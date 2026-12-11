@@ -2721,6 +2721,8 @@ export class Room {
     accountId,
     {
       avatarId,
+      coins = null,
+      characters = null,
       talentsByAvatar,
       talentResetState,
       bossKills = null,
@@ -2733,6 +2735,27 @@ export class Room {
     const now = this.now();
     for (const p of this.players.values()) {
       if (p.accountId !== accountId || p.evicted) continue;
+      if (Array.isArray(characters) && characters.length > 0) {
+        p.accountCharacters = buildAccountCharacters({
+          selectedAvatar: cleanAvatarId(p.avatar),
+          legacyLevel: p.accountLevel || 1,
+          legacyExp: p.accountExp || 0,
+          legacyCoins: p.accountCoins || 0,
+          existing: characters,
+        });
+        this.syncPlayerActiveCharacterStats(p);
+      } else if (Number.isFinite(coins)) {
+        const nextCoins = Math.max(0, Math.floor(coins));
+        const targetAv = cleanAvatarId(avatarId || p.avatar);
+        if (targetAv === cleanAvatarId(p.avatar)) {
+          p.accountCoins = nextCoins;
+          this.syncActiveAvatarToCharacters(p);
+        } else if (Array.isArray(p.accountCharacters)) {
+          p.accountCharacters = p.accountCharacters.map((c) =>
+            c.avatarId === targetAv ? { ...c, coins: nextCoins } : c,
+          );
+        }
+      }
       if (talentsByAvatar && typeof talentsByAvatar === "object") {
         p.accountTalentsByAvatar = sanitizeTalentsByAvatar(talentsByAvatar);
       }

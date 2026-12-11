@@ -1528,6 +1528,7 @@ export function initializeInventoryShopUI({
       avatarLabel: charMeta.label,
       characterName: viewState.account?.name || "",
       playerLevel: charMeta.level,
+      coins: charMeta.coins,
       bossKills: viewState.bossKills,
       allocations: viewState.talentsByAvatar?.[charMeta.avatarId] || {},
       resetState: viewState.talentResetState,
@@ -2486,7 +2487,7 @@ export function initializeInventoryShopUI({
         } else {
           notifyMutationSuccess(
             res,
-            `🌟 Đã nâng ${def?.name || "Thiên phú"} lên Bậc ${res.nextRank || 1}/10!`,
+            `🌟 Đã nâng ${def?.name || "Thiên phú"} lên Bậc ${res.nextRank || 1}/10${res.costCoins ? ` (-${res.costCoins} Xu)` : ""}!`,
           );
         }
       } finally {

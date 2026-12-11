@@ -1806,16 +1806,29 @@ function buildTieredItems() {
 
 const ALL_RAW_ITEMS = buildTieredItems();
 
+export const EQUIPMENT_SELL_PRICE_RATIO = 0.35;
+
 export const ITEM_DEFINITIONS = Object.freeze(
-  ALL_RAW_ITEMS.map((item) => Object.freeze({
-    ...item,
-    maxStack:
-      item.category === "equipment"
-        ? Math.max(99, Math.floor(Number(item.maxStack) || 99))
-        : Math.max(1, Math.floor(Number(item.maxStack) || 99)),
-    buyPrice: Math.max(0, Math.floor(Number(item.buyPrice) || 0)),
-    sellPrice: Math.max(0, Math.floor(Number(item.sellPrice) || 0)),
-  })),
+  ALL_RAW_ITEMS.map((item) => {
+    const buyPrice = Math.max(0, Math.floor(Number(item.buyPrice) || 0));
+    const rawSell = Math.max(0, Math.floor(Number(item.sellPrice) || 0));
+    let sellPrice = rawSell;
+    if (item.category === "equipment" && rawSell > 0) {
+      sellPrice = Math.max(2, Math.round(rawSell * EQUIPMENT_SELL_PRICE_RATIO));
+      if (buyPrice > 0) {
+        sellPrice = Math.min(sellPrice, Math.max(1, buyPrice - 1));
+      }
+    }
+    return Object.freeze({
+      ...item,
+      maxStack:
+        item.category === "equipment"
+          ? Math.max(99, Math.floor(Number(item.maxStack) || 99))
+          : Math.max(1, Math.floor(Number(item.maxStack) || 99)),
+      buyPrice,
+      sellPrice,
+    });
+  }),
 );
 
 export function findEquipmentForBossDrop({

@@ -547,7 +547,9 @@ class CombatController {
     this.state.tick(now, g.bike.position, (action) => {
       if (g.online) return;
       const skill = action.skillStats;
+      const isSkillAction = Boolean(skill || action.skillId || action.isSkill);
       const d = this.dummy;
+      let dummyHit = false;
       if (
         d &&
         inStrikeCone(
@@ -561,6 +563,7 @@ class CombatController {
           this.canStand(x, z, y),
         );
         if (Math.hypot(end.x - d.x, end.z - d.z) <= 0.15) {
+          dummyHit = true;
           const hit = calculateCombatDamage({
             attackerStats: effectiveCombatStats(
               g.combatStats.stats,
@@ -607,14 +610,16 @@ class CombatController {
           this.fx.show("Bia tập phản đòn…", d, "#ffc56b");
         }
       }
-      g.monsters?.applyPlayerAttack?.(
-        { ...g.bike.position, heading: action.heading },
-        action,
-        g.combatStats.stats,
-        this.buff,
-        now,
-        (x, z, y) => this.canStand(x, z, y),
-      );
+      if (isSkillAction || !dummyHit) {
+        g.monsters?.applyPlayerAttack?.(
+          { ...g.bike.position, heading: action.heading },
+          action,
+          g.combatStats.stats,
+          this.buff,
+          now,
+          (x, z, y) => this.canStand(x, z, y),
+        );
+      }
     });
 
     if (this.state.action) {

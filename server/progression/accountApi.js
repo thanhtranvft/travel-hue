@@ -1068,6 +1068,7 @@ export async function handleAccountApiRequest({
         sessionToken: token,
         avatarId: body.avatarId,
         talentId: body.talentId,
+        coinsOverride: liveSnapshot?.coins,
         bossKillsOverride: liveSnapshot?.bossKills,
         characterLevelsOverride: liveSnapshot?.characterLevels,
         maxLevelOverride: liveSnapshot?.maxLevel ?? liveSnapshot?.level,
@@ -1080,6 +1081,8 @@ export async function handleAccountApiRequest({
             error: upgraded.error,
             message: upgraded.message,
             requiredLevel: upgraded.requiredLevel,
+            costPoints: upgraded.costPoints,
+            costCoins: upgraded.costCoins,
           },
           corsHeaders,
         );
@@ -1087,6 +1090,8 @@ export async function handleAccountApiRequest({
       if (sessionHooks?.applyTalentUpdateToRoom) {
         await sessionHooks.applyTalentUpdateToRoom(upgraded.account.id, {
           avatarId: upgraded.avatarId,
+          coins: upgraded.account.coins,
+          characters: upgraded.characters,
           talentsByAvatar: upgraded.talentsByAvatar,
           talentResetState: upgraded.talentResetState,
           bossKills: upgraded.bossKills,
@@ -1099,9 +1104,12 @@ export async function handleAccountApiRequest({
         {
           ok: true,
           account: upgraded.account,
+          coins: upgraded.account.coins,
           avatarId: upgraded.avatarId,
           talentId: upgraded.talentId,
           nextRank: upgraded.nextRank,
+          costPoints: upgraded.costPoints,
+          costCoins: upgraded.costCoins,
           allocations: upgraded.allocations || {},
           talentsByAvatar: upgraded.talentsByAvatar || {},
           talentResetState: upgraded.talentResetState || null,

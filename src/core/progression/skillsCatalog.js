@@ -6,7 +6,7 @@ import {
 } from "./combatSkills.js";
 
 export const SKILL_MIN_RANK = 1;
-export const SKILL_MAX_RANK = 5;
+export const SKILL_MAX_RANK = 10;
 export const SKILL_SLOTS = Object.freeze(["passive", "active1", "active2", "rage"]);
 export const ACTIVE_SKILL_SLOTS = Object.freeze(["active1", "active2", "rage"]);
 export const BATTLE_SLOT_KEYS = Object.freeze(["slot1", "slot2", "slot3", "slot4"]);
@@ -23,24 +23,44 @@ export const SKILL_UPGRADE_COSTS = Object.freeze({
     2: 180,
     3: 320,
     4: 520,
+    5: 800,
+    6: 1200,
+    7: 1750,
+    8: 2500,
+    9: 3500,
   }),
   mid: Object.freeze({
     1: 110,
     2: 240,
     3: 420,
     4: 680,
+    5: 1050,
+    6: 1580,
+    7: 2300,
+    8: 3300,
+    9: 4600,
   }),
   high: Object.freeze({
     1: 145,
     2: 310,
     3: 540,
     4: 860,
+    5: 1320,
+    6: 1980,
+    7: 2880,
+    8: 4120,
+    9: 5750,
   }),
   signature: Object.freeze({
     1: 165,
     2: 350,
     3: 600,
     4: 950,
+    5: 1450,
+    6: 2180,
+    7: 3180,
+    8: 4550,
+    9: 6350,
   }),
 });
 
@@ -91,7 +111,7 @@ export function getSkillUpgradeCost(defOrId = null, currentRank = SKILL_MIN_RANK
   if (rank >= SKILL_MAX_RANK) return null;
   const tier = getSkillUpgradeTier(defOrId);
   const table = SKILL_UPGRADE_COSTS[tier] || SKILL_UPGRADE_COSTS.core;
-  return table[rank] ?? table[4] ?? 520;
+  return table[rank] ?? table[9] ?? 3500;
 }
 
 export function getNextUpgradeCost(currentRank = SKILL_MIN_RANK, defOrId = null) {

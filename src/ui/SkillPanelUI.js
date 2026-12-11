@@ -8,6 +8,7 @@ import {
   isAvatarUnlockedForAccount,
 } from "../core/progression/progressionCatalog.js";
 import { getClassArchetypeForAvatar } from "../core/progression/statsCatalog.js";
+import { RANK_LEVEL_TABLES } from "../core/progression/combatSkills.js";
 import {
   BATTLE_SLOT_KEYS,
   BATTLE_SLOT_LABELS,
@@ -108,7 +109,7 @@ function buildSkillViewEntry(def, {
     equippedSlot,
     summary,
     nextSummary,
-    rankRequiredLevels: def.rankRequiredLevels || [1, 10, 20, 30, 40],
+    rankRequiredLevels: def.rankRequiredLevels || RANK_LEVEL_TABLES[1],
   };
 }
 

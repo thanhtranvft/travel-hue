@@ -692,6 +692,13 @@ export class MonsterWorldSim {
     if (!attacker || !action) return [];
     action.hitIds ||= new Set();
     const skill = action.skillStats;
+    const isBasicAttack = !skill && !action.isSkill && !action.skillId;
+    if (isBasicAttack && action.hitIds.size > 0) {
+      return [];
+    }
+    const attackHeading = Number.isFinite(action.heading)
+      ? action.heading
+      : attacker.heading || 0;
     const range = skill?.range || action.range || meleeReach(attacker.avatar || attacker.avatarId, action.combo || 1);
     const arc = skill ? ((skill.arc || 90) * Math.PI) / 180 : COMBAT.arc;
     const targetPoint = action.targetPoint || skill?.targetPoint || null;
@@ -699,6 +706,7 @@ export class MonsterWorldSim {
     const effectiveAttacker = effectiveCombatStats(attackerStats, attackerBuff, now);
     const hits = [];
 
+    const eligibleMobs = [];
     for (const mob of this.monsters) {
       if (mob.state === "dead" || mob.hp <= 0) continue;
       if (action.hitIds.has(mob.id)) continue;
@@ -707,9 +715,7 @@ export class MonsterWorldSim {
           x: attacker.x,
           y: attacker.y || 0,
           z: attacker.z,
-          heading: Number.isFinite(action.heading)
-            ? action.heading
-            : attacker.heading || 0,
+          heading: attackHeading,
         },
         mob,
         range,
@@ -733,7 +739,39 @@ export class MonsterWorldSim {
           continue;
         }
       }
+      eligibleMobs.push(mob);
+    }
 
+    let targetsToHit = eligibleMobs;
+    if (isBasicAttack && eligibleMobs.length > 1) {
+      const fx = Math.sin(attackHeading);
+      const fz = Math.cos(attackHeading);
+      const hasAimPoint =
+        targetPoint &&
+        Number.isFinite(targetPoint.x) &&
+        Number.isFinite(targetPoint.z);
+      let bestMob = eligibleMobs[0];
+      let bestScore = Infinity;
+      for (const mob of eligibleMobs) {
+        const dx = mob.x - attacker.x;
+        const dz = mob.z - attacker.z;
+        const dist = Math.hypot(dx, dz);
+        const cosDelta = dist < 0.01 ? 1 : (dx * fx + dz * fz) / dist;
+        const aimDist = hasAimPoint
+          ? Math.hypot(mob.x - targetPoint.x, mob.z - targetPoint.z)
+          : 0;
+        const score = hasAimPoint
+          ? aimDist * 2.0 + dist * 0.25 + (1 - cosDelta) * 1.5
+          : dist + (1 - cosDelta) * 3.0;
+        if (score < bestScore) {
+          bestScore = score;
+          bestMob = mob;
+        }
+      }
+      targetsToHit = [bestMob];
+    }
+
+    for (const mob of targetsToHit) {
       action.hitIds.add(mob.id);
       const result = calculateCombatDamage({
         attackerStats: effectiveAttacker,

@@ -96,24 +96,43 @@ test("Stage 11 economy balance: orb coins, tiered skill costs, NPC stocks, monst
   assert.equal(orbById.seal.coins, 10);
   assert.ok(orbTiers.every((t) => t.coins > 0 && t.exp > 0));
 
-  // 2. Skill upgrade costs scale progressively by tier (core < mid < high < signature)
-  assert.deepEqual(SKILL_UPGRADE_COSTS.core, { 1: 80, 2: 180, 3: 320, 4: 520 });
+  // 2. Skill upgrade costs scale progressively by rank (1..9 -> 10) and tier (core < mid < high < signature)
+  assert.deepEqual(SKILL_UPGRADE_COSTS.core, {
+    1: 80,
+    2: 180,
+    3: 320,
+    4: 520,
+    5: 800,
+    6: 1200,
+    7: 1750,
+    8: 2500,
+    9: 3500,
+  });
   assert.equal(getSkillUpgradeTier("boy-active1"), "core");
   assert.equal(getSkillUpgradeTier("boy-skill-10"), "mid");
   assert.equal(getSkillUpgradeTier("boy-skill-40"), "high");
   assert.equal(getSkillUpgradeTier("boy-rage"), "signature");
   assert.equal(getSkillUpgradeTier("boy-passive"), "signature");
 
-  for (const rank of [1, 2, 3, 4]) {
+  let prevCore = 0;
+  let prevMid = 0;
+  let prevHigh = 0;
+  let prevSig = 0;
+  for (const rank of [1, 2, 3, 4, 5, 6, 7, 8, 9]) {
     const core = getSkillUpgradeCost("boy-active1", rank);
     const mid = getSkillUpgradeCost("boy-skill-10", rank);
     const high = getSkillUpgradeCost("boy-skill-40", rank);
     const sig = getSkillUpgradeCost("boy-rage", rank);
     assert.ok(core < mid && mid < high && high < sig, `Expected core < mid < high < sig at rank ${rank}`);
+    assert.ok(core > prevCore && mid > prevMid && high > prevHigh && sig > prevSig, `Rank ${rank} costs must strictly increase`);
+    prevCore = core;
+    prevMid = mid;
+    prevHigh = high;
+    prevSig = sig;
   }
-  assert.equal(getSkillUpgradeCost("boy-active1", 5), null);
+  assert.equal(getSkillUpgradeCost("boy-active1", 10), null);
 
-  // 3. NPC Merchants cover all 4 Hue regions with valid stock items & balanced sell ratios
+  // 3. NPC Merchants cover all 4 Hue regions with valid stock items & reduced equipment sell ratios
   assert.equal(NPC_MERCHANTS.length, 4);
   for (const npc of NPC_MERCHANTS) {
     const stock = getNpcStockItems(npc.id);
@@ -121,6 +140,9 @@ test("Stage 11 economy balance: orb coins, tiered skill costs, NPC stocks, monst
     for (const def of stock) {
       assert.ok(def.buyPrice > 0, `${def.id} must have positive buyPrice`);
       assert.ok(def.sellPrice > 0 && def.sellPrice < def.buyPrice, `${def.id} sellPrice < buyPrice`);
+      if (def.category === "equipment") {
+        assert.ok(def.sellPrice <= Math.max(2, Math.round(def.buyPrice * 0.25)), `${def.id} equipment sell price stays reduced (${def.sellPrice}/${def.buyPrice})`);
+      }
       assert.equal(canNpcSellItem(npc, def.id), true);
     }
   }
@@ -322,7 +344,7 @@ test("Stage 11 AccountStore (Memory & SQLite): shop buy/sell, equipped item prot
       assert.equal(afterQuickSellMap["gear-acc-tusk"] || 0, 0);
       assert.equal(afterQuickSellMap["gear-armor-imperial-dragon"], 1);
 
-      // Unequip hat -> now selling gear-head-straw succeeds (+18 Xu)
+      // Unequip hat -> now selling gear-head-straw succeeds at reduced equipment sell price (+6 Xu)
       const uneq = await store.equipGear({
         sessionToken: token,
         avatarId: "boy",
@@ -330,13 +352,15 @@ test("Stage 11 AccountStore (Memory & SQLite): shop buy/sell, equipped item prot
         itemId: null,
       });
       assert.equal(uneq.equippedGear.head, null);
+      const strawSellPrice = getItemDefinition("gear-head-straw").sellPrice;
+      assert.equal(strawSellPrice, 6);
       const sellHatOk = await store.sellItem({
         sessionToken: token,
         npcId: "npc-quoc-hoc",
         itemId: "gear-head-straw",
         qty: 1,
       });
-      assert.equal(sellHatOk.gainedCoins, 18);
+      assert.equal(sellHatOk.gainedCoins, strawSellPrice);
 
       // Re-equip gear-head-straw? No longer owned -> NOT_OWNED
       const eqAfterSell = await store.equipGear({

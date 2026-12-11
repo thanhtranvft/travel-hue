@@ -1727,6 +1727,7 @@ export class MemoryAccountStore {
     sessionToken,
     avatarId,
     talentId,
+    coinsOverride = null,
     bossKillsOverride = null,
     characterLevelsOverride = null,
     maxLevelOverride = null,
@@ -1754,6 +1755,14 @@ export class MemoryAccountStore {
       }
       let characters = this._ensureCharacters(record);
       const activeId = cleanAvatarId(record.selectedAvatar);
+      if (Number.isFinite(coinsOverride)) {
+        const safeOv = Math.max(0, Math.floor(coinsOverride));
+        characters = characters.map((c) =>
+          c.avatarId === activeId ? { ...c, coins: safeOv } : c,
+        );
+        this.charactersByAccountId.set(record.id, characters);
+        record.coins = safeOv;
+      }
       if (characterLevelsOverride && typeof characterLevelsOverride === "object") {
         characters = characters.map((c) => {
           const ov = Number(characterLevelsOverride[c.avatarId]);
@@ -1771,6 +1780,10 @@ export class MemoryAccountStore {
       record.bossKills = effectiveBossKills;
       const targetChar = characters.find((c) => c.avatarId === avatarId);
       const charLevel = targetChar ? Math.max(1, Math.floor(Number(targetChar.level) || 1)) : 1;
+      const currentCoins = Math.max(
+        0,
+        Math.floor(Number(targetChar ? targetChar.coins : record.coins) || 0),
+      );
       const unlockCheckLevel = Math.max(
         characters.reduce((m, c) => Math.max(m, Number(c.level) || 1), 1),
         Number.isFinite(maxLevelOverride) ? Math.floor(maxLevelOverride) : 1,
@@ -1788,6 +1801,7 @@ export class MemoryAccountStore {
         allocations,
         level: charLevel,
         bossKills: effectiveBossKills,
+        coins: currentCoins,
         avatarUnlocked,
       });
       if (!check.ok) {
@@ -1796,7 +1810,18 @@ export class MemoryAccountStore {
           status: 400,
           message: check.message,
           requiredLevel: check.requiredLevel ?? null,
+          costPoints: check.costPoints ?? null,
+          costCoins: check.costCoins ?? null,
+          shortfallCoins: check.shortfallCoins ?? null,
         };
+      }
+      const nextTargetCoins = currentCoins - check.costCoins;
+      characters = characters.map((c) =>
+        c.avatarId === avatarId ? { ...c, coins: nextTargetCoins } : c,
+      );
+      this.charactersByAccountId.set(record.id, characters);
+      if (avatarId === activeId) {
+        record.coins = nextTargetCoins;
       }
       const nextAllocations = sanitizeTalentAllocations({
         ...allocations,
@@ -1822,6 +1847,8 @@ export class MemoryAccountStore {
         avatarId,
         talentId,
         nextRank: check.nextRank,
+        costPoints: check.costPoints,
+        costCoins: check.costCoins,
         allocations: nextAllocations,
         talentsByAvatar: structuredClone(cleanTalents),
         talentResetState: resetState,
@@ -4100,6 +4127,7 @@ export class SqliteAccountStore {
     sessionToken,
     avatarId,
     talentId,
+    coinsOverride = null,
     bossKillsOverride = null,
     characterLevelsOverride = null,
     maxLevelOverride = null,
@@ -4129,6 +4157,13 @@ export class SqliteAccountStore {
           initialRow;
         let characters = this._ensureAccountCharacters(row, now);
         const activeId = cleanAvatarId(row.selected_avatar);
+        if (Number.isFinite(coinsOverride)) {
+          const safeOv = Math.max(0, Math.floor(coinsOverride));
+          characters = characters.map((c) =>
+            c.avatarId === activeId ? { ...c, coins: safeOv } : c,
+          );
+          this._upsertCharacters(row.id, characters, now);
+        }
         if (characterLevelsOverride && typeof characterLevelsOverride === "object") {
           const nextChars = characters.map((c) => {
             const ov = Number(characterLevelsOverride[c.avatarId]);
@@ -4147,6 +4182,10 @@ export class SqliteAccountStore {
           : Math.max(1, Math.floor(Number(row.level) || 1));
         const targetChar = characters.find((c) => c.avatarId === avatarId);
         const charLevel = targetChar ? Math.max(1, Math.floor(Number(targetChar.level) || 1)) : 1;
+        const effectiveCoins = Math.max(
+          0,
+          Math.floor(Number(targetChar ? targetChar.coins : row.coins) || 0),
+        );
         const unlockCheckLevel = Math.max(
           characters.reduce((m, c) => Math.max(m, Number(c.level) || 1), 1),
           Number.isFinite(maxLevelOverride) ? Math.floor(maxLevelOverride) : 1,
@@ -4167,6 +4206,7 @@ export class SqliteAccountStore {
           allocations,
           level: charLevel,
           bossKills: effectiveBossKills,
+          coins: effectiveCoins,
           avatarUnlocked,
         });
         if (!check.ok) {
@@ -4175,8 +4215,20 @@ export class SqliteAccountStore {
             status: 400,
             message: check.message,
             requiredLevel: check.requiredLevel ?? null,
+            costPoints: check.costPoints ?? null,
+            costCoins: check.costCoins ?? null,
+            shortfallCoins: check.shortfallCoins ?? null,
           };
         }
+        const nextTargetCoins = effectiveCoins - check.costCoins;
+        characters = characters.map((c) =>
+          c.avatarId === avatarId ? { ...c, coins: nextTargetCoins } : c,
+        );
+        this._upsertCharacters(row.id, characters, now);
+        const nextActiveCoins =
+          avatarId === activeId
+            ? nextTargetCoins
+            : Math.max(0, Math.floor(Number(activeChar ? activeChar.coins : row.coins) || 0));
         const nextAllocations = sanitizeTalentAllocations({
           ...allocations,
           [talentId]: check.nextRank,
@@ -4194,9 +4246,10 @@ export class SqliteAccountStore {
           now,
         );
         this.sql.exec(
-          "UPDATE accounts SET boss_kills = ?, level = ?, updated_at = ? WHERE id = ?",
+          "UPDATE accounts SET boss_kills = ?, level = ?, coins = ?, updated_at = ? WHERE id = ?",
           effectiveBossKills,
           effectiveActiveLevel,
+          nextActiveCoins,
           now,
           row.id,
         );
@@ -4206,6 +4259,7 @@ export class SqliteAccountStore {
           ...row,
           boss_kills: effectiveBossKills,
           level: effectiveActiveLevel,
+          coins: nextActiveCoins,
           updated_at: now,
         };
         const talentSummary = computeTalentPointSummary({
@@ -4224,6 +4278,8 @@ export class SqliteAccountStore {
           avatarId,
           talentId,
           nextRank: check.nextRank,
+          costPoints: check.costPoints,
+          costCoins: check.costCoins,
           allocations: nextAllocations,
           talentsByAvatar: cleanTalents,
           talentResetState: resetState,

@@ -2350,11 +2350,28 @@ export async function upgradeCharacterTalent({
       coins: 0,
       selectedAvatar: cleanId,
     };
-    const chars = existing?.characters || baseAccount.characters || [];
+    const chars = Array.isArray(existing?.characters)
+      ? existing.characters
+      : Array.isArray(baseAccount.characters)
+        ? baseAccount.characters
+        : [];
     const charEntry = chars.find((c) => cleanAvatarId(c?.avatarId) === cleanId) || null;
+    const isTargetActive = cleanId === cleanAvatarId(baseAccount.selectedAvatar);
     const charLevel = Number.isFinite(Number(characterLevel))
       ? Math.max(1, Math.floor(Number(characterLevel)))
-      : charEntry?.level || (cleanId === cleanAvatarId(baseAccount.selectedAvatar) ? baseAccount.level || 1 : 1);
+      : charEntry?.level || (isTargetActive ? baseAccount.level || 1 : 1);
+    const currentCoins = Math.max(
+      0,
+      Math.floor(
+        Number(
+          charEntry?.coins !== undefined
+            ? charEntry.coins
+            : isTargetActive
+              ? baseAccount.coins
+              : 0,
+        ) || 0,
+      ),
+    );
     const bossKills = Math.max(
       0,
       Math.floor(Number(existing?.bossKills ?? baseAccount.bossKills) || 0),
@@ -2371,6 +2388,7 @@ export async function upgradeCharacterTalent({
       allocations,
       level: charLevel,
       bossKills,
+      coins: currentCoins,
       avatarUnlocked,
     });
     if (!check.ok) {
@@ -2379,8 +2397,38 @@ export async function upgradeCharacterTalent({
         error: check.error,
         message: check.message,
         requiredLevel: check.requiredLevel ?? null,
+        costPoints: check.costPoints ?? null,
+        costCoins: check.costCoins ?? null,
       };
     }
+    const nextCoins = Math.max(0, currentCoins - check.costCoins);
+    const nextCharacters = chars.length > 0
+      ? chars.some((c) => cleanAvatarId(c?.avatarId) === cleanId)
+        ? chars.map((c) =>
+            cleanAvatarId(c?.avatarId) === cleanId ? { ...c, coins: nextCoins } : c,
+          )
+        : [
+            ...chars,
+            {
+              avatarId: cleanId,
+              level: charLevel,
+              exp: 0,
+              coins: nextCoins,
+              unlocked: avatarUnlocked,
+            },
+          ]
+      : [
+          {
+            avatarId: cleanId,
+            level: charLevel,
+            exp: Number(baseAccount.exp) || 0,
+            coins: nextCoins,
+            unlocked: avatarUnlocked,
+          },
+        ];
+    const nextAccount = isTargetActive
+      ? { ...baseAccount, coins: nextCoins, characters: nextCharacters }
+      : { ...baseAccount, characters: nextCharacters };
     const nextAllocations = sanitizeTalentAllocations({
       ...allocations,
       [talentId]: check.nextRank,
@@ -2391,6 +2439,8 @@ export async function upgradeCharacterTalent({
     });
     const saved = saveStoredAccount(
       {
+        account: nextAccount,
+        characters: nextCharacters,
         talentsByAvatar: nextTalentsMap,
         talentResetState: resetState,
         bossKills,
@@ -2407,9 +2457,12 @@ export async function upgradeCharacterTalent({
       ok: true,
       localOnly: true,
       account: saved.account,
+      coins: saved.account.coins,
       avatarId: cleanId,
       talentId,
       nextRank: check.nextRank,
+      costPoints: check.costPoints,
+      costCoins: check.costCoins,
       allocations: nextAllocations,
       talentsByAvatar: saved.talentsByAvatar,
       talentResetState: saved.talentResetState,
@@ -2442,6 +2495,8 @@ export async function upgradeCharacterTalent({
         error: data?.error || "TALENT_UPGRADE_FAILED",
         message: data?.message || "Không thể cộng điểm thiên phú lúc này.",
         requiredLevel: data?.requiredLevel ?? null,
+        costPoints: data?.costPoints ?? null,
+        costCoins: data?.costCoins ?? null,
       };
     }
     const saved = saveStoredAccount(
@@ -2458,9 +2513,12 @@ export async function upgradeCharacterTalent({
       ok: true,
       localOnly: false,
       account: saved.account,
+      coins: saved.account.coins,
       avatarId: cleanId,
       talentId: data.talentId || talentId,
       nextRank: data.nextRank,
+      costPoints: data.costPoints ?? null,
+      costCoins: data.costCoins ?? null,
       allocations: data.allocations || saved.talentsByAvatar?.[cleanId] || {},
       talentsByAvatar: saved.talentsByAvatar,
       talentResetState: saved.talentResetState,

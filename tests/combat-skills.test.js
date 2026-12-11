@@ -7,9 +7,11 @@ import {computeCharacterStats,calculateCombatDamage,AVATAR_STAT_PROFILES} from '
 import {inStrikeCone,meleeReach,strikeContact} from '../src/core/combat/rules.js';
 import {effectiveCombatStats,mergeCombatBuff} from '../src/core/progression/combatSkills.js';
 
+import { MonsterWorldSim } from '../src/core/combat/monsterAI.js';
+
 test('all 96 skills are combat oriented and no longer grant charm/pickup/currency bonuses',()=>{
   assert.equal(SKILL_DEFINITIONS.length,96);
-  for(const def of SKILL_DEFINITIONS)for(const rank of [1,5]){
+  for(const def of SKILL_DEFINITIONS)for(const rank of [1,5,10]){
     const s=getSkillRankStats(def,rank);
     for(const key of ['speedPct','pickupBonus','magnetRadius','autoCollectRadius','coinBonusPct','expBonusPct','charmBonusPct','bonusCoinOnCast'])assert.equal(s[key],undefined,def.id+' '+key);
     if(def.slot!=='passive'){assert.equal(s.combatSkill,true);assert.ok(s.damageMultiplier>0);assert.ok(s.range>0);}
@@ -78,17 +80,17 @@ test('white ao dai healing restores real HP without exceeding max HP',()=>{
   const {room,p}=fixture('ao-dai-woman');p.hp=p.maxHp-5;
   assert.ok(room.useSkill(p,'active2'));assert.equal(p.hp,p.maxHp);
 });
-test('rank 5 skills plus rage attack buff cannot one-shot a full-HP same-level class at benchmark levels',()=>{
+test('rank 10 skills plus rage attack buff cannot one-shot a full-HP same-level class at benchmark levels',()=>{
   const activeSlots=['active1','active2','rage','skill10','skill15','skill20','skill30','skill35','skill40','skill50','rage2'];
   for(const level of [1,10,30,60,99])for(const avatarId of Object.keys(AVATAR_STAT_PROFILES)){
-    const base=computeCharacterStats({avatarId,level,skills:[{skillId:getSkillByAvatarAndSlot(avatarId,'passive').id,skillLevel:5}]});
-    const rage=getSkillRankStats(getSkillByAvatarAndSlot(avatarId,'rage'),5);
+    const base=computeCharacterStats({avatarId,level,skills:[{skillId:getSkillByAvatarAndSlot(avatarId,'passive').id,skillLevel:10}]});
+    const rage=getSkillRankStats(getSkillByAvatarAndSlot(avatarId,'rage'),10);
     const attackerStats=effectiveCombatStats(base,mergeCombatBuff(null,rage,1000),1001);
     for(const targetId of Object.keys(AVATAR_STAT_PROFILES))for(const slot of activeSlots){
-      const defender=computeCharacterStats({avatarId:targetId,level,skills:[{skillId:getSkillByAvatarAndSlot(targetId,'passive').id,skillLevel:5}]});
-      const skill=getSkillRankStats(getSkillByAvatarAndSlot(avatarId,slot),5);
+      const defender=computeCharacterStats({avatarId:targetId,level,skills:[{skillId:getSkillByAvatarAndSlot(targetId,'passive').id,skillLevel:10}]});
+      const skill=getSkillRankStats(getSkillByAvatarAndSlot(avatarId,slot),10);
       const hit=calculateCombatDamage({attackerStats,defenderStats:{...defender,def:defender.def*(1-(skill.armorPiercePct||0)/100)},rawMultiplier:skill.damageMultiplier,isSkill:true,critRoll:0});
-      assert.ok(hit.damage<defender.maxHp,`${avatarId}/${slot} Lv${level}: ${hit.damage} vs ${targetId} ${defender.maxHp}HP`);
+      assert.ok(hit.damage<defender.maxHp,`${avatarId}/${slot} R10 Lv${level}: ${hit.damage} vs ${targetId} ${defender.maxHp}HP`);
     }
   }
 });
@@ -103,7 +105,7 @@ test('higher-tier skills scale longer cooldowns and include martial-arts styles 
   const orderedSlots = ['active1', 'active2', 'skill10', 'skill15', 'skill20', 'skill30', 'skill35', 'skill40', 'skill50', 'rage', 'rage2'];
   const cooldownTierSlots = ['active1', 'active2', 'skill10', 'skill15', 'skill20', 'skill30', 'skill35', 'skill40', 'skill50'];
   for (const avatarId of AVATAR_IDS) {
-    for (let rank = 1; rank <= 5; rank++) {
+    for (let rank = 1; rank <= 10; rank++) {
       let prevCd = 0;
       for (const slot of cooldownTierSlots) {
         const rs = getSkillRankStats(getSkillByAvatarAndSlot(avatarId, slot), rank);
@@ -117,7 +119,7 @@ test('higher-tier skills scale longer cooldowns and include martial-arts styles 
       assert.ok(def.martialStyle && typeof def.martialStyle === 'string', `${def.id} missing martialStyle`);
       assert.ok(def.martialFormName && typeof def.martialFormName === 'string', `${def.id} missing martialFormName`);
       assert.ok(Number(def.skillTier) >= 1, `${def.id} missing skillTier`);
-      for (let rank = 1; rank <= 5; rank++) {
+      for (let rank = 1; rank <= 10; rank++) {
         const rs = getSkillRankStats(def, rank);
         assert.ok(rs.damageMultiplier > 0, `${def.id} R${rank} damageMultiplier valid`);
       }
@@ -155,4 +157,127 @@ test('higher-tier skills scale longer cooldowns and include martial-arts styles 
     }
   }
 });
+
+test('basic attacks of all 8 characters hit strictly 1 target while AoE skills still hit multiple targets', () => {
+  const alwaysStand = () => true;
+  for (const avatarId of Object.keys(AVATAR_STAT_PROFILES)) {
+    const sim = new MonsterWorldSim([], { now: 1000 });
+    sim.monsters = [
+      {
+        id: `${avatarId}-mob-1`,
+        kind: 'wild-dog',
+        name: 'Chó Hoang 1',
+        level: 10,
+        x: 0.1,
+        y: 0.25,
+        z: 1.6,
+        radius: 0.45,
+        hp: 2000,
+        maxHp: 2000,
+        def: 10,
+        alive: true,
+        damageByPlayer: new Map(),
+      },
+      {
+        id: `${avatarId}-mob-2`,
+        kind: 'wild-dog',
+        name: 'Chó Hoang 2',
+        level: 10,
+        x: -0.15,
+        y: 0.25,
+        z: 1.9,
+        radius: 0.45,
+        hp: 2000,
+        maxHp: 2000,
+        def: 10,
+        alive: true,
+        damageByPlayer: new Map(),
+      },
+      {
+        id: `${avatarId}-mob-3`,
+        kind: 'wild-dog',
+        name: 'Chó Hoang 3',
+        level: 10,
+        x: 0.2,
+        y: 0.25,
+        z: 2.1,
+        radius: 0.45,
+        hp: 2000,
+        maxHp: 2000,
+        def: 10,
+        alive: true,
+        damageByPlayer: new Map(),
+      },
+    ];
+    const stats = computeCharacterStats({ avatarId, level: 20 });
+    const player = { id: `p-${avatarId}`, avatar: avatarId, x: 0, y: 0.25, z: 0, heading: 0 };
+
+    // Basic attack hits strictly 1 monster across multiple frames
+    const basicAction = {
+      kind: 'attack',
+      combo: 1,
+      heading: 0,
+      hitIds: new Set(),
+      rangedCast: avatarId === 'scholar' || avatarId === 'ao-dai-woman',
+      targetPoint: { x: 0.1, y: 0.25, z: 1.6 },
+    };
+    const basicHits = [];
+    sim.applyPlayerAttack(player, basicAction, stats, null, 1100, alwaysStand, {
+      onHit: (mob) => basicHits.push(mob.id),
+    });
+    // Calling applyPlayerAttack a second time in the same swing must still deal 0 extra hits
+    sim.applyPlayerAttack(player, basicAction, stats, null, 1140, alwaysStand, {
+      onHit: (mob) => basicHits.push(mob.id),
+    });
+    assert.equal(basicHits.length, 1, `${avatarId} basic attack must hit strictly 1 monster`);
+    const damagedAfterBasic = sim.monsters.filter((m) => m.hp < m.maxHp);
+    assert.equal(damagedAfterBasic.length, 1, `${avatarId} basic attack damaged only 1 mob`);
+
+    // AoE rage skill hits multiple monsters
+    const rageStats = getSkillRankStats(getSkillByAvatarAndSlot(avatarId, 'rage'), 1);
+    const skillAction = {
+      kind: 'attack',
+      isSkill: true,
+      skillId: `${avatarId}-rage`,
+      heading: 0,
+      hitIds: new Set(),
+      skillStats: rageStats,
+      rangedCast: Boolean(rageStats.rangedCast),
+      targetPoint: { x: 0, y: 0.25, z: 1.85 },
+    };
+    const skillHits = [];
+    sim.applyPlayerAttack(player, skillAction, stats, null, 2100, alwaysStand, {
+      onHit: (mob) => skillHits.push(mob.id),
+    });
+    assert.ok(skillHits.length >= 2, `${avatarId} rage AoE skill should hit multiple targets (got ${skillHits.length})`);
+  }
+
+  // Server Room basic attack hitting training dummy must NOT also hit an adjacent monster
+  const { room, p, setNow } = fixture('boy');
+  const sim = new MonsterWorldSim([], { now: 10000 });
+  const nearMob = {
+    id: 'near-mob',
+    kind: 'wild-dog',
+    name: 'Chó Hoang',
+    level: 5,
+    x: 0,
+    y: 0.25,
+    z: 1.8,
+    radius: 0.45,
+    hp: 1000,
+    maxHp: 1000,
+    def: 5,
+    alive: true,
+    damageByPlayer: new Map(),
+  };
+  sim.monsters = [nearMob];
+  room.roomMonsters.set(room.roomKeyForPlayer(p), sim);
+  room.combatAction(p, { type: 'combat', action: 'attack', seq: 1, direction: 0 });
+  const atk = p.combatState.action;
+  setNow(atk.hitAt);
+  tickCombat(room, atk.hitAt);
+  assert.ok(p.combatDummy.hp < 1000, 'Dummy took basic attack hit');
+  assert.equal(nearMob.hp, 1000, 'Monster must not take second hit when basic attack already hit dummy');
+});
+
 

@@ -10,6 +10,7 @@ import {
   getTalentBranch,
   getTalentDefinition,
   getTalentPrerequisiteStatus,
+  getTalentRankCoinCost,
   getTalentRankCost,
   getTalentRankLevelSchedule,
   TALENT_BRANCHES,
@@ -49,6 +50,7 @@ export function renderTalentTreePanelHtml({
   avatarLabel = "Nhân vật",
   characterName = "",
   playerLevel = 1,
+  coins = 0,
   bossKills = 0,
   allocations = {},
   resetState = null,
@@ -59,6 +61,7 @@ export function renderTalentTreePanelHtml({
   avatarUnlocked = true,
   minLevel = 1,
 } = {}) {
+  const safeCoins = Math.max(0, Math.floor(Number(coins) || 0));
   const summary = computeTalentPointSummary({
     level: playerLevel,
     bossKills,
@@ -139,11 +142,13 @@ export function renderTalentTreePanelHtml({
       allocations: summary.allocations,
       level: summary.level,
       bossKills: summary.bossKills,
+      coins: safeCoins,
       avatarUnlocked,
     });
     const nextReqLv =
       rank < maxRank ? getRequiredLevelForTalentRank(node, rank + 1) : 99;
     const nextCostPts = rank < maxRank ? getTalentRankCost(rank + 1) : 0;
+    const nextCostCoins = rank < maxRank ? getTalentRankCoinCost(node, rank + 1) : 0;
     const isUnlocked = summary.unlocked && avatarUnlocked && prereq.unlocked;
     const isMax = rank >= maxRank;
     const isSelected = selectedNode?.id === node.id;
@@ -165,8 +170,11 @@ export function renderTalentTreePanelHtml({
       badgeText = `${rank}/${maxRank} · Lv.${nextReqLv}`;
       badgeTone = rank > 0 ? "gated" : "locked";
     } else if (canUpgradeNow) {
-      badgeText = `${rank}/${maxRank} · ${nextCostPts}đ`;
+      badgeText = `${rank}/${maxRank} · ${nextCostPts}đ·${nextCostCoins}Xu`;
       badgeTone = "ready";
+    } else if (upgradeCheck.error === "INSUFFICIENT_COINS") {
+      badgeText = `${rank}/${maxRank} · ${nextCostCoins}Xu`;
+      badgeTone = "gated";
     }
 
     return `
@@ -179,7 +187,7 @@ export function renderTalentTreePanelHtml({
           class="ttree-node${!isUnlocked ? " is-locked" : ""}${rank > 0 ? " is-invested" : ""}${isMax ? " is-max" : ""}${isSelected ? " is-selected" : ""}${canUpgradeNow ? " is-upgradeable" : ""}"
           data-select-talent-node="${escapeHtml(node.id)}"
           aria-pressed="${isSelected ? "true" : "false"}"
-          title="${escapeHtml(`${node.name} (${branch?.name || ""}) · Bậc ${rank}/${maxRank}${!isMax ? ` · Bậc ${rank + 1} cần Lv.${nextReqLv} (${nextCostPts}đ)` : ""} · ${node.shortEffect}`)}"
+          title="${escapeHtml(`${node.name} (${branch?.name || ""}) · Bậc ${rank}/${maxRank}${!isMax ? ` · Bậc ${rank + 1} cần Lv.${nextReqLv} (${nextCostPts}đ · ${nextCostCoins} Xu)` : ""} · ${node.shortEffect}`)}"
         >
           <span class="ttree-node-frame">
             <span class="ttree-node-tier">${escapeHtml(branch?.icon || "✦")} B${node.tier}</span>
@@ -231,10 +239,10 @@ export function renderTalentTreePanelHtml({
             <span class="ttree-side-kicker">Chi tiết &amp; Nâng bậc</span>
             <h4>Chọn mốc Thiên Phú</h4>
           </div>
-          <strong class="ttree-side-pts">${summary.availablePoints} điểm</strong>
+          <strong class="ttree-side-pts">${summary.availablePoints} điểm · 🪙 ${safeCoins} Xu</strong>
         </div>
         <p class="ttree-overview-copy">
-          Nhấn trực tiếp vào bất kỳ mốc nào trên cây bên trái để xem lộ trình cấp độ 10 bậc và cộng điểm. Mỗi bậc cao hơn yêu cầu cấp nhân vật cao hơn để cân bằng tiến trình Lv.10–99.
+          Nhấn trực tiếp vào bất kỳ mốc nào trên cây bên trái để xem lộ trình cấp độ 10 bậc và nâng cấp. Mỗi bậc cao hơn yêu cầu cấp nhân vật cao hơn để cân bằng tiến trình Lv.10–99.
         </p>
         <div class="ttree-quick-picks">
           <span class="ttree-quick-label">Mốc khởi đầu 3 nhánh:</span>
@@ -243,7 +251,7 @@ export function renderTalentTreePanelHtml({
         <div class="ttree-side-rules">
           <span>• Mốc Lv.10/20/30… nhận <strong>+5 điểm</strong> · Cấp thường nhận <strong>+2 điểm</strong></span>
           <span>• Mỗi <strong>${BOSS_KILLS_PER_TALENT_POINT} Boss</strong> hạ gục thưởng thêm <strong>+1 điểm</strong></span>
-          <span>• Chi phí bậc: <strong>Bậc 1–3: 1đ · 4–6: 2đ · 7–8: 3đ · 9–10: 5đ</strong></span>
+          <span>• Nâng bậc cần cả <strong>Điểm Thiên Phú &amp; Xu</strong> (Reset chỉ hoàn Điểm, không hoàn Xu)</span>
         </div>
       </aside>
     `;
@@ -262,6 +270,7 @@ export function renderTalentTreePanelHtml({
       allocations: summary.allocations,
       level: summary.level,
       bossKills: summary.bossKills,
+      coins: safeCoins,
       avatarUnlocked,
     });
     const currentLines =
@@ -270,6 +279,8 @@ export function renderTalentTreePanelHtml({
     const nextLines = !isMax ? formatTalentRankEffectLines(selectedNode, nextRank) : [];
     const nextRankReqLevel = getRequiredLevelForTalentRank(selectedNode, nextRank);
     const rankSchedule = getTalentRankLevelSchedule(selectedNode);
+    const nextCostPts = !isMax ? getTalentRankCost(nextRank) : 0;
+    const nextCostCoins = !isMax ? getTalentRankCoinCost(selectedNode, nextRank) : 0;
 
     const reqRows = [
       {
@@ -278,6 +289,14 @@ export function renderTalentTreePanelHtml({
           ? `Đã đạt tối đa Bậc ${maxRank}/${maxRank} (Lv.${rankSchedule[maxRank - 1]})`
           : `Cấp độ Bậc ${nextRank}: ≥ Lv.${nextRankReqLevel} (hiện Lv.${summary.level})`,
       },
+      ...(!isMax
+        ? [
+            {
+              ok: summary.availablePoints >= nextCostPts && safeCoins >= nextCostCoins,
+              text: `Chi phí: ${nextCostPts}đ + ${nextCostCoins} Xu (hiện có ${safeCoins} Xu)`,
+            },
+          ]
+        : []),
       ...(prereq.prereqNode
         ? [
             {
@@ -301,6 +320,7 @@ export function renderTalentTreePanelHtml({
       .map((reqLv, idx) => {
         const rNum = idx + 1;
         const rCost = getTalentRankCost(rNum);
+        const rCoinCost = getTalentRankCoinCost(selectedNode, rNum);
         const done = rank >= rNum;
         const isNext = !isMax && rNum === nextRank;
         const lvMet = summary.level >= reqLv;
@@ -311,15 +331,14 @@ export function renderTalentTreePanelHtml({
             : isNext
               ? "is-next"
               : "";
-        return `<span class="ttree-rank-step ${cls}" title="Bậc ${rNum}: yêu cầu Lv.${reqLv} · ${rCost} điểm">${done ? "✓ " : ""}B${rNum} · Lv.${reqLv} (${rCost}đ)</span>`;
+        return `<span class="ttree-rank-step ${cls}" title="Bậc ${rNum}: yêu cầu Lv.${reqLv} · ${rCost} điểm · ${rCoinCost} Xu">${done ? "✓ " : ""}B${rNum} · Lv.${reqLv} (${rCost}đ · ${rCoinCost} Xu)</span>`;
       })
       .join("");
 
-    const nextCostPts = !isMax ? getTalentRankCost(nextRank) : 0;
-    let btnLabel = `Cộng điểm (${rank} → ${nextRank}) · ${nextCostPts} Điểm`;
+    let btnLabel = `Nâng bậc (${rank} → ${nextRank}) · ${nextCostPts}đ · ${nextCostCoins} Xu`;
     let btnDisabled = false;
     if (busyTalentId === selectedNode.id) {
-      btnLabel = "Đang cộng điểm…";
+      btnLabel = "Đang nâng bậc…";
       btnDisabled = true;
     } else if (!avatarUnlocked) {
       btnLabel = `Mở nhân vật ở Lv.${minLevel}`;
@@ -336,7 +355,9 @@ export function renderTalentTreePanelHtml({
           ? `Cần Lv.${upgradeCheck.requiredLevel} cho Bậc ${nextRank}`
           : upgradeCheck.error === "NO_TALENT_POINTS"
             ? `Thiếu điểm (cần ${nextCostPts}đ)`
-            : upgradeCheck.message || "Chưa đủ điều kiện";
+            : upgradeCheck.error === "INSUFFICIENT_COINS"
+              ? `Thiếu ${upgradeCheck.shortfallCoins} Xu (cần ${nextCostCoins} Xu)`
+              : upgradeCheck.message || "Chưa đủ điều kiện";
       btnDisabled = true;
     }
 
@@ -393,7 +414,7 @@ export function renderTalentTreePanelHtml({
 
         <div class="stree-inspector-footer">
           <div class="ttree-points-inline">
-            Còn <strong>${summary.availablePoints} điểm</strong>
+            Còn <strong>${summary.availablePoints} điểm</strong> · <strong>🪙 ${safeCoins} Xu</strong>
           </div>
           <div class="stree-inspector-actions">
             <button
@@ -414,7 +435,7 @@ export function renderTalentTreePanelHtml({
         <div class="ttree-topbar-left">
           <div class="ttree-topbar-title">
             <h3>${escapeHtml(displayTitle)} <small>Lv.${summary.level}</small></h3>
-            <span class="ttree-topbar-sub">Thiên phú bị động · Điểm khả dụng: <strong>${summary.availablePoints}/${summary.totalPoints}</strong> · Cấp +${summary.levelPoints} · Săn Boss (${summary.bossKills} hạ gục, còn ${remainingBossKills} → +1đ)</span>
+            <span class="ttree-topbar-sub">Thiên phú bị động · Điểm khả dụng: <strong>${summary.availablePoints}/${summary.totalPoints}</strong> · 🪙 <strong>${safeCoins} Xu</strong> · Cấp +${summary.levelPoints} · Săn Boss (${summary.bossKills} hạ gục, còn ${remainingBossKills} → +1đ)</span>
           </div>
         </div>
         <div class="ttree-header-actions">

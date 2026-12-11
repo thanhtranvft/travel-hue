@@ -7,6 +7,10 @@ export const BOSS_KILLS_PER_TALENT_POINT = 20;
 
 // Tiered point cost per rank (Bậc 1–3: 1đ, Bậc 4–6: 2đ, Bậc 7–8: 3đ, Bậc 9–10: 5đ)
 export const TALENT_RANK_COSTS = Object.freeze([1, 1, 1, 2, 2, 2, 3, 3, 5, 5]);
+// Scaling coin multiplier per rank (cùng với tầng node 1..10 để Xu nâng bậc tăng dần)
+export const TALENT_RANK_COIN_MULTIPLIERS = Object.freeze([
+  1.0, 1.5, 2.1, 2.8, 3.6, 4.5, 5.5, 6.6, 7.8, 9.0,
+]);
 
 // Strictly increasing level requirements per rank (Bậc 1..10) across 10 node tiers.
 // Balanced across Lv.10..99 so each rank requires a higher character level than the previous rank.
@@ -722,6 +726,16 @@ export function getTalentRankCost(targetRank = 1) {
   return TALENT_RANK_COSTS[rank - 1] ?? 1;
 }
 
+export function getTalentRankCoinCost(nodeOrId, targetRank = 1) {
+  const node =
+    typeof nodeOrId === "string" ? getTalentDefinition(nodeOrId) : nodeOrId;
+  const tier = Math.max(1, Math.min(10, Math.floor(Number(node?.tier) || 1)));
+  const rank = Math.max(1, Math.min(TALENT_MAX_RANK, Math.floor(Number(targetRank) || 1)));
+  const base = 40 + (tier - 1) * 20;
+  const mult = TALENT_RANK_COIN_MULTIPLIERS[rank - 1] ?? rank;
+  return Math.max(10, Math.round((base * mult) / 5) * 5);
+}
+
 export function getTalentNodeSpentPoints(rank = 0) {
   const safeRank = Math.max(0, Math.min(TALENT_MAX_RANK, Math.floor(Number(rank) || 0)));
   let total = 0;
@@ -845,6 +859,7 @@ export function canUpgradeTalent({
   allocations = {},
   level = 1,
   bossKills = 0,
+  coins = 0,
   avatarUnlocked = true,
 } = {}) {
   const node = getTalentDefinition(talentId);
@@ -906,15 +921,30 @@ export function canUpgradeTalent({
     };
   }
   const costPoints = getTalentRankCost(nextRank);
+  const costCoins = getTalentRankCoinCost(node, nextRank);
   if (summary.availablePoints < costPoints) {
     return {
       ok: false,
       error: "NO_TALENT_POINTS",
       requiredLevel,
       costPoints,
+      costCoins,
       availablePoints: summary.availablePoints,
       shortfall: costPoints - summary.availablePoints,
       message: `Cần ${costPoints} điểm thiên phú (hiện có ${summary.availablePoints}). Hãy lên cấp hoặc hạ gục thêm Boss!`,
+    };
+  }
+  const safeCoins = Math.max(0, Math.floor(Number(coins) || 0));
+  if (safeCoins < costCoins) {
+    return {
+      ok: false,
+      error: "INSUFFICIENT_COINS",
+      requiredLevel,
+      costPoints,
+      costCoins,
+      coins: safeCoins,
+      shortfallCoins: costCoins - safeCoins,
+      message: `Thiếu ${costCoins - safeCoins} Xu để nâng "${node.name}" lên Bậc ${nextRank}/${maxRank} (cần ${costCoins} Xu).`,
     };
   }
   return {
@@ -925,6 +955,8 @@ export function canUpgradeTalent({
     maxRank,
     requiredLevel,
     costPoints,
+    costCoins,
+    coinsAfter: safeCoins - costCoins,
     availablePointsAfter: summary.availablePoints - costPoints,
   };
 }

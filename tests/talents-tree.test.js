@@ -20,6 +20,7 @@ import {
   getTalentMilestonesOnGain,
   getTalentNodeSpentPoints,
   getTalentPrerequisiteStatus,
+  getTalentRankCoinCost,
   getTalentRankCost,
   getTalentRankLevelSchedule,
 } from "../src/core/progression/talentsCatalog.js";
@@ -213,27 +214,43 @@ test("Talent tree prerequisites, rank-10 cap, and 5/day UTC reset cap", () => {
   });
   assert.equal(prereqInfo.unlocked, true);
 
-  // Tier 2 passes once tier 1 rank === 3 and Lv.13+
+  // Tier 2 passes once tier 1 rank === 3, Lv.13+, and sufficient coins
+  const noCoinsTier2 = canUpgradeTalent({
+    talentId: "might-edge",
+    allocations: { "might-brawn": 3 },
+    level: 13,
+    bossKills: 0,
+    coins: 0,
+  });
+  assert.equal(noCoinsTier2.ok, false);
+  assert.equal(noCoinsTier2.error, "INSUFFICIENT_COINS");
+  assert.equal(noCoinsTier2.costCoins, getTalentRankCoinCost("might-edge", 1));
+
   const tier2Ok = canUpgradeTalent({
     talentId: "might-edge",
     allocations: { "might-brawn": 3 },
     level: 13,
     bossKills: 0,
+    coins: 500,
   });
   assert.equal(tier2Ok.ok, true);
   assert.equal(tier2Ok.nextRank, 1);
   assert.equal(tier2Ok.costPoints, 1);
+  assert.equal(tier2Ok.costCoins, getTalentRankCoinCost("might-edge", 1));
 
-  // Rank 4 of a node costs 2 talent points
+  // Rank 4 of a node costs 2 talent points + scaled coins
   const rank4Cost = canUpgradeTalent({
     talentId: "might-brawn",
     allocations: { "might-brawn": 3 },
     level: 14,
     bossKills: 0,
+    coins: 500,
   });
   assert.equal(rank4Cost.ok, true);
   assert.equal(rank4Cost.nextRank, 4);
   assert.equal(rank4Cost.costPoints, 2);
+  assert.ok(rank4Cost.costCoins > getTalentRankCoinCost("might-brawn", 1));
+  assert.ok(getTalentRankCoinCost("might-edge", 1) > getTalentRankCoinCost("might-brawn", 1));
 
   // Max rank 10 enforcement
   const maxed = canUpgradeTalent({
@@ -258,6 +275,7 @@ test("Talent tree prerequisites, rank-10 cap, and 5/day UTC reset cap", () => {
     },
     level: 14,
     bossKills: 0,
+    coins: 1000,
   });
   assert.equal(noPts.ok, false);
   assert.equal(noPts.error, "NO_TALENT_POINTS");
@@ -416,20 +434,41 @@ test("AccountStore (Memory & SQLite) + API enforce talent upgrades, persistence,
       });
       assert.equal(earlyRes.error, "TALENT_LOCKED_LEVEL");
 
-      // Advance to Lv.15 + 20 bossKills -> (5 + 5*2) + 1 = 16 talent points
+      // Advance to Lv.15 + 20 bossKills -> (5 + 5*2) + 1 = 16 talent points, 0 coins -> INSUFFICIENT_COINS
       await store.saveProgressionBatch([
         {
           id: accountId,
           level: 15,
           exp: 0,
-          coins: 500,
+          coins: 0,
           bossKills: 20,
           characters: [
-            { avatarId: "boy", level: 15, exp: 0, unlocked: true, unlockedVia: "starter" },
+            { avatarId: "boy", level: 15, exp: 0, unlocked: true, unlockedVia: "starter", coins: 0 },
+          ],
+        },
+      ]);
+      const noCoinsStore = await store.upgradeTalent({
+        sessionToken: token,
+        avatarId: "boy",
+        talentId: "might-brawn",
+      });
+      assert.equal(noCoinsStore.error, "INSUFFICIENT_COINS");
+
+      // Fund 2000 Xu and upgrade 3 ranks + Tier 2 rank 1
+      await store.saveProgressionBatch([
+        {
+          id: accountId,
+          level: 15,
+          exp: 0,
+          coins: 2000,
+          bossKills: 20,
+          characters: [
+            { avatarId: "boy", level: 15, exp: 0, unlocked: true, unlockedVia: "starter", coins: 2000 },
           ],
         },
       ]);
 
+      let expectedCoins = 2000;
       for (let i = 0; i < 3; i++) {
         const up = await store.upgradeTalent({
           sessionToken: token,
@@ -438,6 +477,8 @@ test("AccountStore (Memory & SQLite) + API enforce talent upgrades, persistence,
         });
         assert.equal(up.error, undefined);
         assert.equal(up.nextRank, i + 1);
+        expectedCoins -= getTalentRankCoinCost("might-brawn", i + 1);
+        assert.equal(up.account.coins, expectedCoins);
       }
 
       const upTier2 = await store.upgradeTalent({
@@ -447,16 +488,19 @@ test("AccountStore (Memory & SQLite) + API enforce talent upgrades, persistence,
       });
       assert.equal(upTier2.error, undefined);
       assert.equal(upTier2.nextRank, 1);
+      expectedCoins -= getTalentRankCoinCost("might-edge", 1);
+      assert.equal(upTier2.account.coins, expectedCoins);
       assert.equal(upTier2.talentSummary.spentPoints, 4);
       assert.equal(upTier2.talentSummary.availablePoints, 12);
 
       // Re-fetch via session token & restore code verifies cold persistence
       const fetched = await store.getBySessionToken({ sessionToken: token });
       assert.equal(fetched.account.bossKills, 20);
+      assert.equal(fetched.account.coins, expectedCoins);
       assert.equal(fetched.account.talentsByAvatar.boy["might-brawn"], 3);
       assert.equal(fetched.account.talentsByAvatar.boy["might-edge"], 1);
 
-      // 5 resets succeed; 6th reset is rejected
+      // 5 resets succeed (points refunded, coins not refunded); 6th reset is rejected
       for (let r = 1; r <= TALENT_DAILY_RESET_LIMIT; r++) {
         if (r > 1) {
           const reAdd = await store.upgradeTalent({
@@ -529,8 +573,11 @@ test("AccountStore (Memory & SQLite) + API enforce talent upgrades, persistence,
     assert.equal(apiBody.ok, true);
     assert.equal(apiBody.nextRank, 1);
     assert.equal(apiBody.bossKills, 40);
+    assert.equal(apiBody.costCoins, getTalentRankCoinCost("might-brawn", 1));
+    assert.equal(apiBody.coins, 1000 - apiBody.costCoins);
     assert.equal(roomEvents.length, 1);
     assert.equal(roomEvents[0].accountId, guest.account.id);
+    assert.equal(roomEvents[0].payload.coins, 1000 - apiBody.costCoins);
 
     const combatBlockedReset = await handleAccountApiRequest({
       method: "POST",
@@ -566,7 +613,7 @@ test("Room live boss kill & talent update sync + accountClient local fallback + 
         bossKills: 20,
       },
       characters: [
-        { avatarId: "boy", level: 10, exp: 0, unlocked: true, unlockedVia: "starter" },
+        { avatarId: "boy", level: 10, exp: 0, coins: 100, unlocked: true, unlockedVia: "starter" },
       ],
       bossKills: 20,
     },
@@ -581,8 +628,11 @@ test("Room live boss kill & talent update sync + accountClient local fallback + 
     fetchImpl: null,
     storage,
   });
+  const vitR1Coin = getTalentRankCoinCost("vit-blood", 1);
   assert.equal(localUp.ok, true);
   assert.equal(localUp.nextRank, 1);
+  assert.equal(localUp.costCoins, vitR1Coin);
+  assert.equal(localUp.coins, 100 - vitR1Coin);
   assert.equal(localUp.talentSummary.availablePoints, 5);
 
   const localReset = await resetCharacterTalents({
@@ -594,6 +644,7 @@ test("Room live boss kill & talent update sync + accountClient local fallback + 
   assert.equal(localReset.ok, true);
   assert.equal(localReset.refundedPoints, 1);
   assert.equal(loadStoredAccount(storage).talentsByAvatar.boy, undefined);
+  assert.equal(loadStoredAccount(storage).account.coins, 100 - vitR1Coin);
 
   // Room sync test
   const area = {
@@ -639,30 +690,47 @@ test("Room live boss kill & talent update sync + accountClient local fallback + 
     avatarId: "boy",
     talentsByAvatar: { boy: { "vit-blood": 10 } },
     bossKills: 40,
+    coins: 777,
+    characters: [{ avatarId: "boy", level: 20, exp: 0, coins: 777, unlocked: true, unlockedVia: "starter" }],
   });
   assert.equal(applied, true);
+  assert.equal(p.accountCoins, 777);
   assert.ok(p.maxHp > baseHp);
   assert.ok(sent.some((m) => m.type === "stats_sync"));
 
-  // TalentTreeView HTML renders all 30 nodes, reset button, and unlock banner properly
+  // TalentTreeView HTML renders all 30 nodes, reset button, coin costs, and unlock banner properly
   const htmlLocked = renderTalentTreePanelHtml({
     avatarLabel: "Nam sinh",
     playerLevel: 5,
+    coins: 50,
     bossKills: 0,
   });
   assert.match(htmlLocked, /Mở khóa từ Lv\.10/i);
 
+  const edgeR1Coins = getTalentRankCoinCost("might-edge", 1);
   const htmlOpen = renderTalentTreePanelHtml({
     avatarLabel: "Nam sinh",
     playerLevel: 20,
+    coins: 500,
     bossKills: 40,
     allocations: { "might-brawn": 3 },
     selectedTalentId: "might-edge",
   });
   assert.match(htmlOpen, /ttree-workspace/);
   assert.match(htmlOpen, /ttree-rank-roadmap/);
-  assert.match(htmlOpen, /B1 · Lv\.13 \(1đ\)/);
+  assert.match(htmlOpen, new RegExp(`B1 · Lv\\.13 \\(1đ · ${edgeR1Coins} Xu\\)`));
   assert.match(htmlOpen, /Reset Điểm \(5\/5 hôm nay\)/);
-  assert.match(htmlOpen, /Cộng điểm \(0 → 1\) · 1 Điểm/);
+  assert.match(htmlOpen, new RegExp(`Nâng bậc \\(0 → 1\\) · 1đ · ${edgeR1Coins} Xu`));
+  assert.match(htmlOpen, /500 Xu/);
   assert.match(htmlOpen, /40/);
+
+  const htmlPoor = renderTalentTreePanelHtml({
+    avatarLabel: "Nam sinh",
+    playerLevel: 20,
+    coins: 5,
+    bossKills: 40,
+    allocations: { "might-brawn": 3 },
+    selectedTalentId: "might-edge",
+  });
+  assert.match(htmlPoor, new RegExp(`Thiếu ${edgeR1Coins - 5} Xu`));
 });

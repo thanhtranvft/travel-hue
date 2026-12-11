@@ -128,7 +128,8 @@ test("Stage 9 rank and unlock level boundaries enforce exact thresholds 1..99", 
     assert.equal(getSkillUnlockLevel(s50), 50);
     assert.equal(getSkillUnlockLevel(r2), 60);
 
-    // Check Rank 2..5 boundaries for active1 ([1,10,20,30,40]) and rage2 ([60,70,80,90,99])
+    assert.equal(SKILL_MAX_RANK, 10);
+    // Check Rank 2..10 boundaries for active1 and rage2
     for (let rank = 2; rank <= SKILL_MAX_RANK; rank++) {
       const reqA1 = getRequiredLevelForRank(a1, rank);
       assert.equal(
@@ -136,7 +137,7 @@ test("Stage 9 rank and unlock level boundaries enforce exact thresholds 1..99", 
           def: a1,
           currentRank: rank - 1,
           characterLevel: reqA1 - 1,
-          coins: 999,
+          coins: 99999,
         }).error,
         "LEVEL_LOCKED",
       );
@@ -145,7 +146,7 @@ test("Stage 9 rank and unlock level boundaries enforce exact thresholds 1..99", 
           def: a1,
           currentRank: rank - 1,
           characterLevel: reqA1,
-          coins: 999,
+          coins: 99999,
         }).ok,
         true,
       );
@@ -156,7 +157,7 @@ test("Stage 9 rank and unlock level boundaries enforce exact thresholds 1..99", 
           def: r2,
           currentRank: rank - 1,
           characterLevel: reqR2 - 1,
-          coins: 999,
+          coins: 99999,
         }).error,
         "LEVEL_LOCKED",
       );
@@ -165,25 +166,26 @@ test("Stage 9 rank and unlock level boundaries enforce exact thresholds 1..99", 
           def: r2,
           currentRank: rank - 1,
           characterLevel: reqR2,
-          coins: 999,
+          coins: 99999,
         }).ok,
         true,
       );
     }
 
+    const reqS10R2 = getRequiredLevelForRank(s10, 2);
     assert.equal(
-      canUpgradeSkill({ def: s10, currentRank: 1, characterLevel: 9, coins: 999 }).error,
+      canUpgradeSkill({ def: s10, currentRank: 1, characterLevel: 9, coins: 99999 }).error,
       "SKILL_LOCKED",
     );
     assert.equal(
-      canUpgradeSkill({ def: s10, currentRank: 1, characterLevel: 10, coins: 999 }).error,
+      canUpgradeSkill({ def: s10, currentRank: 1, characterLevel: reqS10R2 - 1, coins: 99999 }).error,
       "LEVEL_LOCKED",
     );
     assert.equal(
-      canUpgradeSkill({ def: s10, currentRank: 1, characterLevel: 20, coins: 999 }).ok,
+      canUpgradeSkill({ def: s10, currentRank: 1, characterLevel: reqS10R2, coins: 99999 }).ok,
       true,
     );
-    assert.equal(getRequiredLevelForRank(r2, 5), 99);
+    assert.equal(getRequiredLevelForRank(r2, 10), 99);
   }
 });
 
@@ -233,8 +235,8 @@ test("Stage 9 per-character level isolation keeps boy Lv.45 separate from unlock
     assert.equal(scopedBoy.playerLevel, 45);
     assert.equal(scopedCat.playerLevel, 1);
 
-    // Boy (Lv.45) can upgrade boy-active1 all the way to Rank 5 (requires Lv.40)
-    for (let target = 2; target <= 5; target++) {
+    // Boy (Lv.45) can upgrade boy-active1 all the way to Rank 6 (requires Lv.45)
+    for (let target = 2; target <= 6; target++) {
       const upg = await store.upgradeSkill({ sessionToken: token, skillId: "boy-active1" });
       assert.equal(upg.skill.skillLevel, target);
     }
@@ -260,9 +262,9 @@ test("Stage 9 per-character level isolation keeps boy Lv.45 separate from unlock
     assert.equal(catLoadoutFail.error, "SKILL_LOCKED");
     assert.equal(catLoadoutFail.requiredLevel, 10);
 
-    // Coins only deducted for boy's 4 core upgrades (80 + 180 + 320 + 520 = 1100)
+    // Coins only deducted for boy's 5 core upgrades (80 + 180 + 320 + 520 + 800 = 1900)
     const after = await store.getBySessionToken({ sessionToken: token });
-    assert.equal(after.account.coins, 2000 - 1100);
+    assert.equal(after.account.coins, 2000 - 1900);
   } finally {
     db.close();
   }
@@ -309,9 +311,9 @@ test("Stage 9 upgrade rejections (low level, low coins, max rank, unknown skill)
     });
     assert.equal(badSkill.error, "INVALID_SKILL");
 
-    // Case 4: Max rank rejected cleanly without charging coins (core 1->5 costs 1100 Xu)
-    await store.saveProgressionBatch([{ id: accountId, level: 99, exp: 0, coins: 1200 }]);
-    for (let i = 0; i < 4; i++) {
+    // Case 4: Max rank 10 rejected cleanly without charging coins (core 1->10 costs 10850 Xu)
+    await store.saveProgressionBatch([{ id: accountId, level: 99, exp: 0, coins: 12000 }]);
+    for (let i = 0; i < SKILL_MAX_RANK - 1; i++) {
       const okRes = await store.upgradeSkill({
         sessionToken: token,
         skillId: "boy-active1",
@@ -319,6 +321,7 @@ test("Stage 9 upgrade rejections (low level, low coins, max rank, unknown skill)
       assert.equal(okRes.skill.skillLevel, i + 2);
     }
     const coinsAtMax = (await store.getBySessionToken({ sessionToken: token })).account.coins;
+    assert.equal(coinsAtMax, 12000 - 10850);
     const overMax = await store.upgradeSkill({
       sessionToken: token,
       skillId: "boy-active1",
@@ -522,13 +525,13 @@ test("Stage 9 SQLite persistence survives cold restart and migrates pre-Stage-9 
     assert.ok(upd.account && upd.loadout);
     assert.equal(upd.error, undefined);
 
-    // Upgrade fails for Rank 4 because Lv.25 < Lv.30, leaving migrated Rank 3 intact
+    // Upgrade fails for Rank 4 because Lv.25 < Lv.26, leaving migrated Rank 3 intact
     const rank4Blocked = await storeA.upgradeSkill({
       sessionToken: token,
       skillId: "aodai-active1",
     });
     assert.equal(rank4Blocked.error, "LEVEL_LOCKED");
-    assert.equal(rank4Blocked.requiredLevel, 30);
+    assert.equal(rank4Blocked.requiredLevel, 26);
 
     // Cold restart with a brand new SqliteAccountStore
     const storeB = new SqliteAccountStore(createDurableSqlAdapter(db), {
