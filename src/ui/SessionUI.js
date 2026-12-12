@@ -1208,6 +1208,7 @@ export function chooseSession(
               accountApi.saveStoredAccount?.({
                 account: activeAccount,
                 characters: activeCharacters,
+                pendingOfflineSync: true,
               });
               if (charNoticeEl) {
                 charNoticeEl.textContent = `✨ Đã mở khóa sớm ${targetLabel} (${cost} Xu)!`;
@@ -1707,6 +1708,14 @@ export function chooseSession(
               ...res.account,
               ...(Array.isArray(res.skills) ? { skills: res.skills } : {}),
               ...(res.loadouts ? { loadouts: res.loadouts } : {}),
+              ...(Array.isArray(res.inventory) ? { inventory: res.inventory } : {}),
+              ...(res.inventoryByAvatar ? { inventoryByAvatar: res.inventoryByAvatar } : {}),
+              ...(res.equippedGearByAvatar ? { equippedGearByAvatar: res.equippedGearByAvatar } : {}),
+              ...(res.gearEnhancementsByAvatar ? { gearEnhancementsByAvatar: res.gearEnhancementsByAvatar } : {}),
+              ...(res.quickSlotsByAvatar ? { quickSlotsByAvatar: res.quickSlotsByAvatar } : {}),
+              ...(Number.isFinite(Number(res.bossKills)) ? { bossKills: Number(res.bossKills) } : {}),
+              ...(res.talentsByAvatar ? { talentsByAvatar: res.talentsByAvatar } : {}),
+              ...(res.talentResetState ? { talentResetState: res.talentResetState } : {}),
               ...(Array.isArray(activeCharacters) && activeCharacters.length > 0
                 ? { characters: activeCharacters }
                 : {}),

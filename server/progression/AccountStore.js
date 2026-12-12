@@ -358,6 +358,311 @@ function mergeCharactersForSave({
   });
 }
 
+function compareLevelExp(aLevel, aExp, bLevel, bExp) {
+  const al = Math.max(1, Math.floor(Number(aLevel) || 1));
+  const bl = Math.max(1, Math.floor(Number(bLevel) || 1));
+  if (al !== bl) return al > bl ? 1 : -1;
+  const ae = Math.max(0, Math.floor(Number(aExp) || 0));
+  const be = Math.max(0, Math.floor(Number(bExp) || 0));
+  if (ae === be) return 0;
+  return ae > be ? 1 : -1;
+}
+
+function mergeAccountSyncPayload({
+  existingCharacters = [],
+  existingSelectedAvatar = DEFAULT_AVATAR_ID,
+  existingBossKills = 0,
+  existingSkills = [],
+  existingLoadouts = {},
+  existingInventoryByAvatar = {},
+  existingEquippedGearByAvatar = {},
+  existingGearEnhancementsByAvatar = {},
+  existingQuickSlotsByAvatar = {},
+  existingTalentsByAvatar = {},
+  existingTalentResetState = null,
+  existingVisitedLandmarks = [],
+  payload = {},
+  now = Date.now(),
+}) {
+  const pendingOfflineSync = Boolean(payload?.pendingOfflineSync);
+  const existingCharMap = new Map(
+    (Array.isArray(existingCharacters) ? existingCharacters : []).map((c) => [
+      cleanAvatarId(c.avatarId),
+      { ...c },
+    ]),
+  );
+  const incomingCharsRaw = Array.isArray(payload?.characters) ? payload.characters : [];
+  let anyIncomingHigher = false;
+  for (const raw of incomingCharsRaw) {
+    if (!raw || typeof raw !== "object") continue;
+    const rawId = raw.avatarId ?? raw.avatar_id;
+    if (typeof rawId !== "string" || !VALID_AVATAR_IDS.has(rawId)) continue;
+    const prev = existingCharMap.get(rawId) || {
+      avatarId: rawId,
+      level: 1,
+      exp: 0,
+      coins: 0,
+      unlocked: false,
+      unlockedVia: "level",
+    };
+    const incLevel = Number.isFinite(Number(raw.level))
+      ? Math.max(1, Math.min(200, Math.floor(Number(raw.level))))
+      : prev.level;
+    const incExp = Number.isFinite(Number(raw.exp))
+      ? Math.max(0, Math.floor(Number(raw.exp)))
+      : prev.exp;
+    const cmp = compareLevelExp(incLevel, incExp, prev.level, prev.exp);
+    if (cmp > 0) anyIncomingHigher = true;
+    const hasRawCoins =
+      raw.coins !== undefined &&
+      raw.coins !== null &&
+      Number.isFinite(Number(raw.coins));
+    const incCoins = hasRawCoins
+      ? Math.max(0, Math.floor(Number(raw.coins)))
+      : Math.max(0, Math.floor(Number(prev.coins) || 0));
+    const prevCoins = Math.max(0, Math.floor(Number(prev.coins) || 0));
+    const coins =
+      hasRawCoins && (pendingOfflineSync || cmp > 0)
+        ? incCoins
+        : Math.max(prevCoins, incCoins);
+    const unlocked = Boolean(prev.unlocked || raw.unlocked);
+    const unlockedVia = prev.unlocked
+      ? prev.unlockedVia
+      : raw.unlocked
+        ? raw.unlockedVia || "level"
+        : prev.unlockedVia;
+    existingCharMap.set(rawId, {
+      avatarId: rawId,
+      level: cmp > 0 ? incLevel : prev.level,
+      exp: cmp > 0 ? incExp : prev.exp,
+      coins,
+      unlocked,
+      unlockedVia,
+    });
+  }
+
+  let selectedAvatar = cleanAvatarId(existingSelectedAvatar || DEFAULT_AVATAR_ID);
+  if (typeof payload?.selectedAvatar === "string" && VALID_AVATAR_IDS.has(payload.selectedAvatar)) {
+    const candidate = cleanAvatarId(payload.selectedAvatar);
+    const maxLvl = [...existingCharMap.values()].reduce(
+      (m, c) => Math.max(m, Number(c.level) || 1),
+      1,
+    );
+    if (
+      isAvatarUnlockedForAccount(candidate, {
+        characters: [...existingCharMap.values()],
+        level: maxLvl,
+      })
+    ) {
+      selectedAvatar = candidate;
+    }
+  }
+
+  const mergedCharacters = buildAccountCharacters({
+    selectedAvatar,
+    existing: [...existingCharMap.values()],
+  });
+  const bossKills = Math.max(
+    Math.max(0, Math.floor(Number(existingBossKills) || 0)),
+    Number.isFinite(Number(payload?.bossKills))
+      ? Math.max(0, Math.floor(Number(payload.bossKills)))
+      : 0,
+  );
+
+  // Merge skills monotonically by max skillLevel
+  const skillMap = new Map();
+  for (const s of sanitizeSkillsList(existingSkills)) {
+    skillMap.set(s.skillId, { ...s });
+  }
+  for (const s of sanitizeSkillsList(payload?.skills)) {
+    const prev = skillMap.get(s.skillId);
+    if (!prev || s.skillLevel > prev.skillLevel) {
+      skillMap.set(s.skillId, { ...s });
+    }
+  }
+  const mergedSkills = [...skillMap.values()];
+
+  // Merge loadouts
+  const baseLoadouts = sanitizeAccountLoadouts(existingLoadouts, {
+    characters: mergedCharacters,
+  });
+  const mergedLoadouts = { ...baseLoadouts };
+  if (payload?.loadouts && typeof payload.loadouts === "object") {
+    const maxLvl = mergedCharacters.reduce((m, c) => Math.max(m, Number(c.level) || 1), 1);
+    for (const c of mergedCharacters) {
+      const incLoadout = payload.loadouts[c.avatarId];
+      if (!incLoadout || typeof incLoadout !== "object") continue;
+      if (!pendingOfflineSync && !anyIncomingHigher) continue;
+      const check = validateSkillLoadoutUpdate({
+        loadout: incLoadout,
+        avatarId: c.avatarId,
+        characterLevel: c.level || 1,
+        avatarUnlocked: isAvatarUnlockedForAccount(c.avatarId, {
+          characters: mergedCharacters,
+          level: maxLvl,
+        }),
+      });
+      if (check.ok) {
+        mergedLoadouts[c.avatarId] = check.loadout;
+      }
+    }
+  }
+
+  // Merge visited landmarks
+  const visitedLandmarks = sanitizeVisitedLandmarks([
+    ...(Array.isArray(existingVisitedLandmarks) ? existingVisitedLandmarks : []),
+    ...(Array.isArray(payload?.visitedLandmarks) ? payload.visitedLandmarks : []),
+  ]);
+
+  // Merge inventory
+  let mergedInventoryByAvatar = sanitizeInventoryByAvatar(existingInventoryByAvatar || {}, {
+    characters: mergedCharacters,
+    fallbackAvatarId: selectedAvatar,
+    updatedAt: now,
+  });
+  if (
+    (pendingOfflineSync || anyIncomingHigher) &&
+    payload?.inventoryByAvatar &&
+    typeof payload.inventoryByAvatar === "object"
+  ) {
+    const incomingInv = sanitizeInventoryByAvatar(payload.inventoryByAvatar, {
+      characters: mergedCharacters,
+      fallbackAvatarId: selectedAvatar,
+      updatedAt: now,
+    });
+    for (const c of mergedCharacters) {
+      const avId = cleanAvatarId(c.avatarId);
+      if (Object.prototype.hasOwnProperty.call(payload.inventoryByAvatar, avId)) {
+        mergedInventoryByAvatar[avId] = incomingInv[avId] || [];
+      }
+    }
+  }
+
+  // Merge equipped gear per avatar
+  const mergedGearByAvatar = {};
+  for (const c of mergedCharacters) {
+    const avId = cleanAvatarId(c.avatarId);
+    const invMap = inventoryListToMap(mergedInventoryByAvatar[avId] || []);
+    const classId = getClassArchetypeForAvatar(avId).id;
+    const rawGear =
+      (pendingOfflineSync || anyIncomingHigher) &&
+      payload?.equippedGearByAvatar &&
+      typeof payload.equippedGearByAvatar === "object" &&
+      payload.equippedGearByAvatar[avId]
+        ? payload.equippedGearByAvatar[avId]
+        : existingEquippedGearByAvatar?.[avId];
+    mergedGearByAvatar[avId] = sanitizeCharacterGear(rawGear, {
+      inventoryMap: invMap,
+      characterLevel: c.level || 1,
+      classId,
+      avatarId: avId,
+    });
+  }
+
+  // Merge gear enhancements (max enhance level per owned gear item)
+  const rawEnhMerged = sanitizeGearEnhancementsMap(existingGearEnhancementsByAvatar || {}, {
+    characters: mergedCharacters,
+    inventoryByAvatar: mergedInventoryByAvatar,
+  });
+  if (payload?.gearEnhancementsByAvatar && typeof payload.gearEnhancementsByAvatar === "object") {
+    const incEnh = sanitizeGearEnhancementsMap(payload.gearEnhancementsByAvatar, {
+      characters: mergedCharacters,
+      inventoryByAvatar: mergedInventoryByAvatar,
+    });
+    for (const c of mergedCharacters) {
+      const avId = cleanAvatarId(c.avatarId);
+      const mergedAv = { ...(rawEnhMerged[avId] || {}) };
+      for (const [itemId, lv] of Object.entries(incEnh[avId] || {})) {
+        mergedAv[itemId] = Math.max(mergedAv[itemId] || 0, lv);
+      }
+      rawEnhMerged[avId] = mergedAv;
+    }
+  }
+  const mergedGearEnhancementsByAvatar = sanitizeGearEnhancementsMap(rawEnhMerged, {
+    characters: mergedCharacters,
+    inventoryByAvatar: mergedInventoryByAvatar,
+  });
+
+  // Merge quick slots
+  const mergedQuickSlotsByAvatar = sanitizeAccountQuickSlotsMap(
+    (pendingOfflineSync || anyIncomingHigher) &&
+      payload?.quickSlotsByAvatar &&
+      typeof payload.quickSlotsByAvatar === "object"
+      ? { ...(existingQuickSlotsByAvatar || {}), ...payload.quickSlotsByAvatar }
+      : existingQuickSlotsByAvatar || {},
+    mergedCharacters,
+  );
+
+  // Merge talent reset state & talents
+  const prevReset = sanitizeTalentResetState(existingTalentResetState || null, now);
+  const incReset = payload?.talentResetState
+    ? sanitizeTalentResetState(payload.talentResetState, now)
+    : prevReset;
+  const mergedTalentResetState =
+    incReset.dayKey > prevReset.dayKey
+      ? incReset
+      : incReset.dayKey === prevReset.dayKey
+        ? { dayKey: prevReset.dayKey, count: Math.max(prevReset.count, incReset.count) }
+        : prevReset;
+
+  const prevTalents = sanitizeTalentsByAvatar(existingTalentsByAvatar || {});
+  const incTalents = sanitizeTalentsByAvatar(payload?.talentsByAvatar || {});
+  const mergedTalentsRaw = { ...prevTalents };
+  for (const c of mergedCharacters) {
+    const avId = cleanAvatarId(c.avatarId);
+    const hasIncomingForAvatar = Boolean(
+      payload?.talentsByAvatar &&
+        typeof payload.talentsByAvatar === "object" &&
+        Object.prototype.hasOwnProperty.call(payload.talentsByAvatar, avId),
+    );
+    if (!hasIncomingForAvatar) continue;
+    const incAlloc = incTalents[avId] || {};
+    const prevAlloc = prevTalents[avId] || {};
+    const incSummary = computeTalentPointSummary({
+      level: c.level || 1,
+      bossKills,
+      allocations: incAlloc,
+      resetState: mergedTalentResetState,
+      now,
+    });
+    if (incSummary.availablePoints < 0) continue;
+    if (pendingOfflineSync) {
+      mergedTalentsRaw[avId] = incAlloc;
+    } else {
+      const combined = { ...prevAlloc };
+      for (const [tid, r] of Object.entries(incAlloc)) {
+        combined[tid] = Math.max(combined[tid] || 0, r);
+      }
+      const combSummary = computeTalentPointSummary({
+        level: c.level || 1,
+        bossKills,
+        allocations: combined,
+        resetState: mergedTalentResetState,
+        now,
+      });
+      if (combSummary.availablePoints >= 0) {
+        mergedTalentsRaw[avId] = combined;
+      }
+    }
+  }
+  const mergedTalentsByAvatar = sanitizeTalentsByAvatar(mergedTalentsRaw);
+
+  return {
+    selectedAvatar,
+    characters: mergedCharacters,
+    bossKills,
+    skills: mergedSkills,
+    loadouts: mergedLoadouts,
+    visitedLandmarks,
+    inventoryByAvatar: mergedInventoryByAvatar,
+    equippedGearByAvatar: mergedGearByAvatar,
+    gearEnhancementsByAvatar: mergedGearEnhancementsByAvatar,
+    quickSlotsByAvatar: mergedQuickSlotsByAvatar,
+    talentsByAvatar: mergedTalentsByAvatar,
+    talentResetState: mergedTalentResetState,
+  };
+}
+
 function safeParseJsonObject(text, fallback = {}) {
   try {
     const v = JSON.parse(text);
@@ -2081,6 +2386,96 @@ export class MemoryAccountStore {
       if (didSave) saved++;
     }
     return saved;
+  }
+
+  async syncAccountSnapshot({ sessionToken, payload = {}, now = this.now() } = {}) {
+    if (!isValidSessionToken(sessionToken)) {
+      return { error: "UNAUTHORIZED", status: 401, message: "Phiên đăng nhập không hợp lệ." };
+    }
+    const tokenHash = await computeSessionTokenHash(sessionToken);
+    const id = this.accountIdBySessionHash.get(tokenHash);
+    const initialRecord = id ? this.accountsById.get(id) : null;
+    if (!initialRecord) {
+      return { error: "UNAUTHORIZED", status: 401, message: "Phiên đăng nhập không hợp lệ." };
+    }
+    return this._withAccountLock(initialRecord.id, async () => {
+      const record = this.accountsById.get(initialRecord.id);
+      if (!record) {
+        return { error: "UNAUTHORIZED", status: 401, message: "Phiên đăng nhập không hợp lệ." };
+      }
+      const existingChars = this._ensureCharacters(record);
+      const activeId = cleanAvatarId(record.selectedAvatar);
+      const existingLoadouts = this._ensureLoadouts(record.id, existingChars);
+      const existingInvByAvatar = this._ensureInventoryByAvatar(record.id, existingChars, activeId);
+      const existingGearByAvatar = this._ensureGearByAvatar(record.id, existingChars, existingInvByAvatar);
+      const existingEnhByAvatar = this._ensureGearEnhancementsByAvatar(
+        record.id,
+        existingChars,
+        existingInvByAvatar,
+      );
+      const existingQuickSlotsByAvatar = this._ensureQuickSlotsByAvatar(record.id, existingChars);
+      const existingTalentsByAvatar = this._ensureTalentsByAvatar(record.id);
+      const existingTalentResetState = this._ensureTalentResetState(record.id, now);
+      const existingSkills = sanitizeSkillsList(this.skillsByAccountId.get(record.id) || []);
+
+      const merged = mergeAccountSyncPayload({
+        existingCharacters: existingChars,
+        existingSelectedAvatar: activeId,
+        existingBossKills: record.bossKills || 0,
+        existingSkills,
+        existingLoadouts,
+        existingInventoryByAvatar: existingInvByAvatar,
+        existingEquippedGearByAvatar: existingGearByAvatar,
+        existingGearEnhancementsByAvatar: existingEnhByAvatar,
+        existingQuickSlotsByAvatar: existingQuickSlotsByAvatar,
+        existingTalentsByAvatar: existingTalentsByAvatar,
+        existingTalentResetState: existingTalentResetState,
+        existingVisitedLandmarks: record.visitedLandmarks || [],
+        payload,
+        now,
+      });
+
+      record.selectedAvatar = merged.selectedAvatar;
+      this.charactersByAccountId.set(record.id, merged.characters);
+      const activeChar = merged.characters.find((c) => c.avatarId === merged.selectedAvatar);
+      if (activeChar) {
+        record.level = activeChar.level;
+        record.exp = activeChar.exp;
+        record.coins = activeChar.coins;
+      }
+      record.bossKills = merged.bossKills;
+      record.visitedLandmarks = merged.visitedLandmarks;
+      this.skillsByAccountId.set(record.id, merged.skills);
+      this.loadoutsByAccountId.set(record.id, merged.loadouts);
+      this.inventoryByAccountId.set(record.id, merged.inventoryByAvatar);
+      this.gearByAccountId.set(record.id, merged.equippedGearByAvatar);
+      this.gearEnhancementsByAccountId.set(record.id, merged.gearEnhancementsByAvatar);
+      this.quickSlotsByAccountId.set(record.id, merged.quickSlotsByAvatar);
+      this.talentsByAccountId.set(record.id, merged.talentsByAvatar);
+      this.talentResetByAccountId.set(record.id, merged.talentResetState);
+      record.updatedAt = now;
+
+      return {
+        account: toPublicAccount(record, merged.characters, {
+          talentsByAvatar: merged.talentsByAvatar,
+          talentResetState: merged.talentResetState,
+          bossKills: merged.bossKills,
+          gearEnhancementsByAvatar: merged.gearEnhancementsByAvatar,
+          inventoryByAvatar: merged.inventoryByAvatar,
+        }),
+        characters: structuredClone(merged.characters),
+        skills: structuredClone(merged.skills),
+        loadouts: structuredClone(merged.loadouts),
+        inventory: structuredClone(merged.inventoryByAvatar[merged.selectedAvatar] || []),
+        inventoryByAvatar: structuredClone(merged.inventoryByAvatar),
+        equippedGearByAvatar: structuredClone(merged.equippedGearByAvatar),
+        gearEnhancementsByAvatar: structuredClone(merged.gearEnhancementsByAvatar),
+        quickSlotsByAvatar: structuredClone(merged.quickSlotsByAvatar),
+        bossKills: merged.bossKills,
+        talentsByAvatar: structuredClone(merged.talentsByAvatar),
+        talentResetState: merged.talentResetState,
+      };
+    });
   }
 }
 
@@ -4593,5 +4988,161 @@ export class SqliteAccountStore {
       if (didSave) saved++;
     }
     return saved;
+  }
+
+  async syncAccountSnapshot({ sessionToken, payload = {}, now = this.now() } = {}) {
+    await this.ensureSchema();
+    if (!isValidSessionToken(sessionToken)) {
+      return { error: "UNAUTHORIZED", status: 401, message: "Phiên đăng nhập không hợp lệ." };
+    }
+    const tokenHash = await computeSessionTokenHash(sessionToken);
+    const initialRow = this._firstRow(
+      this.sql.exec(
+        "SELECT * FROM accounts WHERE session_token_hash = ? LIMIT 1",
+        tokenHash,
+      ),
+    );
+    if (!initialRow) {
+      return { error: "UNAUTHORIZED", status: 401, message: "Phiên đăng nhập không hợp lệ." };
+    }
+    return this._withAccountLock(initialRow.id, async () => {
+      return this._runAtomic(async () => {
+        const row =
+          this._firstRow(
+            this.sql.exec("SELECT * FROM accounts WHERE id = ? LIMIT 1", initialRow.id),
+          ) || initialRow;
+        const rel = await this._loadRelations(row);
+        const existingVisited = sanitizeVisitedLandmarks(
+          safeParseJsonArray(row.visited_landmarks_json, []),
+        );
+
+        const merged = mergeAccountSyncPayload({
+          existingCharacters: rel.characters,
+          existingSelectedAvatar: cleanAvatarId(row.selected_avatar),
+          existingBossKills: rel.bossKills || 0,
+          existingSkills: rel.skills || [],
+          existingLoadouts: rel.loadouts || {},
+          existingInventoryByAvatar: rel.inventoryByAvatar || {},
+          existingEquippedGearByAvatar: rel.equippedGearByAvatar || {},
+          existingGearEnhancementsByAvatar: rel.gearEnhancementsByAvatar || {},
+          existingQuickSlotsByAvatar: rel.quickSlotsByAvatar || {},
+          existingTalentsByAvatar: rel.talentsByAvatar || {},
+          existingTalentResetState: rel.talentResetState || null,
+          existingVisitedLandmarks: existingVisited,
+          payload,
+          now,
+        });
+
+        this._upsertCharacters(row.id, merged.characters, now);
+        for (const s of merged.skills) {
+          this.sql.exec(
+            `INSERT INTO account_skills (account_id, skill_id, skill_level, slot, updated_at)
+             VALUES (?, ?, ?, ?, ?)
+             ON CONFLICT(account_id, skill_id) DO UPDATE SET
+               skill_level = excluded.skill_level,
+               slot = excluded.slot,
+               updated_at = excluded.updated_at`,
+            row.id,
+            s.skillId,
+            s.skillLevel,
+            s.slot,
+            now,
+          );
+        }
+        for (const [avId, loadout] of Object.entries(merged.loadouts)) {
+          this._upsertLoadout(row.id, avId, loadout, now);
+        }
+        const savedInvByAvatar = this._saveAllAccountInventory(
+          row.id,
+          merged.inventoryByAvatar,
+          now,
+        );
+        for (const c of merged.characters) {
+          const avId = cleanAvatarId(c.avatarId);
+          const gear = merged.equippedGearByAvatar[avId];
+          if (!gear) continue;
+          for (const slot of GEAR_SLOTS) {
+            this._saveCharacterGearSlot(row.id, avId, slot, gear[slot] ?? null, now);
+          }
+        }
+        const savedEnhByAvatar = this._saveAllAccountGearEnhancements(
+          row.id,
+          merged.gearEnhancementsByAvatar,
+          merged.characters,
+          savedInvByAvatar,
+          now,
+        );
+        for (const [avId, slots] of Object.entries(merged.quickSlotsByAvatar)) {
+          this.sql.exec(
+            "UPDATE account_characters SET quick_slots_json = ?, updated_at = ? WHERE account_id = ? AND avatar_id = ?",
+            JSON.stringify(slots),
+            now,
+            row.id,
+            avId,
+          );
+        }
+        const savedTalents = this._saveAllAccountTalents(
+          row.id,
+          merged.talentsByAvatar,
+          now,
+        );
+
+        const activeChar = merged.characters.find((c) => c.avatarId === merged.selectedAvatar);
+        const level = activeChar ? activeChar.level : Number(row.level) || 1;
+        const exp = activeChar ? activeChar.exp : Number(row.exp) || 0;
+        const coins = activeChar ? activeChar.coins : Number(row.coins) || 0;
+        const visitedJson = JSON.stringify(merged.visitedLandmarks);
+        const talentResetJson = JSON.stringify(merged.talentResetState);
+
+        this.sql.exec(
+          `UPDATE accounts
+           SET selected_avatar = ?, level = ?, exp = ?, coins = ?, boss_kills = ?,
+               visited_landmarks_json = ?, talent_reset_json = ?, updated_at = ?
+           WHERE id = ?`,
+          merged.selectedAvatar,
+          level,
+          exp,
+          coins,
+          merged.bossKills,
+          visitedJson,
+          talentResetJson,
+          now,
+          row.id,
+        );
+
+        const updatedRow = {
+          ...row,
+          selected_avatar: merged.selectedAvatar,
+          level,
+          exp,
+          coins,
+          boss_kills: merged.bossKills,
+          visited_landmarks_json: visitedJson,
+          talent_reset_json: talentResetJson,
+          updated_at: now,
+        };
+        const afterRel = await this._loadRelations(updatedRow);
+        return {
+          account: toPublicAccount(updatedRow, afterRel.characters, {
+            talentsByAvatar: savedTalents,
+            talentResetState: merged.talentResetState,
+            bossKills: merged.bossKills,
+            gearEnhancementsByAvatar: savedEnhByAvatar,
+            inventoryByAvatar: savedInvByAvatar,
+          }),
+          characters: afterRel.characters,
+          skills: sanitizeSkillsList(afterRel.skills),
+          loadouts: afterRel.loadouts,
+          inventory: afterRel.inventory,
+          inventoryByAvatar: savedInvByAvatar,
+          equippedGearByAvatar: afterRel.equippedGearByAvatar,
+          gearEnhancementsByAvatar: savedEnhByAvatar,
+          quickSlotsByAvatar: afterRel.quickSlotsByAvatar,
+          bossKills: merged.bossKills,
+          talentsByAvatar: savedTalents,
+          talentResetState: merged.talentResetState,
+        };
+      });
+    });
   }
 }

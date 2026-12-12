@@ -156,9 +156,6 @@ export function resolveUpgradeButtonCopy(
       disabled: true,
     };
   }
-  if (!hasToken) {
-    return { label: "Cần kết nối Online để nâng bằng Xu", disabled: true };
-  }
   if (upgradeCheck.error === "INSUFFICIENT_COINS") {
     return {
       label: `Thiếu ${upgradeCheck.shortfall} Xu (${upgradeCheck.cost} Xu)`,
@@ -318,7 +315,7 @@ export function renderSkillTreePanelHtml({
     const isSelected = selectedEntry?.def.id === def.id;
     const isPassive = def.category === "passive";
     const isRage = def.category === "rage";
-    const canUpgradeNow = Boolean(hasToken && upgradeCheck.ok);
+    const canUpgradeNow = Boolean(upgradeCheck.ok);
 
     let costLabel = "";
     let costTone = "muted";

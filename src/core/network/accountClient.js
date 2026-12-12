@@ -6,6 +6,7 @@ import {
   DEFAULT_AVATAR_ID,
 } from "./protocol.js";
 import {
+  canUpgradeSkill,
   clampSkillRank,
   getSkillDefinition,
   sanitizeAccountLoadouts,
@@ -369,6 +370,7 @@ export function loadStoredAccount(storage = globalThis.localStorage) {
       bossKills,
       talentsByAvatar,
       talentResetState,
+      pendingOfflineSync: Boolean(raw.pendingOfflineSync),
       savedAt: Number(raw.savedAt) || Date.now(),
     };
   } catch {
@@ -392,6 +394,7 @@ export function saveStoredAccount(patch, storage = globalThis.localStorage) {
     bossKills: 0,
     talentsByAvatar: {},
     talentResetState: sanitizeTalentResetState(null),
+    pendingOfflineSync: false,
   };
   let nextAccount =
     patch.account !== undefined
@@ -539,6 +542,11 @@ export function saveStoredAccount(patch, storage = globalThis.localStorage) {
     };
   }
 
+  const nextPendingOfflineSync =
+    typeof patch.pendingOfflineSync === "boolean"
+      ? patch.pendingOfflineSync
+      : Boolean(existing.pendingOfflineSync);
+
   const next = {
     sessionToken: nextToken,
     restoreCode: nextCode,
@@ -554,6 +562,7 @@ export function saveStoredAccount(patch, storage = globalThis.localStorage) {
     bossKills: nextBossKills,
     talentsByAvatar: nextTalentsByAvatar,
     talentResetState: nextTalentResetState,
+    pendingOfflineSync: nextPendingOfflineSync,
     savedAt: Date.now(),
   };
   try {
@@ -584,6 +593,542 @@ async function readJsonSafe(res) {
     return { isHtmlFallback: false, data };
   } catch {
     return { isHtmlFallback: false, data: null };
+  }
+}
+
+function compareLevelExp(aLevel, aExp, bLevel, bExp) {
+  const al = Math.max(1, Math.floor(Number(aLevel) || 1));
+  const bl = Math.max(1, Math.floor(Number(bLevel) || 1));
+  if (al !== bl) return al > bl ? 1 : -1;
+  const ae = Math.max(0, Math.floor(Number(aExp) || 0));
+  const be = Math.max(0, Math.floor(Number(bExp) || 0));
+  if (ae === be) return 0;
+  return ae > be ? 1 : -1;
+}
+
+function sumTalentRanks(allocations) {
+  if (!allocations || typeof allocations !== "object") return 0;
+  let total = 0;
+  for (const val of Object.values(allocations)) {
+    total += Math.max(0, Math.floor(Number(val) || 0));
+  }
+  return total;
+}
+
+function isSameAccountIdentity(localStored, serverPayload) {
+  const localId = localStored?.account?.id || localStored?.id || null;
+  const serverId = serverPayload?.account?.id || serverPayload?.id || null;
+  if (localId && serverId && localId !== serverId) return false;
+  return true;
+}
+
+export function hasHigherLocalProgress(localStored, serverPayload) {
+  if (!localStored?.account || !serverPayload) return false;
+  if (!isSameAccountIdentity(localStored, serverPayload)) return false;
+  if (localStored.pendingOfflineSync) return true;
+
+  const serverAcct = serverPayload.account || serverPayload;
+  const localChars = sanitizeAccountCharacters(
+    localStored.characters || localStored.account?.characters,
+    {
+      selectedAvatar: localStored.account?.selectedAvatar || DEFAULT_AVATAR_ID,
+      fallbackLevel: localStored.account?.level || 1,
+      fallbackExp: localStored.account?.exp || 0,
+      fallbackCoins: localStored.account?.coins || 0,
+    },
+  );
+  const serverChars = sanitizeAccountCharacters(
+    serverPayload.characters || serverAcct?.characters,
+    {
+      selectedAvatar: serverAcct?.selectedAvatar || DEFAULT_AVATAR_ID,
+      fallbackLevel: serverAcct?.level || 1,
+      fallbackExp: serverAcct?.exp || 0,
+      fallbackCoins: serverAcct?.coins || 0,
+    },
+  );
+  const serverCharMap = new Map(serverChars.map((c) => [c.avatarId, c]));
+  const localEffectiveChars =
+    localChars.length > 0
+      ? localChars
+      : [
+          {
+            avatarId: cleanAvatarId(localStored.account?.selectedAvatar || DEFAULT_AVATAR_ID),
+            level: Math.max(1, Math.floor(Number(localStored.account?.level) || 1)),
+            exp: Math.max(0, Math.floor(Number(localStored.account?.exp) || 0)),
+            coins: Math.max(0, Math.floor(Number(localStored.account?.coins) || 0)),
+          },
+        ];
+  for (const lc of localEffectiveChars) {
+    const sc = serverCharMap.get(lc.avatarId);
+    const sLvl = sc ? sc.level : lc.avatarId === cleanAvatarId(serverAcct?.selectedAvatar || DEFAULT_AVATAR_ID) ? serverAcct?.level || 1 : 1;
+    const sExp = sc ? sc.exp : lc.avatarId === cleanAvatarId(serverAcct?.selectedAvatar || DEFAULT_AVATAR_ID) ? serverAcct?.exp || 0 : 0;
+    if (compareLevelExp(lc.level, lc.exp, sLvl, sExp) > 0) {
+      return true;
+    }
+  }
+
+  const localBossKills = Math.max(
+    0,
+    Math.floor(Number(localStored.bossKills ?? localStored.account?.bossKills) || 0),
+  );
+  const serverBossKills = Math.max(
+    0,
+    Math.floor(Number(serverPayload.bossKills ?? serverAcct?.bossKills) || 0),
+  );
+  if (localBossKills > serverBossKills) return true;
+
+  const localSkills = sanitizeAccountSkills(localStored.skills || localStored.account?.skills || []);
+  const serverSkills = sanitizeAccountSkills(serverPayload.skills || serverAcct?.skills || []);
+  const serverSkillMap = new Map(serverSkills.map((s) => [s.skillId, s.skillLevel]));
+  for (const s of localSkills) {
+    if (s.skillLevel > (serverSkillMap.get(s.skillId) ?? SKILL_MIN_RANK)) {
+      return true;
+    }
+  }
+
+  const localTalents = sanitizeTalentsByAvatar(
+    localStored.talentsByAvatar || localStored.account?.talentsByAvatar || {},
+  );
+  const serverTalents = sanitizeTalentsByAvatar(
+    serverPayload.talentsByAvatar || serverAcct?.talentsByAvatar || {},
+  );
+  for (const [avId, alloc] of Object.entries(localTalents)) {
+    if (sumTalentRanks(alloc) > sumTalentRanks(serverTalents[avId])) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+export function mergeAccountSnapshots(localStored, serverPayload) {
+  const serverAcctRaw = serverPayload?.account || serverPayload;
+  const serverAcct = sanitizePublicAccount(serverAcctRaw);
+  const localAcct = sanitizePublicAccount(localStored?.account || localStored);
+  if (!serverAcct) return localStored || null;
+  if (!localAcct) {
+    const fallbackChars = sanitizeAccountCharacters(
+      serverPayload?.characters || serverAcct.characters,
+      {
+        selectedAvatar: serverAcct.selectedAvatar,
+        fallbackLevel: serverAcct.level,
+        fallbackExp: serverAcct.exp,
+        fallbackCoins: serverAcct.coins,
+      },
+    );
+    return {
+      ...serverPayload,
+      account: serverAcct,
+      characters: fallbackChars,
+      pendingOfflineSync: false,
+    };
+  }
+  if (!isSameAccountIdentity(localStored, serverPayload)) {
+    const serverChars = sanitizeAccountCharacters(
+      serverPayload?.characters || serverAcct.characters,
+      {
+        selectedAvatar: serverAcct.selectedAvatar,
+        fallbackLevel: serverAcct.level,
+        fallbackExp: serverAcct.exp,
+        fallbackCoins: serverAcct.coins,
+      },
+    );
+    return {
+      ...serverPayload,
+      account: serverAcct,
+      characters: serverChars,
+      pendingOfflineSync: false,
+    };
+  }
+
+  const isLocalDirty = Boolean(localStored?.pendingOfflineSync);
+  const localSelected = cleanAvatarId(localAcct.selectedAvatar || DEFAULT_AVATAR_ID);
+  const serverSelected = cleanAvatarId(serverAcct.selectedAvatar || DEFAULT_AVATAR_ID);
+  const localChars = sanitizeAccountCharacters(
+    localStored?.characters || localAcct.characters,
+    {
+      selectedAvatar: localSelected,
+      fallbackLevel: localAcct.level,
+      fallbackExp: localAcct.exp,
+      fallbackCoins: localAcct.coins,
+    },
+  );
+  const serverChars = sanitizeAccountCharacters(
+    serverPayload?.characters || serverAcct.characters,
+    {
+      selectedAvatar: serverSelected,
+      fallbackLevel: serverAcct.level,
+      fallbackExp: serverAcct.exp,
+      fallbackCoins: serverAcct.coins,
+    },
+  );
+  const localCharMap = new Map(localChars.map((c) => [c.avatarId, c]));
+  const serverCharMap = new Map(serverChars.map((c) => [c.avatarId, c]));
+  const allAvatars = new Set([...localCharMap.keys(), ...serverCharMap.keys()]);
+  if (allAvatars.size === 0) {
+    allAvatars.add(localSelected);
+    allAvatars.add(serverSelected);
+  }
+
+  let anyLocalHigher = false;
+  const mergedRawChars = [];
+  for (const avId of allAvatars) {
+    const lc = localCharMap.get(avId) || (avId === localSelected
+      ? {
+          avatarId: avId,
+          level: localAcct.level,
+          exp: localAcct.exp,
+          coins: localAcct.coins,
+          unlocked: true,
+          unlockedVia: "level",
+        }
+      : null);
+    const sc = serverCharMap.get(avId) || (avId === serverSelected
+      ? {
+          avatarId: avId,
+          level: serverAcct.level,
+          exp: serverAcct.exp,
+          coins: serverAcct.coins,
+          unlocked: true,
+          unlockedVia: "level",
+        }
+      : null);
+    if (!lc && !sc) continue;
+    if (!lc) {
+      mergedRawChars.push({ ...sc });
+      continue;
+    }
+    if (!sc) {
+      anyLocalHigher = true;
+      mergedRawChars.push({ ...lc });
+      continue;
+    }
+    const cmp = compareLevelExp(lc.level, lc.exp, sc.level, sc.exp);
+    if (cmp > 0) anyLocalHigher = true;
+    const coins =
+      isLocalDirty || cmp > 0
+        ? Math.max(0, Math.floor(Number(lc.coins) || 0))
+        : !localAcct.id
+          ? Math.max(
+              Math.max(0, Math.floor(Number(lc.coins) || 0)),
+              Math.max(0, Math.floor(Number(sc.coins) || 0)),
+            )
+          : Math.max(0, Math.floor(Number(sc.coins) || 0));
+    if (coins !== Math.max(0, Math.floor(Number(sc.coins) || 0))) {
+      anyLocalHigher = true;
+    }
+    const unlocked = Boolean(lc.unlocked || sc.unlocked);
+    const unlockedVia = sc.unlocked
+      ? sc.unlockedVia
+      : lc.unlocked
+        ? lc.unlockedVia || "level"
+        : sc.unlockedVia;
+    mergedRawChars.push({
+      avatarId: avId,
+      level: cmp >= 0 ? lc.level : sc.level,
+      exp: cmp >= 0 ? lc.exp : sc.exp,
+      coins,
+      unlocked,
+      unlockedVia,
+    });
+  }
+
+  const maxLvl = mergedRawChars.reduce((m, c) => Math.max(m, Number(c.level) || 1), 1);
+  const selectedAvatar =
+    (isLocalDirty || (!localAcct.id && Boolean(serverAcct.id))) &&
+    isAvatarUnlockedForAccount(localSelected, { characters: mergedRawChars, level: maxLvl })
+      ? localSelected
+      : serverSelected;
+
+  const mergedCharacters = buildAccountCharacters({
+    selectedAvatar,
+    existing: mergedRawChars,
+  });
+
+  const localBossKills = Math.max(
+    0,
+    Math.floor(Number(localStored?.bossKills ?? localAcct.bossKills) || 0),
+  );
+  const serverBossKills = Math.max(
+    0,
+    Math.floor(Number(serverPayload?.bossKills ?? serverAcct.bossKills) || 0),
+  );
+  const bossKills = Math.max(localBossKills, serverBossKills);
+
+  const localSkills = sanitizeAccountSkills(localStored?.skills || localAcct.skills || []);
+  const serverSkills = sanitizeAccountSkills(serverPayload?.skills || serverAcct.skills || []);
+  const skillMap = new Map();
+  let anyLocalSkillHigher = false;
+  for (const s of serverSkills) {
+    skillMap.set(s.skillId, { ...s });
+  }
+  for (const s of localSkills) {
+    const prev = skillMap.get(s.skillId);
+    if (!prev || s.skillLevel > prev.skillLevel) {
+      skillMap.set(s.skillId, { ...s });
+      anyLocalSkillHigher = true;
+    }
+  }
+  const mergedSkills = [...skillMap.values()];
+
+  const serverLoadouts = sanitizeAccountLoadouts(
+    serverPayload?.loadouts || serverAcct.loadouts || {},
+    { characters: mergedCharacters },
+  );
+  const localLoadouts = sanitizeAccountLoadouts(
+    localStored?.loadouts || localAcct.loadouts || {},
+    { characters: mergedCharacters },
+  );
+  const mergedLoadouts =
+    isLocalDirty || anyLocalHigher ? localLoadouts : serverLoadouts;
+
+  const visitedLandmarks = [
+    ...new Set([
+      ...(Array.isArray(serverAcct.visitedLandmarks) ? serverAcct.visitedLandmarks : []),
+      ...(Array.isArray(localAcct.visitedLandmarks) ? localAcct.visitedLandmarks : []),
+    ]),
+  ].slice(0, 200);
+
+  const serverInvByAvatar = sanitizeInventoryByAvatar(
+    serverPayload?.inventoryByAvatar || serverAcct.inventoryByAvatar || {},
+    {
+      characters: mergedCharacters,
+      fallbackInventory: serverPayload?.inventory || serverAcct.inventory || [],
+      fallbackAvatarId: serverSelected,
+    },
+  );
+  const localInvByAvatar = sanitizeInventoryByAvatar(
+    localStored?.inventoryByAvatar || localAcct.inventoryByAvatar || {},
+    {
+      characters: mergedCharacters,
+      fallbackInventory: localStored?.inventory || localAcct.inventory || [],
+      fallbackAvatarId: localSelected,
+    },
+  );
+  const useLocalInventory = isLocalDirty || anyLocalHigher;
+  const mergedInventoryByAvatar = {};
+  for (const c of mergedCharacters) {
+    const avId = c.avatarId;
+    const lInv = localInvByAvatar[avId] || [];
+    const sInv = serverInvByAvatar[avId] || [];
+    if (useLocalInventory) {
+      mergedInventoryByAvatar[avId] = lInv.length > 0 || sInv.length === 0 ? lInv : sInv;
+    } else {
+      mergedInventoryByAvatar[avId] = sInv.length > 0 || lInv.length === 0 ? sInv : lInv;
+    }
+  }
+  const mergedInventory = mergedInventoryByAvatar[selectedAvatar] || [];
+
+  const mergedEquippedGearByAvatar = sanitizeEquippedGearMap(
+    useLocalInventory
+      ? localStored?.equippedGearByAvatar || localAcct.equippedGearByAvatar || serverPayload?.equippedGearByAvatar || serverAcct.equippedGearByAvatar || {}
+      : serverPayload?.equippedGearByAvatar || serverAcct.equippedGearByAvatar || localStored?.equippedGearByAvatar || localAcct.equippedGearByAvatar || {},
+    {
+      characters: mergedCharacters,
+      inventory: mergedInventory,
+      inventoryByAvatar: mergedInventoryByAvatar,
+    },
+  );
+  const mergedGearEnhancementsByAvatar = sanitizeGearEnhancementsMap(
+    useLocalInventory
+      ? localStored?.gearEnhancementsByAvatar || localAcct.gearEnhancementsByAvatar || serverPayload?.gearEnhancementsByAvatar || serverAcct.gearEnhancementsByAvatar || {}
+      : serverPayload?.gearEnhancementsByAvatar || serverAcct.gearEnhancementsByAvatar || localStored?.gearEnhancementsByAvatar || localAcct.gearEnhancementsByAvatar || {},
+    {
+      characters: mergedCharacters,
+      inventoryByAvatar: mergedInventoryByAvatar,
+    },
+  );
+  const mergedQuickSlotsByAvatar = sanitizeAccountQuickSlotsMap(
+    useLocalInventory
+      ? localStored?.quickSlotsByAvatar || localAcct.quickSlotsByAvatar || serverPayload?.quickSlotsByAvatar || serverAcct.quickSlotsByAvatar || {}
+      : serverPayload?.quickSlotsByAvatar || serverAcct.quickSlotsByAvatar || localStored?.quickSlotsByAvatar || localAcct.quickSlotsByAvatar || {},
+    mergedCharacters,
+  );
+
+  const localTalents = sanitizeTalentsByAvatar(
+    localStored?.talentsByAvatar || localAcct.talentsByAvatar || {},
+  );
+  const serverTalents = sanitizeTalentsByAvatar(
+    serverPayload?.talentsByAvatar || serverAcct.talentsByAvatar || {},
+  );
+  const mergedTalentsByAvatar = {};
+  let anyLocalTalentHigher = false;
+  for (const c of mergedCharacters) {
+    const avId = c.avatarId;
+    const lAlloc = localTalents[avId] || {};
+    const sAlloc = serverTalents[avId] || {};
+    const lSum = sumTalentRanks(lAlloc);
+    const sSum = sumTalentRanks(sAlloc);
+    if (isLocalDirty || lSum > sSum) {
+      if (lSum > sSum) anyLocalTalentHigher = true;
+      if (Object.keys(lAlloc).length > 0) mergedTalentsByAvatar[avId] = lAlloc;
+    } else if (Object.keys(sAlloc).length > 0) {
+      mergedTalentsByAvatar[avId] = sAlloc;
+    }
+  }
+  const mergedTalentResetState = sanitizeTalentResetState(
+    isLocalDirty || anyLocalTalentHigher
+      ? localStored?.talentResetState || localAcct.talentResetState || serverPayload?.talentResetState || serverAcct.talentResetState
+      : serverPayload?.talentResetState || serverAcct.talentResetState || localStored?.talentResetState || localAcct.talentResetState,
+  );
+
+  const activeChar = mergedCharacters.find((c) => c.avatarId === selectedAvatar) || null;
+  const level = activeChar ? activeChar.level : Math.max(localAcct.level, serverAcct.level);
+  const exp = activeChar ? activeChar.exp : serverAcct.exp;
+  const coins = activeChar ? activeChar.coins : serverAcct.coins;
+
+  const mergedAccount = {
+    ...serverAcct,
+    id: serverAcct.id || localAcct.id || null,
+    name: serverAcct.name || localAcct.name,
+    selectedAvatar,
+    level,
+    exp,
+    nextLevelExp: activeChar?.nextLevelExp || expRequiredForLevel(level),
+    coins,
+    title: activeChar?.title || getLevelTitle(level),
+    bossKills,
+    visitedLandmarks,
+    characters: mergedCharacters,
+    skills: mergedSkills,
+    loadouts: mergedLoadouts,
+    inventory: mergedInventory,
+    inventoryByAvatar: mergedInventoryByAvatar,
+    equippedGearByAvatar: mergedEquippedGearByAvatar,
+    gearEnhancementsByAvatar: mergedGearEnhancementsByAvatar,
+    quickSlotsByAvatar: mergedQuickSlotsByAvatar,
+    talentsByAvatar: mergedTalentsByAvatar,
+    talentResetState: mergedTalentResetState,
+  };
+
+  const pendingOfflineSync = Boolean(
+    isLocalDirty ||
+      anyLocalHigher ||
+      localBossKills > serverBossKills ||
+      anyLocalSkillHigher ||
+      anyLocalTalentHigher ||
+      (!localAcct.id && Boolean(serverAcct.id)),
+  );
+
+  return {
+    account: mergedAccount,
+    characters: mergedCharacters,
+    skills: mergedSkills,
+    loadouts: mergedLoadouts,
+    inventory: mergedInventory,
+    inventoryByAvatar: mergedInventoryByAvatar,
+    equippedGearByAvatar: mergedEquippedGearByAvatar,
+    gearEnhancementsByAvatar: mergedGearEnhancementsByAvatar,
+    quickSlotsByAvatar: mergedQuickSlotsByAvatar,
+    bossKills,
+    talentsByAvatar: mergedTalentsByAvatar,
+    talentResetState: mergedTalentResetState,
+    pendingOfflineSync,
+  };
+}
+
+export async function syncAccountProgress({
+  sessionToken,
+  fetchImpl = globalThis.fetch,
+  apiBaseUrl = getAccountApiBaseUrl(),
+  storage = globalThis.localStorage,
+  timeoutMs = 5000,
+} = {}) {
+  const stored = loadStoredAccount(storage);
+  if (!sessionToken || !stored?.account || typeof fetchImpl !== "function") {
+    return { ok: false, offline: true };
+  }
+  const reqTimeoutMs = Math.max(400, Number(timeoutMs) || 5000);
+  const controller =
+    typeof AbortController === "function" ? new AbortController() : null;
+  const timer = controller ? setTimeout(() => controller.abort(), reqTimeoutMs) : null;
+  try {
+    const payload = {
+      selectedAvatar: stored.account.selectedAvatar,
+      characters: stored.characters || stored.account.characters || [],
+      skills: stored.skills || stored.account.skills || [],
+      loadouts: stored.loadouts || stored.account.loadouts || {},
+      inventoryByAvatar: stored.inventoryByAvatar || stored.account.inventoryByAvatar || {},
+      equippedGearByAvatar: stored.equippedGearByAvatar || stored.account.equippedGearByAvatar || {},
+      gearEnhancementsByAvatar:
+        stored.gearEnhancementsByAvatar || stored.account.gearEnhancementsByAvatar || {},
+      quickSlotsByAvatar: stored.quickSlotsByAvatar || stored.account.quickSlotsByAvatar || {},
+      bossKills: stored.bossKills ?? stored.account.bossKills ?? 0,
+      talentsByAvatar: stored.talentsByAvatar || stored.account.talentsByAvatar || {},
+      talentResetState: stored.talentResetState || stored.account.talentResetState || null,
+      visitedLandmarks: stored.account.visitedLandmarks || [],
+      pendingOfflineSync: Boolean(stored.pendingOfflineSync),
+    };
+    const res = await fetchImpl(`${apiBaseUrl}/api/account/sync`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${sessionToken}`,
+      },
+      body: JSON.stringify(payload),
+      ...(controller ? { signal: controller.signal } : {}),
+    });
+    const { isHtmlFallback, data } = await readJsonSafe(res);
+    if (res.status === 401) {
+      return {
+        ok: false,
+        unauthorized: true,
+        message: data?.message || "Phiên nhân vật đã hết hạn hoặc đã khôi phục ở máy khác.",
+      };
+    }
+    if (isHtmlFallback || res.status === 404 || res.status === 405 || res.status >= 500) {
+      return { ok: false, offline: true };
+    }
+    if (!res.ok || !data?.ok || !data.account) {
+      return { ok: false, offline: true };
+    }
+    const saved = saveStoredAccount(
+      {
+        sessionToken,
+        account: data.account,
+        skills: Array.isArray(data.skills) ? data.skills : undefined,
+        characters: Array.isArray(data.characters)
+          ? data.characters
+          : data.account?.characters || undefined,
+        loadouts: data.loadouts || data.account?.loadouts || undefined,
+        inventory: Array.isArray(data.inventory)
+          ? data.inventory
+          : data.account?.inventory || undefined,
+        inventoryByAvatar:
+          data.inventoryByAvatar || data.account?.inventoryByAvatar || undefined,
+        equippedGearByAvatar:
+          data.equippedGearByAvatar || data.account?.equippedGearByAvatar || undefined,
+        gearEnhancementsByAvatar:
+          data.gearEnhancementsByAvatar || data.account?.gearEnhancementsByAvatar || undefined,
+        quickSlotsByAvatar:
+          data.quickSlotsByAvatar || data.account?.quickSlotsByAvatar || undefined,
+        bossKills: data.bossKills ?? data.account?.bossKills ?? 0,
+        talentsByAvatar: data.talentsByAvatar || data.account?.talentsByAvatar || undefined,
+        talentResetState:
+          data.talentResetState || data.account?.talentResetState || undefined,
+        pendingOfflineSync: false,
+      },
+      storage,
+    );
+    return {
+      ok: true,
+      account: saved.account,
+      inventory: saved.inventory,
+      inventoryByAvatar: saved.inventoryByAvatar,
+      equippedGearByAvatar: saved.equippedGearByAvatar,
+      gearEnhancementsByAvatar: saved.gearEnhancementsByAvatar,
+      quickSlotsByAvatar: saved.quickSlotsByAvatar,
+      skills: saved.skills,
+      characters: saved.characters,
+      loadouts: saved.loadouts,
+      bossKills: saved.bossKills,
+      talentsByAvatar: saved.talentsByAvatar,
+      talentResetState: saved.talentResetState,
+    };
+  } catch {
+    return { ok: false, offline: true };
+  } finally {
+    if (timer) clearTimeout(timer);
   }
 }
 
@@ -765,6 +1310,7 @@ export async function createCharacterAccount({
             data.account?.talentResetState ||
             sanitized.talentResetState ||
             undefined,
+          pendingOfflineSync: false,
         },
         storage,
       );
@@ -888,6 +1434,7 @@ export async function restoreCharacterAccount({
           data.talentsByAvatar || data.account?.talentsByAvatar || {},
         talentResetState:
           data.talentResetState || data.account?.talentResetState || undefined,
+        pendingOfflineSync: false,
       },
       storage,
     );
@@ -953,6 +1500,64 @@ export async function fetchCurrentAccount({
     if (!res.ok || !data?.ok || !data.account) {
       return { ok: false, offline: true };
     }
+    const existing = loadStoredAccount(storage);
+    if (hasHigherLocalProgress(existing, data)) {
+      const merged = mergeAccountSnapshots(existing, data);
+      const mergedSaved = saveStoredAccount(
+        {
+          sessionToken,
+          account: merged.account,
+          skills: merged.skills,
+          characters: merged.characters,
+          loadouts: merged.loadouts,
+          inventory: merged.inventory,
+          inventoryByAvatar: merged.inventoryByAvatar,
+          equippedGearByAvatar: merged.equippedGearByAvatar,
+          gearEnhancementsByAvatar: merged.gearEnhancementsByAvatar,
+          quickSlotsByAvatar: merged.quickSlotsByAvatar,
+          bossKills: merged.bossKills,
+          talentsByAvatar: merged.talentsByAvatar,
+          talentResetState: merged.talentResetState,
+          pendingOfflineSync: true,
+        },
+        storage,
+      );
+      const synced = await syncAccountProgress({
+        sessionToken,
+        fetchImpl,
+        apiBaseUrl,
+        storage,
+        timeoutMs: reqTimeoutMs,
+      });
+      if (synced?.ok && synced.account) {
+        return { ...synced, syncedFromLocal: true };
+      }
+      if (synced?.unauthorized) {
+        return {
+          ok: false,
+          unauthorized: true,
+          message:
+            synced.message ||
+            "Phiên nhân vật cũ đã hết hạn hoặc đã khôi phục ở máy khác.",
+        };
+      }
+      return {
+        ok: true,
+        offlineFallback: true,
+        account: mergedSaved.account,
+        inventory: mergedSaved.inventory,
+        inventoryByAvatar: mergedSaved.inventoryByAvatar,
+        equippedGearByAvatar: mergedSaved.equippedGearByAvatar,
+        gearEnhancementsByAvatar: mergedSaved.gearEnhancementsByAvatar,
+        quickSlotsByAvatar: mergedSaved.quickSlotsByAvatar,
+        skills: mergedSaved.skills,
+        characters: mergedSaved.characters,
+        loadouts: mergedSaved.loadouts,
+        bossKills: mergedSaved.bossKills,
+        talentsByAvatar: mergedSaved.talentsByAvatar,
+        talentResetState: mergedSaved.talentResetState,
+      };
+    }
     const saved = saveStoredAccount(
       {
         sessionToken,
@@ -1010,6 +1615,7 @@ export async function fetchCurrentAccount({
                 data.talentResetState || data.account?.talentResetState,
             }
           : {}),
+        pendingOfflineSync: false,
       },
       storage,
     );
@@ -1252,35 +1858,201 @@ export async function rotateCharacterRestoreCode({
 
 export async function upgradeCharacterSkill({
   skillId,
+  avatarId = null,
+  characterLevel = null,
+  avatarUnlocked = null,
   sessionToken,
   fetchImpl = globalThis.fetch,
   apiBaseUrl = getAccountApiBaseUrl(),
   storage = globalThis.localStorage,
 } = {}) {
-  if (!sessionToken || typeof fetchImpl !== "function") {
+  const def = getSkillDefinition(skillId);
+  if (!def) {
     return {
       ok: false,
-      error: "UNAUTHORIZED",
-      message: "Cần đăng nhập tài khoản nhân vật để nâng cấp kỹ năng bằng Xu.",
+      error: "UNKNOWN_SKILL",
+      message: "Kỹ năng không tồn tại.",
     };
   }
-  try {
-    const res = await fetchImpl(`${apiBaseUrl}/api/account/skills/upgrade`, {
+
+  const readLocalSkillContext = () => {
+    const existing = loadStoredAccount(storage);
+    const fallbackAvatar = cleanAvatarId(def.avatarId || avatarId || DEFAULT_AVATAR_ID);
+    const baseAccount = existing?.account || {
+      name: "Khách Huế",
+      level: 1,
+      exp: 0,
+      coins: 0,
+      selectedAvatar: fallbackAvatar,
+    };
+    const targetAvatarId = cleanAvatarId(def.avatarId || avatarId || baseAccount.selectedAvatar);
+    const rawChars = existing?.characters || baseAccount.characters || [];
+    const chars =
+      Array.isArray(rawChars) && rawChars.length > 0
+        ? sanitizeAccountCharacters(rawChars, {
+            selectedAvatar: cleanAvatarId(baseAccount.selectedAvatar || targetAvatarId),
+            fallbackLevel: baseAccount.level || 1,
+            fallbackExp: baseAccount.exp || 0,
+            fallbackCoins: baseAccount.coins || 0,
+          })
+        : buildAccountCharacters({
+            selectedAvatar: cleanAvatarId(baseAccount.selectedAvatar || targetAvatarId),
+            legacyLevel: Number.isFinite(Number(characterLevel))
+              ? Math.max(1, Math.floor(Number(characterLevel)))
+              : Math.max(1, Math.floor(Number(baseAccount.level) || 1)),
+            legacyExp: Math.max(0, Math.floor(Number(baseAccount.exp) || 0)),
+            legacyCoins: Math.max(0, Math.floor(Number(baseAccount.coins) || 0)),
+            existing: null,
+            isMigration: false,
+          });
+    const targetChar = chars.find((c) => c.avatarId === targetAvatarId) || null;
+    const isTargetActive = targetAvatarId === cleanAvatarId(baseAccount.selectedAvatar);
+    const charLevel = Number.isFinite(Number(characterLevel))
+      ? Math.max(1, Math.floor(Number(characterLevel)))
+      : targetChar?.level || (isTargetActive ? Math.max(1, Math.floor(Number(baseAccount.level) || 1)) : 1);
+    const resolvedUnlocked =
+      typeof avatarUnlocked === "boolean"
+        ? avatarUnlocked
+        : isAvatarUnlockedForAccount(targetAvatarId, {
+            characters: chars,
+            level: charLevel,
+          });
+    const currentCoins = targetChar
+      ? Math.max(0, Math.floor(Number(targetChar.coins) || 0))
+      : isTargetActive
+        ? Math.max(0, Math.floor(Number(baseAccount.coins) || 0))
+        : 0;
+    const skills = sanitizeAccountSkills(existing?.skills || baseAccount.skills || []);
+    const existingSkill = skills.find((s) => s.skillId === def.id);
+    const currentRank = existingSkill ? existingSkill.skillLevel : SKILL_MIN_RANK;
+    const check = canUpgradeSkill({
+      def,
+      currentRank,
+      characterLevel: charLevel,
+      avatarUnlocked: resolvedUnlocked,
+      coins: currentCoins,
+    });
+    return {
+      existing,
+      baseAccount,
+      targetAvatarId,
+      chars,
+      isTargetActive,
+      currentCoins,
+      skills,
+      check,
+    };
+  };
+
+  const commitLocal = () => {
+    const {
+      baseAccount,
+      targetAvatarId,
+      chars,
+      isTargetActive,
+      currentCoins,
+      skills,
+      check,
+    } = readLocalSkillContext();
+    if (!check.ok) {
+      return {
+        ok: false,
+        error: check.error,
+        message: check.message,
+        requiredLevel: check.requiredLevel ?? null,
+        unlockLevel: check.unlockLevel ?? null,
+        nextRank: check.nextRank ?? null,
+        cost: check.cost ?? null,
+        shortfall: check.shortfall ?? null,
+      };
+    }
+    const nextCoins = Math.max(0, currentCoins - check.cost);
+    const nextCharacters = chars.map((c) =>
+      c.avatarId === targetAvatarId ? { ...c, coins: nextCoins } : c,
+    );
+    const nextSkills = [
+      ...skills.filter((s) => s.skillId !== def.id),
+      { skillId: def.id, skillLevel: check.nextRank, slot: def.slot },
+    ];
+    const nextAccount = isTargetActive
+      ? { ...baseAccount, coins: nextCoins, characters: nextCharacters, skills: nextSkills }
+      : { ...baseAccount, characters: nextCharacters, skills: nextSkills };
+    const saved = saveStoredAccount(
+      {
+        account: nextAccount,
+        skills: nextSkills,
+        characters: nextCharacters,
+        pendingOfflineSync: true,
+      },
+      storage,
+    );
+    return {
+      ok: true,
+      localOnly: true,
+      account: saved.account,
+      skill: { skillId: def.id, skillLevel: check.nextRank, slot: def.slot },
+      skills: saved.skills,
+      characters: saved.characters,
+      loadouts: saved.loadouts,
+      cost: check.cost,
+    };
+  };
+
+  if (!sessionToken || typeof fetchImpl !== "function") {
+    return commitLocal();
+  }
+
+  const existingBefore = loadStoredAccount(storage);
+  if (existingBefore?.pendingOfflineSync) {
+    const syncRes = await syncAccountProgress({
+      sessionToken,
+      fetchImpl,
+      apiBaseUrl,
+      storage,
+      timeoutMs: 3500,
+    });
+    if (syncRes?.offline) {
+      return commitLocal();
+    }
+  }
+
+  const postSkillUpgrade = () =>
+    fetchImpl(`${apiBaseUrl}/api/account/skills/upgrade`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
         Authorization: `Bearer ${sessionToken}`,
       },
-      body: JSON.stringify({ skillId }),
+      body: JSON.stringify({ skillId: def.id }),
     });
-    const { isHtmlFallback, data } = await readJsonSafe(res);
+
+  try {
+    let res = await postSkillUpgrade();
+    let { isHtmlFallback, data } = await readJsonSafe(res);
     if (isHtmlFallback || res.status === 404 || res.status === 405 || res.status >= 500) {
-      return {
-        ok: false,
-        offline: true,
-        error: "OFFLINE",
-        message: "Máy chủ tài khoản tạm thời chưa kết nối được.",
-      };
+      return commitLocal();
+    }
+    if (res.status === 400 && !data?.ok) {
+      const localCtx = readLocalSkillContext();
+      if (localCtx.check.ok) {
+        const syncRes = await syncAccountProgress({
+          sessionToken,
+          fetchImpl,
+          apiBaseUrl,
+          storage,
+          timeoutMs: 3500,
+        });
+        if (syncRes?.offline) {
+          return commitLocal();
+        }
+        if (syncRes?.ok) {
+          res = await postSkillUpgrade();
+          ({ isHtmlFallback, data } = await readJsonSafe(res));
+          if (isHtmlFallback || res.status === 404 || res.status === 405 || res.status >= 500) {
+            return commitLocal();
+          }
+        }
+      }
     }
     if (!res.ok || !data?.ok || !data.account) {
       return {
@@ -1304,11 +2076,13 @@ export async function upgradeCharacterSkill({
         ...(data.loadouts || data.account?.loadouts
           ? { loadouts: data.loadouts || data.account?.loadouts }
           : {}),
+        pendingOfflineSync: false,
       },
       storage,
     );
     return {
       ok: true,
+      localOnly: false,
       account: saved.account,
       skill: data.skill,
       skills: saved.skills,
@@ -1317,12 +2091,7 @@ export async function upgradeCharacterSkill({
       cost: data.cost,
     };
   } catch {
-    return {
-      ok: false,
-      offline: true,
-      error: "OFFLINE",
-      message: "Lỗi kết nối khi nâng cấp kỹ năng.",
-    };
+    return commitLocal();
   }
 }
 
@@ -1377,7 +2146,10 @@ export async function updateCharacterSkillLoadout({
       ...(existing?.loadouts || {}),
       [cleanId]: localCheck.loadout,
     };
-    const saved = saveStoredAccount({ loadouts: nextLoadouts }, storage);
+    const saved = saveStoredAccount(
+      { loadouts: nextLoadouts, pendingOfflineSync: true },
+      storage,
+    );
     return {
       ok: true,
       localOnly: true,
@@ -1389,6 +2161,16 @@ export async function updateCharacterSkillLoadout({
 
   if (!sessionToken || typeof fetchImpl !== "function") {
     return commitLocal();
+  }
+  if (existing?.pendingOfflineSync) {
+    const syncRes = await syncAccountProgress({
+      sessionToken,
+      fetchImpl,
+      apiBaseUrl,
+      storage,
+      timeoutMs: 3500,
+    });
+    if (syncRes?.offline) return commitLocal();
   }
 
   try {
@@ -1419,6 +2201,7 @@ export async function updateCharacterSkillLoadout({
           ? data.characters
           : data.account?.characters || undefined,
         loadouts: data.loadouts || data.account?.loadouts || undefined,
+        pendingOfflineSync: false,
       },
       storage,
     );
@@ -1558,6 +2341,7 @@ export async function buyShopItem({
         inventory: invByAvatar[selectedId] || [],
         inventoryByAvatar: invByAvatar,
         ...(nextChars.length > 0 ? { characters: nextChars } : {}),
+        pendingOfflineSync: true,
       },
       storage,
     );
@@ -1581,6 +2365,17 @@ export async function buyShopItem({
 
   if (!sessionToken || typeof fetchImpl !== "function") {
     return commitLocal();
+  }
+  const existingBeforeBuy = loadStoredAccount(storage);
+  if (existingBeforeBuy?.pendingOfflineSync) {
+    const syncRes = await syncAccountProgress({
+      sessionToken,
+      fetchImpl,
+      apiBaseUrl,
+      storage,
+      timeoutMs: 3500,
+    });
+    if (syncRes?.offline) return commitLocal();
   }
 
   try {
@@ -1618,6 +2413,7 @@ export async function buyShopItem({
           data.gearEnhancementsByAvatar || data.account?.gearEnhancementsByAvatar,
         quickSlotsByAvatar: data.quickSlotsByAvatar || data.account?.quickSlotsByAvatar,
         characters: Array.isArray(data.characters) ? data.characters : data.account?.characters,
+        pendingOfflineSync: false,
       },
       storage,
     );
@@ -1807,6 +2603,7 @@ export async function sellShopItem({
         inventoryByAvatar: invByAvatar,
         gearEnhancementsByAvatar: cleanEnhMap,
         ...(nextChars.length > 0 ? { characters: nextChars } : {}),
+        pendingOfflineSync: true,
       },
       storage,
     );
@@ -1829,6 +2626,17 @@ export async function sellShopItem({
 
   if (!sessionToken || typeof fetchImpl !== "function") {
     return commitLocal();
+  }
+  const existingBeforeSell = loadStoredAccount(storage);
+  if (existingBeforeSell?.pendingOfflineSync) {
+    const syncRes = await syncAccountProgress({
+      sessionToken,
+      fetchImpl,
+      apiBaseUrl,
+      storage,
+      timeoutMs: 3500,
+    });
+    if (syncRes?.offline) return commitLocal();
   }
 
   try {
@@ -1865,6 +2673,7 @@ export async function sellShopItem({
           data.gearEnhancementsByAvatar || data.account?.gearEnhancementsByAvatar,
         quickSlotsByAvatar: data.quickSlotsByAvatar || data.account?.quickSlotsByAvatar,
         characters: Array.isArray(data.characters) ? data.characters : data.account?.characters,
+        pendingOfflineSync: false,
       },
       storage,
     );
@@ -1980,6 +2789,7 @@ export async function equipCharacterGear({
       {
         equippedGearByAvatar: nextMap,
         inventoryByAvatar: invByAvatar,
+        pendingOfflineSync: true,
       },
       storage,
     );
@@ -2002,6 +2812,17 @@ export async function equipCharacterGear({
 
   if (!sessionToken || typeof fetchImpl !== "function") {
     return commitLocal();
+  }
+  const existingBeforeEquip = loadStoredAccount(storage);
+  if (existingBeforeEquip?.pendingOfflineSync) {
+    const syncRes = await syncAccountProgress({
+      sessionToken,
+      fetchImpl,
+      apiBaseUrl,
+      storage,
+      timeoutMs: 3500,
+    });
+    if (syncRes?.offline) return commitLocal();
   }
 
   try {
@@ -2035,6 +2856,7 @@ export async function equipCharacterGear({
           data.gearEnhancementsByAvatar || data.account?.gearEnhancementsByAvatar,
         quickSlotsByAvatar: data.quickSlotsByAvatar || data.account?.quickSlotsByAvatar,
         characters: Array.isArray(data.characters) ? data.characters : data.account?.characters,
+        pendingOfflineSync: false,
       },
       storage,
     );
@@ -2140,6 +2962,7 @@ export async function enhanceCharacterGear({
         inventoryByAvatar: invByAvatar,
         gearEnhancementsByAvatar: cleanEnhMap,
         characters: chars,
+        pendingOfflineSync: true,
       },
       storage,
     );
@@ -2165,6 +2988,17 @@ export async function enhanceCharacterGear({
 
   if (!sessionToken || typeof fetchImpl !== "function") {
     return commitLocal();
+  }
+  const existingBeforeEnhance = loadStoredAccount(storage);
+  if (existingBeforeEnhance?.pendingOfflineSync) {
+    const syncRes = await syncAccountProgress({
+      sessionToken,
+      fetchImpl,
+      apiBaseUrl,
+      storage,
+      timeoutMs: 3500,
+    });
+    if (syncRes?.offline) return commitLocal();
   }
 
   try {
@@ -2197,6 +3031,7 @@ export async function enhanceCharacterGear({
           data.gearEnhancementsByAvatar || data.account?.gearEnhancementsByAvatar,
         quickSlotsByAvatar: data.quickSlotsByAvatar || data.account?.quickSlotsByAvatar,
         characters: Array.isArray(data.characters) ? data.characters : data.account?.characters,
+        pendingOfflineSync: false,
       },
       storage,
     );
@@ -2268,7 +3103,7 @@ export async function updateAccountQuickSlots({
       [cleanId]: sanitizedSlots,
     };
     const saved = saveStoredAccount(
-      { quickSlotsByAvatar: nextMap },
+      { quickSlotsByAvatar: nextMap, pendingOfflineSync: true },
       storage,
     );
     return {
@@ -2283,6 +3118,17 @@ export async function updateAccountQuickSlots({
 
   if (!sessionToken || typeof fetchImpl !== "function") {
     return commitLocal();
+  }
+  const existingBeforeQuick = loadStoredAccount(storage);
+  if (existingBeforeQuick?.pendingOfflineSync) {
+    const syncRes = await syncAccountProgress({
+      sessionToken,
+      fetchImpl,
+      apiBaseUrl,
+      storage,
+      timeoutMs: 3500,
+    });
+    if (syncRes?.offline) return commitLocal();
   }
 
   try {
@@ -2310,6 +3156,7 @@ export async function updateAccountQuickSlots({
         account: data.account,
         quickSlotsByAvatar: data.quickSlotsByAvatar || data.account?.quickSlotsByAvatar,
         characters: Array.isArray(data.characters) ? data.characters : data.account?.characters,
+        pendingOfflineSync: false,
       },
       storage,
     );
@@ -2444,6 +3291,7 @@ export async function upgradeCharacterTalent({
         talentsByAvatar: nextTalentsMap,
         talentResetState: resetState,
         bossKills,
+        pendingOfflineSync: true,
       },
       storage,
     );
@@ -2476,8 +3324,20 @@ export async function upgradeCharacterTalent({
     return commitLocal();
   }
 
-  try {
-    const res = await fetchImpl(`${apiBaseUrl}/api/account/talents/upgrade`, {
+  const existingBeforeTalent = loadStoredAccount(storage);
+  if (existingBeforeTalent?.pendingOfflineSync) {
+    const syncRes = await syncAccountProgress({
+      sessionToken,
+      fetchImpl,
+      apiBaseUrl,
+      storage,
+      timeoutMs: 3500,
+    });
+    if (syncRes?.offline) return commitLocal();
+  }
+
+  const postTalentUpgrade = () =>
+    fetchImpl(`${apiBaseUrl}/api/account/talents/upgrade`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -2485,9 +3345,67 @@ export async function upgradeCharacterTalent({
       },
       body: JSON.stringify({ avatarId: cleanId, talentId }),
     });
-    const { isHtmlFallback, data } = await readJsonSafe(res);
+
+  try {
+    let res = await postTalentUpgrade();
+    let { isHtmlFallback, data } = await readJsonSafe(res);
     if (isHtmlFallback || res.status === 404 || res.status === 405 || res.status >= 500) {
       return commitLocal();
+    }
+    if (res.status === 400 && !data?.ok) {
+      const latestStored = loadStoredAccount(storage);
+      const baseAcct = latestStored?.account || {};
+      const chars = latestStored?.characters || baseAcct.characters || [];
+      const charEntry = chars.find((c) => cleanAvatarId(c?.avatarId) === cleanId) || null;
+      const isTargetActive = cleanId === cleanAvatarId(baseAcct.selectedAvatar);
+      const resolvedLevel = Number.isFinite(Number(characterLevel))
+        ? Math.max(1, Math.floor(Number(characterLevel)))
+        : charEntry?.level || (isTargetActive ? baseAcct.level || 1 : 1);
+      const currentCoins = Math.max(
+        0,
+        Math.floor(
+          Number(
+            charEntry?.coins !== undefined
+              ? charEntry.coins
+              : isTargetActive
+                ? baseAcct.coins
+                : 0,
+          ) || 0,
+        ),
+      );
+      const localBossKills = Math.max(
+        0,
+        Math.floor(Number(latestStored?.bossKills ?? baseAcct.bossKills) || 0),
+      );
+      const talentsMap = sanitizeTalentsByAvatar(
+        latestStored?.talentsByAvatar || baseAcct.talentsByAvatar || {},
+      );
+      const allocations = sanitizeTalentAllocations(talentsMap[cleanId] || {});
+      const localTalentCheck = canUpgradeTalent({
+        talentId,
+        allocations,
+        level: resolvedLevel,
+        bossKills: localBossKills,
+        coins: currentCoins,
+        avatarUnlocked,
+      });
+      if (localTalentCheck.ok) {
+        const syncRes = await syncAccountProgress({
+          sessionToken,
+          fetchImpl,
+          apiBaseUrl,
+          storage,
+          timeoutMs: 3500,
+        });
+        if (syncRes?.offline) return commitLocal();
+        if (syncRes?.ok) {
+          res = await postTalentUpgrade();
+          ({ isHtmlFallback, data } = await readJsonSafe(res));
+          if (isHtmlFallback || res.status === 404 || res.status === 405 || res.status >= 500) {
+            return commitLocal();
+          }
+        }
+      }
     }
     if (!res.ok || !data?.ok || !data.account) {
       return {
@@ -2506,6 +3424,7 @@ export async function upgradeCharacterTalent({
         talentsByAvatar: data.talentsByAvatar || data.account?.talentsByAvatar,
         talentResetState: data.talentResetState || data.account?.talentResetState,
         characters: Array.isArray(data.characters) ? data.characters : data.account?.characters,
+        pendingOfflineSync: false,
       },
       storage,
     );
@@ -2588,6 +3507,7 @@ export async function resetCharacterTalents({
         talentsByAvatar: cleanTalents,
         talentResetState: check.nextResetState,
         bossKills,
+        pendingOfflineSync: true,
       },
       storage,
     );
@@ -2614,6 +3534,17 @@ export async function resetCharacterTalents({
 
   if (!sessionToken || typeof fetchImpl !== "function") {
     return commitLocal();
+  }
+  const existingBeforeReset = loadStoredAccount(storage);
+  if (existingBeforeReset?.pendingOfflineSync) {
+    const syncRes = await syncAccountProgress({
+      sessionToken,
+      fetchImpl,
+      apiBaseUrl,
+      storage,
+      timeoutMs: 3500,
+    });
+    if (syncRes?.offline) return commitLocal();
   }
 
   try {
@@ -2645,6 +3576,7 @@ export async function resetCharacterTalents({
         talentsByAvatar: data.talentsByAvatar || data.account?.talentsByAvatar,
         talentResetState: data.talentResetState || data.account?.talentResetState,
         characters: Array.isArray(data.characters) ? data.characters : data.account?.characters,
+        pendingOfflineSync: false,
       },
       storage,
     );

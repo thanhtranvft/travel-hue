@@ -898,6 +898,19 @@ export function initializeInventoryShopUI({
       chars.length > 0
         ? isAvatarUnlockedForAccount(cleanId, { characters: chars, level: maxLevel })
         : getAvatarMinLevel(cleanId) <= fallbackLevel;
+    const selectedId = cleanAvatarId(viewState.account?.selectedAvatar || cleanId);
+    const coins = Math.max(
+      0,
+      Math.floor(
+        Number(
+          entry && entry.coins !== undefined && entry.coins !== null
+            ? entry.coins
+            : cleanId === selectedId
+              ? viewState.account?.coins
+              : 0,
+        ) || 0,
+      ),
+    );
     const avatarMeta = AVATAR_CATALOG.find((a) => a.id === cleanId) || AVATAR_CATALOG[0];
     const archetype = getClassArchetypeForAvatar(cleanId);
     return {
@@ -905,6 +918,7 @@ export function initializeInventoryShopUI({
       label: avatarMeta?.label || cleanId,
       accent: avatarMeta?.accent || "#f6d59b",
       level,
+      coins,
       minLevel: getAvatarMinLevel(cleanId),
       unlocked,
       classId: archetype.id,
@@ -1528,7 +1542,7 @@ export function initializeInventoryShopUI({
       avatarLabel: charMeta.label,
       characterName: viewState.account?.name || "",
       playerLevel: charMeta.level,
-      coins: charMeta.coins,
+      coins: resolveActiveCoins(charMeta.avatarId),
       bossKills: viewState.bossKills,
       allocations: viewState.talentsByAvatar?.[charMeta.avatarId] || {},
       resetState: viewState.talentResetState,
@@ -2442,12 +2456,16 @@ export function initializeInventoryShopUI({
     const upgradeSkillBtn = event.target.closest?.("[data-upgrade-skill]");
     if (upgradeSkillBtn && !upgradeSkillBtn.disabled && !busySkillId) {
       const skillId = upgradeSkillBtn.dataset.upgradeSkill;
+      const charMeta = resolveCharacterMeta(getActiveAvatarId());
       busySkillId = skillId;
       statusMessage = "";
       render();
       try {
         const res = await upgradeCharacterSkill({
           skillId,
+          avatarId: charMeta.avatarId,
+          characterLevel: charMeta.level,
+          avatarUnlocked: charMeta.unlocked,
           sessionToken: viewState.sessionToken,
         });
         if (disposed) return;

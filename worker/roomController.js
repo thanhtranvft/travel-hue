@@ -475,11 +475,12 @@ export class HueOnlineRoomController {
     const expectedPath = normalizeEndpointPath(this.config.path, "/online");
 
     if (pathname.startsWith("/api/account/")) {
+      const maxBodyBytes = pathname === "/api/account/sync" ? 65536 : 2048;
       const resSpec = await handleAccountApiRequest({
         method: request.method,
         pathname,
         headers: request.headers,
-        readJsonBody: () => readBoundedJson(request),
+        readJsonBody: () => readBoundedJson(request, maxBodyBytes),
         clientIp: extractClientIp(request.headers),
         store: this.accountStore,
         rateLimiter: this.restoreLimiter,
@@ -522,6 +523,9 @@ export class HueOnlineRoomController {
           },
           applyTalentUpdateToRoom: async (accountId, payload) => {
             this.room.applyTalentUpdate?.(accountId, payload);
+          },
+          applyAccountSyncToRoom: async (accountId, payload) => {
+            this.room.applyAccountSync?.(accountId, payload);
           },
         },
         config: this.config,

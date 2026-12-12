@@ -508,12 +508,22 @@ export function initializeSkillPanelUI({ getState, onAccountUpdate } = {}) {
     const upgradeBtn = event.target.closest?.("[data-upgrade-skill]");
     if (upgradeBtn && !upgradeBtn.disabled && !busySkillId) {
       const skillId = upgradeBtn.dataset.upgradeSkill;
+      const scoped = getScopedSkillPanelData({
+        avatarId: viewState.avatarId,
+        account: viewState.account,
+        skills: viewState.skills,
+        characters: viewState.characters,
+        loadouts: viewState.loadouts,
+      });
       busySkillId = skillId;
       statusMessage = "";
       render();
       try {
         const res = await upgradeCharacterSkill({
           skillId,
+          avatarId: scoped.activeAvatar,
+          characterLevel: scoped.playerLevel,
+          avatarUnlocked: scoped.avatarUnlocked,
           sessionToken: viewState.sessionToken,
         });
         if (disposed) return;

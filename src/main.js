@@ -29,8 +29,11 @@ import {
   clearStoredAccount,
   createCharacterAccount,
   fetchCurrentAccount,
+  hasHigherLocalProgress,
   loadStoredAccount,
+  mergeAccountSnapshots,
   saveStoredAccount,
+  syncAccountProgress,
 } from "./core/network/accountClient.js";
 import {
   applyCharacterExpGain,
@@ -500,6 +503,13 @@ if (game) {
     });
   };
 
+  const isOnlineConnected = () =>
+    Boolean(
+      game.online &&
+        !game.online.disposed &&
+        game.online.client?.status === "connected",
+    );
+
   game.onLocalProgression = ({
     exp = 0,
     coins = 0,
@@ -508,7 +518,7 @@ if (game) {
     landmarkId = null,
     bossKillCounted = false,
   } = {}) => {
-    if (game.online) return;
+    if (isOnlineConnected()) return;
     const stored = loadStoredAccount();
     const base = session?.account || stored?.account || {
       name: session?.name || "Khách Huế",
@@ -637,6 +647,7 @@ if (game) {
       bossKills: nextBossKills,
       talentsByAvatar: resolvedTalentsByAvatar,
       talentResetState: resolvedTalentResetState,
+      pendingOfflineSync: true,
     });
     syncAccountHud(nextProfile, {
       name: session?.name,
@@ -719,7 +730,7 @@ if (game) {
       return { ok: false, coins: currentCoins, required: cost };
     }
     const nextCoins = currentCoins - cost;
-    if (game.online) {
+    if (isOnlineConnected()) {
       if (session?.account) {
         const nextChars = Array.isArray(session.account.characters)
           ? session.account.characters.map((c) =>
@@ -762,6 +773,7 @@ if (game) {
     saveStoredAccount({
       account: nextProfile,
       characters: nextChars,
+      pendingOfflineSync: true,
     });
     syncAccountHud(nextProfile, {
       name: session?.name,
@@ -787,7 +799,7 @@ if (game) {
     inventoryByAvatar,
     quickSlotsByAvatar,
   } = {}) => {
-    if (game.online) return;
+    if (isOnlineConnected()) return;
     const stored = loadStoredAccount();
     const activeAv = cleanAvatarId(
       avatarId || game.bike?.avatarId || session?.avatar || getSavedAvatar(),
@@ -828,6 +840,7 @@ if (game) {
       inventory: nextInv,
       inventoryByAvatar: nextInvByAvatar,
       quickSlotsByAvatar: nextQuick,
+      pendingOfflineSync: true,
     });
     inventoryShop?.sync?.({
       avatarId: activeAv,
@@ -839,7 +852,7 @@ if (game) {
   };
 
   game.onLocalLootDrop = (_mob, drops) => {
-    if (game.online || !Array.isArray(drops) || drops.length === 0) return;
+    if (isOnlineConnected() || !Array.isArray(drops) || drops.length === 0) return;
     const stored = loadStoredAccount();
     const activeAv = cleanAvatarId(
       game.bike?.avatarId || session?.avatar || getSavedAvatar(),
@@ -875,6 +888,7 @@ if (game) {
       account: nextAccount,
       inventory: nextInv,
       inventoryByAvatar: nextInvByAvatar,
+      pendingOfflineSync: true,
     });
     game.charms?.applyInventorySync?.({
       avatarId: activeAv,
@@ -1141,7 +1155,17 @@ if (game) {
       game.travelTo(activeRegion);
     }
     const storedAccount = loadStoredAccount();
-    const activeAccount = next.account || storedAccount?.account || null;
+    const mergedInitialStored =
+      next.account &&
+      storedAccount?.account &&
+      hasHigherLocalProgress(storedAccount, { account: next.account })
+        ? mergeAccountSnapshots(storedAccount, { account: next.account })
+        : null;
+    const activeAccount =
+      mergedInitialStored?.account || next.account || storedAccount?.account || null;
+    if (activeAccount && session) {
+      session.account = activeAccount;
+    }
     const activeAccountToken =
       next.sessionToken || storedAccount?.sessionToken || null;
     const activeChars = activeAccount?.characters || storedAccount?.characters || [];
@@ -1208,7 +1232,7 @@ if (game) {
           if (shouldCheckStoredAccount) {
             const check = await fetchCurrentAccount({
               sessionToken: resolvedToken,
-              timeoutMs: 1800,
+              timeoutMs: 4500,
             });
             if (game.session !== session) return;
             if (check?.ok && check.account) {
@@ -1223,6 +1247,7 @@ if (game) {
                   check.characters || check.account?.characters,
                 );
               }
+              game.combatStats?.syncProfile?.(check.account);
               syncAccountHud(check.account, { name: session.name, avatarId });
               accountSettings?.sync?.({
                 name: session.name,
@@ -1247,32 +1272,95 @@ if (game) {
             });
             return;
           } else if (!resolvedToken && !resolvedAccount?.id && session.name) {
+            const priorLocal = loadStoredAccount();
             const created = await createCharacterAccount({
               name: session.name,
               selectedAvatar: avatarId,
-              timeoutMs: 1800,
-              maxAttempts: 1,
+              timeoutMs: 4500,
+              maxAttempts: 2,
             });
             if (game.session !== session) return;
             if (created?.ok && created.sessionToken) {
               resolvedToken = created.sessionToken;
-              resolvedAccount = created.account;
               session.sessionToken = created.sessionToken;
               session.restoreCode = created.restoreCode || "";
-              session.account = created.account;
-              syncAccountHud(created.account, { name: session.name, avatarId });
+              if (hasHigherLocalProgress(priorLocal, created)) {
+                const mergedGuest = mergeAccountSnapshots(priorLocal, created);
+                const mergedSaved = saveStoredAccount({
+                  sessionToken: created.sessionToken,
+                  restoreCode: created.restoreCode || "",
+                  account: mergedGuest.account,
+                  skills: mergedGuest.skills,
+                  characters: mergedGuest.characters,
+                  loadouts: mergedGuest.loadouts,
+                  inventory: mergedGuest.inventory,
+                  inventoryByAvatar: mergedGuest.inventoryByAvatar,
+                  equippedGearByAvatar: mergedGuest.equippedGearByAvatar,
+                  gearEnhancementsByAvatar: mergedGuest.gearEnhancementsByAvatar,
+                  quickSlotsByAvatar: mergedGuest.quickSlotsByAvatar,
+                  bossKills: mergedGuest.bossKills,
+                  talentsByAvatar: mergedGuest.talentsByAvatar,
+                  talentResetState: mergedGuest.talentResetState,
+                  pendingOfflineSync: true,
+                });
+                resolvedAccount = mergedSaved.account;
+                session.account = mergedSaved.account;
+              } else {
+                resolvedAccount = created.account;
+                session.account = created.account;
+              }
+              syncAccountHud(resolvedAccount, { name: session.name, avatarId });
               accountSettings?.sync?.({
                 name: session.name,
-                avatarId: created.account?.selectedAvatar || avatarId,
-                account: created.account,
+                avatarId: resolvedAccount?.selectedAvatar || avatarId,
+                account: resolvedAccount,
                 sessionToken: resolvedToken,
                 restoreCode: created.restoreCode || "",
               });
             }
           }
+
+          if (resolvedToken && loadStoredAccount()?.pendingOfflineSync) {
+            const syncedUp = await syncAccountProgress({
+              sessionToken: resolvedToken,
+              timeoutMs: 4500,
+            });
+            if (game.session !== session) return;
+            if (syncedUp?.ok && syncedUp.account) {
+              resolvedAccount = syncedUp.account;
+              session.account = syncedUp.account;
+              if (Array.isArray(syncedUp.skills)) {
+                game.skills?.syncAccountSkills?.(syncedUp.skills);
+              }
+              if (syncedUp.loadouts || syncedUp.characters) {
+                game.skills?.syncAccountLoadouts?.(
+                  syncedUp.loadouts || syncedUp.account?.loadouts,
+                  syncedUp.characters || syncedUp.account?.characters,
+                );
+              }
+              game.combatStats?.syncProfile?.(syncedUp.account);
+              syncAccountHud(syncedUp.account, { name: session.name, avatarId });
+              accountSettings?.sync?.({
+                name: session.name,
+                avatarId: syncedUp.account.selectedAvatar || avatarId,
+                account: syncedUp.account,
+                sessionToken: resolvedToken,
+              });
+            } else if (syncedUp?.unauthorized) {
+              game.onlinePending = false;
+              handleSessionReplaced({
+                message:
+                  syncedUp.message ||
+                  "Nhân vật này vừa được đăng nhập ở trình duyệt hoặc thiết bị khác. Tiến trình mới nhất đã được lưu và phiên hiện tại đã đăng xuất.",
+              });
+              return;
+            }
+          }
+
           const { OnlineSession } = await import("./core/network/OnlineSession.js");
           if (game.session !== session || session.mode !== "online") return;
           let autoLinkAttempted = false;
+          let backgroundSyncQueued = false;
           const onlineSession = new OnlineSession(
             game,
             session.name,
@@ -1297,41 +1385,82 @@ if (game) {
                   });
                   return;
                 }
-                session.account = profile;
+                const currentStored = loadStoredAccount();
+                let effectiveProfile = profile;
+                let markPending = false;
+                if (
+                  !meta?.inventoryOnly &&
+                  profile &&
+                  hasHigherLocalProgress(currentStored, { account: profile })
+                ) {
+                  const merged = mergeAccountSnapshots(currentStored, {
+                    account: profile,
+                  });
+                  effectiveProfile = merged.account;
+                  markPending = Boolean(merged.pendingOfflineSync);
+                }
+                session.account = effectiveProfile;
                 saveStoredAccount({
-                  account: profile,
-                  ...(Array.isArray(profile?.skills)
-                    ? { skills: profile.skills }
+                  account: effectiveProfile,
+                  ...(Array.isArray(effectiveProfile?.skills)
+                    ? { skills: effectiveProfile.skills }
                     : {}),
-                  ...(profile?.loadouts ? { loadouts: profile.loadouts } : {}),
-                  ...(Array.isArray(profile?.characters)
-                    ? { characters: profile.characters }
+                  ...(effectiveProfile?.loadouts
+                    ? { loadouts: effectiveProfile.loadouts }
                     : {}),
-                  ...(Array.isArray(profile?.inventory)
-                    ? { inventory: profile.inventory }
+                  ...(Array.isArray(effectiveProfile?.characters)
+                    ? { characters: effectiveProfile.characters }
                     : {}),
-                  ...(profile?.inventoryByAvatar
-                    ? { inventoryByAvatar: profile.inventoryByAvatar }
+                  ...(Array.isArray(effectiveProfile?.inventory)
+                    ? { inventory: effectiveProfile.inventory }
                     : {}),
-                  ...(profile?.equippedGearByAvatar
-                    ? { equippedGearByAvatar: profile.equippedGearByAvatar }
+                  ...(effectiveProfile?.inventoryByAvatar
+                    ? { inventoryByAvatar: effectiveProfile.inventoryByAvatar }
                     : {}),
-                  ...(profile?.gearEnhancementsByAvatar
-                    ? { gearEnhancementsByAvatar: profile.gearEnhancementsByAvatar }
+                  ...(effectiveProfile?.equippedGearByAvatar
+                    ? { equippedGearByAvatar: effectiveProfile.equippedGearByAvatar }
                     : {}),
-                  ...(profile?.quickSlotsByAvatar
-                    ? { quickSlotsByAvatar: profile.quickSlotsByAvatar }
+                  ...(effectiveProfile?.gearEnhancementsByAvatar
+                    ? {
+                        gearEnhancementsByAvatar:
+                          effectiveProfile.gearEnhancementsByAvatar,
+                      }
                     : {}),
+                  ...(effectiveProfile?.quickSlotsByAvatar
+                    ? { quickSlotsByAvatar: effectiveProfile.quickSlotsByAvatar }
+                    : {}),
+                  ...(Number.isFinite(Number(effectiveProfile?.bossKills))
+                    ? { bossKills: Number(effectiveProfile.bossKills) }
+                    : {}),
+                  ...(effectiveProfile?.talentsByAvatar
+                    ? { talentsByAvatar: effectiveProfile.talentsByAvatar }
+                    : {}),
+                  ...(effectiveProfile?.talentResetState
+                    ? { talentResetState: effectiveProfile.talentResetState }
+                    : {}),
+                  ...(!meta?.inventoryOnly ? { pendingOfflineSync: markPending } : {}),
                 });
-                syncAccountHud(profile, {
+                if (markPending && !backgroundSyncQueued) {
+                  const tok = session?.sessionToken || resolvedToken || currentStored?.sessionToken;
+                  if (tok) {
+                    backgroundSyncQueued = true;
+                    void syncAccountProgress({
+                      sessionToken: tok,
+                      timeoutMs: 4500,
+                    }).finally(() => {
+                      backgroundSyncQueued = false;
+                    });
+                  }
+                }
+                syncAccountHud(effectiveProfile, {
                   name: session.name,
-                  avatarId: profile?.selectedAvatar || avatarId,
+                  avatarId: effectiveProfile?.selectedAvatar || avatarId,
                   inventoryOnly: Boolean(meta?.inventoryOnly),
                 });
                 accountSettings?.sync?.({
                   name: session.name,
-                  avatarId: profile?.selectedAvatar || avatarId,
-                  account: profile,
+                  avatarId: effectiveProfile?.selectedAvatar || avatarId,
+                  account: effectiveProfile,
                 });
               },
               onMissingProfile: async () => {
@@ -1342,22 +1471,54 @@ if (game) {
                   session.name
                 ) {
                   autoLinkAttempted = true;
+                  const priorLocal = loadStoredAccount();
                   const linked = await createCharacterAccount({
                     name: session.name,
                     selectedAvatar: game.bike?.avatarId || avatarId,
+                    timeoutMs: 4500,
+                    maxAttempts: 2,
                   });
                   if (game.session !== session || game.online !== onlineSession) return;
                   if (linked?.ok && linked.sessionToken) {
+                    let nextLinkedAccount = linked.account;
+                    if (hasHigherLocalProgress(priorLocal, linked)) {
+                      const merged = mergeAccountSnapshots(priorLocal, linked);
+                      const mergedSaved = saveStoredAccount({
+                        sessionToken: linked.sessionToken,
+                        restoreCode: linked.restoreCode || "",
+                        account: merged.account,
+                        skills: merged.skills,
+                        characters: merged.characters,
+                        loadouts: merged.loadouts,
+                        inventory: merged.inventory,
+                        inventoryByAvatar: merged.inventoryByAvatar,
+                        equippedGearByAvatar: merged.equippedGearByAvatar,
+                        gearEnhancementsByAvatar: merged.gearEnhancementsByAvatar,
+                        quickSlotsByAvatar: merged.quickSlotsByAvatar,
+                        bossKills: merged.bossKills,
+                        talentsByAvatar: merged.talentsByAvatar,
+                        talentResetState: merged.talentResetState,
+                        pendingOfflineSync: true,
+                      });
+                      nextLinkedAccount = mergedSaved.account;
+                      const synced = await syncAccountProgress({
+                        sessionToken: linked.sessionToken,
+                        timeoutMs: 4500,
+                      });
+                      if (synced?.ok && synced.account) {
+                        nextLinkedAccount = synced.account;
+                      }
+                    }
                     session.sessionToken = linked.sessionToken;
                     session.restoreCode = linked.restoreCode || "";
-                    session.account = linked.account;
+                    session.account = nextLinkedAccount;
                     onlineSession.dispose({ keepPanel: false });
                     if (game.online === onlineSession) game.online = null;
                     await activateSession({
                       ...session,
                       sessionToken: linked.sessionToken,
                       restoreCode: linked.restoreCode || "",
-                      account: linked.account,
+                      account: nextLinkedAccount,
                       onlineToken: null,
                       restored: true,
                     });
@@ -1626,6 +1787,11 @@ if (game) {
           stored?.quickSlotsByAvatar ||
           game.charms?.quickSlotsByAvatar ||
           {},
+        bossKills: Number.isFinite(Number(activeAcct?.bossKills ?? stored?.bossKills))
+          ? Math.max(0, Math.floor(Number(activeAcct?.bossKills ?? stored?.bossKills)))
+          : 0,
+        talentsByAvatar: activeAcct?.talentsByAvatar || stored?.talentsByAvatar || {},
+        talentResetState: activeAcct?.talentResetState || stored?.talentResetState || undefined,
         sessionToken: session?.sessionToken || stored?.sessionToken || null,
         inCombat,
         nearNpc: game.npcMerchants?.getNearbyNpc?.() || null,
@@ -1642,6 +1808,9 @@ if (game) {
       skills,
       loadouts,
       characters,
+      bossKills,
+      talentsByAvatar,
+      talentResetState,
     }) => {
       const stored = loadStoredAccount();
       const activeAv = cleanAvatarId(
@@ -1686,6 +1855,22 @@ if (game) {
       const nextChars = Array.isArray(characters)
         ? characters
         : base.characters || stored?.characters || [];
+      const nextBossKills = Number.isFinite(
+        Number(bossKills ?? base.bossKills ?? session?.account?.bossKills ?? stored?.bossKills),
+      )
+        ? Math.max(
+            0,
+            Math.floor(
+              Number(bossKills ?? base.bossKills ?? session?.account?.bossKills ?? stored?.bossKills),
+            ),
+          )
+        : 0;
+      const nextTalentsByAvatar = sanitizeTalentsByAvatar(
+        talentsByAvatar || base.talentsByAvatar || session?.account?.talentsByAvatar || stored?.talentsByAvatar || {},
+      );
+      const nextTalentResetState = sanitizeTalentResetState(
+        talentResetState || base.talentResetState || session?.account?.talentResetState || stored?.talentResetState || null,
+      );
       const merged = {
         ...base,
         inventory: nextInventory,
@@ -1695,19 +1880,31 @@ if (game) {
         quickSlotsByAvatar: nextQuick,
         skills: nextSkills,
         loadouts: nextLoadouts,
+        bossKills: nextBossKills,
+        talentsByAvatar: nextTalentsByAvatar,
+        talentResetState: nextTalentResetState,
         ...(nextChars.length > 0 ? { characters: nextChars } : {}),
       };
       if (session) session.account = merged;
       const skillsOrLoadoutsChanged = Boolean(skills || loadouts);
+      const progressionChanged = Boolean(
+        skills ||
+          loadouts ||
+          talentsByAvatar ||
+          talentResetState ||
+          Number.isFinite(Number(bossKills)),
+      );
       game.charms?.applyInventorySync?.({
         avatarId: activeAv,
         inventory: nextInventoryByAvatar[activeAv] || nextInventory,
         inventoryByAvatar: nextInventoryByAvatar,
         quickSlotsByAvatar: nextQuick,
       });
-      if (skillsOrLoadoutsChanged) {
-        game.skills?.syncAccountSkills?.(nextSkills);
-        game.skills?.syncAccountLoadouts?.(nextLoadouts, nextChars);
+      if (progressionChanged) {
+        if (skillsOrLoadoutsChanged) {
+          game.skills?.syncAccountSkills?.(nextSkills);
+          game.skills?.syncAccountLoadouts?.(nextLoadouts, nextChars);
+        }
         game.combatStats?.syncProfile?.(merged);
       } else {
         game.combatStats?.syncGear?.(nextGear, nextGearEnhancements);
@@ -1715,7 +1912,7 @@ if (game) {
       syncAccountHud(merged, {
         name: session?.name,
         avatarId: activeAv,
-        inventoryOnly: !skillsOrLoadoutsChanged,
+        inventoryOnly: !progressionChanged,
       });
       game.updateHud?.();
       accountSettings?.sync?.({

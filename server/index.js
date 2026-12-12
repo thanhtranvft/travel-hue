@@ -102,11 +102,12 @@ export async function handleNodeAccountRequest(req, res, online, pathnameOverrid
     pathnameOverride ||
     new URL(req.originalUrl || req.url || "/", "http://local").pathname;
   const pathname = normalizeEndpointPath(rawPathname, "/");
+  const maxBodyBytes = pathname === "/api/account/sync" ? 65536 : 2048;
   const resSpec = await handleAccountApiRequest({
     method: req.method,
     pathname,
     headers: req.headers,
-    readJsonBody: () => readNodeJsonBody(req, 2048),
+    readJsonBody: () => readNodeJsonBody(req, maxBodyBytes),
     clientIp: extractClientIp(req.headers, req.socket?.remoteAddress),
     store: online.accountStore,
     rateLimiter: online.restoreLimiter,
@@ -308,6 +309,9 @@ export async function attachOnlineServer(
     applyTalentUpdateToRoom: async (accountId, payload) => {
       room.applyTalentUpdate?.(accountId, payload);
     },
+    applyAccountSyncToRoom: async (accountId, payload) => {
+      room.applyAccountSync?.(accountId, payload);
+    },
   };
   const wss = new WebSocketServer({
     noServer: true,
@@ -350,8 +354,10 @@ export async function attachOnlineServer(
       windowAt = Date.now(),
       messages = 0;
     ws.alive = true;
+    ws.missedPongs = 0;
     ws.on("pong", () => {
       ws.alive = true;
+      ws.missedPongs = 0;
     });
     ws.on("error", () => {});
     const send = (message) => {
@@ -517,13 +523,20 @@ export async function attachOnlineServer(
   const heartbeat = setInterval(() => {
     for (const ws of wss.clients) {
       if (!ws.alive) {
-        ws.terminate();
-        continue;
+        ws.missedPongs = (ws.missedPongs || 0) + 1;
+        if (ws.missedPongs >= 2) {
+          ws.terminate();
+          continue;
+        }
+      } else {
+        ws.missedPongs = 0;
       }
       ws.alive = false;
-      ws.ping();
+      try {
+        ws.ping();
+      } catch {}
     }
-  }, 5000);
+  }, 10000);
   return {
     room,
     wss,

@@ -288,6 +288,76 @@ export async function handleAccountApiRequest({
     );
   }
 
+  if (pathname === "/api/account/sync" && method === "POST") {
+    const token = extractBearerToken(headers);
+    if (!token) {
+      return jsonResponse(
+        401,
+        { ok: false, error: "UNAUTHORIZED", message: "Thiếu phiên đăng nhập." },
+        corsHeaders,
+      );
+    }
+    const body = await readJsonBody();
+    if (body === null) {
+      return jsonResponse(
+        400,
+        { ok: false, error: "BAD_JSON", message: "Dữ liệu đồng bộ không hợp lệ." },
+        corsHeaders,
+      );
+    }
+    const found = await store.getBySessionToken({ sessionToken: token });
+    if (!found?.account?.id) {
+      return jsonResponse(
+        401,
+        { ok: false, error: "UNAUTHORIZED", message: "Phiên đăng nhập không hợp lệ." },
+        corsHeaders,
+      );
+    }
+    return withApiMutationLock(found.account.id, async () => {
+      await sessionHooks?.flushAccountProfile?.(found.account.id);
+      if (typeof store.syncAccountSnapshot !== "function") {
+        return jsonResponse(
+          501,
+          { ok: false, error: "NOT_SUPPORTED", message: "Máy chủ chưa hỗ trợ đồng bộ." },
+          corsHeaders,
+        );
+      }
+      const synced = await store.syncAccountSnapshot({
+        sessionToken: token,
+        payload: body,
+      });
+      if (synced?.error) {
+        return jsonResponse(
+          synced.status || 400,
+          { ok: false, error: synced.error, message: synced.message },
+          corsHeaders,
+        );
+      }
+      if (sessionHooks?.applyAccountSyncToRoom) {
+        await sessionHooks.applyAccountSyncToRoom(synced.account.id, synced);
+      }
+      return jsonResponse(
+        200,
+        {
+          ok: true,
+          account: synced.account,
+          characters: synced.characters || synced.account?.characters || [],
+          skills: synced.skills || [],
+          loadouts: synced.loadouts || {},
+          inventory: synced.inventory || [],
+          inventoryByAvatar: synced.inventoryByAvatar || {},
+          equippedGearByAvatar: synced.equippedGearByAvatar || {},
+          gearEnhancementsByAvatar: synced.gearEnhancementsByAvatar || {},
+          quickSlotsByAvatar: synced.quickSlotsByAvatar || {},
+          bossKills: synced.bossKills ?? 0,
+          talentsByAvatar: synced.talentsByAvatar || {},
+          talentResetState: synced.talentResetState || null,
+        },
+        corsHeaders,
+      );
+    });
+  }
+
   if (pathname === "/api/account/rotate-code" && method === "POST") {
     const token = extractBearerToken(headers);
     if (!token) {

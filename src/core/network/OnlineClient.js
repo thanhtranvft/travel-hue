@@ -61,7 +61,10 @@ export class OnlineClient extends EventTarget {
       });
       return;
     }
-    const probeTimeoutMs = this.hasJoined ? 2200 : 1800;
+    const isAuthOrJoined = Boolean(
+      this.hasJoined || this.token || this.sessionToken,
+    );
+    const probeTimeoutMs = isAuthOrJoined ? 4500 : 2500;
     const probe = await probeOnlineAvailability(healthUrl, {
       useCache: false,
       timeoutMs: probeTimeoutMs,
@@ -70,7 +73,7 @@ export class OnlineClient extends EventTarget {
     if (probe && probe.available === false) {
       const maxProbeRetries = !probe.transient
         ? 0
-        : this.hasJoined
+        : isAuthOrJoined
           ? 2
           : probe.reason === "timeout"
             ? 0
@@ -80,7 +83,7 @@ export class OnlineClient extends EventTarget {
         clearTimeout(this.retry);
         this.retry = setTimeout(
           () => this.connect(),
-          Math.min(1800, 300 * 2 ** this.attempt++),
+          Math.min(1800, 250 * 2 ** Math.min(this.attempt++, 2)),
         );
         return;
       }
@@ -129,7 +132,15 @@ export class OnlineClient extends EventTarget {
         });
         return;
       }
-      const maxReconnectAttempts = this.hasJoined ? 2 : timedOut ? 0 : 1;
+      const maxReconnectAttempts = this.hasJoined
+        ? 3
+        : timedOut
+          ? isAuthOrJoined
+            ? 2
+            : 0
+          : isAuthOrJoined
+            ? 2
+            : 1;
       if (this.attempt >= maxReconnectAttempts) {
         this.stopped = true;
         this.setStatus("error");
@@ -143,10 +154,10 @@ export class OnlineClient extends EventTarget {
       this.setStatus("reconnecting");
       this.retry = setTimeout(
         () => this.connect(),
-        Math.min(2000, (this.hasJoined ? 350 : 250) * 2 ** Math.min(this.attempt++, 3)),
+        Math.min(1800, (this.hasJoined ? 300 : 220) * 2 ** Math.min(this.attempt++, 2)),
       );
     };
-    const handshakeMs = this.hasJoined ? 4500 : 3000;
+    const handshakeMs = isAuthOrJoined ? 6500 : 4000;
     const triggerTimeout = () => {
       if (settled || socket !== this.socket || this.stopped) return;
       timedOut = true;

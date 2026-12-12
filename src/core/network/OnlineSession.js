@@ -71,17 +71,18 @@ export class OnlineSession {
       this.onToken?.(detail.token, detail.player, Boolean(detail.reconnected));
       if (detail?.profile) {
         this.hasServerProfile = true;
-        this.game.combatStats?.syncProfile?.(detail.profile);
-        this.game.charms?.applyInventorySync?.({
-          ...detail.profile,
-          avatarId: detail.profile.selectedAvatar || game.bike?.avatarId,
-        });
-        this.game.skills?.syncAccountSkills?.(detail.profile.skills);
-        this.game.skills?.syncAccountLoadouts?.(
-          detail.profile.loadouts,
-          detail.profile.characters,
-        );
         this.onProfile?.(detail.profile);
+        const effectiveProfile = game.session?.account || detail.profile;
+        this.game.combatStats?.syncProfile?.(effectiveProfile);
+        this.game.charms?.applyInventorySync?.({
+          ...effectiveProfile,
+          avatarId: effectiveProfile.selectedAvatar || game.bike?.avatarId,
+        });
+        this.game.skills?.syncAccountSkills?.(effectiveProfile.skills);
+        this.game.skills?.syncAccountLoadouts?.(
+          effectiveProfile.loadouts,
+          effectiveProfile.characters,
+        );
       } else {
         this.hasServerProfile = false;
         this.onMissingProfile?.(detail);

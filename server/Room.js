@@ -2634,6 +2634,87 @@ export class Room {
     if (updated) this.snapshot();
     return updated;
   }
+  applyAccountSync(accountId, synced = {}) {
+    if (!accountId || !synced || typeof synced !== "object") return false;
+    let updated = false;
+    const now = this.now();
+    for (const p of this.players.values()) {
+      if (p.accountId !== accountId || p.evicted) continue;
+      if (Array.isArray(synced.characters) && synced.characters.length > 0) {
+        p.accountCharacters = buildAccountCharacters({
+          selectedAvatar: cleanAvatarId(synced.account?.selectedAvatar || p.avatar),
+          legacyLevel: synced.account?.level || p.accountLevel || 1,
+          legacyExp: synced.account?.exp || p.accountExp || 0,
+          legacyCoins: synced.account?.coins || p.accountCoins || 0,
+          existing: synced.characters,
+        });
+        this.syncPlayerActiveCharacterStats(p);
+      }
+      if (Array.isArray(synced.skills)) {
+        p.accountSkills = structuredClone(synced.skills);
+      }
+      if (synced.loadouts && typeof synced.loadouts === "object") {
+        p.accountLoadouts = structuredClone(synced.loadouts);
+      }
+      if (synced.inventoryByAvatar && typeof synced.inventoryByAvatar === "object") {
+        p.accountInventoryByAvatar = sanitizeInventoryByAvatar(synced.inventoryByAvatar, {
+          characters: p.accountCharacters || [],
+          fallbackAvatarId: cleanAvatarId(p.avatar),
+          updatedAt: now,
+        });
+      }
+      if (synced.equippedGearByAvatar && typeof synced.equippedGearByAvatar === "object") {
+        p.accountGearByAvatar = structuredClone(synced.equippedGearByAvatar);
+      }
+      if (synced.gearEnhancementsByAvatar && typeof synced.gearEnhancementsByAvatar === "object") {
+        p.accountGearEnhancementsByAvatar = sanitizeGearEnhancementsMap(
+          synced.gearEnhancementsByAvatar,
+          {
+            characters: p.accountCharacters || [],
+            inventoryByAvatar: p.accountInventoryByAvatar || undefined,
+          },
+        );
+      }
+      if (synced.quickSlotsByAvatar && typeof synced.quickSlotsByAvatar === "object") {
+        p.accountQuickSlotsByAvatar = sanitizeAccountQuickSlotsMap(
+          synced.quickSlotsByAvatar,
+          p.accountCharacters || [],
+        );
+      }
+      if (synced.talentsByAvatar && typeof synced.talentsByAvatar === "object") {
+        p.accountTalentsByAvatar = sanitizeTalentsByAvatar(synced.talentsByAvatar);
+      }
+      if (synced.talentResetState && typeof synced.talentResetState === "object") {
+        p.accountTalentResetState = sanitizeTalentResetState(synced.talentResetState, now);
+      }
+      if (Number.isFinite(Number(synced.bossKills))) {
+        p.accountBossKills = Math.max(
+          Math.max(0, Math.floor(Number(p.accountBossKills) || 0)),
+          Math.floor(Number(synced.bossKills)),
+        );
+      }
+      if (Array.isArray(synced.account?.visitedLandmarks)) {
+        p.visitedLandmarks = new Set(synced.account.visitedLandmarks);
+      }
+      this._syncPlayerActiveInventory(p, now);
+      this.syncPlayerCombatStats(p, { resetHp: false });
+      p.profileUpdatedAt = now;
+      p.profileDirty = false;
+      this.send(p, {
+        type: "progression",
+        source: "account_sync",
+        label: "Đồng bộ tiến trình",
+        gainedExp: 0,
+        gainedCoins: 0,
+        levelUp: false,
+        profile: this.publicProfile(p),
+      });
+      this.sendStatsSync(p, "account_sync");
+      this.sendInventorySync(p, "account_sync");
+      updated = true;
+    }
+    return updated;
+  }
   applySkillUpgrade(accountId, { skill, coins, skills, characters, loadouts } = {}) {
     if (!accountId) return false;
     let updated = false;
