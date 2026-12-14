@@ -23,6 +23,7 @@ import { AutoCombatController } from '../core/world/AutoCombatController.js';
 import { AutoNavigateController } from '../core/world/AutoNavigateController.js';
 import { MonsterController } from "../core/world/MonsterController.js";
 import { NpcMerchantController } from "../core/world/NpcMerchantController.js";
+import { PvpController } from "../core/world/PvpController.js";
 import { SpeedAuraEffect } from "../core/world/CharmSceneFX.js";
 import { ChurchBellController } from "../core/audio/ChurchBellController.js";
 import { sourcePan } from "../core/audio/spatial.js";
@@ -194,6 +195,7 @@ export class GamePresenter {
     this.autoNavigate = new AutoNavigateController(this);
     this.monsters = new MonsterController(this);
     this.npcMerchants = new NpcMerchantController(this);
+    this.pvp = new PvpController(this);
     this.visitedLandmarks = new Set();
     this.pendingLandmarks = new Set();
     this._lastYouthRewardAt = 0;
@@ -250,7 +252,7 @@ export class GamePresenter {
         e.metaKey ||
         e.altKey ||
         document.querySelector(
-          "#capture-modal:not([hidden]), #skill-panel-modal:not([hidden]), #stats-panel-modal:not([hidden]), #inventory-shop-modal:not([hidden]), #boss-directory-modal:not([hidden]), #game-settings-modal:not([hidden]), .session-overlay:not([hidden])",
+          "#capture-modal:not([hidden]), #skill-panel-modal:not([hidden]), #stats-panel-modal:not([hidden]), #inventory-shop-modal:not([hidden]), #boss-directory-modal:not([hidden]), #pvp-challenge-modal:not([hidden]), #game-settings-modal:not([hidden]), .session-overlay:not([hidden])",
         ) ||
         e.target.closest?.('input,select,textarea,[contenteditable="true"]')
       )
@@ -306,7 +308,8 @@ export class GamePresenter {
           this.youthRides?.handleKeyG?.() ||
           this.cafeLounge?.handleKeyG?.() ||
           this.snackStalls?.handleKeyAction?.() ||
-          this.riverActivities?.handleKeyG?.()
+          this.riverActivities?.handleKeyG?.() ||
+          this.pvp?.handleKeyAction?.()
         ) {
           e.preventDefault();
         }
@@ -327,7 +330,8 @@ export class GamePresenter {
           this.youthRides?.handleEscape?.() ||
           this.cafeLounge?.handleEscape?.() ||
           this.snackStalls?.handleEscape?.() ||
-          this.riverActivities?.handleEscape?.();
+          this.riverActivities?.handleEscape?.() ||
+          this.pvp?.handleEscape?.();
       }
       if (key === "1") this.useQuickSlot(0);
       if (key === "2") this.useQuickSlot(1);
@@ -485,6 +489,7 @@ export class GamePresenter {
     this.snackStalls?.reset?.();
     this.youthRides?.reset?.();
     this.binoculars?.reset?.();
+    this.pvp?.reset?.();
     this.skills?.resetSessionBuffs?.({ keepRage: true });
     this.view?.resetLandmarkNotice?.();
     const { x, z, heading } = district.spawn;
@@ -621,6 +626,7 @@ export class GamePresenter {
     this.view.syncMode(this);
   }
   setAvatar(avatarId) {
+    if (this.pvp?.isInDuel?.()) return this.bike.avatarId;
     const previous=this.bike.avatarId;
     const chosen = this.bike.setAvatar(avatarId);
     if(previous!==chosen && this.combat){this.combat.reset();this.combat.buff=null;}
@@ -1030,6 +1036,7 @@ export class GamePresenter {
     this.combat?.update(dt);
     this.monsters?.update?.(dt, this.elapsed);
     this.npcMerchants?.update?.(dt, this.elapsed);
+    this.pvp?.update?.(dt, this.elapsed);
     this.gameMode?.update(dt, this.elapsed);
     this.riverActivities?.update?.(dt, this.elapsed);
     this.cafeLounge?.update?.(dt, this.elapsed);

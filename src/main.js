@@ -14,6 +14,7 @@ import "./ui/skill-panel.css";
 import "./ui/stats-panel.css";
 import "./ui/inventory-shop.css";
 import "./ui/boss-directory.css";
+import "./ui/pvp.css";
 import onlineConfig from "./data/online-config.json" with { type: "json" };
 import {
   chooseSession,
@@ -1681,7 +1682,8 @@ if (game) {
       const stored = loadStoredAccount();
       const activeAcct = session?.account || stored?.account || null;
       const inCombat = Boolean(
-        game.combat?.state?.action ||
+        game.pvp?.isInDuel?.() ||
+          game.combat?.state?.action ||
           game.combatStats?.isKoActive?.() ||
           (game.stun || 0) > 0 ||
           ((game.combatStats?.lastCombatAt || 0) > 0 &&
@@ -1765,7 +1767,8 @@ if (game) {
       const stored = loadStoredAccount();
       const activeAcct = session?.account || stored?.account || null;
       const inCombat = Boolean(
-        game.combat?.state?.action ||
+        game.pvp?.isInDuel?.() ||
+          game.combat?.state?.action ||
           game.combatStats?.isKoActive?.() ||
           (game.stun || 0) > 0 ||
           ((game.combatStats?.lastCombatAt || 0) > 0 &&

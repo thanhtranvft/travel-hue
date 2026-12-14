@@ -234,7 +234,17 @@ export class OnlineSession {
         inventoryOnly: true,
         inventoryDetail: detail,
       });
+      game.pvp?.onCoinsUpdated?.(game.session?.account?.coins);
       game.updateHud?.();
+    });
+    this.client.addEventListener("pvp_invite", ({ detail }) => {
+      game.pvp?.onServerInvite?.(detail);
+    });
+    this.client.addEventListener("pvp_state", ({ detail }) => {
+      game.pvp?.onServerState?.(detail);
+    });
+    this.client.addEventListener("pvp_result", ({ detail }) => {
+      game.pvp?.onServerResult?.(detail);
     });
     this.client.addEventListener("binoculars_rent_ack", ({ detail }) => {
       if (!detail || detail.ok) return;
@@ -531,6 +541,26 @@ export class OnlineSession {
   }
   sendTrafficCrash(actorType = "pedestrian") {
     this.client.send({ type: "traffic_crash", actorType });
+  }
+  sendPvpChallenge(targetId, wagerCoins = 0) {
+    this.client.send({
+      type: "pvp_challenge",
+      targetId,
+      wagerCoins: Math.max(0, Math.floor(Number(wagerCoins) || 0)),
+    });
+  }
+  sendPvpRespond(duelId, accept = false) {
+    this.client.send({
+      type: "pvp_respond",
+      duelId,
+      accept: Boolean(accept),
+    });
+  }
+  sendPvpForfeit(duelId = null) {
+    this.client.send({
+      type: "pvp_forfeit",
+      ...(duelId ? { duelId } : {}),
+    });
   }
   sendModeAction(action, payload = {}) {
     this.client.send({ type: "mode_action", action, ...payload });

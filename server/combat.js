@@ -66,7 +66,24 @@ function getAreaCombatSpatial(a) {
 }
 
 function combatAllowed(p, now, { ignoreStun = false } = {}) {
-  return p?.ready && !p.paused && p.send && !p.evicted && footStance(p.stance) && now >= (p.koUntil || 0) && (ignoreStun || now >= (p.stunnedUntil || 0)) && !(p.jumpHeight > 0.03);
+  return p?.ready && !p.paused && p.send && !p.evicted && footStance(p.stance) && now >= (p.koUntil || 0) && !(p.pvpCountdownUntil && now < p.pvpCountdownUntil) && (ignoreStun || now >= (p.stunnedUntil || 0)) && !(p.jumpHeight > 0.03);
+}
+
+function hasClearStrikeLine(from, to, canStand) {
+  if (typeof canStand !== "function") return true;
+  const dist = Math.hypot((to.x || 0) - (from.x || 0), (to.z || 0) - (from.z || 0));
+  const stopMargin = Math.max(0.15, (Number(to.radius) || 0.35) * 0.75);
+  const maxCheck = Math.max(0, dist - stopMargin);
+  if (maxCheck <= 0.05) return true;
+  const steps = Math.max(1, Math.ceil(maxCheck / 0.14));
+  const y = Number(from.y) || 0.25;
+  for (let i = 1; i <= steps; i++) {
+    const u = (i / steps) * (maxCheck / dist);
+    const px = from.x + (to.x - from.x) * u;
+    const pz = from.z + (to.z - from.z) * u;
+    if (!canStand(px, pz, y)) return false;
+  }
+  return true;
 }
 function combatPath(room, p) {
   const sampler = room.createRoadSampler(p.region);
@@ -156,6 +173,19 @@ function tickRoomMonsters(room, now) {
 }
 function gatherCombatTargetsForPlayer(room, p, sim) {
   const targets = [];
+  const pvpOpp = room.getActivePvpOpponent?.(p, room.now());
+  if (pvpOpp && (pvpOpp.hp || 0) > 0) {
+    targets.push({
+      id: pvpOpp.id,
+      x: pvpOpp.x,
+      y: pvpOpp.y,
+      z: pvpOpp.z,
+      hp: pvpOpp.hp,
+      radius: 0.45,
+      hitHeight: 0.85,
+      isPvpOpponent: true,
+    });
+  }
   if (sim?.monsters) {
     for (const mob of sim.monsters) {
       if (mob && mob.alive !== false && (mob.hp || 0) > 0) {
@@ -193,7 +223,7 @@ function validateClientTargetPoint(p, rawPoint, maxRange, canStand) {
 
 function handleCombat(room, p, m) {
   const now = room.now();
-  if (!combatAllowed(p, now)) return room.send(p, { type: "combat_reject", seq: m.seq, reason: !p.ready ? "NOT_READY" : p.paused ? "PAUSED" : !footStance(p.stance) ? "ACTIVITY" : now < (p.koUntil || 0) ? "KO" : now < (p.stunnedUntil || 0) ? "STUNNED" : p.jumpHeight > 0.03 ? "AIRBORNE" : "UNAVAILABLE" });
+  if (!combatAllowed(p, now)) return room.send(p, { type: "combat_reject", seq: m.seq, reason: !p.ready ? "NOT_READY" : p.paused ? "PAUSED" : !footStance(p.stance) ? "ACTIVITY" : now < (p.koUntil || 0) ? "KO" : (p.pvpCountdownUntil && now < p.pvpCountdownUntil) ? "PVP_COUNTDOWN" : now < (p.stunnedUntil || 0) ? "STUNNED" : p.jumpHeight > 0.03 ? "AIRBORNE" : "UNAVAILABLE" });
   p.combatState ||= new CombatState();
   const canStand = combatPath(room, p);
   if (m.action === "training") {
@@ -355,6 +385,84 @@ function tickCombat(room, now) {
           },
         });
       }
+
+      const pvpOpp = room.getActivePvpOpponent?.(p, now);
+      if (pvpOpp && !pvpOpp.evicted && now >= (pvpOpp.koUntil || 0)) {
+        action.hitIds ||= new Set();
+        const pvpTargetKey = `pvp:${pvpOpp.id}`;
+        if (!action.hitIds.has(pvpTargetKey)) {
+          const attackHeading = Number.isFinite(action.heading) ? action.heading : p.heading || 0;
+          const range = skill?.range || action.range || meleeReach(p.avatar, action.combo || 1);
+          const arc = skill ? ((skill.arc || 90) * Math.PI) / 180 : COMBAT.arc;
+          const targetPoint = action.targetPoint || skill?.targetPoint || null;
+          const aoeRadius = Number(action.aoeRadius || skill?.aoeRadius) || 0;
+          const oppTarget = {
+            id: pvpOpp.id,
+            x: pvpOpp.x,
+            y: pvpOpp.y || 0,
+            z: pvpOpp.z,
+            radius: 0.45,
+            hitHeight: 0.85,
+          };
+          const inCone = inStrikeCone(
+            { x: p.x, y: p.y || 0, z: p.z, heading: attackHeading },
+            oppTarget,
+            range,
+            arc,
+          );
+          const inDestAoe =
+            !inCone &&
+            aoeRadius > 0 &&
+            targetPoint &&
+            Number.isFinite(targetPoint.x) &&
+            Number.isFinite(targetPoint.z) &&
+            Math.hypot(oppTarget.x - p.x, oppTarget.z - p.z) <= range + 2.0 &&
+            Math.hypot(oppTarget.x - targetPoint.x, oppTarget.z - targetPoint.z) <= aoeRadius + oppTarget.radius &&
+            Math.abs((oppTarget.y || 0) - (p.y || 0)) < 1.35;
+          if ((inCone || inDestAoe) && hasClearStrikeLine(p, oppTarget, pathFn)) {
+            action.hitIds.add(pvpTargetKey);
+            const attackerStats = p.rpgStats || room.syncPlayerCombatStats(p);
+            const effectiveAttacker = effectiveCombatStats(attackerStats, p.combatBuff, now);
+            const weaponId = p.accountGearByAvatar?.[p.avatar]?.weapon || null;
+            const hit = room.applyDamageToPlayer(pvpOpp, {
+              attackerStats: effectiveAttacker,
+              attackerName: p.name,
+              attackerId: p.id,
+              rawMultiplier: skill?.damageMultiplier || (action.combo === 3 ? 1.2 : 1),
+              isSkill: Boolean(skill),
+              skillPowerPct: skill?.skillPowerPct || 0,
+              kind: "pvp",
+              respectShield: true,
+              knockback: Boolean(!skill || (skill.knockback ?? 1) > 0),
+              isPvp: true,
+            });
+            if (hit && !hit.ignored) {
+              if ((skill?.enemySlowMs || 0) > 0 && (pvpOpp.skillSlowImmuneUntil || 0) <= now) {
+                const tenacityMult = 1 - Math.min(25, pvpOpp.rpgStats?.talentBonus?.tenacityPct || 0) / 100;
+                pvpOpp.slowedUntil = Math.max(
+                  pvpOpp.slowedUntil || 0,
+                  now + Math.max(150, Math.round(skill.enemySlowMs * tenacityMult)),
+                );
+              }
+              room.publishToRoom(roomKey, {
+                type: "combat_contact",
+                playerId: p.id,
+                actionId: action.id,
+                contact: strikeContact(p, oppTarget),
+                isCrit: Boolean(hit.isCrit),
+                combo: action.combo || 1,
+                weaponId,
+                isSkill: isSkillAction,
+              });
+              room.addRage(p, action.skillId ? 5 : 8, "combat", { now, forceSync: true });
+              p.lastCombatAt = now;
+              if (hit.ko) {
+                room.onPvpPlayerDefeated?.(pvpOpp, p);
+              }
+            }
+          }
+        }
+      }
     });
     if (wasDodge) {
       const sampler = room.createRoadSampler(p.region);
@@ -476,7 +584,9 @@ export function castCombatSkill(room, p, ctx, now, effectiveCdMs, slotKey = ctx.
     p.skillStunImmuneUntil = Math.max(p.skillStunImmuneUntil || 0, now + durationMs);
   }
   if (stats.healPct > 0) {
-    p.hp = Math.min(p.maxHp, p.hp + Math.round(p.maxHp * stats.healPct / 100));
+    const inPvp = Boolean(room.isPlayerInPvp?.(p, now));
+    const cappedHealPct = inPvp ? Math.min(12, stats.healPct) : stats.healPct;
+    p.hp = Math.min(p.maxHp, p.hp + Math.round((p.maxHp * cappedHealPct) / 100));
     room.sendStatsSync(p, "skill_heal");
   }
 

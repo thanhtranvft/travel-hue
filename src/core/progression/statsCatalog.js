@@ -10,6 +10,19 @@ export const HP_RULES = Object.freeze({
   pvpTimeoutMs: 120000,
 });
 
+export const PVP_WAGER_OPTIONS = Object.freeze([0, 20, 50, 100]);
+
+export const PVP_RULES = Object.freeze({
+  challengeRangeM: 12,
+  respondRangeM: 15,
+  arenaRadiusM: 17,
+  inviteTimeoutMs: 15000,
+  countdownMs: 3000,
+  matchDurationMs: 90000,
+  ringOutGraceMs: 5000,
+  baseLevel: 20,
+});
+
 export const TRAFFIC_COLLISION_DAMAGE_PCT = Object.freeze({
   truck: 0.5,
   car: 0.5,
@@ -284,6 +297,164 @@ export function computeCharacterStats({
   };
 }
 
+export function computePvpCharacterStats({
+  avatarId = DEFAULT_AVATAR_ID,
+  level = 1,
+  skills = [],
+  equippedGear = null,
+  gearEnhancements = null,
+  talents = null,
+  activeBuffs = null,
+} = {}) {
+  const cleaned = cleanAvatarId(avatarId);
+  const safeLevel = Math.max(1, Math.min(99, Math.floor(Number(level) || 1)));
+  const baseline = computeCharacterStats({
+    avatarId: cleaned,
+    level: PVP_RULES.baseLevel,
+    skills: [],
+    equippedGear: null,
+    gearEnhancements: null,
+    talents: null,
+    activeBuffs: null,
+  });
+
+  const levelRatio = Math.max(0, Math.min(1, (safeLevel - 1) / 98));
+  const gearBonus = aggregateEquipmentModifiers(equippedGear, gearEnhancements);
+  const rawGearPower =
+    (gearBonus.pct.hpPct || 0) +
+    (gearBonus.pct.atkPct || 0) +
+    (gearBonus.pct.defPct || 0) +
+    (gearBonus.pct.agiPct || 0) +
+    (gearBonus.flat.atk || 0) * 0.5 +
+    (gearBonus.flat.def || 0) * 0.5 +
+    (gearBonus.flat.hp || 0) * 0.05;
+  const gearRatio = Math.max(0, Math.min(1, rawGearPower / 140));
+
+  const passiveDef = getSkillByAvatarAndSlot(cleaned, "passive");
+  const passiveRank = passiveDef ? getSkillRankFromList(skills, passiveDef.id) : 1;
+  const passiveSteps = Math.max(0, Math.min(4, passiveRank - 1));
+  const passiveRatio = passiveSteps / 4;
+
+  const rawTalentBonus = aggregateTalentModifiers(
+    safeLevel >= TALENT_UNLOCK_LEVEL ? talents : null,
+  );
+  const talentRatio = Math.max(0, Math.min(1, (rawTalentBonus.spentPoints || 0) / 30));
+
+  // Total edge from Lv.1 naked -> Lv.99 maxed stays bounded around ~8-9%
+  const coreScale =
+    1 +
+    levelRatio * 0.035 +
+    gearRatio * 0.025 +
+    passiveRatio * 0.015 +
+    talentRatio * 0.015;
+
+  let maxHp = baseline.maxHp * coreScale;
+  let atk = baseline.atk * coreScale;
+  let def = baseline.def * coreScale;
+  let agi =
+    baseline.agi +
+    levelRatio * 2 +
+    gearRatio * 2 +
+    passiveRatio * 2 +
+    Math.min(4, (rawTalentBonus.agi || 0) * 0.15);
+
+  let critRate =
+    baseline.critRate +
+    gearRatio * 1.5 +
+    passiveRatio * 1.0 +
+    Math.min(2.0, (rawTalentBonus.critRate || 0) * 0.15);
+  let critDmg =
+    baseline.critDmg +
+    gearRatio * 4 +
+    passiveRatio * 3 +
+    Math.min(6, (rawTalentBonus.critDmg || 0) * 0.15);
+  let skillPowerPct =
+    baseline.skillPowerPct +
+    gearRatio * 3 +
+    passiveRatio * 3 +
+    Math.min(4, (rawTalentBonus.skillPowerPct || 0) * 0.15);
+
+  if (baseline.classId === "heavy") {
+    maxHp *= 1 + passiveRatio * 0.01;
+  } else if (baseline.classId === "vanguard") {
+    def *= 1 + passiveRatio * 0.015;
+  } else if (baseline.classId === "agile") {
+    critRate += passiveRatio * 1.0;
+  } else if (baseline.classId === "tactician") {
+    skillPowerPct += passiveRatio * 2.0;
+  } else if (baseline.classId === "mage") {
+    skillPowerPct += passiveRatio * 2.5;
+  } else if (baseline.classId === "archer") {
+    critDmg += passiveRatio * 3;
+  }
+
+  if (activeBuffs && typeof activeBuffs === "object") {
+    if (Number.isFinite(activeBuffs.atkPct)) atk *= 1 + Math.min(25, activeBuffs.atkPct) / 100;
+    if (Number.isFinite(activeBuffs.defPct)) def *= 1 + Math.min(25, activeBuffs.defPct) / 100;
+    if (Number.isFinite(activeBuffs.agiPct)) agi *= 1 + Math.min(20, activeBuffs.agiPct) / 100;
+    if (Number.isFinite(activeBuffs.critRatePct)) critRate += Math.min(12, activeBuffs.critRatePct);
+    if (Number.isFinite(activeBuffs.critDmgPct)) critDmg += Math.min(25, activeBuffs.critDmgPct);
+  }
+
+  const pvpTalentBonus = {
+    spentPoints: rawTalentBonus.spentPoints || 0,
+    hpPct: 0,
+    flatHp: 0,
+    atkPct: 0,
+    flatAtk: 0,
+    defPct: 0,
+    flatDef: 0,
+    agi: 0,
+    critRate: 0,
+    critDmg: 0,
+    skillPowerPct: 0,
+    armorPiercePct: Math.min(6, Math.round((rawTalentBonus.armorPiercePct || 0) * 0.15 * 10) / 10),
+    damageReductionBonusPct: Math.min(6, Math.round((rawTalentBonus.damageReductionBonusPct || 0) * 0.15 * 10) / 10),
+    skillResistPct: Math.min(6, Math.round((rawTalentBonus.skillResistPct || 0) * 0.15 * 10) / 10),
+    tenacityPct: Math.min(12, Math.round((rawTalentBonus.tenacityPct || 0) * 0.25 * 10) / 10),
+    healEfficiencyPct: Math.min(10, Math.round((rawTalentBonus.healEfficiencyPct || 0) * 0.2 * 10) / 10),
+    regenPerSecBonusPct: Math.min(1, Math.round((rawTalentBonus.regenPerSecBonusPct || 0) * 0.2 * 10) / 10),
+    bossDamagePct: 0,
+    mobDamagePct: 0,
+    bossResistPct: 0,
+    pveTrafficGuardPct: 0,
+  };
+
+  const finalMaxHp = Math.max(50, Math.round(maxHp));
+  const finalAtk = Math.max(5, Math.round(atk));
+  const finalDef = Math.max(0, Math.round(def));
+  const finalAgi = Math.max(1, Math.round(agi));
+  const finalCritRate = Math.max(5, Math.min(40, Math.round(critRate * 10) / 10));
+  const finalCritDmg = Math.max(145, Math.min(215, Math.round(critDmg)));
+  const finalSkillPowerPct = Math.max(0, Math.min(65, Math.round(skillPowerPct * 10) / 10));
+
+  const damageMultiplierVsAtk = computeDamageReductionRatio(finalDef);
+  const damageReductionPct = Math.round((1 - damageMultiplierVsAtk) * 1000) / 10;
+  const moveSpeedBonusPct = Math.round(Math.min(10, Math.max(0, (finalAgi - 10) * 0.15)) * 10) / 10;
+  const attackCooldownMs = Math.round(Math.max(320, Math.min(520, 540 - finalAgi * 2.5)));
+  const dodgeCooldownMs = Math.round(Math.max(1050, Math.min(1650, 1750 - finalAgi * 7.5)));
+
+  return {
+    ...baseline,
+    level: safeLevel,
+    pvpBaseLevel: PVP_RULES.baseLevel,
+    isPvpBalanced: true,
+    maxHp: finalMaxHp,
+    atk: finalAtk,
+    def: finalDef,
+    agi: finalAgi,
+    critRate: finalCritRate,
+    critDmg: finalCritDmg,
+    skillPowerPct: finalSkillPowerPct,
+    damageReductionPct,
+    moveSpeedBonusPct,
+    attackCooldownMs,
+    dodgeCooldownMs,
+    gearBonus,
+    talentBonus: pvpTalentBonus,
+  };
+}
+
 export function calculateCombatDamage({
   attackerStats = null,
   defenderStats = null,
@@ -298,59 +469,63 @@ export function calculateCombatDamage({
   isMobTarget = false,
   isBossAttacker = false,
   isMonsterAttacker = false,
+  isPvp = false,
 } = {}) {
   const baseAtk = Number.isFinite(rawDamage)
     ? Math.max(0, Number(rawDamage))
     : Math.max(1, Number(attackerStats?.atk) || 12) * Math.max(0, Number(rawMultiplier) || 1) +
       Math.max(0, Number(bonusFlat) || 0);
 
-  const skillBoost = isSkill
-    ? 1 +
-      (Math.max(0, Number(attackerStats?.skillPowerPct) || 0) +
-        Math.max(0, Number(skillPowerPct) || 0)) /
-        100
-    : 1;
+  const rawSkillPower =
+    Math.max(0, Number(attackerStats?.skillPowerPct) || 0) +
+    Math.max(0, Number(skillPowerPct) || 0);
+  const cappedSkillPower = isPvp ? Math.min(70, rawSkillPower) : rawSkillPower;
+  const skillBoost = isSkill ? 1 + cappedSkillPower / 100 : 1;
 
   const atkTalent = attackerStats?.talentBonus || null;
   const defTalent = defenderStats?.talentBonus || null;
 
   let targetTypeMult = 1;
-  if (isBossTarget && (atkTalent?.bossDamagePct || 0) > 0) {
-    targetTypeMult += atkTalent.bossDamagePct / 100;
-  } else if (isMobTarget && (atkTalent?.mobDamagePct || 0) > 0) {
-    targetTypeMult += atkTalent.mobDamagePct / 100;
+  if (!isPvp) {
+    if (isBossTarget && (atkTalent?.bossDamagePct || 0) > 0) {
+      targetTypeMult += atkTalent.bossDamagePct / 100;
+    } else if (isMobTarget && (atkTalent?.mobDamagePct || 0) > 0) {
+      targetTypeMult += atkTalent.mobDamagePct / 100;
+    }
   }
 
   const effectiveRaw = baseAtk * skillBoost * targetTypeMult;
   const def = Math.max(0, Number(defenderStats?.def) || 0);
-  const talentPiercePct = Math.max(0, Math.min(45, Number(atkTalent?.armorPiercePct) || 0));
+  const rawPierce = Math.max(0, Number(atkTalent?.armorPiercePct) || 0);
+  const talentPiercePct = Math.min(isPvp ? 10 : 45, rawPierce);
   const piercedDef = Math.max(0, def * (1 - talentPiercePct / 100));
   const mitigation = computeDamageReductionRatio(piercedDef);
 
   let resistMult = 1;
   if (defTalent) {
     if ((defTalent.damageReductionBonusPct || 0) > 0) {
-      resistMult *= 1 - Math.min(35, defTalent.damageReductionBonusPct) / 100;
+      resistMult *= 1 - Math.min(isPvp ? 10 : 35, defTalent.damageReductionBonusPct) / 100;
     }
-    if ((isMonsterAttacker || isBossAttacker) && (defTalent.pveTrafficGuardPct || 0) > 0) {
+    if (!isPvp && (isMonsterAttacker || isBossAttacker) && (defTalent.pveTrafficGuardPct || 0) > 0) {
       resistMult *= 1 - Math.min(30, defTalent.pveTrafficGuardPct) / 100;
     }
     if (isSkill && (defTalent.skillResistPct || 0) > 0) {
-      resistMult *= 1 - Math.min(40, defTalent.skillResistPct) / 100;
+      resistMult *= 1 - Math.min(isPvp ? 10 : 40, defTalent.skillResistPct) / 100;
     }
-    if (isBossAttacker && (defTalent.bossResistPct || 0) > 0) {
+    if (!isPvp && isBossAttacker && (defTalent.bossResistPct || 0) > 0) {
       resistMult *= 1 - Math.min(40, defTalent.bossResistPct) / 100;
     }
-    resistMult = Math.max(0.35, resistMult);
+    resistMult = Math.max(isPvp ? 0.78 : 0.35, resistMult);
   }
 
   const critRate = allowCrit
-    ? Math.max(0, Math.min(95, Number(attackerStats?.critRate) || 0))
+    ? Math.max(0, Math.min(isPvp ? 45 : 95, Number(attackerStats?.critRate) || 0))
     : 0;
   const safeRoll = Number.isFinite(critRoll) ? Math.max(0, Math.min(0.999999, critRoll)) : Math.random();
   const isCrit = critRate > 0 && safeRoll * 100 < critRate;
+  const rawCritMult = Math.max(1, (Number(attackerStats?.critDmg) || 150) / 100);
   const critMultiplier = isCrit
-    ? Math.max(1, (Number(attackerStats?.critDmg) || 150) / 100)
+    ? (isPvp ? Math.min(2.2, rawCritMult) : rawCritMult)
     : 1;
 
   const finalDamage =

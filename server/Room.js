@@ -39,6 +39,7 @@ import {
 import {
   calculateCombatDamage,
   computeCharacterStats,
+  computePvpCharacterStats,
   getClassArchetypeForAvatar,
   getTrafficCollisionDamage,
   HP_RULES,
@@ -126,11 +127,28 @@ const LATERAL_BOARDWALK_IDS = new Set([1473289702, 1493443035, 1493443034, 14934
 
 // One server room manager per process. Each (region, gameMode) room allows up to 10 players independently.
 import { handleCombat, tickCombat, publicCombat, combatPath, castCombatSkill, combatAllowed, ensureRoomMonsters, tickRoomMonsters } from './combat.js';
+import {
+  challengePvp,
+  forfeitPvp,
+  getActivePvpOpponent,
+  hasPendingPvpInvite,
+  onPlayerLeavePvp,
+  onPvpPlayerDefeated,
+  respondPvp,
+  tickPvpDuels,
+} from './pvp.js';
 import {effectiveCombatStats} from '../src/core/progression/combatSkills.js';
 import { sweepMove, footStance as footStanceForCombat } from '../src/core/combat/rules.js';
 
 export class Room {
   combatAction(p, message) { return handleCombat(this,p,message); }
+  pvpChallenge(p, message) { return challengePvp(this, p, message); }
+  pvpRespond(p, message) { return respondPvp(this, p, message); }
+  pvpForfeit(p, message) { return forfeitPvp(this, p, message); }
+  getActivePvpOpponent(p, now = this.now()) { return getActivePvpOpponent(this, p, now); }
+  hasPendingPvpInvite(playerId, now = this.now()) { return hasPendingPvpInvite(this, playerId, now); }
+  onPvpPlayerDefeated(loser, winner) { return onPvpPlayerDefeated(this, loser, winner); }
+  tickPvpDuels(now = this.now()) { return tickPvpDuels(this, now); }
   constructor(
     areas,
     {
@@ -150,6 +168,8 @@ export class Room {
     this.modeStates = new Map();
     this.roomSkillZones = new Map();
     this.roomMonsters = new Map();
+    this.pvpInvites = new Map();
+    this.pvpDuels = new Map();
     this.recentPoses = new Map();
     this._roadSamplers = new Map();
     this._flushTimers = new Map();
@@ -340,6 +360,7 @@ export class Room {
     const now = this.now();
     for (const [id, p] of this.players) {
       if (!p.send && p.expires <= now) {
+        onPlayerLeavePvp(this, p, "disconnect");
         this._recordPlayerPose(p, now);
         this.modeStates.get(this.roomKeyForPlayer(p))?.state?.onLeave?.(p, this);
         this.players.delete(id);
@@ -371,6 +392,7 @@ export class Room {
       if (excludeToken && p.token === excludeToken) continue;
       if (p.accountId !== accountId) continue;
       this.clearFlushTimers(p);
+      onPlayerLeavePvp(this, p, "evict");
       this._recordPlayerPose(p);
       p.evicted = true;
       const roomKey = this.roomKeyForPlayer(p);
@@ -797,6 +819,7 @@ export class Room {
         message: "Khu vực này đã đủ 10 người. Hãy chọn khu vực khác.",
       });
     if (nextRoomKey !== prevRoomKey) {
+      onPlayerLeavePvp(this, p, "region_leave");
       this.modeStates.get(prevRoomKey)?.state?.onLeave?.(p, this);
       p.color = this.pickRoomColor(nextRoomKey, p);
     }
@@ -1957,7 +1980,28 @@ export class Room {
     });
     const def = resolved.def;
     const rank = def ? getSkillRankFromList(p?.accountSkills || [], def.id) : 1;
-    const stats = def ? getSkillRankStats(def, rank, modeId) : null;
+    let stats = def ? getSkillRankStats(def, rank, modeId) : null;
+    if (stats && this.isPlayerInPvp(p, _now)) {
+      const baseRank2 = getSkillRankStats(def, 2, modeId) || stats;
+      const normalized = { ...stats };
+      if (Number.isFinite(normalized.damageMultiplier) && Number.isFinite(baseRank2.damageMultiplier)) {
+        const edge = Math.max(-0.04, Math.min(0.08, (normalized.damageMultiplier - baseRank2.damageMultiplier) * 0.2));
+        normalized.damageMultiplier = Math.round((baseRank2.damageMultiplier + edge) * 100) / 100;
+      }
+      if (Number.isFinite(normalized.armorPiercePct)) {
+        normalized.armorPiercePct = Math.min(12, normalized.armorPiercePct);
+      }
+      if (Number.isFinite(normalized.enemySlowMs)) {
+        normalized.enemySlowMs = Math.min(1800, normalized.enemySlowMs);
+      }
+      if (Number.isFinite(normalized.healPct)) {
+        normalized.healPct = Math.min(12, normalized.healPct);
+      }
+      if (Number.isFinite(normalized.shieldHits)) {
+        normalized.shieldHits = Math.min(2, normalized.shieldHits);
+      }
+      stats = normalized;
+    }
     return {
       avatarId,
       modeId,
@@ -2079,6 +2123,12 @@ export class Room {
   }
   isAllyForSkill(caster, target) {
     if (!caster || !target) return false;
+    if (
+      (caster.pvpDuelId && caster.pvpDuelId === target.pvpDuelId) ||
+      (caster.pvpDuelId && caster !== target)
+    ) {
+      return false;
+    }
     if ((caster.gameMode || DEFAULT_GAME_MODE_ID) !== "tag-chase") return true;
     const r1 = caster.tagStats?.role;
     const r2 = target.tagStats?.role;
@@ -2123,11 +2173,13 @@ export class Room {
         if (!p.send || !p.ready) continue;
         for (const z of active) {
           if (Math.hypot((p.x || 0) - z.x, (p.z || 0) - z.z) > z.radius) continue;
+          const pvpEnemy = Boolean(z.casterPvpDuelId && p.pvpDuelId === z.casterPvpDuelId && z.casterId !== p.id);
           const isAlly =
-            z.modeId !== "tag-chase" ||
-            !z.casterRole ||
-            !p.tagStats?.role ||
-            z.casterRole === p.tagStats.role;
+            !pvpEnemy &&
+            (z.modeId !== "tag-chase" ||
+              !z.casterRole ||
+              !p.tagStats?.role ||
+              z.casterRole === p.tagStats.role);
           if (isAlly && z.allySpeedPct > 0) {
             this.grantSkillSpeed(p, z.allySpeedPct, 900, now);
           } else if (
@@ -2155,6 +2207,16 @@ export class Room {
         type: "skill_ack",
         rejected: true,
         reason: "KO",
+        slot: slotInput,
+        rage: Math.round((p.rage || 0) * 10) / 10,
+      });
+      return false;
+    }
+    if (p.pvpCountdownUntil && now < p.pvpCountdownUntil) {
+      this.send(p, {
+        type: "skill_ack",
+        rejected: true,
+        reason: "PVP_COUNTDOWN",
         slot: slotInput,
         rage: Math.round((p.rage || 0) * 10) / 10,
       });
@@ -2461,6 +2523,7 @@ export class Room {
         id: `${p.id}-${now}`,
         casterId: p.id,
         casterRole: p.tagStats?.role || null,
+        casterPvpDuelId: p.pvpDuelId || null,
         modeId: ctx.modeId,
         fxType: ctx.def.fxType,
         x: p.x || 0,
@@ -3357,8 +3420,9 @@ export class Room {
     }
     const prevAvatar = cleanAvatarId(p.avatar);
     const requestedAvatar = m.avatar ? cleanAvatarId(m.avatar) : prevAvatar;
+    const pvpLockedAvatar = Boolean(p.pvpDuelId || this.hasPendingPvpInvite(p.id, now));
     const nextAvatar =
-      p.accountId && !this.isPlayerAvatarUnlocked(p, requestedAvatar)
+      pvpLockedAvatar || (p.accountId && !this.isPlayerAvatarUnlocked(p, requestedAvatar))
         ? prevAvatar
         : requestedAvatar;
     const avatarSwitched = Boolean(p.accountId && nextAvatar !== prevAvatar);
@@ -3431,6 +3495,7 @@ export class Room {
       const pActivity = cleanStance(p.stance, p.speed);
       const oActivity = cleanStance(other.stance, other.speed);
       if (
+        (p.pvpDuelId && p.pvpDuelId === other.pvpDuelId) ||
         pActivity === "fish" ||
         oActivity === "fish" ||
         pActivity === "cruise" ||
@@ -3469,6 +3534,7 @@ export class Room {
     p.speed = 0;
     p.lean = 0;
     if (reason === 'region') {
+      onPlayerLeavePvp(this, p, "region_leave");
       p.ready = false;
       p.boatIndex = -1;
     }
@@ -3478,6 +3544,7 @@ export class Room {
     this.clearFlushTimers(p);
     this._recordPlayerPose(p);
     if (intentional) {
+      onPlayerLeavePvp(this, p, "disconnect");
       this.modeStates.get(this.roomKeyForPlayer(p))?.state?.onLeave?.(p, this);
       this.players.delete(p.id);
     } else {
@@ -3566,6 +3633,7 @@ export class Room {
       maxHp: Math.max(50, Math.round(Number(p.maxHp ?? p.rpgStats?.maxHp ?? 150) || 150)),
       ko: now < (p.koUntil || 0),
       ...(p.accountId ? { level: p.accountLevel || 1 } : {}),
+      ...(p.pvpDuelId ? { pvpDuelId: p.pvpDuelId } : {}),
       ...(gear ? { gear } : {}),
       ...(modeData ? { modeData } : {}),
     };
@@ -3577,7 +3645,8 @@ export class Room {
     const equippedGear = p.accountGearByAvatar?.[avatarId] || emptyGearLoadout();
     const gearEnhancements = p.accountGearEnhancementsByAvatar?.[avatarId] || null;
     const talents = p.accountTalentsByAvatar?.[avatarId] || null;
-    const stats = computeCharacterStats({
+    const statFn = (p.pvpDuelId || p.inPvp) ? computePvpCharacterStats : computeCharacterStats;
+    const stats = statFn({
       avatarId,
       level,
       skills: Array.isArray(p.accountSkills) ? p.accountSkills : [],
@@ -3640,6 +3709,7 @@ export class Room {
       knockback = false,
       isBossAttacker = false,
       isMonsterAttacker = false,
+      isPvp = false,
     } = {},
   ) {
     if (!targetPlayer || targetPlayer.evicted) return null;
@@ -3687,6 +3757,7 @@ export class Room {
       allowCrit,
       isBossAttacker,
       isMonsterAttacker,
+      isPvp: Boolean(isPvp || kind === "pvp"),
     });
     const maxHp = Math.max(50, Math.round(Number(targetPlayer.maxHp ?? defenderStats.maxHp) || 150));
     const prevHp = Math.max(0, Math.min(maxHp, Math.round(Number(targetPlayer.hp ?? maxHp) || 0)));
@@ -4248,6 +4319,7 @@ export class Room {
     this.tickCharms();
     this.tickOrbs();
     const time = this.now();
+    this.tickPvpDuels(time);
     this.tickCombatHealth(time);
     tickCombat(this, time);
     tickRoomMonsters(this, time);

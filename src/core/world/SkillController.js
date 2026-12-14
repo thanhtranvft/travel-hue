@@ -380,9 +380,14 @@ export class SkillController {
     const arcRad = ((Number(stats?.arc) || 105) * Math.PI) / 180;
     const game = this.game;
     const targets = [];
+    const pvpOpp = game?.pvp?.getOpponentTarget?.();
+    if (pvpOpp && (pvpOpp.hp || 0) > 0) {
+      targets.push(pvpOpp);
+    }
     for (const entry of game?.monsters?.entries?.values?.() || []) {
-      if (entry?.data && entry.data.alive !== false && (entry.data.hp || 0) > 0) {
-        targets.push(entry.data);
+      const mob = entry?.data || entry?.mob;
+      if (mob && mob.alive !== false && (mob.hp || 0) > 0) {
+        targets.push(mob);
       }
     }
     if (game?.combat?.dummy && game.combat.dummy.hp > 0) {
@@ -556,6 +561,14 @@ export class SkillController {
 
     const now = Date.now();
     const game = this.game;
+    if (game?.pvp?.isCountdownActive?.()) {
+      this._pulseInvalid(
+        alias,
+        "Đang đếm ngược bắt đầu trận PvP…",
+        now,
+      );
+      return false;
+    }
     const stance = cleanStance(game?.bike?.stance, game?.bike?.motion?.speed || 0);
     if (BUSY_STANCES.has(stance)) {
       this._pulseInvalid(

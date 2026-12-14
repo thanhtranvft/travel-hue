@@ -453,6 +453,12 @@ export class HueOnlineRoomController {
         this.room.trafficCrash?.(player, m);
       } else if (m.type === "combat") {
         this.room.combatAction(player, m);
+      } else if (m.type === "pvp_challenge") {
+        this.room.pvpChallenge?.(player, m);
+      } else if (m.type === "pvp_respond") {
+        this.room.pvpRespond?.(player, m);
+      } else if (m.type === "pvp_forfeit") {
+        this.room.pvpForfeit?.(player, m);
       } else if (m.type === "mode_action") {
         this.room.modeAction(player, m);
       } else if (m.type === "region") {

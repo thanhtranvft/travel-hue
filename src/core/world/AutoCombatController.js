@@ -67,7 +67,11 @@ export class AutoCombatController {
     const g = this.game;
     const nextEnabled = Boolean(value);
     if (nextEnabled) {
-      this.enabled = Boolean(g.bike.transportMode === 'foot' && g.combat.available());
+      this.enabled = Boolean(
+        g.bike.transportMode === 'foot' &&
+        !g.pvp?.isInDuel?.() &&
+        g.combat.available(),
+      );
     } else {
       this.enabled = false;
     }

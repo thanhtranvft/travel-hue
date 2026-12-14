@@ -136,6 +136,8 @@ class CombatController {
       (!g.online || (g.online.canMove && g.online.combatReady)) &&
       (allowWhileStunned || !g.stun) &&
       !g.combatStats?.isKoActive() &&
+      !g.pvp?.isCountdownActive?.() &&
+      !g.pvp?.isModalOpen?.() &&
       footStance(g.bike.stance) &&
       ![g.riverActivities, g.cafeLounge, g.snackStalls, g.youthRides, g.binoculars].some((a) =>
         a?.isActive?.(),
@@ -184,10 +186,15 @@ class CombatController {
   _resolveAttackTarget(origin, heading, range, arcRad = COMBAT.arc) {
     const g = this.game;
     const targets = [];
+    const pvpOpp = g.pvp?.getOpponentTarget?.();
+    if (pvpOpp && (pvpOpp.hp || 0) > 0) {
+      targets.push(pvpOpp);
+    }
     if (g.monsters?.entries) {
       for (const entry of g.monsters.entries.values()) {
-        if (entry?.mob && entry.mob.alive !== false && (entry.mob.hp || 0) > 0) {
-          targets.push(entry.mob);
+        const mob = entry?.data || entry?.mob;
+        if (mob && mob.alive !== false && (mob.hp || 0) > 0) {
+          targets.push(mob);
         }
       }
     }
