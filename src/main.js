@@ -902,15 +902,29 @@ if (game) {
     });
   };
 
-  const persistGameSnapshot = () => {
+  let lastSnapshotSignature = "";
+  let lastSnapshotAt = 0;
+  const persistGameSnapshot = (force = false) => {
     if (!game.sessionActive || !session) return;
+    const now = Date.now();
     const isExplore = session.mode === "explore";
-    const charmState = isExplore ? game.charms?.exportState?.() : null;
     const region = game.world?.region?.id || session.region;
     const gameMode = cleanGameModeId(
       session.gameMode || game.gameMode?.modeId || DEFAULT_GAME_MODE_ID,
       region,
     );
+    const px = Math.round((game.bike.position.x || 0) * 4);
+    const py = Math.round((game.bike.position.y || 0) * 4);
+    const pz = Math.round((game.bike.position.z || 0) * 4);
+    const ph = Math.round((game.bike.motion.heading || 0) * 20);
+    const boostExp = game.charms?.activeBoost?.expiresAt || 0;
+    const sig = `${session.name}|${session.mode}|${gameMode}|${game.bike.avatarId}|${region}|${game.bike.transportMode}|${px},${py},${pz},${ph}|${boostExp}`;
+    if (!force && sig === lastSnapshotSignature && now - lastSnapshotAt < 5000) {
+      return;
+    }
+    lastSnapshotSignature = sig;
+    lastSnapshotAt = now;
+    const charmState = isExplore ? game.charms?.exportState?.() : null;
     saveActiveSession({
       active: true,
       name: session.name,
@@ -1622,18 +1636,18 @@ if (game) {
   });
 
   await activateSession(initialSession);
-  persistGameSnapshot();
+  persistGameSnapshot(true);
   game.start();
 
-  setInterval(persistGameSnapshot, 1000);
+  setInterval(() => persistGameSnapshot(false), 1000);
   document.addEventListener("visibilitychange", () => {
-    if (document.hidden) persistGameSnapshot();
+    if (document.hidden) persistGameSnapshot(true);
   });
-  addEventListener("pagehide", persistGameSnapshot);
+  addEventListener("pagehide", () => persistGameSnapshot(true));
 
   document.querySelector("#reset").addEventListener("click", () => {
     game.reset();
-    persistGameSnapshot();
+    persistGameSnapshot(true);
   });
   const mapPanelEl = document.querySelector("#map-panel");
   const mapToggleBtn = document.querySelector("#map-toggle");
@@ -1956,6 +1970,11 @@ if (game) {
       regionTitle: game.district?.title || game.world?.region?.title || "Khu vực hiện tại",
       modeId: game.gameMode?.modeId || "free-roam",
       onOpen: () => game?.input?.reset?.(),
+    }),
+    getHudSummary: () => ({
+      bossSummary: game.monsters?.getBossHudSummary?.() || { alive: 0, total: 0 },
+      navStatus: game.autoNavigate?.getStatus?.() || { active: false, targetBoss: null, distance: 0 },
+      modeId: game.gameMode?.modeId || "free-roam",
     }),
     onNavigateToBoss: (boss) => game.navigateToBoss(boss),
     onStopNavigate: () => game.autoNavigate?.stop?.("cancelled"),

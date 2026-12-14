@@ -2029,6 +2029,50 @@ export class GeographicWorld {
   getCaHueBoats() {
     return this.caHueBoats?.getAudioSources() || [];
   }
+  _getRiverBoxes(activeRiver) {
+    if (!activeRiver?.length) return [];
+    if (
+      this._riverBoxesSource === activeRiver &&
+      this._riverBoxesLen === activeRiver.length &&
+      this._riverBoxes
+    ) {
+      return this._riverBoxes;
+    }
+    const boxes = new Array(activeRiver.length);
+    for (let i = 0; i < activeRiver.length; i++) {
+      const ring = activeRiver[i];
+      let minX = Infinity;
+      let maxX = -Infinity;
+      let minZ = Infinity;
+      let maxZ = -Infinity;
+      if (ring?.length) {
+        for (let j = 0; j < ring.length; j++) {
+          const pt = ring[j];
+          const px = pt.x;
+          const pz = pt.z;
+          if (px < minX) minX = px;
+          if (px > maxX) maxX = px;
+          if (pz < minZ) minZ = pz;
+          if (pz > maxZ) maxZ = pz;
+        }
+      }
+      boxes[i] = { minX, maxX, minZ, maxZ };
+    }
+    this._riverBoxesSource = activeRiver;
+    this._riverBoxesLen = activeRiver.length;
+    this._riverBoxes = boxes;
+    return boxes;
+  }
+  _isInRiver(x, z, activeRiver = this.riverRings || getRiver()) {
+    if (!activeRiver?.length) return false;
+    const boxes = this._getRiverBoxes(activeRiver);
+    for (let i = 0; i < activeRiver.length; i++) {
+      const b = boxes[i];
+      if (x < b.minX || x > b.maxX || z < b.minZ || z > b.maxZ) continue;
+      if (inside({ x, z }, activeRiver[i])) return true;
+    }
+    return false;
+  }
   hitsBridgePier(x, z, pad = 2.0) {
     const piers = [
       ...(this.phuXuanBridge?.piers || []),
@@ -2056,15 +2100,14 @@ export class GeographicWorld {
     const activeRiver = this.riverRings || getRiver();
     if (!activeRiver?.length) return false;
     const buf = 2.2;
-    const pts = [
-      { x, z },
-      { x: x + buf, z },
-      { x: x - buf, z },
-      { x, z: z + buf },
-      { x, z: z - buf },
-    ];
-    for (const pt of pts) {
-      if (!activeRiver.some((r) => inside(pt, r))) return false;
+    if (
+      !this._isInRiver(x, z, activeRiver) ||
+      !this._isInRiver(x + buf, z, activeRiver) ||
+      !this._isInRiver(x - buf, z, activeRiver) ||
+      !this._isInRiver(x, z + buf, activeRiver) ||
+      !this._isInRiver(x, z - buf, activeRiver)
+    ) {
+      return false;
     }
     if (this.biaPark?.isWaterBlocked?.(x, z, 2.0)) return false;
     if (this.fireflyPark?.isWaterBlocked?.(x, z, 2.0)) return false;
@@ -2106,15 +2149,14 @@ export class GeographicWorld {
     const activeRiver = this.riverRings || getRiver();
     if (!activeRiver?.length) return false;
     const buf = 2.8;
-    const pts = [
-      { x, z },
-      { x: x + buf, z },
-      { x: x - buf, z },
-      { x, z: z + buf },
-      { x, z: z - buf },
-    ];
-    for (const pt of pts) {
-      if (!activeRiver.some((r) => inside(pt, r))) return false;
+    if (
+      !this._isInRiver(x, z, activeRiver) ||
+      !this._isInRiver(x + buf, z, activeRiver) ||
+      !this._isInRiver(x - buf, z, activeRiver) ||
+      !this._isInRiver(x, z + buf, activeRiver) ||
+      !this._isInRiver(x, z - buf, activeRiver)
+    ) {
+      return false;
     }
     if (this.biaPark?.isWaterBlocked?.(x, z, 2.8)) return false;
     if (this.fireflyPark?.isWaterBlocked?.(x, z, 2.8)) return false;
@@ -2183,16 +2225,24 @@ export class GeographicWorld {
     if (hueCitRide === false) return false;
     const hueHospitalRide = this.hueHospital?.canRide(x, z);
     if (hueHospitalRide === false) return false;
-    const activeRiver = this.riverRings || getRiver();
-    const inRiver = activeRiver.some((r) => inside({ x, z }, r));
+    const inRiver = this._isInRiver(x, z);
+    let treeChecked = false;
+    let treeHit = false;
+    const hitsAnyTree = () => {
+      if (!treeChecked) {
+        treeChecked = true;
+        treeHit = Boolean(this.hitsTree(x, z, referenceY));
+      }
+      return treeHit;
+    };
     if (this.boardwalkView && (!Number.isFinite(referenceY) || referenceY < 2.2)) {
       const bw = this.boardwalkView.queryDeck(x, z);
       if (bw.onBoardwalk) {
-        if (bw.insideDeck && !this.hitsTree(x, z, referenceY)) return true;
+        if (bw.insideDeck && !hitsAnyTree()) return true;
         if (inRiver) return false;
       }
     }
-    if (this.hitsTree(x, z, referenceY)) return false;
+    if (hitsAnyTree()) return false;
     if (surrRide === true) return true;
     const parkRide =
       Number.isFinite(referenceY) && referenceY >= 1.8
@@ -2206,7 +2256,6 @@ export class GeographicWorld {
       this.caoThangCampus?.canRide(x, z) ??
       this.quangTrungCampus?.canRide(x, z);
     if (campusRide === false) return false;
-    if (this.hitsTree(x, z, referenceY)) return false;
     if (eastRide === true) return true;
     if (ddRide === true) return true;
     if (
@@ -2332,8 +2381,7 @@ export class GeographicWorld {
       }
     }
 
-    const activeRiver = this.riverRings || getRiver();
-    const inRiver = activeRiver.some((r) => inside({ x, z }, r));
+    const inRiver = this._isInRiver(x, z);
     const hit = this.nearestRoad(x, z);
     if (inRiver) {
       return Boolean(
@@ -2452,7 +2500,7 @@ export class GeographicWorld {
         const lastSun = this._lastSunPos;
         if (
           !lastSun ||
-          (position.x - lastSun.x) ** 2 + (position.z - lastSun.z) ** 2 >= 0.0625
+          (position.x - lastSun.x) ** 2 + (position.z - lastSun.z) ** 2 >= 4.0
         ) {
           this._lastSunPos = { x: position.x, z: position.z };
           this.sun.position.set(position.x - 70, 160, position.z + 70);
@@ -2497,7 +2545,7 @@ export class GeographicWorld {
       tree.scale.setScalar(scale);
       tree.position.set(p.x, -bounds.min.y * scale, p.z);
       tree.rotation.y = i * 2.4;
-      if (castShadow) {
+      if (castShadow && i % 2 === 0) {
         tree.traverse((o) => {
           if (o.isMesh) o.castShadow = true;
         });

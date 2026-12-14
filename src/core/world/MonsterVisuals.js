@@ -3,6 +3,16 @@ import { buildChibiActor } from "../vehicle/ChibiCharacters.js";
 import { markSharedResource } from "../shared/resources/sceneResources.js";
 
 const monsterMatCache = new Map();
+const monsterGeoCache = new Map();
+
+function getSharedMonsterGeo(key, createFn) {
+  let geo = monsterGeoCache.get(key);
+  if (!geo) {
+    geo = markSharedResource(createFn());
+    monsterGeoCache.set(key, geo);
+  }
+  return geo;
+}
 
 function getMonsterMat(color, roughness = 0.72, metalness = 0.06, emissive = 0, emissiveIntensity = 0) {
   const key = `${color}|${roughness}|${metalness}|${emissive}|${emissiveIntensity}`;
@@ -42,7 +52,7 @@ function getMonsterGlowMat(color, opacity = 0.9) {
   return monsterMatCache.get(key);
 }
 
-function addDecor(parent, geo, mat, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1, castShadows = true) {
+function addDecor(parent, geo, mat, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1, castShadows = false) {
   const mesh = new THREE.Mesh(geo, mat);
   mesh.position.set(x, y, z);
   mesh.rotation.set(rx, ry, rz);
@@ -163,7 +173,7 @@ function addFierceBossFace(headPivot, eyeColor = "#ff2b2b", browColor = "#1a0b0e
     // Glowing predatory eyes overlaid cleanly in front of chibi eyes
     addDecor(
       headPivot,
-      new THREE.SphereGeometry(0.036, 10, 8),
+      getSharedMonsterGeo("sph:0.036:10:8", () => new THREE.SphereGeometry(0.036, 10, 8)),
       glowEyeMat,
       sx * 0.095,
       0.205,
@@ -177,7 +187,7 @@ function addFierceBossFace(headPivot, eyeColor = "#ff2b2b", browColor = "#1a0b0e
     );
     addDecor(
       headPivot,
-      new THREE.SphereGeometry(0.017, 8, 6),
+      getSharedMonsterGeo("sph:0.017:8:6", () => new THREE.SphereGeometry(0.017, 8, 6)),
       irisCoreMat,
       sx * 0.098,
       0.205,
@@ -186,7 +196,7 @@ function addFierceBossFace(headPivot, eyeColor = "#ff2b2b", browColor = "#1a0b0e
     // Sharp V-angled angry eyebrows
     addDecor(
       headPivot,
-      new THREE.BoxGeometry(0.115, 0.028, 0.042),
+      getSharedMonsterGeo("box:0.115:0.028:0.042", () => new THREE.BoxGeometry(0.115, 0.028, 0.042)),
       browMat,
       sx * 0.092,
       0.252,
@@ -198,7 +208,7 @@ function addFierceBossFace(headPivot, eyeColor = "#ff2b2b", browColor = "#1a0b0e
     // Protruding sharp white fangs
     addDecor(
       headPivot,
-      new THREE.ConeGeometry(0.022, 0.072, 6),
+      getSharedMonsterGeo("cone:0.022:0.072:6", () => new THREE.ConeGeometry(0.022, 0.072, 6)),
       fangMat,
       sx * 0.052,
       0.092,
@@ -217,7 +227,7 @@ function addBackArmorSpikes(spinePivot, plateColor = "#421c1c", spikeColor = "#f
   // War collar + shoulder armor guards
   addDecor(
     spinePivot,
-    new THREE.TorusGeometry(0.165, 0.036, 8, 18),
+    getSharedMonsterGeo("torus:0.165:0.036:8:18", () => new THREE.TorusGeometry(0.165, 0.036, 8, 18)),
     plateMat,
     0,
     0.13,
@@ -229,7 +239,7 @@ function addBackArmorSpikes(spinePivot, plateColor = "#421c1c", spikeColor = "#f
   for (const sx of [-1, 1]) {
     addDecor(
       spinePivot,
-      new THREE.SphereGeometry(0.088, 12, 10),
+      getSharedMonsterGeo("sph:0.088:12:10", () => new THREE.SphereGeometry(0.088, 12, 10)),
       plateMat,
       sx * 0.165,
       0.13,
@@ -243,7 +253,7 @@ function addBackArmorSpikes(spinePivot, plateColor = "#421c1c", spikeColor = "#f
     );
     addDecor(
       spinePivot,
-      new THREE.ConeGeometry(0.028, 0.115, 6),
+      getSharedMonsterGeo("cone:0.028:0.115:6", () => new THREE.ConeGeometry(0.028, 0.115, 6)),
       spikeMat,
       sx * 0.205,
       0.195,
@@ -261,7 +271,7 @@ function addBackArmorSpikes(spinePivot, plateColor = "#421c1c", spikeColor = "#f
   ]) {
     addDecor(
       spinePivot,
-      new THREE.ConeGeometry(0.03, 0.12 * scale, 6),
+      getSharedMonsterGeo(`cone:0.03:${(0.12 * scale).toFixed(3)}:6`, () => new THREE.ConeGeometry(0.03, 0.12 * scale, 6)),
       spikeMat,
       0,
       0.24,
@@ -492,8 +502,8 @@ function recolorHumanBoss(
   // Heavy boss belt + gold buckle around waist
   const beltMat = getMonsterMat("#1c1917", 0.55, 0.25);
   const buckleMat = getMonsterMat(beltColor, 0.28, 0.78);
-  addDecor(character.torsoPivot, new THREE.CylinderGeometry(0.172, 0.174, 0.055, 16), beltMat, 0, 0.045, 0, 0, 0, 0, 1.08, 1, 0.88);
-  addDecor(character.torsoPivot, new THREE.BoxGeometry(0.085, 0.058, 0.032), buckleMat, 0, 0.045, 0.155);
+  addDecor(character.torsoPivot, getSharedMonsterGeo("cyl:0.172:0.174:0.055:16", () => new THREE.CylinderGeometry(0.172, 0.174, 0.055, 16)), beltMat, 0, 0.045, 0, 0, 0, 0, 1.08, 1, 0.88);
+  addDecor(character.torsoPivot, getSharedMonsterGeo("box:0.085:0.058:0.032", () => new THREE.BoxGeometry(0.085, 0.058, 0.032)), buckleMat, 0, 0.045, 0.155);
 }
 
 function decorateKindRig(character, kind) {
@@ -503,8 +513,9 @@ function decorateKindRig(character, kind) {
   if (kind === "black-cat") {
     recolorBodyParts(character, { coatColor: "#1f222d", darkCoatColor: "#151720", muzzleColor: "#2d3240", irisColor: "#ffcc33" });
     const eyeMat = getMonsterGlowMat("#ffcc33", 1);
+    const eyeGeo = getSharedMonsterGeo("sph:0.024:8:6", () => new THREE.SphereGeometry(0.024, 8, 6));
     for (const sx of [-1, 1]) {
-      addDecor(headPivot, new THREE.SphereGeometry(0.024, 8, 6), eyeMat, sx * 0.088, 0.195, 0.22, 0, 0, 0, 1.05, 0.72, 0.5);
+      addDecor(headPivot, eyeGeo, eyeMat, sx * 0.088, 0.195, 0.22, 0, 0, 0, 1.05, 0.72, 0.5);
     }
     return;
   }
@@ -512,7 +523,7 @@ function decorateKindRig(character, kind) {
   if (kind === "black-dog") {
     recolorBodyParts(character, { coatColor: "#222530", darkCoatColor: "#14161e", muzzleColor: "#323746", irisColor: "#ff6b35" });
     const collarMat = getMonsterMat("#c92a2a", 0.5, 0.2);
-    addDecor(spinePivot, new THREE.TorusGeometry(0.148, 0.028, 8, 16), collarMat, 0, 0.13, 0.2, 0.55, 0, 0);
+    addDecor(spinePivot, getSharedMonsterGeo("torus:0.148:0.028:8:16", () => new THREE.TorusGeometry(0.148, 0.028, 8, 16)), collarMat, 0, 0.13, 0.2, 0.55, 0, 0);
     return;
   }
 
@@ -522,19 +533,19 @@ function decorateKindRig(character, kind) {
     const darkEarMat = getMonsterMat("#3c4352", 0.78, 0.04);
     const eyeMat = getMonsterGlowMat("#69dbff", 1);
     // Pale fluffy chest ruff
-    addDecor(spinePivot, new THREE.SphereGeometry(0.16, 14, 12), ruffMat, 0, 0.11, 0.18, 0.3, 0, 0, 1.08, 0.85, 0.72);
-    // Pointy erect wolf ears on top of floppy dog ears (hide floppy cones by tucking erect ones)
+    addDecor(spinePivot, getSharedMonsterGeo("sph:0.16:14:12", () => new THREE.SphereGeometry(0.16, 14, 12)), ruffMat, 0, 0.11, 0.18, 0.3, 0, 0, 1.08, 0.85, 0.72);
     if (earL && earR) {
       earL.visible = false;
       earR.visible = false;
     }
+    const earGeo = getSharedMonsterGeo("cone:0.072:0.165:5", () => new THREE.ConeGeometry(0.072, 0.165, 5));
+    const eyeGeo = getSharedMonsterGeo("sph:0.026:8:6", () => new THREE.SphereGeometry(0.026, 8, 6));
     for (const sx of [-1, 1]) {
-      addDecor(headPivot, new THREE.ConeGeometry(0.072, 0.165, 5), darkEarMat, sx * 0.145, 0.38, -0.01, 0.14, 0, sx * -0.26);
-      addDecor(headPivot, new THREE.SphereGeometry(0.026, 8, 6), eyeMat, sx * 0.088, 0.2, 0.22, 0, 0, 0, 1.05, 0.75, 0.5);
+      addDecor(headPivot, earGeo, darkEarMat, sx * 0.145, 0.38, -0.01, 0.14, 0, sx * -0.26);
+      addDecor(headPivot, eyeGeo, eyeMat, sx * 0.088, 0.2, 0.22, 0, 0, 0, 1.05, 0.75, 0.5);
     }
-    // Bushy wolf tail
     if (tailPivot) {
-      addDecor(tailPivot, new THREE.CapsuleGeometry(0.056, 0.22, 6, 10), ruffMat, 0, 0.09, -0.1, -0.7, 0, 0);
+      addDecor(tailPivot, getSharedMonsterGeo("cap:0.056:0.22:6:10", () => new THREE.CapsuleGeometry(0.056, 0.22, 6, 10)), ruffMat, 0, 0.09, -0.1, -0.7, 0, 0);
     }
     return;
   }
@@ -548,10 +559,10 @@ function decorateKindRig(character, kind) {
     recolorBodyParts(character, { coatColor: "#d17c22", darkCoatColor: "#783f12", muzzleColor: "#f7dfb6", irisColor: "#ff3624", isBoss: true });
     addFierceBossFace(headPivot, "#ff3624", "#240d08");
     addBackArmorSpikes(spinePivot, "#471e12", "#ffd24a");
-    // Extra enlarged curved golden bull horns
     const warHornMat = getMonsterMat("#fff2cf", 0.35, 0.25);
+    const hornGeo = getSharedMonsterGeo("cone:0.048:0.19:10", () => new THREE.ConeGeometry(0.048, 0.19, 10));
     for (const sx of [-1, 1]) {
-      addDecor(headPivot, new THREE.ConeGeometry(0.048, 0.19, 10), warHornMat, sx * 0.145, 0.39, 0.03, 0.28, 0, sx * -0.45);
+      addDecor(headPivot, hornGeo, warHornMat, sx * 0.145, 0.39, 0.03, 0.28, 0, sx * -0.45);
     }
     return;
   }
@@ -561,10 +572,11 @@ function decorateKindRig(character, kind) {
     addFierceBossFace(headPivot, "#ff2a1f", "#0b0c10");
     addBackArmorSpikes(spinePivot, "#2b2f3c", "#ff5e3a");
     const ironHornMat = getMonsterMat("#d8dee8", 0.28, 0.75);
+    const hornGeo = getSharedMonsterGeo("torus:0.185:0.04:10:18:0.78pi", () => new THREE.TorusGeometry(0.185, 0.04, 10, 18, Math.PI * 0.78));
     for (const sx of [-1, 1]) {
       addDecor(
         headPivot,
-        new THREE.TorusGeometry(0.185, 0.04, 10, 18, Math.PI * 0.78),
+        hornGeo,
         ironHornMat,
         sx * 0.18,
         0.34,
@@ -583,15 +595,15 @@ function decorateKindRig(character, kind) {
     addBackArmorSpikes(spinePivot, "#2a1610", "#ff8424");
     const stripeMat = getMonsterMat("#161414", 0.85, 0.04);
     const whiteCheekMat = getMonsterMat("#fff3de", 0.8, 0.02);
-    // Bold tiger body stripes
+    const stripeGeo = getSharedMonsterGeo("torus:0.178:0.022:6:18:1.15pi", () => new THREE.TorusGeometry(0.178, 0.022, 6, 18, Math.PI * 1.15));
     for (const z of [-0.14, -0.05, 0.04, 0.13]) {
-      addDecor(spinePivot, new THREE.TorusGeometry(0.178, 0.022, 6, 18, Math.PI * 1.15), stripeMat, 0, 0.06, z, 0, 0, -0.1);
+      addDecor(spinePivot, stripeGeo, stripeMat, 0, 0.06, z, 0, 0, -0.1);
     }
-    // Head forehead mark + cheek tufts
-    addDecor(headPivot, new THREE.BoxGeometry(0.13, 0.024, 0.03), stripeMat, 0, 0.34, 0.18);
-    addDecor(headPivot, new THREE.BoxGeometry(0.024, 0.1, 0.03), stripeMat, 0, 0.33, 0.18);
+    addDecor(headPivot, getSharedMonsterGeo("box:0.13:0.024:0.03", () => new THREE.BoxGeometry(0.13, 0.024, 0.03)), stripeMat, 0, 0.34, 0.18);
+    addDecor(headPivot, getSharedMonsterGeo("box:0.024:0.1:0.03", () => new THREE.BoxGeometry(0.024, 0.1, 0.03)), stripeMat, 0, 0.33, 0.18);
+    const cheekGeo = getSharedMonsterGeo("sph:0.08:10:8", () => new THREE.SphereGeometry(0.08, 10, 8));
     for (const sx of [-1, 1]) {
-      addDecor(headPivot, new THREE.SphereGeometry(0.08, 10, 8), whiteCheekMat, sx * 0.18, 0.13, 0.08, 0, 0, 0, 0.9, 0.72, 0.85);
+      addDecor(headPivot, cheekGeo, whiteCheekMat, sx * 0.18, 0.13, 0.08, 0, 0, 0, 0.9, 0.72, 0.85);
     }
     return;
   }
@@ -602,14 +614,14 @@ function decorateKindRig(character, kind) {
     addBackArmorSpikes(spinePivot, "#5c270c", "#ffd447");
     const maneMat = getMonsterMat("#80350d", 0.88, 0.04);
     const maneGoldMat = getMonsterMat("#ab5213", 0.84, 0.05);
-    // Thick spiky lion mane halo around headPivot
+    const maneConeGeo = getSharedMonsterGeo("cone:0.095:0.19:6", () => new THREE.ConeGeometry(0.095, 0.19, 6));
     const count = 12;
     for (let i = 0; i < count; i++) {
       const a = (i / count) * Math.PI * 2;
       const mat = i % 2 === 0 ? maneMat : maneGoldMat;
       addDecor(
         headPivot,
-        new THREE.ConeGeometry(0.095, 0.19, 6),
+        maneConeGeo,
         mat,
         Math.cos(a) * 0.21,
         0.19 + Math.sin(a) * 0.21,
@@ -619,11 +631,10 @@ function decorateKindRig(character, kind) {
         a - Math.PI / 2,
       );
     }
-    // Majestic chest mane puff + tufted tail
-    addDecor(spinePivot, new THREE.SphereGeometry(0.195, 16, 12), maneMat, 0, 0.12, 0.2, 0.2, 0, 0, 1.08, 0.95, 0.78);
+    addDecor(spinePivot, getSharedMonsterGeo("sph:0.195:16:12", () => new THREE.SphereGeometry(0.195, 16, 12)), maneMat, 0, 0.12, 0.2, 0.2, 0, 0, 1.08, 0.95, 0.78);
     if (tailPivot) {
-      addDecor(tailPivot, new THREE.CylinderGeometry(0.02, 0.016, 0.26, 8), getMonsterMat("#df9b2e"), 0, -0.05, -0.08, 0.45, 0, 0);
-      addDecor(tailPivot, new THREE.SphereGeometry(0.058, 10, 8), maneMat, 0, -0.17, -0.14);
+      addDecor(tailPivot, getSharedMonsterGeo("cyl:0.02:0.016:0.26:8", () => new THREE.CylinderGeometry(0.02, 0.016, 0.26, 8)), getMonsterMat("#df9b2e"), 0, -0.05, -0.08, 0.45, 0, 0);
+      addDecor(tailPivot, getSharedMonsterGeo("sph:0.058:10:8", () => new THREE.SphereGeometry(0.058, 10, 8)), maneMat, 0, -0.17, -0.14);
     }
     return;
   }
@@ -637,17 +648,17 @@ function decorateKindRig(character, kind) {
     const armorMat = getMonsterMat("#8e1e26", 0.45, 0.4);
     const trimMat = getMonsterMat("#f5c242", 0.28, 0.75);
 
-    // Giant fan ears
     if (earL && earR) {
       earL.visible = false;
       earR.visible = false;
     }
+    const earGeo = getSharedMonsterGeo("sph:0.22:16:12", () => new THREE.SphereGeometry(0.22, 16, 12));
+    const tuskGeo = getSharedMonsterGeo("torus:0.145:0.032:10:16:0.65pi", () => new THREE.TorusGeometry(0.145, 0.032, 10, 16, Math.PI * 0.65));
     for (const sx of [-1, 1]) {
-      addDecor(headPivot, new THREE.SphereGeometry(0.22, 16, 12), hideMat, sx * 0.27, 0.2, -0.04, 0, sx * -0.45, sx * -0.15, 0.22, 1.08, 0.96);
-      // Long curved ivory war tusks
+      addDecor(headPivot, earGeo, hideMat, sx * 0.27, 0.2, -0.04, 0, sx * -0.45, sx * -0.15, 0.22, 1.08, 0.96);
       addDecor(
         headPivot,
-        new THREE.TorusGeometry(0.145, 0.032, 10, 16, Math.PI * 0.65),
+        tuskGeo,
         tuskMat,
         sx * 0.12,
         0.13,
@@ -658,19 +669,17 @@ function decorateKindRig(character, kind) {
       );
     }
 
-    // Articulated sweeping Elephant Trunk
     const trunk = new THREE.Group();
     trunk.position.set(0, 0.14, 0.24);
-    addDecor(trunk, new THREE.CylinderGeometry(0.062, 0.048, 0.16, 10), hideMat, 0, -0.05, 0.05, 0.42, 0, 0);
-    addDecor(trunk, new THREE.CylinderGeometry(0.048, 0.036, 0.17, 10), hideMat, 0, -0.18, 0.11, 0.12, 0, 0);
-    addDecor(trunk, new THREE.CylinderGeometry(0.036, 0.028, 0.13, 10), hideMat, 0, -0.27, 0.16, -0.58, 0, 0);
+    addDecor(trunk, getSharedMonsterGeo("cyl:0.062:0.048:0.16:10", () => new THREE.CylinderGeometry(0.062, 0.048, 0.16, 10)), hideMat, 0, -0.05, 0.05, 0.42, 0, 0);
+    addDecor(trunk, getSharedMonsterGeo("cyl:0.048:0.036:0.17:10", () => new THREE.CylinderGeometry(0.048, 0.036, 0.17, 10)), hideMat, 0, -0.18, 0.11, 0.12, 0, 0);
+    addDecor(trunk, getSharedMonsterGeo("cyl:0.036:0.028:0.13:10", () => new THREE.CylinderGeometry(0.036, 0.028, 0.13, 10)), hideMat, 0, -0.27, 0.16, -0.58, 0, 0);
     headPivot.add(trunk);
 
-    // Armored War Elephant Forehead Crest & Crimson Saddle Blanket
-    addDecor(headPivot, new THREE.BoxGeometry(0.22, 0.16, 0.06), armorMat, 0, 0.27, 0.18, -0.2, 0, 0);
-    addDecor(headPivot, new THREE.ConeGeometry(0.034, 0.11, 6), trimMat, 0, 0.34, 0.2, 0.25, 0, 0);
-    addDecor(spinePivot, new THREE.BoxGeometry(0.38, 0.06, 0.34), armorMat, 0, 0.21, 0.01);
-    addDecor(spinePivot, new THREE.BoxGeometry(0.4, 0.025, 0.36), trimMat, 0, 0.19, 0.01);
+    addDecor(headPivot, getSharedMonsterGeo("box:0.22:0.16:0.06", () => new THREE.BoxGeometry(0.22, 0.16, 0.06)), armorMat, 0, 0.27, 0.18, -0.2, 0, 0);
+    addDecor(headPivot, getSharedMonsterGeo("cone:0.034:0.11:6", () => new THREE.ConeGeometry(0.034, 0.11, 6)), trimMat, 0, 0.34, 0.2, 0.25, 0, 0);
+    addDecor(spinePivot, getSharedMonsterGeo("box:0.38:0.06:0.34", () => new THREE.BoxGeometry(0.38, 0.06, 0.34)), armorMat, 0, 0.21, 0.01);
+    addDecor(spinePivot, getSharedMonsterGeo("box:0.4:0.025:0.36", () => new THREE.BoxGeometry(0.4, 0.025, 0.36)), trimMat, 0, 0.19, 0.01);
     return;
   }
 
@@ -687,32 +696,36 @@ function decorateKindRig(character, kind) {
     const toothMat = getMonsterMat("#fffef5", 0.32, 0.05);
     const eyeMat = getMonsterGlowMat("#fde047", 1);
     const slitMat = getMonsterMat("#090b08", 0.4, 0.1);
-    // Armored crocodile snout + lower jaw + interlocking zig-zag fangs
-    addDecor(headPivot, new THREE.BoxGeometry(0.22, 0.1, 0.36), crocScaleMat, 0, 0.145, 0.31);
-    addDecor(headPivot, new THREE.BoxGeometry(0.19, 0.06, 0.33), crocBellyMat, 0, 0.065, 0.295);
+    addDecor(headPivot, getSharedMonsterGeo("box:0.22:0.1:0.36", () => new THREE.BoxGeometry(0.22, 0.1, 0.36)), crocScaleMat, 0, 0.145, 0.31);
+    addDecor(headPivot, getSharedMonsterGeo("box:0.19:0.06:0.33", () => new THREE.BoxGeometry(0.19, 0.06, 0.33)), crocBellyMat, 0, 0.065, 0.295);
+    const ridgeGeo = getSharedMonsterGeo("sph:0.052:10:8", () => new THREE.SphereGeometry(0.052, 10, 8));
+    const nostrilGeo = getSharedMonsterGeo("sph:0.028:8:6", () => new THREE.SphereGeometry(0.028, 8, 6));
+    const eyeGeo = getSharedMonsterGeo("sph:0.032:8:6", () => new THREE.SphereGeometry(0.032, 8, 6));
+    const slitGeo = getSharedMonsterGeo("box:0.012:0.038:0.02", () => new THREE.BoxGeometry(0.012, 0.038, 0.02));
+    const toothA = getSharedMonsterGeo("cone:0.016:0.048:5", () => new THREE.ConeGeometry(0.016, 0.048, 5));
+    const toothB = getSharedMonsterGeo("cone:0.014:0.042:5", () => new THREE.ConeGeometry(0.014, 0.042, 5));
     for (const sx of [-1, 1]) {
-      // Raised eye & nostril ridges
-      addDecor(headPivot, new THREE.SphereGeometry(0.052, 10, 8), crocScaleMat, sx * 0.095, 0.265, 0.12);
-      addDecor(headPivot, new THREE.SphereGeometry(0.028, 8, 6), crocScaleMat, sx * 0.055, 0.2, 0.44);
-      addDecor(headPivot, new THREE.SphereGeometry(0.032, 8, 6), eyeMat, sx * 0.1, 0.255, 0.17, 0, 0, 0, 1.05, 0.76, 0.6);
-      addDecor(headPivot, new THREE.BoxGeometry(0.012, 0.038, 0.02), slitMat, sx * 0.1, 0.255, 0.195);
-      // Jagged crocodile teeth
+      addDecor(headPivot, ridgeGeo, crocScaleMat, sx * 0.095, 0.265, 0.12);
+      addDecor(headPivot, nostrilGeo, crocScaleMat, sx * 0.055, 0.2, 0.44);
+      addDecor(headPivot, eyeGeo, eyeMat, sx * 0.1, 0.255, 0.17, 0, 0, 0, 1.05, 0.76, 0.6);
+      addDecor(headPivot, slitGeo, slitMat, sx * 0.1, 0.255, 0.195);
       for (const tz of [0.22, 0.29, 0.36, 0.43]) {
-        addDecor(headPivot, new THREE.ConeGeometry(0.016, 0.048, 5), toothMat, sx * 0.085, 0.09, tz, Math.PI, 0, 0);
-        addDecor(headPivot, new THREE.ConeGeometry(0.014, 0.042, 5), toothMat, sx * 0.078, 0.105, tz - 0.03);
+        addDecor(headPivot, toothA, toothMat, sx * 0.085, 0.09, tz, Math.PI, 0, 0);
+        addDecor(headPivot, toothB, toothMat, sx * 0.078, 0.105, tz - 0.03);
       }
     }
-    // Dorsal twin scute ridges along spine & thick serrated swimming tail
+    const scuteGeo = getSharedMonsterGeo("cone:0.034:0.11:5", () => new THREE.ConeGeometry(0.034, 0.11, 5));
     for (const sx of [-0.075, 0.075]) {
       for (const sz of [0.16, 0.05, -0.06, -0.17]) {
-        addDecor(spinePivot, new THREE.ConeGeometry(0.034, 0.11, 5), crocScaleMat, sx, 0.22, sz, -0.22, 0, 0);
+        addDecor(spinePivot, scuteGeo, crocScaleMat, sx, 0.22, sz, -0.22, 0, 0);
       }
     }
     addBackArmorSpikes(spinePivot, "#133620", "#84cc16");
     if (tailPivot) {
-      addDecor(tailPivot, new THREE.ConeGeometry(0.115, 0.64, 7), crocScaleMat, 0, -0.02, -0.32, -Math.PI / 2, 0, 0);
+      addDecor(tailPivot, getSharedMonsterGeo("cone:0.115:0.64:7", () => new THREE.ConeGeometry(0.115, 0.64, 7)), crocScaleMat, 0, -0.02, -0.32, -Math.PI / 2, 0, 0);
+      const tailSpikeGeo = getSharedMonsterGeo("cone:0.028:0.1:5", () => new THREE.ConeGeometry(0.028, 0.1, 5));
       for (const tz of [-0.14, -0.26, -0.38, -0.5]) {
-        addDecor(tailPivot, new THREE.ConeGeometry(0.028, 0.1, 5), crocScaleMat, 0, 0.08, tz, -0.28, 0, 0);
+        addDecor(tailPivot, tailSpikeGeo, crocScaleMat, 0, 0.08, tz, -0.28, 0, 0);
       }
     }
     return;
@@ -723,7 +736,6 @@ function decorateKindRig(character, kind) {
     if (earL) earL.visible = false;
     if (earR) earR.visible = false;
     if (character.bell) character.bell.visible = false;
-    // Iconic T-Rex proportions: tiny clawed forelimbs, towering muscular hind legs
     character.frontLeftLeg?.scale?.set(0.54, 0.52, 0.62);
     character.frontRightLeg?.scale?.set(0.54, 0.52, 0.62);
     character.backLeftLeg?.scale?.set(1.36, 1.08, 1.36);
@@ -731,21 +743,23 @@ function decorateKindRig(character, kind) {
     const hideMat = getMonsterMat("#881616", 0.72, 0.08);
     const plateMat = getMonsterMat("#3d0b0b", 0.58, 0.22);
     const toothMat = getMonsterMat("#fffef0", 0.3, 0.06);
-    // Boxy towering T-Rex skull + fierce gaping lower jaw + brow horns
-    addDecor(headPivot, new THREE.BoxGeometry(0.27, 0.16, 0.34), hideMat, 0, 0.2, 0.25);
-    addDecor(headPivot, new THREE.BoxGeometry(0.22, 0.08, 0.3), plateMat, 0, 0.075, 0.23, 0.22, 0, 0);
+    addDecor(headPivot, getSharedMonsterGeo("box:0.27:0.16:0.34", () => new THREE.BoxGeometry(0.27, 0.16, 0.34)), hideMat, 0, 0.2, 0.25);
+    addDecor(headPivot, getSharedMonsterGeo("box:0.22:0.08:0.3", () => new THREE.BoxGeometry(0.22, 0.08, 0.3)), plateMat, 0, 0.075, 0.23, 0.22, 0, 0);
+    const browHornGeo = getSharedMonsterGeo("cone:0.036:0.13:6", () => new THREE.ConeGeometry(0.036, 0.13, 6));
+    const toothGeo = getSharedMonsterGeo("cone:0.019:0.062:5", () => new THREE.ConeGeometry(0.019, 0.062, 5));
     for (const sx of [-1, 1]) {
-      addDecor(headPivot, new THREE.ConeGeometry(0.036, 0.13, 6), plateMat, sx * 0.115, 0.32, 0.16, 0.35, 0, sx * -0.25);
+      addDecor(headPivot, browHornGeo, plateMat, sx * 0.115, 0.32, 0.16, 0.35, 0, sx * -0.25);
       for (const tz of [0.18, 0.25, 0.32, 0.38]) {
-        addDecor(headPivot, new THREE.ConeGeometry(0.019, 0.062, 5), toothMat, sx * 0.1, 0.115, tz, Math.PI, 0, 0);
+        addDecor(headPivot, toothGeo, toothMat, sx * 0.1, 0.115, tz, Math.PI, 0, 0);
       }
     }
     addFierceBossFace(headPivot, "#fde047", "#230707");
     addBackArmorSpikes(spinePivot, "#3d0b0b", "#f59e0b");
     if (tailPivot) {
-      addDecor(tailPivot, new THREE.ConeGeometry(0.135, 0.72, 8), hideMat, 0, 0.04, -0.34, -Math.PI / 2 + 0.14, 0, 0);
+      addDecor(tailPivot, getSharedMonsterGeo("cone:0.135:0.72:8", () => new THREE.ConeGeometry(0.135, 0.72, 8)), hideMat, 0, 0.04, -0.34, -Math.PI / 2 + 0.14, 0, 0);
+      const tailPlateGeo = getSharedMonsterGeo("cone:0.032:0.11:5", () => new THREE.ConeGeometry(0.032, 0.11, 5));
       for (const tz of [-0.15, -0.3, -0.45]) {
-        addDecor(tailPivot, new THREE.ConeGeometry(0.032, 0.11, 5), plateMat, 0, 0.12, tz, -0.25, 0, 0);
+        addDecor(tailPivot, tailPlateGeo, plateMat, 0, 0.12, tz, -0.25, 0, 0);
       }
     }
     return;
@@ -754,7 +768,6 @@ function decorateKindRig(character, kind) {
   if (kind === "boss-rhino") {
     recolorBodyParts(character, { coatColor: "#526072", darkCoatColor: "#2f3947", muzzleColor: "#3c4756", irisColor: "#38bdf8", isBoss: true });
     if (character.bell) character.bell.visible = false;
-    // Hide default curved buffalo horns so rhino nasal horns take center stage
     headPivot.traverse((obj) => {
       if (obj.isMesh && obj.geometry?.type === "TorusGeometry") {
         obj.visible = false;
@@ -765,15 +778,14 @@ function decorateKindRig(character, kind) {
     const trimMat = getMonsterMat("#38bdf8", 0.32, 0.65, "#0284c7", 0.25);
     addFierceBossFace(headPivot, "#38bdf8", "#0f172a");
     addBackArmorSpikes(spinePivot, "#1e293b", "#38bdf8");
-    // Armored forehead crest + heavy jaw plate
-    addDecor(headPivot, new THREE.BoxGeometry(0.28, 0.14, 0.2), armorMat, 0, 0.28, 0.1, -0.2, 0, 0);
-    // Iconic dual rhino horns on snout (large curved front horn + secondary rear horn)
-    addDecor(headPivot, new THREE.ConeGeometry(0.068, 0.28, 10), hornMat, 0, 0.23, 0.31, 0.42, 0, 0);
-    addDecor(headPivot, new THREE.ConeGeometry(0.046, 0.15, 8), hornMat, 0, 0.26, 0.21, 0.24, 0, 0);
-    // Heavy flank & chest steel armor plates
+    addDecor(headPivot, getSharedMonsterGeo("box:0.28:0.14:0.2", () => new THREE.BoxGeometry(0.28, 0.14, 0.2)), armorMat, 0, 0.28, 0.1, -0.2, 0, 0);
+    addDecor(headPivot, getSharedMonsterGeo("cone:0.068:0.28:10", () => new THREE.ConeGeometry(0.068, 0.28, 10)), hornMat, 0, 0.23, 0.31, 0.42, 0, 0);
+    addDecor(headPivot, getSharedMonsterGeo("cone:0.046:0.15:8", () => new THREE.ConeGeometry(0.046, 0.15, 8)), hornMat, 0, 0.26, 0.21, 0.24, 0, 0);
+    const flankGeo = getSharedMonsterGeo("box:0.06:0.22:0.38", () => new THREE.BoxGeometry(0.06, 0.22, 0.38));
+    const trimGeo = getSharedMonsterGeo("box:0.02:0.05:0.34", () => new THREE.BoxGeometry(0.02, 0.05, 0.34));
     for (const sx of [-1, 1]) {
-      addDecor(spinePivot, new THREE.BoxGeometry(0.06, 0.22, 0.38), armorMat, sx * 0.205, 0.05, 0.02);
-      addDecor(spinePivot, new THREE.BoxGeometry(0.02, 0.05, 0.34), trimMat, sx * 0.238, 0.09, 0.02);
+      addDecor(spinePivot, flankGeo, armorMat, sx * 0.205, 0.05, 0.02);
+      addDecor(spinePivot, trimGeo, trimMat, sx * 0.238, 0.09, 0.02);
     }
     return;
   }
@@ -792,20 +804,17 @@ function decorateKindRig(character, kind) {
     const goldMat = getMonsterMat("#fbbf24", 0.24, 0.82);
     const steelMat = getMonsterMat("#e2e8f0", 0.22, 0.88);
     const woodMat = getMonsterMat("#78350f", 0.72, 0.05);
-    // Boss fedora hat tilted rakishly
-    addDecor(headPivot, new THREE.CylinderGeometry(0.32, 0.34, 0.025, 22), fedoraMat, 0, 0.45, 0.01, -0.1, 0, 0.06);
-    addDecor(headPivot, new THREE.CylinderGeometry(0.18, 0.21, 0.14, 18), fedoraMat, 0, 0.52, 0, -0.1, 0, 0.06);
-    addDecor(headPivot, new THREE.CylinderGeometry(0.205, 0.212, 0.032, 18), goldMat, 0, 0.475, 0, -0.1, 0, 0.06);
-    // Heavy gold mob-boss chain & coin pouch
-    addDecor(character.torsoPivot, new THREE.TorusGeometry(0.125, 0.022, 8, 18), goldMat, 0, 0.275, 0.03, Math.PI / 2 + 0.28, 0, 0);
-    addDecor(character.torsoPivot, new THREE.SphereGeometry(0.058, 10, 8), goldMat, -0.155, 0.04, 0.07);
-    // Market butcher cleaver in right hand
+    addDecor(headPivot, getSharedMonsterGeo("cyl:0.32:0.34:0.025:22", () => new THREE.CylinderGeometry(0.32, 0.34, 0.025, 22)), fedoraMat, 0, 0.45, 0.01, -0.1, 0, 0.06);
+    addDecor(headPivot, getSharedMonsterGeo("cyl:0.18:0.21:0.14:18", () => new THREE.CylinderGeometry(0.18, 0.21, 0.14, 18)), fedoraMat, 0, 0.52, 0, -0.1, 0, 0.06);
+    addDecor(headPivot, getSharedMonsterGeo("cyl:0.205:0.212:0.032:18", () => new THREE.CylinderGeometry(0.205, 0.212, 0.032, 18)), goldMat, 0, 0.475, 0, -0.1, 0, 0.06);
+    addDecor(character.torsoPivot, getSharedMonsterGeo("torus:0.125:0.022:8:18", () => new THREE.TorusGeometry(0.125, 0.022, 8, 18)), goldMat, 0, 0.275, 0.03, Math.PI / 2 + 0.28, 0, 0);
+    addDecor(character.torsoPivot, getSharedMonsterGeo("sph:0.058:10:8", () => new THREE.SphereGeometry(0.058, 10, 8)), goldMat, -0.155, 0.04, 0.07);
     const cleaver = new THREE.Group();
     cleaver.position.set(0, -0.135, 0.028);
     cleaver.rotation.set(Math.PI / 2 - 0.12, 0, 0);
-    addDecor(cleaver, new THREE.CylinderGeometry(0.018, 0.02, 0.16, 8), woodMat, 0, 0.05, 0);
-    addDecor(cleaver, new THREE.BoxGeometry(0.022, 0.36, 0.13), steelMat, 0, 0.29, 0.03);
-    addDecor(cleaver, new THREE.BoxGeometry(0.026, 0.36, 0.022), goldMat, 0, 0.29, -0.028);
+    addDecor(cleaver, getSharedMonsterGeo("cyl:0.018:0.02:0.16:8", () => new THREE.CylinderGeometry(0.018, 0.02, 0.16, 8)), woodMat, 0, 0.05, 0);
+    addDecor(cleaver, getSharedMonsterGeo("box:0.022:0.36:0.13", () => new THREE.BoxGeometry(0.022, 0.36, 0.13)), steelMat, 0, 0.29, 0.03);
+    addDecor(cleaver, getSharedMonsterGeo("box:0.026:0.36:0.022", () => new THREE.BoxGeometry(0.026, 0.36, 0.022)), goldMat, 0, 0.29, -0.028);
     character.rightArm?.forearm?.add(cleaver);
     return;
   }
@@ -825,24 +834,24 @@ function decorateKindRig(character, kind) {
     const brassMat = getMonsterMat("#f59e0b", 0.28, 0.78);
     const ironMat = getMonsterMat("#334155", 0.35, 0.72);
     const emberMat = getMonsterMat("#ff6b1a", 0.3, 0.2, "#ff5a00", 0.9);
-    // Heavy blacksmith leather apron
-    addDecor(character.torsoPivot, new THREE.BoxGeometry(0.24, 0.34, 0.05), apronMat, 0, 0.09, 0.142);
+    addDecor(character.torsoPivot, getSharedMonsterGeo("box:0.24:0.34:0.05", () => new THREE.BoxGeometry(0.24, 0.34, 0.05)), apronMat, 0, 0.09, 0.142);
+    const strapGeo = getSharedMonsterGeo("box:0.05:0.26:0.04", () => new THREE.BoxGeometry(0.05, 0.26, 0.04));
     for (const sx of [-1, 1]) {
-      addDecor(character.torsoPivot, new THREE.BoxGeometry(0.05, 0.26, 0.04), apronMat, sx * 0.095, 0.22, 0.11, 0, 0, sx * -0.14);
+      addDecor(character.torsoPivot, strapGeo, apronMat, sx * 0.095, 0.22, 0.11, 0, 0, sx * -0.14);
     }
-    // Red forge headband + brass welding goggles on forehead
-    addDecor(headPivot, new THREE.TorusGeometry(0.238, 0.028, 8, 22), bandMat, 0, 0.37, 0.01, Math.PI / 2 - 0.12, 0, 0);
+    addDecor(headPivot, getSharedMonsterGeo("torus:0.238:0.028:8:22", () => new THREE.TorusGeometry(0.238, 0.028, 8, 22)), bandMat, 0, 0.37, 0.01, Math.PI / 2 - 0.12, 0, 0);
+    const goggleGeo = getSharedMonsterGeo("cyl:0.055:0.055:0.045:14", () => new THREE.CylinderGeometry(0.055, 0.055, 0.045, 14));
+    const lensGeo = getSharedMonsterGeo("cyl:0.038:0.038:0.05:12", () => new THREE.CylinderGeometry(0.038, 0.038, 0.05, 12));
     for (const sx of [-1, 1]) {
-      addDecor(headPivot, new THREE.CylinderGeometry(0.055, 0.055, 0.045, 14), brassMat, sx * 0.085, 0.38, 0.22, Math.PI / 2, 0, 0);
-      addDecor(headPivot, new THREE.CylinderGeometry(0.038, 0.038, 0.05, 12), emberMat, sx * 0.085, 0.38, 0.225, Math.PI / 2, 0, 0);
+      addDecor(headPivot, goggleGeo, brassMat, sx * 0.085, 0.38, 0.22, Math.PI / 2, 0, 0);
+      addDecor(headPivot, lensGeo, emberMat, sx * 0.085, 0.38, 0.225, Math.PI / 2, 0, 0);
     }
-    // Giant molten-core anvil warhammer in right hand
     const hammer = new THREE.Group();
     hammer.position.set(0, -0.135, 0.03);
     hammer.rotation.set(Math.PI / 2 - 0.1, 0, 0);
-    addDecor(hammer, new THREE.CylinderGeometry(0.024, 0.028, 0.56, 10), ironMat, 0, 0.2, 0);
-    addDecor(hammer, new THREE.BoxGeometry(0.22, 0.18, 0.28), ironMat, 0, 0.48, 0);
-    addDecor(hammer, new THREE.BoxGeometry(0.235, 0.075, 0.18), emberMat, 0, 0.48, 0);
+    addDecor(hammer, getSharedMonsterGeo("cyl:0.024:0.028:0.56:10", () => new THREE.CylinderGeometry(0.024, 0.028, 0.56, 10)), ironMat, 0, 0.2, 0);
+    addDecor(hammer, getSharedMonsterGeo("box:0.22:0.18:0.28", () => new THREE.BoxGeometry(0.22, 0.18, 0.28)), ironMat, 0, 0.48, 0);
+    addDecor(hammer, getSharedMonsterGeo("box:0.235:0.075:0.18", () => new THREE.BoxGeometry(0.235, 0.075, 0.18)), emberMat, 0, 0.48, 0);
     character.rightArm?.forearm?.add(hammer);
     return;
   }
@@ -862,20 +871,19 @@ function decorateKindRig(character, kind) {
     const goldMat = getMonsterMat("#fde047", 0.24, 0.85);
     const bladeMat = getMonsterMat("#f8fafc", 0.2, 0.9);
     const hairBunMat = getMonsterMat("#171117", 0.68, 0.08);
-    // Regal top hair bun + golden phoenix hairpin
-    addDecor(headPivot, new THREE.SphereGeometry(0.105, 14, 12), hairBunMat, 0, 0.54, -0.05);
-    addDecor(headPivot, new THREE.CylinderGeometry(0.01, 0.01, 0.34, 8), goldMat, 0.01, 0.54, -0.05, 0, 0, Math.PI / 2 + 0.18);
-    addDecor(headPivot, new THREE.SphereGeometry(0.028, 8, 6), getMonsterGlowMat("#f43f5e", 1), 0.17, 0.57, -0.05);
-    // High velvet collar + crimson boss coat skirt
-    addDecor(character.torsoPivot, new THREE.CylinderGeometry(0.14, 0.14, 0.07, 16, 1, true), coatMat, 0, 0.31, 0);
-    addDecor(character.bodyPivot, new THREE.CylinderGeometry(0.18, 0.26, 0.22, 16), coatMat, 0, -0.02, 0);
-    // Dual curved crescent golden blades (Song Đao Chị Đại)
+    addDecor(headPivot, getSharedMonsterGeo("sph:0.105:14:12", () => new THREE.SphereGeometry(0.105, 14, 12)), hairBunMat, 0, 0.54, -0.05);
+    addDecor(headPivot, getSharedMonsterGeo("cyl:0.01:0.01:0.34:8", () => new THREE.CylinderGeometry(0.01, 0.01, 0.34, 8)), goldMat, 0.01, 0.54, -0.05, 0, 0, Math.PI / 2 + 0.18);
+    addDecor(headPivot, getSharedMonsterGeo("sph:0.028:8:6", () => new THREE.SphereGeometry(0.028, 8, 6)), getMonsterGlowMat("#f43f5e", 1), 0.17, 0.57, -0.05);
+    addDecor(character.torsoPivot, getSharedMonsterGeo("cyl:0.14:0.14:0.07:16:open", () => new THREE.CylinderGeometry(0.14, 0.14, 0.07, 16, 1, true)), coatMat, 0, 0.31, 0);
+    addDecor(character.bodyPivot, getSharedMonsterGeo("cyl:0.18:0.26:0.22:16", () => new THREE.CylinderGeometry(0.18, 0.26, 0.22, 16)), coatMat, 0, -0.02, 0);
+    const hiltGeo = getSharedMonsterGeo("cyl:0.016:0.016:0.14:8", () => new THREE.CylinderGeometry(0.016, 0.016, 0.14, 8));
+    const arcGeo = getSharedMonsterGeo("torus:0.16:0.024:8:16:0.85pi", () => new THREE.TorusGeometry(0.16, 0.024, 8, 16, Math.PI * 0.85));
     for (const arm of [character.rightArm, character.leftArm]) {
       const blade = new THREE.Group();
       blade.position.set(0, -0.135, 0.028);
       blade.rotation.set(Math.PI / 2 - 0.15, 0, 0);
-      addDecor(blade, new THREE.CylinderGeometry(0.016, 0.016, 0.14, 8), goldMat, 0, 0.04, 0);
-      addDecor(blade, new THREE.TorusGeometry(0.16, 0.024, 8, 16, Math.PI * 0.85), bladeMat, 0, 0.24, 0.03, 0, Math.PI / 2, -0.35);
+      addDecor(blade, hiltGeo, goldMat, 0, 0.04, 0);
+      addDecor(blade, arcGeo, bladeMat, 0, 0.24, 0.03, 0, Math.PI / 2, -0.35);
       arm?.forearm?.add(blade);
     }
     return;
@@ -897,22 +905,20 @@ function decorateKindRig(character, kind) {
     const coatMat = getMonsterMat("#0b3b2d", 0.65, 0.15);
     const woodMat = getMonsterMat("#7c2d12", 0.68, 0.08);
     const jadeGlowMat = getMonsterMat("#10b981", 0.3, 0.3, "#10b981", 0.75);
-    // Traditional conical martial hat (Nón lá võ sư) tilted heroically
-    addDecor(headPivot, new THREE.ConeGeometry(0.36, 0.19, 24), hatMat, 0, 0.47, 0.03, 0.16, 0, 0);
-    addDecor(headPivot, new THREE.TorusGeometry(0.24, 0.016, 8, 22), hatBandMat, 0, 0.43, 0.03, Math.PI / 2 + 0.16, 0, 0);
-    // Martial shoulder mantle + emerald sash
+    addDecor(headPivot, getSharedMonsterGeo("cone:0.36:0.19:24", () => new THREE.ConeGeometry(0.36, 0.19, 24)), hatMat, 0, 0.47, 0.03, 0.16, 0, 0);
+    addDecor(headPivot, getSharedMonsterGeo("torus:0.24:0.016:8:22", () => new THREE.TorusGeometry(0.24, 0.016, 8, 22)), hatBandMat, 0, 0.43, 0.03, Math.PI / 2 + 0.16, 0, 0);
+    const mantleGeo = getSharedMonsterGeo("sph:0.082:10:8", () => new THREE.SphereGeometry(0.082, 10, 8));
     for (const sx of [-1, 1]) {
-      addDecor(character.torsoPivot, new THREE.SphereGeometry(0.082, 10, 8), coatMat, sx * 0.185, 0.28, 0, 0, 0, sx * 0.28, 1.15, 0.68, 1.0);
+      addDecor(character.torsoPivot, mantleGeo, coatMat, sx * 0.185, 0.28, 0, 0, 0, sx * 0.28, 1.15, 0.68, 1.0);
     }
-    addDecor(character.bodyPivot, new THREE.CylinderGeometry(0.175, 0.25, 0.21, 16), coatMat, 0, -0.02, 0);
-    // Tall dragon martial staff (Trường Côn Ngự Bình) in right hand
+    addDecor(character.bodyPivot, getSharedMonsterGeo("cyl:0.175:0.25:0.21:16", () => new THREE.CylinderGeometry(0.175, 0.25, 0.21, 16)), coatMat, 0, -0.02, 0);
     const staff = new THREE.Group();
     staff.position.set(0, -0.135, 0.03);
     staff.rotation.set(Math.PI / 2 - 0.18, 0, 0);
-    addDecor(staff, new THREE.CylinderGeometry(0.022, 0.024, 1.12, 10), woodMat, 0, 0.28, 0);
-    addDecor(staff, new THREE.CylinderGeometry(0.032, 0.026, 0.12, 10), hatBandMat, 0, 0.78, 0);
-    addDecor(staff, new THREE.ConeGeometry(0.036, 0.14, 8), jadeGlowMat, 0, 0.9, 0);
-    addDecor(staff, new THREE.CylinderGeometry(0.028, 0.028, 0.08, 10), hatBandMat, 0, -0.25, 0);
+    addDecor(staff, getSharedMonsterGeo("cyl:0.022:0.024:1.12:10", () => new THREE.CylinderGeometry(0.022, 0.024, 1.12, 10)), woodMat, 0, 0.28, 0);
+    addDecor(staff, getSharedMonsterGeo("cyl:0.032:0.026:0.12:10", () => new THREE.CylinderGeometry(0.032, 0.026, 0.12, 10)), hatBandMat, 0, 0.78, 0);
+    addDecor(staff, getSharedMonsterGeo("cone:0.036:0.14:8", () => new THREE.ConeGeometry(0.036, 0.14, 8)), jadeGlowMat, 0, 0.9, 0);
+    addDecor(staff, getSharedMonsterGeo("cyl:0.028:0.028:0.08:10", () => new THREE.CylinderGeometry(0.028, 0.028, 0.08, 10)), hatBandMat, 0, -0.25, 0);
     character.rightArm?.forearm?.add(staff);
   }
 }
@@ -938,10 +944,13 @@ export function createBossAuraVisual(spec) {
     return m;
   };
 
+  const rKey = radius.toFixed(2);
   // Outer rotating dashed rune ring on ground
-  const outerGeo = new THREE.RingGeometry(radius * 1.15, radius * 1.34, 36);
-  outerGeo.rotateX(-Math.PI / 2);
-  geometries.push(outerGeo);
+  const outerGeo = getSharedMonsterGeo(`aura-outer:${rKey}`, () => {
+    const g = new THREE.RingGeometry(radius * 1.15, radius * 1.34, 28);
+    g.rotateX(-Math.PI / 2);
+    return g;
+  });
   const outerMat = makeBasic(auraColor, 0.72);
   const outerRing = new THREE.Mesh(outerGeo, outerMat);
   outerRing.position.y = 0.055;
@@ -950,8 +959,7 @@ export function createBossAuraVisual(spec) {
   // Orbiting rune spokes around the outer ring
   const spokeGroup = new THREE.Group();
   spokeGroup.position.y = 0.065;
-  const spokeGeo = new THREE.BoxGeometry(0.22, 0.03, 0.56);
-  geometries.push(spokeGeo);
+  const spokeGeo = getSharedMonsterGeo("aura-spoke:0.22:0.03:0.56", () => new THREE.BoxGeometry(0.22, 0.03, 0.56));
   const spokeMat = makeBasic(accentColor, 0.86);
   for (let i = 0; i < 6; i++) {
     const a = (i / 6) * Math.PI * 2;
@@ -963,9 +971,11 @@ export function createBossAuraVisual(spec) {
   root.add(spokeGroup);
 
   // Elevated glowing Boss Halo Ring orbiting body waist
-  const haloGeo = new THREE.TorusGeometry(radius * 0.96, 0.055, 8, 32);
-  haloGeo.rotateX(Math.PI / 2);
-  geometries.push(haloGeo);
+  const haloGeo = getSharedMonsterGeo(`aura-halo:${rKey}`, () => {
+    const g = new THREE.TorusGeometry(radius * 0.96, 0.055, 6, 24);
+    g.rotateX(Math.PI / 2);
+    return g;
+  });
   const haloMat = makeBasic(auraColor, 0.75);
   const haloRing = new THREE.Mesh(haloGeo, haloMat);
   haloRing.position.y = Math.max(0.8, spec.hitHeight * 0.58);
@@ -974,8 +984,7 @@ export function createBossAuraVisual(spec) {
   // 4 Orbiting Power Motes
   const orbGroup = new THREE.Group();
   orbGroup.position.y = haloRing.position.y;
-  const orbGeo = new THREE.SphereGeometry(0.11, 10, 8);
-  geometries.push(orbGeo);
+  const orbGeo = getSharedMonsterGeo("aura-orb:0.11:8:6", () => new THREE.SphereGeometry(0.11, 8, 6));
   const orbMat = makeBasic(accentColor, 0.95);
   for (let i = 0; i < 4; i++) {
     const a = (i / 4) * Math.PI * 2;
@@ -1018,8 +1027,12 @@ export function updateBossAuraVisual(aura, elapsed, { telegraphing = false } = {
 export function disposeBossAuraVisual(aura) {
   if (!aura) return;
   aura.root?.removeFromParent?.();
-  for (const g of aura.geometries || []) g?.dispose?.();
-  for (const m of aura.materials || []) m?.dispose?.();
+  for (const g of aura.geometries || []) {
+    if (!g?.userData?.shared) g?.dispose?.();
+  }
+  for (const m of aura.materials || []) {
+    if (!m?.userData?.shared) m?.dispose?.();
+  }
 }
 
 export function createMonsterVisualRig(spec) {
@@ -1029,13 +1042,11 @@ export function createMonsterVisualRig(spec) {
   });
   decorateKindRig(rig.character, spec.kind);
   rig.actor.scale.setScalar(spec.scale);
-  if (!spec.isBoss) {
-    rig.actor.traverse((obj) => {
-      if (obj.isMesh) {
-        obj.castShadow = false;
-        obj.receiveShadow = false;
-      }
-    });
-  }
+  rig.actor.traverse((obj) => {
+    if (obj.isMesh) {
+      obj.castShadow = false;
+      obj.receiveShadow = false;
+    }
+  });
   return rig;
 }

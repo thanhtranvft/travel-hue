@@ -209,6 +209,7 @@ export function renderBossIconSvg(kind, level = 10, className = "boss-portrait-s
 
 export function initializeBossDirectoryUI({
   getState,
+  getHudSummary,
   onNavigateToBoss,
   onStopNavigate,
 } = {}) {
@@ -258,6 +259,14 @@ export function initializeBossDirectoryUI({
   let aliveOnly = false;
   let selectedBossId = null;
   let tickTimer = null;
+  const hudRefs = {
+    leftHudEl: null,
+    openBtn: null,
+    countEl: null,
+    navBanner: null,
+    navNameEl: null,
+    navDistEl: null,
+  };
 
   const isOpen = () => Boolean(modal && !modal.hidden);
 
@@ -507,37 +516,70 @@ export function initializeBossDirectoryUI({
   };
 
   const syncHud = () => {
-    const { bosses, navStatus, modeId } = getData();
-    const leftHudEl = document.querySelector("#boss-left-hud");
-    const openBtn = document.querySelector("#boss-directory-open-btn");
-    const countEl = document.querySelector("#boss-hud-count");
-    const navBanner = document.querySelector("#boss-nav-banner");
+    const hudData = (typeof getHudSummary === "function" ? getHudSummary() : getState?.()) || {};
+    const { navStatus, modeId, bossSummary } = hudData;
+
+    if (!hudRefs.leftHudEl || hudRefs.leftHudEl.isConnected === false) {
+      hudRefs.leftHudEl = document.querySelector("#boss-left-hud");
+    }
+    if (!hudRefs.openBtn || hudRefs.openBtn.isConnected === false) {
+      hudRefs.openBtn = document.querySelector("#boss-directory-open-btn");
+    }
+    if (!hudRefs.countEl || hudRefs.countEl.isConnected === false) {
+      hudRefs.countEl = document.querySelector("#boss-hud-count");
+    }
+    if (!hudRefs.navBanner || hudRefs.navBanner.isConnected === false) {
+      hudRefs.navBanner = document.querySelector("#boss-nav-banner");
+      hudRefs.navNameEl = hudRefs.navBanner?.querySelector("[data-boss-nav-name]") || null;
+      hudRefs.navDistEl = hudRefs.navBanner?.querySelector("[data-boss-nav-dist]") || null;
+    }
+
+    const { leftHudEl, openBtn, countEl, navBanner, navNameEl, navDistEl } = hudRefs;
     const inFreeRoam = (modeId || "free-roam") === "free-roam";
 
-    if (leftHudEl) {
+    if (leftHudEl && leftHudEl.hidden !== !inFreeRoam) {
       leftHudEl.hidden = !inFreeRoam;
     }
     if (openBtn && countEl) {
-      const aliveCount = bosses.filter((b) => b.alive).length;
-      const total = bosses.length;
+      let aliveCount = 0;
+      let total = 0;
+      if (bossSummary && Number.isFinite(Number(bossSummary.total))) {
+        aliveCount = Math.max(0, Number(bossSummary.alive) || 0);
+        total = Math.max(0, Number(bossSummary.total) || 0);
+      } else {
+        const bosses = Array.isArray(hudData.bosses) ? hudData.bosses : [];
+        total = bosses.length;
+        for (let i = 0; i < total; i++) {
+          if (bosses[i]?.alive) aliveCount++;
+        }
+      }
       const nextCount = total > 0 ? `${aliveCount}/${total}` : "BOSS";
       if (countEl.textContent !== nextCount) countEl.textContent = nextCount;
     }
     if (navBanner) {
       if (navStatus?.active && navStatus.targetBoss && inFreeRoam) {
         if (navBanner.hidden) navBanner.hidden = false;
-        const nameEl = navBanner.querySelector("[data-boss-nav-name]");
-        const distEl = navBanner.querySelector("[data-boss-nav-dist]");
+        const nameTarget =
+          navNameEl && navNameEl.isConnected !== false
+            ? navNameEl
+            : (hudRefs.navNameEl = navBanner.querySelector("[data-boss-nav-name]"));
+        const distTarget =
+          navDistEl && distTargetConnected(navDistEl)
+            ? navDistEl
+            : (hudRefs.navDistEl = navBanner.querySelector("[data-boss-nav-dist]"));
         const target = navStatus.targetBoss;
         const nextName = `🧭 Đang đến: ${target.name} · Lv.${target.level}`;
         const nextDist = `${Math.max(0, Math.round(navStatus.distance || 0))} m`;
-        if (nameEl && nameEl.textContent !== nextName) nameEl.textContent = nextName;
-        if (distEl && distEl.textContent !== nextDist) distEl.textContent = nextDist;
+        if (nameTarget && nameTarget.textContent !== nextName) nameTarget.textContent = nextName;
+        if (distTarget && distTarget.textContent !== nextDist) distTarget.textContent = nextDist;
       } else if (!navBanner.hidden) {
         navBanner.hidden = true;
       }
     }
   };
+  function distTargetConnected(el) {
+    return el.isConnected !== false;
+  }
 
   const stopTimer = () => {
     if (tickTimer) {

@@ -76,20 +76,51 @@ export const leLoiTruongTienJunction = {
 const regionPathCache = new WeakMap();
 export function regionContains(region, x, z) {
   if (!region) return true;
-  const p = { x, z };
-  let pathPts = regionPathCache.get(region);
-  if (!pathPts) {
-    pathPts = Array.isArray(region.path)
-      ? region.path.map(([px, pz]) => ({ x: px, z: pz }))
-      : [];
-    regionPathCache.set(region, pathPts);
+  let cached = regionPathCache.get(region);
+  if (!cached) {
+    const raw = Array.isArray(region.path) ? region.path : [];
+    const len = raw.length;
+    const xs = new Float64Array(len);
+    const zs = new Float64Array(len);
+    for (let i = 0; i < len; i++) {
+      xs[i] = raw[i][0];
+      zs[i] = raw[i][1];
+    }
+    const r = Number(region.radius) || 0;
+    cached = { len, xs, zs, r, rSq: r * r };
+    regionPathCache.set(region, cached);
   }
-  if (pathPts.length && nearestPoint(p, pathPts).distance <= region.radius) {
-    return true;
+  const { len, xs, zs, r, rSq } = cached;
+  if (len > 0) {
+    for (let i = 1; i < len; i++) {
+      const ax = xs[i - 1];
+      const az = zs[i - 1];
+      const bx = xs[i];
+      const bz = zs[i];
+      const minX = (ax < bx ? ax : bx) - r;
+      const maxX = (ax > bx ? ax : bx) + r;
+      if (x < minX || x > maxX) continue;
+      const minZ = (az < bz ? az : bz) - r;
+      const maxZ = (az > bz ? az : bz) + r;
+      if (z < minZ || z > maxZ) continue;
+      const dx = bx - ax;
+      const dz = bz - az;
+      const lenSq = dx * dx + dz * dz || 1;
+      let t = ((x - ax) * dx + (z - az) * dz) / lenSq;
+      if (t < 0) t = 0;
+      else if (t > 1) t = 1;
+      const ex = ax + t * dx - x;
+      const ez = az + t * dz - z;
+      if (ex * ex + ez * ez <= rSq) return true;
+    }
   }
-  return Array.isArray(region.extensions)
-    ? region.extensions.some((r) => insideBoxed(p, r))
-    : false;
+  if (Array.isArray(region.extensions) && region.extensions.length > 0) {
+    const p = { x, z };
+    for (let i = 0; i < region.extensions.length; i++) {
+      if (insideBoxed(p, region.extensions[i])) return true;
+    }
+  }
+  return false;
 }
 
 function applyPreparedRegion(snapshot) {

@@ -153,8 +153,19 @@ export function updateOverheadHpBar(
   return true;
 }
 
-const MOB_CANVAS_W = 360;
-const MOB_CANVAS_H = 108;
+const MOB_CANVAS_W = 256;
+const MOB_CANVAS_H = 76;
+
+function computeMonsterTitleFontSize(ctx, title, isBoss) {
+  let fontSize = isBoss ? 15 : 14;
+  if (typeof ctx.measureText === "function") {
+    ctx.font = `bold ${fontSize}px sans-serif`;
+    while ((ctx.measureText(title)?.width || 0) > MOB_CANVAS_W - 36 && fontSize > 9) {
+      ctx.font = `bold ${--fontSize}px sans-serif`;
+    }
+  }
+  return fontSize;
+}
 
 function drawMonsterOverheadCanvas(
   canvas,
@@ -166,56 +177,62 @@ function drawMonsterOverheadCanvas(
     maxHp = 100,
     isBoss = false,
     telegraphing = false,
+    title = null,
+    titleFontSize = null,
+    redrawHeader = true,
   } = {},
 ) {
   const safeMax = Math.max(1, Math.round(Number(maxHp) || 100));
   const safeHp = Math.max(0, Math.min(safeMax, Math.round(Number(hp) || 0)));
   const ratio = Math.max(0, Math.min(1, safeHp / safeMax));
-  const title = isBoss ? `👑 ${name} · Lv.${level}` : `${name} · Lv.${level}`;
+  const resolvedTitle =
+    title || (isBoss ? `👑 ${name} · Lv.${level}` : `${name} · Lv.${level}`);
 
-  ctx.clearRect?.(0, 0, MOB_CANVAS_W, MOB_CANVAS_H);
+  if (redrawHeader) {
+    ctx.clearRect?.(0, 0, MOB_CANVAS_W, MOB_CANVAS_H);
 
-  // Name pill
-  if (typeof ctx.beginPath === "function" && typeof ctx.roundRect === "function") {
-    ctx.fillStyle = isBoss
-      ? telegraphing
-        ? "rgba(92, 16, 16, 0.94)"
-        : "rgba(42, 18, 14, 0.92)"
-      : "rgba(18, 28, 30, 0.88)";
-    ctx.beginPath();
-    ctx.roundRect(14, 6, MOB_CANVAS_W - 28, 42, 18);
-    ctx.fill?.();
-    ctx.lineWidth = isBoss ? 3.5 : 2.2;
-    ctx.strokeStyle = isBoss ? "#ffd24a" : "rgba(255, 195, 120, 0.72)";
-    ctx.stroke?.();
+    // Name pill
+    if (typeof ctx.beginPath === "function" && typeof ctx.roundRect === "function") {
+      ctx.fillStyle = isBoss
+        ? telegraphing
+          ? "rgba(92, 16, 16, 0.94)"
+          : "rgba(42, 18, 14, 0.92)"
+        : "rgba(18, 28, 30, 0.88)";
+      ctx.beginPath();
+      ctx.roundRect(10, 4, MOB_CANVAS_W - 20, 30, 12);
+      ctx.fill?.();
+      ctx.lineWidth = isBoss ? 2.5 : 1.6;
+      ctx.strokeStyle = isBoss ? "#ffd24a" : "rgba(255, 195, 120, 0.72)";
+      ctx.stroke?.();
+    } else {
+      ctx.fillStyle = isBoss ? "#401812" : "#162426";
+      ctx.fillRect?.(10, 4, MOB_CANVAS_W - 20, 30);
+    }
+
+    ctx.fillStyle = isBoss ? "#ffe89e" : "#fff4de";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    const fontSize =
+      titleFontSize || computeMonsterTitleFontSize(ctx, resolvedTitle, isBoss);
+    ctx.font = `bold ${fontSize}px sans-serif`;
+    ctx.fillText?.(resolvedTitle, MOB_CANVAS_W / 2, 19);
   } else {
-    ctx.fillStyle = isBoss ? "#401812" : "#162426";
-    ctx.fillRect?.(14, 6, MOB_CANVAS_W - 28, 42);
+    ctx.clearRect?.(0, 37, MOB_CANVAS_W, MOB_CANVAS_H - 37);
   }
-
-  ctx.fillStyle = isBoss ? "#ffe89e" : "#fff4de";
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  let fontSize = isBoss ? 22 : 20;
-  ctx.font = `bold ${fontSize}px sans-serif`;
-  while (ctx.measureText?.(title)?.width > MOB_CANVAS_W - 52 && fontSize > 13) {
-    ctx.font = `bold ${--fontSize}px sans-serif`;
-  }
-  ctx.fillText?.(title, MOB_CANVAS_W / 2, 28);
 
   // HP track
-  const barX = 28;
-  const barY = 56;
-  const barW = MOB_CANVAS_W - 56;
-  const barH = 34;
-  const radius = 14;
+  const barX = 20;
+  const barY = 40;
+  const barW = MOB_CANVAS_W - 40;
+  const barH = 24;
+  const radius = 10;
   if (typeof ctx.beginPath === "function" && typeof ctx.roundRect === "function") {
     ctx.fillStyle = "rgba(14, 16, 20, 0.92)";
     ctx.beginPath();
     ctx.roundRect(barX, barY, barW, barH, radius);
     ctx.fill?.();
 
-    const fillW = Math.max(0, (barW - 6) * ratio);
+    const fillW = Math.max(0, (barW - 4) * ratio);
     if (fillW > 0) {
       ctx.fillStyle = isBoss
         ? ratio > 0.35
@@ -225,11 +242,11 @@ function drawMonsterOverheadCanvas(
           ? "#f06a44"
           : "#e03d3d";
       ctx.beginPath();
-      ctx.roundRect(barX + 3, barY + 3, fillW, barH - 6, Math.max(4, radius - 3));
+      ctx.roundRect(barX + 2, barY + 2, fillW, barH - 4, Math.max(3, radius - 2));
       ctx.fill?.();
     }
 
-    ctx.lineWidth = isBoss ? 3 : 2.2;
+    ctx.lineWidth = isBoss ? 2.2 : 1.6;
     ctx.strokeStyle = isBoss ? "#ffd24a" : "rgba(255, 224, 180, 0.68)";
     ctx.beginPath();
     ctx.roundRect(barX, barY, barW, barH, radius);
@@ -239,13 +256,15 @@ function drawMonsterOverheadCanvas(
     ctx.fillRect?.(barX, barY, barW, barH);
     if (ratio > 0) {
       ctx.fillStyle = isBoss ? "#e8483c" : "#f06a44";
-      ctx.fillRect?.(barX + 3, barY + 3, (barW - 6) * ratio, barH - 6);
+      ctx.fillRect?.(barX + 2, barY + 2, (barW - 4) * ratio, barH - 4);
     }
   }
 
   const hpLabel = safeHp <= 0 ? "ĐÃ HẠ" : `${safeHp}/${safeMax}`;
-  ctx.font = "bold 18px sans-serif";
-  ctx.lineWidth = 4.2;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.font = "bold 13px sans-serif";
+  ctx.lineWidth = 3;
   ctx.lineJoin = "round";
   ctx.strokeStyle = "rgba(6, 10, 12, 0.95)";
   ctx.strokeText?.(hpLabel, MOB_CANVAS_W / 2, barY + barH / 2 + 1);
@@ -268,7 +287,18 @@ export function createMonsterOverheadBar({
   const ctx = canvas.getContext("2d");
   if (!ctx) return null;
 
-  drawMonsterOverheadCanvas(canvas, ctx, { name, level, hp, maxHp, isBoss });
+  const title = isBoss ? `👑 ${name} · Lv.${level}` : `${name} · Lv.${level}`;
+  const titleFontSize = computeMonsterTitleFontSize(ctx, title, Boolean(isBoss));
+  drawMonsterOverheadCanvas(canvas, ctx, {
+    name,
+    level,
+    hp,
+    maxHp,
+    isBoss,
+    title,
+    titleFontSize,
+    redrawHeader: true,
+  });
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   const sprite = new THREE.Sprite(
@@ -288,10 +318,13 @@ export function createMonsterOverheadBar({
     texture,
     name,
     level,
+    title,
+    titleFontSize,
     isBoss: Boolean(isBoss),
     lastHp: Math.round(Number(hp) || 0),
     lastMaxHp: Math.max(1, Math.round(Number(maxHp) || 100)),
     lastTelegraph: false,
+    lastDrawAt: 0,
   };
 }
 
@@ -299,7 +332,7 @@ export function updateMonsterOverheadBar(
   bar,
   { hp = 100, maxHp = 100, telegraphing = false } = {},
 ) {
-  if (!bar) return;
+  if (!bar) return false;
   const safeMax = Math.max(1, Math.round(Number(maxHp) || 100));
   const safeHp = Math.max(0, Math.min(safeMax, Math.round(Number(hp) || 0)));
   const isTelegraph = Boolean(telegraphing);
@@ -308,7 +341,18 @@ export function updateMonsterOverheadBar(
     bar.lastMaxHp === safeMax &&
     bar.lastTelegraph === isTelegraph
   ) {
-    return;
+    return false;
+  }
+  const now = Date.now();
+  const telegraphChanged = bar.lastTelegraph !== isTelegraph;
+  if (
+    bar.lastDrawAt > 0 &&
+    now - bar.lastDrawAt < 90 &&
+    safeHp > 0 &&
+    safeHp < safeMax &&
+    !telegraphChanged
+  ) {
+    return false;
   }
   drawMonsterOverheadCanvas(bar.canvas, bar.ctx, {
     name: bar.name,
@@ -317,11 +361,16 @@ export function updateMonsterOverheadBar(
     maxHp: safeMax,
     isBoss: bar.isBoss,
     telegraphing: isTelegraph,
+    title: bar.title,
+    titleFontSize: bar.titleFontSize,
+    redrawHeader: telegraphChanged,
   });
   bar.texture.needsUpdate = true;
   bar.lastHp = safeHp;
   bar.lastMaxHp = safeMax;
   bar.lastTelegraph = isTelegraph;
+  bar.lastDrawAt = now;
+  return true;
 }
 
 export function disposeMonsterOverheadBar(bar) {

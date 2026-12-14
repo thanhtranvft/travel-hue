@@ -697,11 +697,36 @@ export class Room {
     return pts;
   }
   contains(region, x, z) {
-    return (
-      nearestPoint({ x, z }, this.regionPathPoints(region)).distance <=
-        region.radius ||
-      (region.extensions || []).some((r) => insideBoxed({ x, z }, r))
-    );
+    if (!region) return true;
+    let pts = regionPathCache.get(region.path);
+    if (!pts && Array.isArray(region.path)) {
+      pts = region.path.map(([px, pz]) => ({ x: px, z: pz }));
+      regionPathCache.set(region.path, pts);
+    }
+    const r = Number(region.radius) || 0;
+    const rSq = r * r;
+    if (pts && pts.length > 1) {
+      for (let i = 1; i < pts.length; i++) {
+        const a = pts[i - 1];
+        const b = pts[i];
+        const minX = (a.x < b.x ? a.x : b.x) - r;
+        const maxX = (a.x > b.x ? a.x : b.x) + r;
+        if (x < minX || x > maxX) continue;
+        const minZ = (a.z < b.z ? a.z : b.z) - r;
+        const maxZ = (a.z > b.z ? a.z : b.z) + r;
+        if (z < minZ || z > maxZ) continue;
+        const dx = b.x - a.x;
+        const dz = b.z - a.z;
+        const lenSq = dx * dx + dz * dz || 1;
+        let t = ((x - a.x) * dx + (z - a.z) * dz) / lenSq;
+        if (t < 0) t = 0;
+        else if (t > 1) t = 1;
+        const ex = a.x + t * dx - x;
+        const ez = a.z + t * dz - z;
+        if (ex * ex + ez * ez <= rSq) return true;
+      }
+    }
+    return (region.extensions || []).some((ext) => insideBoxed({ x, z }, ext));
   }
   spawn(p, id, targetRoomKey = this.roomKeyForPlayer(p)) {
     p.combatState?.cancel();p.combatDummy=null;
@@ -822,11 +847,58 @@ export class Room {
     const riverRings = Array.isArray(area.riverRings) ? area.riverRings : [];
     const truongTienRoad = areaRoads.find((r) => r.id === TRUONG_TIEN_ID);
     const boardwalkMainPoints = stitchMainBoardwalk(areaRoads);
+    const roadEntries = [];
+    const roadGrid = new Map();
+    const ROAD_CELL = 64;
+    for (let i = 0; i < areaRoads.length; i++) {
+      const road = areaRoads[i];
+      if (!road?.points?.length) continue;
+      const box = polyBox(road.points);
+      const entry = { road, box };
+      roadEntries.push(entry);
+      if (box) {
+        const pad = 48;
+        const gx0 = Math.floor((box.minX - pad) / ROAD_CELL);
+        const gx1 = Math.floor((box.maxX + pad) / ROAD_CELL);
+        const gz0 = Math.floor((box.minZ - pad) / ROAD_CELL);
+        const gz1 = Math.floor((box.maxZ + pad) / ROAD_CELL);
+        for (let gx = gx0; gx <= gx1; gx++) {
+          for (let gz = gz0; gz <= gz1; gz++) {
+            const key = `${gx},${gz}`;
+            let bucket = roadGrid.get(key);
+            if (!bucket) {
+              bucket = [];
+              roadGrid.set(key, bucket);
+            }
+            bucket.push(entry);
+          }
+        }
+      }
+    }
     const nearestAreaRoad = (x, z) => {
+      const cellList = roadGrid.get(`${Math.floor(x / ROAD_CELL)},${Math.floor(z / ROAD_CELL)}`);
+      const list = cellList && cellList.length > 0 ? cellList : roadEntries;
       let best = { distance: Infinity, road: null, index: 1, t: 0 };
-      for (const road of areaRoads) {
-        if (!road?.points?.length) continue;
-        const box = polyBox(road.points);
+      for (let i = 0; i < list.length; i++) {
+        const { road, box } = list[i];
+        if (
+          box &&
+          best.distance < Infinity &&
+          (x < box.minX - best.distance ||
+            x > box.maxX + best.distance ||
+            z < box.minZ - best.distance ||
+            z > box.maxZ + best.distance)
+        ) {
+          continue;
+        }
+        const hit = nearestPoint({ x, z }, road.points);
+        if (hit.distance < best.distance) {
+          best = { ...hit, road };
+        }
+      }
+      if (best.road || list === roadEntries) return best;
+      for (let i = 0; i < roadEntries.length; i++) {
+        const { road, box } = roadEntries[i];
         if (
           box &&
           best.distance < Infinity &&
@@ -3622,7 +3694,6 @@ export class Room {
     targetPlayer.hp = nextHp;
     targetPlayer.maxHp = maxHp;
     targetPlayer.lastCombatAt = now;
-    if(targetPlayer.combatState){targetPlayer.combatState.action=null;targetPlayer.combatState.comboUntil=0;}
     if(knockback && hit.damage>0 && nextHp>0 && footStanceForCombat(targetPlayer.stance)){
       const pushed=sweepMove(targetPlayer,{x:targetPlayer.x-Math.sin(targetPlayer.heading)*.18,z:targetPlayer.z-Math.cos(targetPlayer.heading)*.18},combatPath(this,targetPlayer));
       targetPlayer.x=pushed.x;targetPlayer.z=pushed.z;
@@ -3631,6 +3702,10 @@ export class Room {
     targetPlayer._regenCarry = 0;
     const triggeredKo = nextHp <= 0;
     if (triggeredKo) {
+      if (targetPlayer.combatState) {
+        targetPlayer.combatState.action = null;
+        targetPlayer.combatState.comboUntil = 0;
+      }
       const koMs = kind === "pvp" ? HP_RULES.pvpTimeoutMs : HP_RULES.pveStunMs;
       targetPlayer.koKind = kind === "pvp" ? "pvp" : "pve";
       targetPlayer.koUntil = now + koMs;
@@ -3652,6 +3727,7 @@ export class Room {
       maxHp,
       ko: triggeredKo,
       koUntil: targetPlayer.koUntil || 0,
+      stunnedUntil: targetPlayer.stunnedUntil || 0,
       koKind: targetPlayer.koKind || null,
       kind,
     };

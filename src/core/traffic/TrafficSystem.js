@@ -238,21 +238,41 @@ export class TrafficSystem {
         actor.previous.x = p.x;
         actor.previous.z = p.z;
       }
-      p.y = this.world.groundAt(p.x, p.z);
-      if (actor.type === "pedestrian" && actor.mesh.visible !== false)
-        animateWalker(actor.mesh, this.time * 4 + idx);
+      if (
+        actor._lastGroundY === undefined ||
+        actor._lastGroundX === undefined ||
+        (p.x - actor._lastGroundX) ** 2 + (p.z - actor._lastGroundZ) ** 2 >= 0.25
+      ) {
+        actor._lastGroundY = this.world.groundAt(p.x, p.z);
+        actor._lastGroundX = p.x;
+        actor._lastGroundZ = p.z;
+      }
+      p.y = actor._lastGroundY;
+      if (actor.type === "pedestrian" && actor.mesh.visible !== false) {
+        const pdx = p.x - bike.position.x;
+        const pdz = p.z - bike.position.z;
+        if (pdx * pdx + pdz * pdz < 19600) {
+          animateWalker(actor.mesh, this.time * 4 + idx);
+        }
+      }
     }
   }
   contact(oldPosition, bike) {
     if (!this.enabled) return null;
-    for (const actor of this.actors) {
-      if (Math.abs(actor.mesh.position.y - bike.position.y) > 1) continue;
+    const bx = bike.position.x;
+    const by = bike.position.y;
+    const bz = bike.position.z;
+    for (let i = 0; i < this.actors.length; i++) {
+      const actor = this.actors[i];
+      const ap = actor.mesh.position;
+      if (Math.abs(ap.x - bx) > 5 || Math.abs(ap.z - bz) > 5) continue;
+      if (Math.abs(ap.y - by) > 1) continue;
       if (
         sweptContact(
           oldPosition,
           bike.position,
           actor.previous,
-          actor.mesh.position,
+          ap,
           actor.radius + 0.45,
         )
       )

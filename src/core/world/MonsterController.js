@@ -39,11 +39,15 @@ import { proximityGain, sourcePan } from "../audio/spatial.js";
 import { carriagewayClearance } from "../world/streetPlacement.js";
 import { isFootway, roadWidth } from "../world/roadProfile.js";
 
-const DESKTOP_MOB_VISIBLE_RADIUS_SQ = 86 * 86;
-const DESKTOP_BOSS_VISIBLE_RADIUS_SQ = 145 * 145;
-const MOBILE_MOB_VISIBLE_RADIUS_SQ = 62 * 62;
-const MOBILE_BOSS_VISIBLE_RADIUS_SQ = 110 * 110;
-const IMMEDIATE_BUILD_RADIUS_SQ = 28 * 28;
+const DESKTOP_MOB_VISIBLE_RADIUS_SQ = 58 * 58;
+const DESKTOP_BOSS_VISIBLE_RADIUS_SQ = 92 * 92;
+const MOBILE_MOB_VISIBLE_RADIUS_SQ = 54 * 54;
+const MOBILE_BOSS_VISIBLE_RADIUS_SQ = 76 * 76;
+const IMMEDIATE_BUILD_RADIUS_SQ = 20 * 20;
+const MAX_VISIBLE_MOBS_DESKTOP = 24;
+const MAX_VISIBLE_BOSSES_DESKTOP = 6;
+const MAX_VISIBLE_MOBS_MOBILE = 14;
+const MAX_VISIBLE_BOSSES_MOBILE = 4;
 const BOSS_HUD_RANGE = 56;
 const ROAD_GRID_CELL = 64;
 
@@ -62,74 +66,95 @@ const SHARED_MOB_RING_GEO = markSharedResource(
   })(),
 );
 
-function createTelegraphVisuals() {
-  const root = new THREE.Group();
-  root.visible = false;
-
-  const fillMat = new THREE.MeshBasicMaterial({
+const SHARED_TELEGRAPH_FILL_MAT = markSharedResource(
+  new THREE.MeshBasicMaterial({
     color: "#ff3329",
     transparent: true,
     opacity: 0.24,
     depthWrite: false,
     side: THREE.DoubleSide,
-  });
-  const borderMat = new THREE.MeshBasicMaterial({
+  }),
+);
+const SHARED_TELEGRAPH_BORDER_MAT = markSharedResource(
+  new THREE.MeshBasicMaterial({
     color: "#ff6b52",
     transparent: true,
     opacity: 0.85,
     depthWrite: false,
     side: THREE.DoubleSide,
-  });
-  const chargeFillMat = new THREE.MeshBasicMaterial({
+  }),
+);
+const SHARED_TELEGRAPH_CHARGE_MAT = markSharedResource(
+  new THREE.MeshBasicMaterial({
     color: "#ff2a1f",
     transparent: true,
     opacity: 0.42,
     depthWrite: false,
     side: THREE.DoubleSide,
-  });
+  }),
+);
+
+const SHARED_TELEGRAPH_CIRCLE_GEO = markSharedResource(new THREE.CircleGeometry(1, 24));
+const SHARED_TELEGRAPH_RING_GEO = markSharedResource(new THREE.RingGeometry(0.93, 1.0, 24));
+const SHARED_TELEGRAPH_LINE_GEO = markSharedResource(
+  (() => {
+    const g = new THREE.PlaneGeometry(1, 1);
+    g.rotateX(-Math.PI / 2);
+    g.translate(0, 0, 0.5);
+    return g;
+  })(),
+);
+const SHARED_TELEGRAPH_CONE_ARC = (130 * Math.PI) / 180;
+const SHARED_TELEGRAPH_CONE_GEO = markSharedResource(
+  (() => {
+    const g = new THREE.RingGeometry(0.15, 1, 20, 1, -SHARED_TELEGRAPH_CONE_ARC / 2, SHARED_TELEGRAPH_CONE_ARC);
+    g.rotateX(-Math.PI / 2);
+    g.rotateY(-Math.PI / 2);
+    return g;
+  })(),
+);
+const SHARED_TELEGRAPH_CONE_EDGE_GEO = markSharedResource(
+  (() => {
+    const g = new THREE.RingGeometry(0.92, 1, 20, 1, -SHARED_TELEGRAPH_CONE_ARC / 2, SHARED_TELEGRAPH_CONE_ARC);
+    g.rotateX(-Math.PI / 2);
+    g.rotateY(-Math.PI / 2);
+    return g;
+  })(),
+);
+
+function createTelegraphVisuals() {
+  const root = new THREE.Group();
+  root.visible = false;
 
   // Circle AoE
   const circleGroup = new THREE.Group();
-  const circleOuter = new THREE.Mesh(new THREE.CircleGeometry(1, 32), fillMat);
+  const circleOuter = new THREE.Mesh(SHARED_TELEGRAPH_CIRCLE_GEO, SHARED_TELEGRAPH_FILL_MAT);
   circleOuter.rotation.x = -Math.PI / 2;
-  const circleRing = new THREE.Mesh(new THREE.RingGeometry(0.93, 1.0, 32), borderMat);
+  const circleRing = new THREE.Mesh(SHARED_TELEGRAPH_RING_GEO, SHARED_TELEGRAPH_BORDER_MAT);
   circleRing.rotation.x = -Math.PI / 2;
   circleRing.position.y = 0.01;
-  const circleInner = new THREE.Mesh(new THREE.CircleGeometry(1, 32), chargeFillMat);
+  const circleInner = new THREE.Mesh(SHARED_TELEGRAPH_CIRCLE_GEO, SHARED_TELEGRAPH_CHARGE_MAT);
   circleInner.rotation.x = -Math.PI / 2;
   circleInner.position.y = 0.015;
   circleGroup.add(circleOuter, circleRing, circleInner);
 
   // Line charge lane
   const lineGroup = new THREE.Group();
-  const lineGeo = new THREE.PlaneGeometry(1, 1);
-  lineGeo.rotateX(-Math.PI / 2);
-  lineGeo.translate(0, 0, 0.5);
-  const lineOuter = new THREE.Mesh(lineGeo, fillMat);
-  const lineFill = new THREE.Mesh(lineGeo, chargeFillMat);
+  const lineOuter = new THREE.Mesh(SHARED_TELEGRAPH_LINE_GEO, SHARED_TELEGRAPH_FILL_MAT);
+  const lineFill = new THREE.Mesh(SHARED_TELEGRAPH_LINE_GEO, SHARED_TELEGRAPH_CHARGE_MAT);
   lineFill.position.y = 0.015;
-  const lineBorderGeo = new THREE.PlaneGeometry(1, 1);
-  lineBorderGeo.rotateX(-Math.PI / 2);
-  lineBorderGeo.translate(0, 0, 0.5);
-  const lineBorderL = new THREE.Mesh(lineBorderGeo, borderMat);
-  const lineBorderR = new THREE.Mesh(lineBorderGeo, borderMat);
+  const lineBorderL = new THREE.Mesh(SHARED_TELEGRAPH_LINE_GEO, SHARED_TELEGRAPH_BORDER_MAT);
+  const lineBorderR = new THREE.Mesh(SHARED_TELEGRAPH_LINE_GEO, SHARED_TELEGRAPH_BORDER_MAT);
   lineBorderL.position.y = 0.02;
   lineBorderR.position.y = 0.02;
   lineGroup.add(lineOuter, lineFill, lineBorderL, lineBorderR);
 
   // Cone cleave
   const coneGroup = new THREE.Group();
-  const coneArc = (130 * Math.PI) / 180;
-  const coneGeo = new THREE.RingGeometry(0.15, 1, 24, 1, -coneArc / 2, coneArc);
-  coneGeo.rotateX(-Math.PI / 2);
-  coneGeo.rotateY(-Math.PI / 2);
-  const coneOuter = new THREE.Mesh(coneGeo, fillMat);
-  const coneInner = new THREE.Mesh(coneGeo, chargeFillMat);
+  const coneOuter = new THREE.Mesh(SHARED_TELEGRAPH_CONE_GEO, SHARED_TELEGRAPH_FILL_MAT);
+  const coneInner = new THREE.Mesh(SHARED_TELEGRAPH_CONE_GEO, SHARED_TELEGRAPH_CHARGE_MAT);
   coneInner.position.y = 0.015;
-  const coneEdgeGeo = new THREE.RingGeometry(0.92, 1, 24, 1, -coneArc / 2, coneArc);
-  coneEdgeGeo.rotateX(-Math.PI / 2);
-  coneEdgeGeo.rotateY(-Math.PI / 2);
-  const coneEdge = new THREE.Mesh(coneEdgeGeo, borderMat);
+  const coneEdge = new THREE.Mesh(SHARED_TELEGRAPH_CONE_EDGE_GEO, SHARED_TELEGRAPH_BORDER_MAT);
   coneEdge.position.y = 0.02;
   coneGroup.add(coneOuter, coneInner, coneEdge);
 
@@ -145,14 +170,13 @@ function createTelegraphVisuals() {
     lineBorderR,
     coneGroup,
     coneInner,
-    materials: [fillMat, borderMat, chargeFillMat],
+    materials: [SHARED_TELEGRAPH_FILL_MAT, SHARED_TELEGRAPH_BORDER_MAT, SHARED_TELEGRAPH_CHARGE_MAT],
     geometries: [
-      circleOuter.geometry,
-      circleRing.geometry,
-      circleInner.geometry,
-      lineGeo,
-      coneGeo,
-      coneEdgeGeo,
+      SHARED_TELEGRAPH_CIRCLE_GEO,
+      SHARED_TELEGRAPH_RING_GEO,
+      SHARED_TELEGRAPH_LINE_GEO,
+      SHARED_TELEGRAPH_CONE_GEO,
+      SHARED_TELEGRAPH_CONE_EDGE_GEO,
     ],
   };
 }
@@ -213,6 +237,11 @@ export class MonsterController {
     this._frameTick = 0;
     this._roadGridSource = null;
     this._roadGrid = null;
+    this._cachedRoads = null;
+    this._minimapCache = [];
+    this._minimapCacheAt = 0;
+    this._visibleMobCandidates = [];
+    this._visibleBossCandidates = [];
   }
 
   attachScene(scene) {
@@ -331,6 +360,9 @@ export class MonsterController {
     this.clearVisuals();
     this.serverMonsters = [];
     this.sim = null;
+    this._cachedRoads = null;
+    this._minimapCache = [];
+    this._minimapCacheAt = 0;
     this.lastRegionId = this.game?.world?.region?.id || null;
     if (!this.game?.online) {
       this._initSoloSim();
@@ -402,7 +434,7 @@ export class MonsterController {
     const gy = world.groundAt(x, z, y);
     if (!Number.isFinite(gy) || gy > 1.05 || Math.abs(gy - y) > 0.65) return false;
     if (!world.canRide(x, z, gy)) return false;
-    const roads = getRoads();
+    const roads = this._cachedRoads || (this._cachedRoads = getRoads());
     const nearbyRoads = this._nearbyNonFootwayRoads(x, z, roads);
     if (nearbyRoads && nearbyRoads.length > 0 && carriagewayClearance({ x, z }, nearbyRoads) < 0.75) {
       return false;
@@ -805,6 +837,21 @@ export class MonsterController {
     return this._formatBossEntry(entry, playerPos || this.game?.bike?.position || null, Date.now());
   }
 
+  getBossHudSummary() {
+    if (this.sim && !this.game?.online) {
+      return this.sim.getBossSummary();
+    }
+    let alive = 0;
+    let total = 0;
+    for (const entry of this.entries.values()) {
+      if (!entry.isBoss) continue;
+      total++;
+      const m = entry.data;
+      if (m && m.alive && m.hp > 0 && m.state !== "dead") alive++;
+    }
+    return { alive, total };
+  }
+
   _disposeEntry(entry) {
     if (!entry) return;
     disposeMonsterOverheadBar(entry.overheadBar);
@@ -812,8 +859,12 @@ export class MonsterController {
     entry.ringMat?.dispose?.();
     if (entry.telegraphVis) {
       entry.telegraphVis.root?.removeFromParent?.();
-      for (const g of entry.telegraphVis.geometries || []) g?.dispose?.();
-      for (const m of entry.telegraphVis.materials || []) m?.dispose?.();
+      for (const g of entry.telegraphVis.geometries || []) {
+        if (!g?.userData?.shared) g?.dispose?.();
+      }
+      for (const m of entry.telegraphVis.materials || []) {
+        if (!m?.userData?.shared) m?.dispose?.();
+      }
     }
     if (entry.group) {
       entry.group.removeFromParent?.();
@@ -829,6 +880,10 @@ export class MonsterController {
     }
     this.entries.clear();
     this._prevServerTelegraphs.clear();
+    this._visibleMobCandidates.length = 0;
+    this._visibleBossCandidates.length = 0;
+    this._minimapCache = [];
+    this._minimapCacheAt = 0;
   }
 
   _playMonsterAudio(mob, skillId, phase) {
@@ -851,9 +906,13 @@ export class MonsterController {
     }
   }
 
-  _updateBossHud(monsters = []) {
+  _updateBossHud(monsters = null) {
     const el = this._ensureBossHudEl();
     if (!el) return;
+    if (Array.isArray(monsters) && monsters.length === 0) {
+      if (!el.hidden) el.hidden = true;
+      return;
+    }
     const playerPos = this.game?.bike?.position;
     if (
       !playerPos ||
@@ -869,18 +928,37 @@ export class MonsterController {
     let bestDistSq = Infinity;
     const rangeSq = BOSS_HUD_RANGE * BOSS_HUD_RANGE;
     const foughtSq = 72 * 72;
-    for (let i = 0; i < monsters.length; i++) {
-      const m = monsters[i];
-      if (!m.isBoss || !m.alive || m.hp <= 0) continue;
-      const dx = m.x - playerPos.x;
-      const dz = m.z - playerPos.z;
-      const dSq = dx * dx + dz * dz;
-      const recentlyFought =
-        m.id === this.lastBossId && now - this.lastBossDamagedAt < 6500 && dSq < foughtSq;
-      if (dSq <= rangeSq || recentlyFought) {
-        if (dSq < bestDistSq) {
-          bestDistSq = dSq;
-          bestBoss = m;
+    if (Array.isArray(monsters)) {
+      for (let i = 0; i < monsters.length; i++) {
+        const m = monsters[i];
+        if (!m.isBoss || !m.alive || m.hp <= 0) continue;
+        const dx = m.x - playerPos.x;
+        const dz = m.z - playerPos.z;
+        const dSq = dx * dx + dz * dz;
+        const recentlyFought =
+          m.id === this.lastBossId && now - this.lastBossDamagedAt < 6500 && dSq < foughtSq;
+        if (dSq <= rangeSq || recentlyFought) {
+          if (dSq < bestDistSq) {
+            bestDistSq = dSq;
+            bestBoss = m;
+          }
+        }
+      }
+    } else {
+      for (const entry of this.entries.values()) {
+        if (!entry.isBoss) continue;
+        const m = entry.data;
+        if (!m || !m.alive || m.hp <= 0) continue;
+        const dx = m.x - playerPos.x;
+        const dz = m.z - playerPos.z;
+        const dSq = dx * dx + dz * dz;
+        const recentlyFought =
+          m.id === this.lastBossId && now - this.lastBossDamagedAt < 6500 && dSq < foughtSq;
+        if (dSq <= rangeSq || recentlyFought) {
+          if (dSq < bestDistSq) {
+            bestDistSq = dSq;
+            bestBoss = m;
+          }
         }
       }
     }
@@ -923,6 +1001,10 @@ export class MonsterController {
   }
 
   getMinimapEntities() {
+    const now = Date.now();
+    if (this._minimapCache && now - this._minimapCacheAt < 250) {
+      return this._minimapCache;
+    }
     const out = [];
     for (const entry of this.entries.values()) {
       const m = entry.data;
@@ -934,6 +1016,8 @@ export class MonsterController {
         name: m.name,
       });
     }
+    this._minimapCache = out;
+    this._minimapCacheAt = now;
     return out;
   }
 
@@ -949,7 +1033,6 @@ export class MonsterController {
     }
 
     const now = Date.now();
-    let list;
     if (!g.online) {
       const modeId = g.gameMode?.modeId || "free-roam";
       if (modeId !== "free-roam") {
@@ -1009,29 +1092,29 @@ export class MonsterController {
             }
           },
         });
-        list = this.sim.publicList(now);
-        this._syncEntries(list);
-      } else {
-        list = [];
+        this.sim.syncSoloEntries(this.entries, (m) => this._createEntry(m), now);
       }
-    } else {
-      list = this.serverMonsters;
     }
 
     const playerPos = g.bike?.position;
     const isMobile = Boolean(g.quality?.mobile);
     const mobVisSq = isMobile ? MOBILE_MOB_VISIBLE_RADIUS_SQ : DESKTOP_MOB_VISIBLE_RADIUS_SQ;
     const bossVisSq = isMobile ? MOBILE_BOSS_VISIBLE_RADIUS_SQ : DESKTOP_BOSS_VISIBLE_RADIUS_SQ;
-    const barVisSq = isMobile ? 32 * 32 : 42 * 42;
-    const animLodSq = isMobile ? 26 * 26 : 36 * 36;
-    const buildBudget = isMobile ? 4 : 8;
+    const maxMobs = isMobile ? MAX_VISIBLE_MOBS_MOBILE : MAX_VISIBLE_MOBS_DESKTOP;
+    const maxBosses = isMobile ? MAX_VISIBLE_BOSSES_MOBILE : MAX_VISIBLE_BOSSES_DESKTOP;
+    const barVisSq = isMobile ? 20 * 20 : 26 * 26;
+    const animLodSq = isMobile ? 18 * 18 : 24 * 24;
+    const buildBudget = isMobile ? 4 : 4;
     let builtThisFrame = 0;
     this._frameTick++;
     const alpha = 1 - Math.exp(-16 * Math.max(0.001, dt));
-    let entryIndex = 0;
+
+    const mobCandidates = this._visibleMobCandidates;
+    const bossCandidates = this._visibleBossCandidates;
+    mobCandidates.length = 0;
+    bossCandidates.length = 0;
 
     for (const entry of this.entries.values()) {
-      entryIndex++;
       const m = entry.data;
       const aliveNow = Boolean(m && m.alive && m.hp > 0);
       if (!entry.fresh) {
@@ -1114,127 +1197,160 @@ export class MonsterController {
         continue;
       }
 
-      if (!entry.visualsReady) {
-        const mustBuildNow =
-          !playerPos ||
-          entry.isBoss ||
-          Boolean(m.telegraph) ||
-          distSq <= IMMEDIATE_BUILD_RADIUS_SQ;
-        if (!mustBuildNow && builtThisFrame >= buildBudget) {
-          continue;
+      entry._visDistSq = distSq;
+      entry._visScore = distSq - (m.telegraph || m.hp < m.maxHp ? 10000 : 0);
+      if (entry.isBoss) bossCandidates.push(entry);
+      else mobCandidates.push(entry);
+    }
+
+    const capCandidates = (list, cap) => {
+      if (list.length <= cap) return;
+      list.sort((a, b) => a._visScore - b._visScore);
+      for (let i = cap; i < list.length; i++) {
+        const hiddenEntry = list[i];
+        if (hiddenEntry.group) hiddenEntry.group.visible = false;
+        if (hiddenEntry.telegraphVis) hiddenEntry.telegraphVis.root.visible = false;
+      }
+      list.length = cap;
+    };
+
+    capCandidates(bossCandidates, maxBosses);
+    capCandidates(mobCandidates, maxMobs);
+
+    let entryIndex = 0;
+    const processVisibleBucket = (list) => {
+      for (let i = 0; i < list.length; i++) {
+        entryIndex++;
+        const entry = list[i];
+        const m = entry.data;
+        const distSq = entry._visDistSq || 0;
+
+        if (!entry.visualsReady) {
+          const mustBuildNow =
+            !playerPos ||
+            Boolean(m.telegraph) ||
+            distSq <= IMMEDIATE_BUILD_RADIUS_SQ;
+          if (!mustBuildNow && builtThisFrame >= buildBudget) {
+            continue;
+          }
+          this._ensureEntryVisuals(entry);
+          builtThisFrame++;
         }
-        this._ensureEntryVisuals(entry);
-        builtThisFrame++;
-      }
-      entry.group.visible = true;
+        entry.group.visible = true;
 
-      const posDx = entry.group.position.x - m.x;
-      const posDz = entry.group.position.z - m.z;
-      if (entry.fresh || posDx * posDx + posDz * posDz > 36) {
-        entry.group.position.set(m.x, m.y || 0.25, m.z);
-        entry.group.rotation.y = m.heading || 0;
-        entry.fresh = false;
-      } else if (g.online) {
-        this._targetVec.set(m.x, m.y || 0.25, m.z);
-        entry.group.position.lerp(this._targetVec, alpha);
-        entry.group.rotation.y += wrapAngle((m.heading || 0) - entry.group.rotation.y) * alpha;
-      } else {
-        entry.group.position.set(m.x, m.y || 0.25, m.z);
-        entry.group.rotation.y = m.heading || 0;
-      }
-
-      entry.idleTime += dt;
-      if (m.stance === "walk" || m.stance === "run") {
-        entry.walkPhase += Math.max(1.2, m.speed || 1.5) * dt * 2.4;
-      }
-      if (m.attacking) {
-        entry.attackPhase = Math.min(1, entry.attackPhase + dt * 3.2);
-      } else {
-        entry.attackPhase = 0;
-      }
-
-      const isHit = Boolean(m.hit) || now < (entry.localHitUntil || 0);
-      const isUrgentPose = entry.isBoss || isHit || Boolean(m.attacking) || Boolean(m.telegraph);
-      const animateThisFrame =
-        isUrgentPose ||
-        distSq <= animLodSq ||
-        (this._frameTick + entryIndex) % 3 === 0;
-
-      if (animateThisFrame) {
-        clearCombatPose(entry.rig);
-        animateChibiActor(entry.rig, {
-          stance: m.stance || "idle",
-          speed: m.speed || 0,
-          phase: entry.walkPhase,
-          idleTime: entry.idleTime,
-        });
-
-        if (isHit) {
-          applyCombatPose(entry.rig, {
-            kind: "hit",
-            progress: 0.45,
-          });
-        } else if (m.attacking) {
-          applyCombatPose(entry.rig, {
-            kind: "attack",
-            combo: entry.isBoss ? 3 : 1,
-            progress: entry.attackPhase,
-          });
-        } else if (m.telegraph) {
-          // Boss lowers horns / gathers power during telegraph windup
-          applyCombatPose(entry.rig, {
-            kind: "attack",
-            combo: 1,
-            progress: Math.min(0.32, (m.telegraph.progress || 0) * 0.35),
-          });
+        const posDx = entry.group.position.x - m.x;
+        const posDz = entry.group.position.z - m.z;
+        if (entry.fresh || posDx * posDx + posDz * posDz > 36) {
+          entry.group.position.set(m.x, m.y || 0.25, m.z);
+          entry.group.rotation.y = m.heading || 0;
+          entry.fresh = false;
+        } else if (g.online) {
+          this._targetVec.set(m.x, m.y || 0.25, m.z);
+          entry.group.position.lerp(this._targetVec, alpha);
+          entry.group.rotation.y += wrapAngle((m.heading || 0) - entry.group.rotation.y) * alpha;
+        } else {
+          entry.group.position.set(m.x, m.y || 0.25, m.z);
+          entry.group.rotation.y = m.heading || 0;
         }
 
-        if (entry.groundRing && entry.ringMat) {
-          const pulse = entry.isBoss
-            ? 1 + Math.sin(elapsed * 4.5) * 0.08
-            : 1 + Math.sin(elapsed * 3) * 0.04;
-          entry.groundRing.scale.setScalar(pulse);
-          entry.ringMat.opacity = m.telegraph ? 0.92 : entry.isBoss ? 0.72 : 0.52;
+        entry.idleTime += dt;
+        if (m.stance === "walk" || m.stance === "run") {
+          entry.walkPhase += Math.max(1.2, m.speed || 1.5) * dt * 2.4;
         }
-      }
+        if (m.attacking) {
+          entry.attackPhase = Math.min(1, entry.attackPhase + dt * 3.2);
+        } else {
+          entry.attackPhase = 0;
+        }
 
-      if (entry.bossAura) {
-        updateBossAuraVisual(entry.bossAura, elapsed, {
-          telegraphing: Boolean(m.telegraph),
-        });
-      }
+        const isHit = Boolean(m.hit) || now < (entry.localHitUntil || 0);
+        const isUrgentPose = entry.isBoss || isHit || Boolean(m.attacking) || Boolean(m.telegraph);
+        const animateThisFrame =
+          isUrgentPose ||
+          distSq <= animLodSq ||
+          (this._frameTick + entryIndex) % 3 === 0;
 
-      if (entry.overheadBar?.sprite) {
-        const showBar =
-          entry.isBoss ||
-          Boolean(m.telegraph) ||
-          m.hp < m.maxHp ||
-          distSq <= barVisSq;
-        entry.overheadBar.sprite.visible = showBar;
-        if (showBar) {
-          updateMonsterOverheadBar(entry.overheadBar, {
-            hp: m.hp,
-            maxHp: m.maxHp,
+        if (animateThisFrame) {
+          clearCombatPose(entry.rig);
+          animateChibiActor(entry.rig, {
+            stance: m.stance || "idle",
+            speed: m.speed || 0,
+            phase: entry.walkPhase,
+            idleTime: entry.idleTime,
+          });
+
+          if (isHit) {
+            applyCombatPose(entry.rig, {
+              kind: "hit",
+              progress: 0.45,
+            });
+          } else if (m.attacking) {
+            applyCombatPose(entry.rig, {
+              kind: "attack",
+              combo: entry.isBoss ? 3 : 1,
+              progress: entry.attackPhase,
+            });
+          } else if (m.telegraph) {
+            applyCombatPose(entry.rig, {
+              kind: "attack",
+              combo: 1,
+              progress: Math.min(0.32, (m.telegraph.progress || 0) * 0.35),
+            });
+          }
+
+          if (entry.groundRing && entry.ringMat) {
+            const pulse = entry.isBoss
+              ? 1 + Math.sin(elapsed * 4.5) * 0.08
+              : 1 + Math.sin(elapsed * 3) * 0.04;
+            entry.groundRing.scale.setScalar(pulse);
+            entry.ringMat.opacity = m.telegraph ? 0.92 : entry.isBoss ? 0.72 : 0.52;
+          }
+        }
+
+        if (
+          entry.bossAura &&
+          (distSq <= 36 * 36 || Boolean(m.telegraph) || (this._frameTick + entryIndex) % 3 === 0)
+        ) {
+          updateBossAuraVisual(entry.bossAura, elapsed, {
             telegraphing: Boolean(m.telegraph),
           });
         }
-      }
 
-      if (m.telegraph) {
-        if (!entry.telegraphVis) {
-          entry.telegraphVis = createTelegraphVisuals();
-          if (entry.telegraphVis?.root) {
-            this.root.add(entry.telegraphVis.root);
+        if (entry.overheadBar?.sprite) {
+          const showBar =
+            entry.isBoss ||
+            Boolean(m.telegraph) ||
+            m.hp < m.maxHp ||
+            distSq <= barVisSq;
+          entry.overheadBar.sprite.visible = showBar;
+          if (showBar) {
+            updateMonsterOverheadBar(entry.overheadBar, {
+              hp: m.hp,
+              maxHp: m.maxHp,
+              telegraphing: Boolean(m.telegraph),
+            });
           }
         }
-        updateTelegraphVisuals(entry.telegraphVis, m.telegraph);
-      } else if (entry.telegraphVis && entry.telegraphVis.root.visible) {
-        entry.telegraphVis.root.visible = false;
-      }
-    }
 
-    this._updateBossHud(list);
-    if (this.lootToastEl && !this.lootToastEl.hidden && Date.now() >= this.lootToastUntil) {
+        if (m.telegraph) {
+          if (!entry.telegraphVis) {
+            entry.telegraphVis = createTelegraphVisuals();
+            if (entry.telegraphVis?.root) {
+              this.root.add(entry.telegraphVis.root);
+            }
+          }
+          updateTelegraphVisuals(entry.telegraphVis, m.telegraph);
+        } else if (entry.telegraphVis && entry.telegraphVis.root.visible) {
+          entry.telegraphVis.root.visible = false;
+        }
+      }
+    };
+
+    processVisibleBucket(bossCandidates);
+    processVisibleBucket(mobCandidates);
+
+    this._updateBossHud();
+    if (this.lootToastEl && !this.lootToastEl.hidden && now >= this.lootToastUntil) {
       this.lootToastEl.hidden = true;
     }
   }

@@ -537,16 +537,25 @@ export class GeographicTraffic extends TrafficSystem {
       tx = t.x / hLen;
       tz = t.z / hLen;
     }
-    const x = px - tz * actor.lane * actor.direction,
-      z = pz + tx * actor.lane * actor.direction,
-      baseY = actor.road?.isBridgeRoute
-        ? py
-        : py > 0.45
-          ? py
-          : skipGround
-            ? actor._lastBaseY ?? py
-            : this.world.groundAt(x, z, py);
-    if (!skipGround) actor._lastBaseY = baseY;
+    const x = px - tz * actor.lane * actor.direction;
+    const z = pz + tx * actor.lane * actor.direction;
+    let baseY;
+    if (actor.road?.isBridgeRoute || py > 0.45) {
+      baseY = py;
+    } else if (skipGround && actor._lastBaseY !== undefined) {
+      baseY = actor._lastBaseY;
+    } else if (
+      actor._lastBaseY !== undefined &&
+      actor._lastGroundX !== undefined &&
+      (x - actor._lastGroundX) ** 2 + (z - actor._lastGroundZ) ** 2 < 0.36
+    ) {
+      baseY = actor._lastBaseY;
+    } else {
+      baseY = this.world.groundAt(x, z, py);
+      actor._lastBaseY = baseY;
+      actor._lastGroundX = x;
+      actor._lastGroundZ = z;
+    }
     const y =
       baseY +
       (actor.type === "pedestrian" && actor.road?.id === TRUONG_TIEN_ID
@@ -587,7 +596,7 @@ export class GeographicTraffic extends TrafficSystem {
       let stepDt = dt;
       if (isFar) {
         actor._farDt = (actor._farDt || 0) + dt;
-        if ((this._stepTick + i) % 3 !== 0) continue;
+        if ((this._stepTick + i) % 5 !== 0) continue;
         stepDt = actor._farDt;
         actor._farDt = 0;
       } else if (actor._farDt) {
@@ -680,42 +689,48 @@ export class GeographicTraffic extends TrafficSystem {
   contact(oldPosition, bike) {
     const original = super.contact(oldPosition, bike);
     if (original || !this.enabled) return original;
-    for (const person of this.world.pedestrianLife?.people || []) {
-      if (Math.abs(person.mesh.position.y - bike.position.y) > 1) continue;
-      if (
-        sweptContact(
-          oldPosition,
-          bike.position,
-          person.mesh.position,
-          person.mesh.position,
-          0.75,
-        )
-      )
-        return person;
+    const bx = bike.position.x;
+    const by = bike.position.y;
+    const bz = bike.position.z;
+    const people = this.world.pedestrianLife?.people;
+    if (people?.length) {
+      for (let i = 0; i < people.length; i++) {
+        const person = people[i];
+        const mp = person.mesh.position;
+        if (Math.abs(mp.x - bx) > 4 || Math.abs(mp.z - bz) > 4) continue;
+        if (Math.abs(mp.y - by) > 1) continue;
+        if (sweptContact(oldPosition, bike.position, mp, mp, 0.75)) {
+          return person;
+        }
+      }
     }
     const campusPeople =
       this.world.campusStudents?.() ||
-      [
+      (this._campusPeopleFallback ??= [
         this.world.nguyenChiDieuCampus,
         this.world.caoThangCampus,
         this.world.quocHocCampus,
         this.world.haiBaTrungCampus,
         this.world.quangTrungCampus,
-      ].flatMap((c) => c?.students?.students || []);
-    for (const student of campusPeople) {
+      ].flatMap((c) => c?.students?.students || []));
+    for (let i = 0; i < campusPeople.length; i++) {
+      const student = campusPeople[i];
       const mesh = student.mesh || student.rig?.actor;
       if (!mesh || mesh.visible === false) continue;
-      if (Math.abs(mesh.position.y - bike.position.y) > 1.2) continue;
+      const mp = mesh.position;
+      if (Math.abs(mp.x - bx) > 4 || Math.abs(mp.z - bz) > 4) continue;
+      if (Math.abs(mp.y - by) > 1.2) continue;
       if (
         sweptContact(
           oldPosition,
           bike.position,
-          student.previous || mesh.position,
-          mesh.position,
+          student.previous || mp,
+          mp,
           (student.radius || 0.35) + 0.4,
         )
-      )
+      ) {
         return student;
+      }
     }
     return null;
   }

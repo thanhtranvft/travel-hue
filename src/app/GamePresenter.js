@@ -383,6 +383,8 @@ export class GamePresenter {
     if (renderer.shadowMap) {
       renderer.shadowMap.enabled = Boolean(this.quality?.shadows);
       renderer.shadowMap.type = THREE.PCFShadowMap;
+      renderer.shadowMap.autoUpdate = false;
+      renderer.shadowMap.needsUpdate = Boolean(this.quality?.shadows);
     }
     return renderer;
   }
@@ -1129,8 +1131,14 @@ export class GamePresenter {
     }
     if (!this.nextHud || this.elapsed >= this.nextHud) {
       this.updateHud();
-      this.drawMap();
       this.nextHud = this.elapsed + 0.1;
+    }
+    if (!this.nextMapDraw || this.elapsed >= this.nextMapDraw) {
+      this.drawMap();
+      this.nextMapDraw = this.elapsed + 0.22;
+    }
+    if (this.renderer.shadowMap?.enabled && (this._frameCount & 1) === 1) {
+      this.renderer.shadowMap.needsUpdate = true;
     }
     this.renderer.render(this.scene, this.camera);
   }
@@ -1216,46 +1224,71 @@ export class GamePresenter {
     this.rayDirection.copy(this.desired).sub(this.cameraTarget);
     const maxDistance = this.rayDirection.length();
     if (maxDistance > 1e-4) {
-      this.ray.set(this.cameraTarget, this.rayDirection.divideScalar(maxDistance));
-      this.ray.far = maxDistance;
-      const nearObstacles = (this._nearCameraObstacles ??= []);
-      nearObstacles.length = 0;
-      const cx = this.cameraTarget.x,
-        cy = this.cameraTarget.y,
-        cz = this.cameraTarget.z;
-      if (this.world.getCameraObstaclesNear) {
-        this.world.getCameraObstaclesNear(cx, cy, cz, maxDistance, nearObstacles);
+      this.rayDirection.divideScalar(maxDistance);
+      const regionId = this.world?.region?.id || null;
+      const lastTarget = (this._lastCamRayTarget ??= new THREE.Vector3());
+      const lastDesired = (this._lastCamRayDesired ??= new THREE.Vector3());
+      const canReuseRay =
+        !recenter &&
+        this._camRayValid &&
+        this._camRayRegionId === regionId &&
+        this._camRayAge < 8 &&
+        lastTarget.distanceToSquared(this.cameraTarget) < 0.0025 &&
+        lastDesired.distanceToSquared(this.desired) < 0.0025;
+
+      let hitDist = -1;
+      if (canReuseRay) {
+        this._camRayAge++;
+        hitDist = this._lastCamRayHitDist;
       } else {
-        for (const obj of this.world.cameraObstacles) {
-          if (!obj || !obj.visible) continue;
-          const geo = obj.geometry;
-          if (geo) {
-            if (!geo.boundingSphere) geo.computeBoundingSphere();
-            const s = geo.boundingSphere;
-            if (s) {
-              const reach = s.radius + maxDistance + 4;
-              const wx = s.center.x + (obj.matrixWorld ? obj.matrixWorld.elements[12] : obj.position.x);
-              const wy = s.center.y + (obj.matrixWorld ? obj.matrixWorld.elements[13] : obj.position.y);
-              const wz = s.center.z + (obj.matrixWorld ? obj.matrixWorld.elements[14] : obj.position.z);
-              const dx = wx - cx,
-                dy = wy - cy,
-                dz = wz - cz;
-              if (dx * dx + dy * dy + dz * dz > reach * reach) continue;
+        this.ray.set(this.cameraTarget, this.rayDirection);
+        this.ray.far = maxDistance;
+        const nearObstacles = (this._nearCameraObstacles ??= []);
+        nearObstacles.length = 0;
+        const cx = this.cameraTarget.x,
+          cy = this.cameraTarget.y,
+          cz = this.cameraTarget.z;
+        if (this.world.getCameraObstaclesNear) {
+          this.world.getCameraObstaclesNear(cx, cy, cz, maxDistance, nearObstacles);
+        } else {
+          for (const obj of this.world.cameraObstacles) {
+            if (!obj || !obj.visible) continue;
+            const geo = obj.geometry;
+            if (geo) {
+              if (!geo.boundingSphere) geo.computeBoundingSphere();
+              const s = geo.boundingSphere;
+              if (s) {
+                const reach = s.radius + maxDistance + 4;
+                const wx = s.center.x + (obj.matrixWorld ? obj.matrixWorld.elements[12] : obj.position.x);
+                const wy = s.center.y + (obj.matrixWorld ? obj.matrixWorld.elements[13] : obj.position.y);
+                const wz = s.center.z + (obj.matrixWorld ? obj.matrixWorld.elements[14] : obj.position.z);
+                const dx = wx - cx,
+                  dy = wy - cy,
+                  dz = wz - cz;
+                if (dx * dx + dy * dy + dz * dz > reach * reach) continue;
+              }
             }
+            nearObstacles.push(obj);
           }
+        }
+        for (const obj of this.traffic.cameraObstacles(p)) {
           nearObstacles.push(obj);
         }
+        const hit = nearObstacles.length > 0 ? this.ray.intersectObjects(nearObstacles, false)[0] : null;
+        hitDist = hit ? hit.distance : -1;
+        lastTarget.copy(this.cameraTarget);
+        lastDesired.copy(this.desired);
+        this._lastCamRayHitDist = hitDist;
+        this._camRayRegionId = regionId;
+        this._camRayAge = 0;
+        this._camRayValid = true;
       }
-      for (const obj of this.traffic.cameraObstacles(p)) {
-        nearObstacles.push(obj);
-      }
-      const hit = this.ray.intersectObjects(nearObstacles, false)[0];
-      if (hit)
+      if (hitDist >= 0)
         this.desired
           .copy(this.cameraTarget)
           .addScaledVector(
             this.rayDirection,
-            Math.max(0.8, hit.distance - 0.35),
+            Math.max(0.8, hitDist - 0.35),
           );
     }
     if (this.stun > 0)

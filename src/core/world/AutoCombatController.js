@@ -105,7 +105,14 @@ export class AutoCombatController {
   }
 
   monsters() {
-    return [...(this.game.monsters?.entries?.values() || [])].map(e => e.data).filter(Boolean);
+    const out = (this._mobsCache ??= []);
+    out.length = 0;
+    const entries = this.game.monsters?.entries;
+    if (!entries) return out;
+    for (const entry of entries.values()) {
+      if (entry?.data) out.push(entry.data);
+    }
+    return out;
   }
 
   eligible(mob, now, maxRadius = AUTO_COMBAT.roamRadius) {
@@ -176,9 +183,9 @@ export class AutoCombatController {
     const g = this.game, p = g.bike.position;
     const dist = distance(p, mob);
     if (!options?.forceDetour) {
-      if (dist <= 45) {
+      if (dist <= 10) {
         if (this.pathClear(mob)) return [];
-      } else if (this._hasDirectLine(p.x, p.z, mob.x, mob.z, p.y, 1.1)) {
+      } else if (this._hasDirectLine(p.x, p.z, mob.x, mob.z, p.y, 0.85)) {
         return [];
       }
     }
@@ -343,11 +350,12 @@ export class AutoCombatController {
     }
 
     if (now >= this.nextScanAt) {
-      this.nextScanAt = now + AUTO_COMBAT.scanMs;
       for (const [id, until] of this.blockedUntil) if (now >= until) this.blockedUntil.delete(id);
 
-      const best = this._findBestTarget(mobs, now);
+      const curDist = target ? distance(p, target) : Infinity;
       if (!target) {
+        this.nextScanAt = now + AUTO_COMBAT.scanMs;
+        const best = this._findBestTarget(mobs, now);
         if (best) {
           target = best.target;
           this.targetId = target.id;
@@ -361,18 +369,23 @@ export class AutoCombatController {
           this.targetId = null;
           this._resetRoute();
         }
-      } else if (best && best.target.id !== target.id) {
-        const curDist = distance(p, target);
-        const bestDist = distance(p, best.target);
-        if (bestDist <= 18 && bestDist < curDist - 12) {
-          target = best.target;
-          this.targetId = target.id;
-          this.waypoints = best.route;
-          this.waypointIndex = 0;
-          this.lastPlanAt = now;
-          this.lastPlanTargetPos = { x: target.x, z: target.z };
-          this._detourTriedForTarget = false;
+      } else if (curDist > 12) {
+        this.nextScanAt = now + AUTO_COMBAT.repathMs;
+        const best = this._findBestTarget(mobs, now);
+        if (best && best.target.id !== target.id) {
+          const bestDist = distance(p, best.target);
+          if (bestDist <= 18 && bestDist < curDist - 12) {
+            target = best.target;
+            this.targetId = target.id;
+            this.waypoints = best.route;
+            this.waypointIndex = 0;
+            this.lastPlanAt = now;
+            this.lastPlanTargetPos = { x: target.x, z: target.z };
+            this._detourTriedForTarget = false;
+          }
         }
+      } else {
+        this.nextScanAt = now + AUTO_COMBAT.repathMs;
       }
     }
 
@@ -407,24 +420,34 @@ export class AutoCombatController {
     }
 
     // Update or clear waypoints while navigating toward target.
-    if (targetDist <= 45 && this.pathClear(target)) {
-      this.waypoints = [];
-      this.waypointIndex = 0;
-    } else if (now - this.lastPlanAt >= AUTO_COMBAT.repathMs) {
-      const targetMoved = !this.lastPlanTargetPos || distance(target, this.lastPlanTargetPos) > 4.5;
-      const lineBlocked = !this.waypoints.length && targetDist > 4 && !this._hasDirectLine(p.x, p.z, target.x, target.z, p.y, 1.1);
-      if (targetMoved || lineBlocked) {
-        const nextRoute = this._planRouteTo(target);
-        if (nextRoute === null) {
-          this.blockedUntil.set(target.id, now + 4000);
-          this.targetId = null;
-          this._resetRoute();
-          return stopped();
-        }
-        this.waypoints = nextRoute;
+    if (
+      this.waypoints.length > 0 &&
+      targetDist <= 45 &&
+      now - (this._lastPathClearAt || 0) >= 180
+    ) {
+      this._lastPathClearAt = now;
+      if (this.pathClear(target)) {
+        this.waypoints = [];
         this.waypointIndex = 0;
-        this.lastPlanAt = now;
-        this.lastPlanTargetPos = { x: target.x, z: target.z };
+      }
+    }
+    if (this.waypoints.length > 0 || now - this.lastPlanAt >= AUTO_COMBAT.repathMs) {
+      if (now - this.lastPlanAt >= AUTO_COMBAT.repathMs) {
+        const targetMoved = !this.lastPlanTargetPos || distance(target, this.lastPlanTargetPos) > 4.5;
+        const lineBlocked = !this.waypoints.length && targetDist > 4 && !this._hasDirectLine(p.x, p.z, target.x, target.z, p.y, 1.1);
+        if (targetMoved || lineBlocked) {
+          const nextRoute = this._planRouteTo(target);
+          if (nextRoute === null) {
+            this.blockedUntil.set(target.id, now + 4000);
+            this.targetId = null;
+            this._resetRoute();
+            return stopped();
+          }
+          this.waypoints = nextRoute;
+          this.waypointIndex = 0;
+          this.lastPlanAt = now;
+          this.lastPlanTargetPos = { x: target.x, z: target.z };
+        }
       }
     }
 

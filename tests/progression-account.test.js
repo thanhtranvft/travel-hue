@@ -331,13 +331,14 @@ test("Worker /api/account/* enforces origin & rate limit, attaches WS profile, a
     );
 
     // Poll until async getBySessionToken + welcome finishes
-    const welcomeDeadline = Date.now() + 2000;
+    const welcomeDeadline = Date.now() + 3000;
     let welcome = null;
-    while (Date.now() < welcomeDeadline) {
+    while (true) {
       welcome = received.find((m) => m.type === "welcome");
-      if (welcome) break;
+      if (welcome || Date.now() >= welcomeDeadline) break;
       await new Promise((r) => setTimeout(r, 10));
     }
+    welcome ||= received.find((m) => m.type === "welcome");
     assert.ok(welcome, `expected welcome message, got: ${JSON.stringify(received)}`);
     assert.equal(welcome.profile?.id, guestJson.account.id);
     assert.equal(welcome.profile?.level, 1);

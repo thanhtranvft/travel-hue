@@ -16,6 +16,16 @@ import { CombatFx } from "./CombatFx.js";
 import { bindMultiTouchAction } from "../input/TouchControls.js";
 import { proximityGain, sourcePan } from "../audio/spatial.js";
 
+const BLOCKING_MODAL_IDS = [
+  "capture-modal",
+  "skill-panel-modal",
+  "stats-panel-modal",
+  "inventory-shop-modal",
+  "boss-directory-modal",
+  "game-settings-modal",
+  "session-entry",
+];
+
 function equippedWeaponId(game) {
   return (
     game?.inventoryShop?.getEquippedGear?.()?.weapon ||
@@ -38,16 +48,24 @@ class CombatController {
     this.previousShift = false;
     this.bufferedAttackUntil = 0;
     this.fx = new CombatFx(game.scene);
+    this._modalEls = new Map();
+    this._modalMissAt = new Map();
+    this._touchBtns = new Map();
     this.trainingEnabled = Boolean(
       import.meta.env?.DEV &&
         new URLSearchParams(location.search).get("combatTraining") === "1",
     );
-    for (const [id, kind] of [
-      ["touch-attack", "attack"],
-      ["touch-dodge", "dodge"],
-    ]) {
-      const button = document.getElementById(id);
-      if (button) bindMultiTouchAction(button, () => this.request(kind));
+    if (typeof document !== "undefined") {
+      for (const [id, kind] of [
+        ["touch-attack", "attack"],
+        ["touch-dodge", "dodge"],
+      ]) {
+        const button = document.getElementById?.(id) || null;
+        if (button) {
+          this._touchBtns.set(id, button);
+          bindMultiTouchAction(button, () => this.request(kind));
+        }
+      }
     }
     if (this.trainingEnabled) {
       this.trainingButton = document.createElement("button");
@@ -68,7 +86,44 @@ class CombatController {
         }
       });
     }
-    addEventListener("blur", () => this.reset());
+    if (typeof addEventListener === "function") {
+      addEventListener("blur", () => this.reset());
+    }
+  }
+
+  _isTextInputFocused() {
+    if (typeof document === "undefined") return false;
+    const active = document.activeElement;
+    if (!active) return false;
+    const tag = active.tagName;
+    if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return true;
+    return Boolean(
+      active.isContentEditable ||
+        active.closest?.('input,select,textarea,[contenteditable="true"]'),
+    );
+  }
+
+  _hasBlockingModalOpen() {
+    if (typeof document === "undefined") return false;
+    const now = Date.now();
+    for (let i = 0; i < BLOCKING_MODAL_IDS.length; i++) {
+      const id = BLOCKING_MODAL_IDS[i];
+      let el = this._modalEls.get(id);
+      if (!el || el.isConnected === false) {
+        if (el && el.isConnected === false) this._modalEls.delete(id);
+        const missAt = this._modalMissAt.get(id) || 0;
+        if (now - missAt < 500) continue;
+        el = document.getElementById?.(id) || null;
+        if (el) {
+          this._modalEls.set(id, el);
+          this._modalMissAt.delete(id);
+        } else {
+          this._modalMissAt.set(id, now);
+        }
+      }
+      if (el && !el.hidden) return true;
+    }
+    return false;
   }
 
   available(allowWhileStunned = false) {
@@ -85,12 +140,8 @@ class CombatController {
       ![g.riverActivities, g.cafeLounge, g.snackStalls, g.youthRides, g.binoculars].some((a) =>
         a?.isActive?.(),
       ) &&
-      !document.activeElement?.closest?.(
-        'input,select,textarea,[contenteditable="true"]',
-      ) &&
-      !document.querySelector(
-        "#capture-modal:not([hidden]),#skill-panel-modal:not([hidden]),#stats-panel-modal:not([hidden]),#inventory-shop-modal:not([hidden]),#boss-directory-modal:not([hidden]),#game-settings-modal:not([hidden]),#session-entry:not([hidden])",
-      )
+      !this._isTextInputFocused() &&
+      !this._hasBlockingModalOpen()
     );
   }
 
@@ -402,9 +453,14 @@ class CombatController {
         }
       }
       if (self) {
-        this.state.action = null;
-        this.state.comboUntil = 0;
-        this.bufferedAttackUntil = 0;
+        if (
+          message.ko ||
+          (Number(message.stunnedUntil) || 0) > Date.now()
+        ) {
+          this.state.action = null;
+          this.state.comboUntil = 0;
+          this.bufferedAttackUntil = 0;
+        }
         if (
           Number.isFinite(message.x) &&
           Number.isFinite(message.z) &&
@@ -689,12 +745,17 @@ class CombatController {
       this.trailAt = Date.now() + 70;
       this.fx.show("", this.game.bike.position, "#8dcfcb");
     }
+    const isAvail = this.available();
+    const autoEnabled = Boolean(this.game.autoCombat?.enabled);
     for (const id of ["touch-attack", "touch-dodge"]) {
-      const b = document.getElementById(id);
+      let b = this._touchBtns.get(id);
+      if ((!b || b.isConnected === false) && typeof document !== "undefined") {
+        b = document.getElementById?.(id) || null;
+        if (b) this._touchBtns.set(id, b);
+      }
       if (b) {
-        b.hidden =
-          !this.available() ||
-          (id === "touch-dodge" && Boolean(this.game.autoCombat?.enabled));
+        const nextHidden = !isAvail || (id === "touch-dodge" && autoEnabled);
+        if (b.hidden !== nextHidden) b.hidden = nextHidden;
       }
     }
   }

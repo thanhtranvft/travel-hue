@@ -54,10 +54,15 @@ export class MonsterWorldSim {
   constructor(spawns = [], { now = Date.now(), rng = Math.random } = {}) {
     this.rng = rng;
     this._playerMotion = new Map();
+    this._byIdMap = new Map();
+    this._tickSeq = 0;
+    this.bosses = [];
+    this._packMembers = new Map();
     this.monsters = (spawns || []).map((sp, index) => {
       const spec = getMonsterSpec(sp.kind);
       const scaled = scaleMonsterStats(spec, sp.level);
-      return {
+      const bossAttacks = spec.isBoss ? getBossAttacksForLevel(spec, scaled.level) : null;
+      const mob = {
         id: sp.id || `${spec.kind}-${index + 1}`,
         kind: spec.kind,
         name: spec.name,
@@ -112,12 +117,35 @@ export class MonsterWorldSim {
         lastDamagedBy: null,
         lastDamagedAt: null,
         _spec: spec,
+        _bossAttacks: bossAttacks,
+        _skillCount: bossAttacks ? bossAttacks.length : 0,
+        _patrolAccumDt: 0,
       };
+      if (mob.isBoss) this.bosses.push(mob);
+      if (mob.packId) {
+        let pack = this._packMembers.get(mob.packId);
+        if (!pack) {
+          pack = [];
+          this._packMembers.set(mob.packId, pack);
+        }
+        pack.push(mob);
+      }
+      return mob;
     });
   }
 
   getAliveMonsters() {
     return this.monsters.filter((m) => m.state !== "dead" && m.hp > 0);
+  }
+
+  getBossSummary() {
+    let alive = 0;
+    const total = this.bosses.length;
+    for (let i = 0; i < total; i++) {
+      const m = this.bosses[i];
+      if (m.state !== "dead" && m.hp > 0) alive++;
+    }
+    return { alive, total };
   }
 
   _canPlayerBeTargeted(p, now) {
@@ -147,8 +175,11 @@ export class MonsterWorldSim {
     const baseRadius = sourceMob.isBoss ? 17 : 12;
     const baseRadiusSq = baseRadius * baseRadius;
     const packRadiusSq = 18 * 18;
-    for (let i = 0; i < this.monsters.length; i++) {
-      const ally = this.monsters[i];
+    const candidates = sourceMob.packId && !sourceMob.isBoss
+      ? (this._packMembers.get(sourceMob.packId) || this.monsters)
+      : this.monsters;
+    for (let i = 0; i < candidates.length; i++) {
+      const ally = candidates[i];
       if (ally === sourceMob || ally.state === "dead" || ally.hp <= 0) continue;
       if (ally.state === "windup" || ally.state === "leash" || ally.targetId) continue;
       const samePack = Boolean(sourceMob.packId && ally.packId === sourceMob.packId);
@@ -217,7 +248,7 @@ export class MonsterWorldSim {
     return target;
   }
 
-  _moveToward(mob, tx, tz, speed, dtSec, canStand, groundAt = null) {
+  _moveToward(mob, tx, tz, speed, dtSec, canStand, groundAt = null, { simpleDetour = false } = {}) {
     const dx = tx - mob.x;
     const dz = tz - mob.z;
     const dist = Math.hypot(dx, dz);
@@ -245,7 +276,7 @@ export class MonsterWorldSim {
 
     let best = tryStep(baseAngle);
     // Obstacle sliding & flanking detour when blocked by fences, buildings, or road curbs
-    if (best.d < stepLen * 0.35) {
+    if (!simpleDetour && best.d < stepLen * 0.35) {
       const s = mob.detourSide || 1;
       const offsets = [
         0.55 * s,
@@ -276,7 +307,7 @@ export class MonsterWorldSim {
     }
     mob.speed = dtSec > 0 ? best.d / dtSec : 0;
     mob.stance = mob.speed >= 2.4 ? "run" : mob.speed >= 0.25 ? "walk" : "idle";
-    return best.d < 0.02;
+    return best.d < Math.min(0.02, stepLen * 0.45);
   }
 
   _beginAttack(mob, target, now, livePlayers = []) {
@@ -293,11 +324,17 @@ export class MonsterWorldSim {
     mob.stance = "idle";
     mob.state = "windup";
 
-    const bossAttacks = mob.isBoss ? getBossAttacksForLevel(spec, mob.level) : null;
+    const bossAttacks = mob.isBoss
+      ? (mob._bossAttacks || (mob._bossAttacks = getBossAttacksForLevel(spec, mob.level)))
+      : null;
     if (mob.isBoss && Array.isArray(bossAttacks) && bossAttacks.length > 0) {
-      const nearbyCount = livePlayers.filter(
-        (p) => Math.hypot(p.x - mob.x, p.z - mob.z) <= 5.2,
-      ).length;
+      let nearbyCount = 0;
+      for (let i = 0; i < livePlayers.length; i++) {
+        const p = livePlayers[i];
+        const pdx = p.x - mob.x;
+        const pdz = p.z - mob.z;
+        if (pdx * pdx + pdz * pdz <= 27.04) nearbyCount++;
+      }
       let attack = bossAttacks[mob.attackIndex % bossAttacks.length];
       if (dist > 4.3) {
         const linePool = bossAttacks.filter((a) => a.shape === "line");
@@ -460,12 +497,21 @@ export class MonsterWorldSim {
     players = [],
     { canStand = null, groundAt = null, onHitPlayer = null } = {},
   ) {
+    this._tickSeq = (this._tickSeq + 1) | 0;
     const safeDt = Math.max(0, Math.min(0.25, Number(dtSec) || 0.05));
-    const livePlayers = (players || []).filter((p) =>
-      this._canPlayerBeTargeted(p, now),
-    );
+    const livePlayers = [];
+    const byId = this._byIdMap;
+    byId.clear();
+    if (Array.isArray(players)) {
+      for (let i = 0; i < players.length; i++) {
+        const p = players[i];
+        if (this._canPlayerBeTargeted(p, now)) {
+          livePlayers.push(p);
+          byId.set(p.id, p);
+        }
+      }
+    }
     this._trackPlayers(livePlayers, now);
-    const byId = new Map(livePlayers.map((p) => [p.id, p]));
 
     for (let mIdx = 0; mIdx < this.monsters.length; mIdx++) {
       const mob = this.monsters[mIdx];
@@ -576,7 +622,7 @@ export class MonsterWorldSim {
         const dTarget = Math.hypot(target.x - mob.x, target.z - mob.z);
         const enraged = mob.isBoss && mob.hp <= mob.maxHp * 0.45;
         const mobAttacks = mob.isBoss
-          ? getBossAttacksForLevel(spec, mob.level)
+          ? (mob._bossAttacks || (mob._bossAttacks = getBossAttacksForLevel(spec, mob.level)))
           : spec.attacks;
         const nextAtk = Array.isArray(mobAttacks) && mobAttacks.length > 0
           ? mobAttacks[mob.attackIndex % mobAttacks.length]
@@ -618,33 +664,43 @@ export class MonsterWorldSim {
         continue;
       }
 
-      // Patrol (skip ambient collision-heavy wandering when no player is within 96m)
+      // Patrol (skip ambient collision-heavy wandering when no player is nearby)
+      const patrolRadiusSq = mob.isBoss ? 78 * 78 : 56 * 56;
       let anyPlayerNear = false;
       for (let pIdx = 0; pIdx < players.length; pIdx++) {
         const pl = players[pIdx];
         if (!pl || !Number.isFinite(pl.x) || !Number.isFinite(pl.z)) continue;
         const dxp = pl.x - mob.x;
         const dzp = pl.z - mob.z;
-        if (dxp * dxp + dzp * dzp <= 9216) {
+        if (dxp * dxp + dzp * dzp <= patrolRadiusSq) {
           anyPlayerNear = true;
           break;
         }
       }
       if (!anyPlayerNear) {
         mob.patrolTarget = null;
+        mob._patrolAccumDt = 0;
         mob.speed = 0;
         mob.stance = "idle";
         continue;
       }
+      // Stagger off-combat patrol updates (every 4th tick with accumulated dt) to avoid 60Hz pack collision scans
+      mob._patrolAccumDt = (mob._patrolAccumDt || 0) + safeDt;
+      if (((this._tickSeq + mIdx) & 3) !== 0) {
+        continue;
+      }
+      const patrolDt = Math.min(0.25, mob._patrolAccumDt);
+      mob._patrolAccumDt = 0;
       if (mob.patrolTarget) {
         const blocked = this._moveToward(
           mob,
           mob.patrolTarget.x,
           mob.patrolTarget.z,
           spec.patrolSpeed,
-          safeDt,
+          patrolDt,
           canStand,
           groundAt,
+          { simpleDetour: true },
         );
         if (
           blocked ||
@@ -909,7 +965,7 @@ export class MonsterWorldSim {
         item.def = m.def;
         item.expReward = m.expReward;
         item.coinReward = m.coinReward;
-        item.skillCount = getBossAttacksForLevel(bSpec, m.level).length;
+        item.skillCount = m._skillCount || (m._skillCount = (m._bossAttacks || getBossAttacksForLevel(bSpec, m.level)).length);
       }
       if (m.lastAggro) item.lastAggro = m.lastAggro;
       if (m.lastWindup) item.lastWindup = m.lastWindup;
@@ -930,5 +986,92 @@ export class MonsterWorldSim {
       out.push(item);
     }
     return out;
+  }
+
+  syncSoloEntries(entries, createEntryFn, now = Date.now()) {
+    for (let i = 0; i < this.monsters.length; i++) {
+      const m = this.monsters[i];
+      let entry = entries.get(m.id);
+      if (!entry) {
+        entry = createEntryFn(m);
+        entries.set(m.id, entry);
+      }
+      let d = entry.data;
+      if (!d || typeof d !== "object") {
+        d = { id: m.id, kind: m.kind, name: m.name, avatarId: m.avatarId, isBoss: m.isBoss };
+        entry.data = d;
+      }
+      const alive = m.state !== "dead" && m.hp > 0;
+      const respawnMs = m.respawnMs || (m.isBoss ? BOSS_RESPAWN_MS : MONSTER_RESPAWN_MS);
+      d.id = m.id;
+      d.kind = m.kind;
+      d.name = m.name;
+      d.avatarId = m.avatarId;
+      d.isBoss = m.isBoss;
+      d.level = m.level;
+      d.scale = m.scale;
+      d.radius = m.radius;
+      d.hitHeight = m.hitHeight;
+      d.headTopY = m.headTopY;
+      d.x = m.x;
+      d.y = m.y;
+      d.z = m.z;
+      d.homeX = m.homeX;
+      d.homeZ = m.homeZ;
+      d.heading = m.heading;
+      d.speed = m.speed;
+      d.stance = m.stance;
+      d.hp = m.hp;
+      d.maxHp = m.maxHp;
+      d.state = m.state;
+      d.alive = alive;
+      d.attacking = now < (m.attackAnimUntil || 0);
+      d.hit = now < (m.hitUntil || 0);
+      d.enraged = m.isBoss && m.hp <= m.maxHp * 0.45;
+      d.zoneTag = m.zoneTag;
+      d.zoneLabel = m.zoneLabel || null;
+      d.packId = m.packId || null;
+      d.respawnMs = respawnMs;
+      d.respawnRemainingMs = alive ? 0 : Math.max(0, (m.respawnAt || 0) - now);
+      if (m.isBoss) {
+        d.atk = m.atk;
+        d.def = m.def;
+        d.expReward = m.expReward;
+        d.coinReward = m.coinReward;
+        d.skillCount = m._skillCount || 0;
+      }
+      d.lastAggro = m.lastAggro || null;
+      d.lastWindup = m.lastWindup || null;
+      d.lastSkill = m.lastSkill || null;
+      if (m.state === "windup" && m.telegraph) {
+        const prog = Math.max(
+          0,
+          Math.min(
+            1,
+            (now - m.telegraph.startedAt) /
+              Math.max(1, m.telegraph.hitAt - m.telegraph.startedAt),
+          ),
+        );
+        if (d.telegraph) {
+          d.telegraph.id = m.telegraph.id;
+          d.telegraph.label = m.telegraph.label;
+          d.telegraph.shape = m.telegraph.shape;
+          d.telegraph.x = m.telegraph.x;
+          d.telegraph.y = m.telegraph.y;
+          d.telegraph.z = m.telegraph.z;
+          d.telegraph.heading = m.telegraph.heading;
+          d.telegraph.range = m.telegraph.range;
+          d.telegraph.radius = m.telegraph.radius;
+          d.telegraph.width = m.telegraph.width;
+          d.telegraph.arcDeg = m.telegraph.arcDeg;
+          d.telegraph.progress = prog;
+        } else {
+          d.telegraph = { ...m.telegraph, progress: prog };
+        }
+      } else {
+        d.telegraph = null;
+      }
+      entry.respawnUntil = alive ? 0 : (m.respawnAt || 0);
+    }
   }
 }

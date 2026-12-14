@@ -1,7 +1,7 @@
 import { CombatState, combatPose, footStance, inStrikeCone, sweepMove, COMBAT, meleeReach, resolveRangedAimTarget, strikeContact } from "../src/core/combat/rules.js";
 import {effectiveCombatStats,mergeCombatBuff} from '../src/core/progression/combatSkills.js';
 import { calculateCombatDamage } from "../src/core/progression/statsCatalog.js";
-import { insideBoxed, lineHits, polyHits } from "../src/core/shared/geography/geometry.js";
+import { insideBoxed, lineHits, polyBox, polyHits } from "../src/core/shared/geography/geometry.js";
 import { buildRegionMonsterSpawns } from "../src/core/combat/monsterSpawns.js";
 import {
   BOSS_RESPAWN_MS,
@@ -12,19 +12,74 @@ import {
 } from "../src/core/combat/monstersCatalog.js";
 import { MonsterWorldSim } from "../src/core/combat/monsterAI.js";
 import { carriagewayWithin } from "../src/core/world/streetPlacement.js";
+import { isFootway, roadWidth } from "../src/core/world/roadProfile.js";
 import { DEFAULT_GAME_MODE_ID } from "../src/modules/game-modes/registry.js";
+
+const COMBAT_GRID_CELL = 64;
+
+function indexItemsInGrid(items, getBounds) {
+  const grid = new Map();
+  if (!Array.isArray(items) || items.length === 0) return grid;
+  for (let i = 0; i < items.length; i++) {
+    const item = items[i];
+    const b = getBounds(item);
+    if (!b) continue;
+    const gx0 = Math.floor(b.minX / COMBAT_GRID_CELL);
+    const gx1 = Math.floor(b.maxX / COMBAT_GRID_CELL);
+    const gz0 = Math.floor(b.minZ / COMBAT_GRID_CELL);
+    const gz1 = Math.floor(b.maxZ / COMBAT_GRID_CELL);
+    for (let gx = gx0; gx <= gx1; gx++) {
+      for (let gz = gz0; gz <= gz1; gz++) {
+        const key = `${gx},${gz}`;
+        let cell = grid.get(key);
+        if (!cell) {
+          cell = [];
+          grid.set(key, cell);
+        }
+        cell.push(item);
+      }
+    }
+  }
+  return grid;
+}
+
+function getAreaCombatSpatial(a) {
+  if (!a) return null;
+  if (a._combatSpatial) return a._combatSpatial;
+  const buildingGrid = indexItemsInGrid(a.combatBuildings, (r) => {
+    const b = polyBox(r);
+    return b ? { minX: b.minX - 1, maxX: b.maxX + 1, minZ: b.minZ - 1, maxZ: b.maxZ + 1 } : null;
+  });
+  const barrierGrid = indexItemsInGrid(a.combatBarriers, (r) => {
+    const b = polyBox(r);
+    return b ? { minX: b.minX - 1, maxX: b.maxX + 1, minZ: b.minZ - 1, maxZ: b.maxZ + 1 } : null;
+  });
+  const roadGrid = indexItemsInGrid(a.roads, (road) => {
+    if (!road?.points?.length || isFootway(road)) return null;
+    const b = polyBox(road.points);
+    if (!b) return null;
+    const pad = roadWidth(road) * 0.5 + 2;
+    return { minX: b.minX - pad, maxX: b.maxX + pad, minZ: b.minZ - pad, maxZ: b.maxZ + pad };
+  });
+  a._combatSpatial = { buildingGrid, barrierGrid, roadGrid };
+  return a._combatSpatial;
+}
 
 function combatAllowed(p, now, { ignoreStun = false } = {}) {
   return p?.ready && !p.paused && p.send && !p.evicted && footStance(p.stance) && now >= (p.koUntil || 0) && (ignoreStun || now >= (p.stunnedUntil || 0)) && !(p.jumpHeight > 0.03);
 }
 function combatPath(room, p) {
   const sampler = room.createRoadSampler(p.region);
+  const spatial = sampler ? getAreaCombatSpatial(sampler.area) : null;
   return (x, z, y) => {
     if (!sampler) return false;
     const a = sampler.area, point = { x, z };
     if (!room.contains(a.region, x, z)) return false;
-    if ((a.combatBuildings || []).some((r) => insideBoxed(point, r))) return false;
-    if ((a.combatBarriers || []).some((r) => lineHits(point, r, 0.3))) return false;
+    const key = `${Math.floor(x / COMBAT_GRID_CELL)},${Math.floor(z / COMBAT_GRID_CELL)}`;
+    const nearBldgs = spatial.buildingGrid.get(key);
+    if (nearBldgs && nearBldgs.some((r) => insideBoxed(point, r))) return false;
+    const nearBars = spatial.barrierGrid.get(key);
+    if (nearBars && nearBars.some((r) => lineHits(point, r, 0.3))) return false;
     if (sampler.canPlace(x, z)) return Math.abs(sampler.groundAt(x, z) - y) < 0.65;
     if ((a.riverRings || []).some((r) => insideBoxed(point, r))) return false;
     return y < 1.2;
@@ -32,14 +87,19 @@ function combatPath(room, p) {
 }
 function monsterStandPath(room, regionId) {
   const sampler = room.createRoadSampler(regionId);
+  const spatial = sampler ? getAreaCombatSpatial(sampler.area) : null;
   return (x, z, y) => {
     if (!sampler) return false;
     const a = sampler.area, point = { x, z };
     if (!room.contains(a.region, x, z)) return false;
-    if ((a.combatBuildings || []).some((r) => polyHits(point, r, 0.55))) return false;
-    if ((a.combatBarriers || []).some((r) => lineHits(point, r, 0.45))) return false;
+    const key = `${Math.floor(x / COMBAT_GRID_CELL)},${Math.floor(z / COMBAT_GRID_CELL)}`;
+    const nearBldgs = spatial.buildingGrid.get(key);
+    if (nearBldgs && nearBldgs.some((r) => polyHits(point, r, 0.55))) return false;
+    const nearBars = spatial.barrierGrid.get(key);
+    if (nearBars && nearBars.some((r) => lineHits(point, r, 0.45))) return false;
     if ((a.riverRings || []).some((r) => polyHits(point, r, 1.0))) return false;
-    if (Array.isArray(a.roads) && a.roads.length > 0 && carriagewayWithin(point, a.roads, 0.75)) return false;
+    const nearRoads = spatial.roadGrid.get(key);
+    if (nearRoads && nearRoads.length > 0 && carriagewayWithin(point, nearRoads, 0.75)) return false;
     return y < 1.1;
   };
 }

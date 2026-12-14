@@ -20,6 +20,69 @@ function polygonCenter(poly) {
   return n > 0 ? { x: sx / n, z: sz / n } : null;
 }
 
+const SPAWN_GRID_CELL = 64;
+
+function indexSpawnItems(items, getBounds) {
+  const grid = new Map();
+  if (!Array.isArray(items) || items.length === 0) return grid;
+  for (let i = 0; i < items.length; i++) {
+    const item = items[i];
+    const b = getBounds(item);
+    if (!b) continue;
+    const gx0 = Math.floor(b.minX / SPAWN_GRID_CELL);
+    const gx1 = Math.floor(b.maxX / SPAWN_GRID_CELL);
+    const gz0 = Math.floor(b.minZ / SPAWN_GRID_CELL);
+    const gz1 = Math.floor(b.maxZ / SPAWN_GRID_CELL);
+    for (let gx = gx0; gx <= gx1; gx++) {
+      for (let gz = gz0; gz <= gz1; gz++) {
+        const key = `${gx},${gz}`;
+        let cell = grid.get(key);
+        if (!cell) {
+          cell = [];
+          grid.set(key, cell);
+        }
+        cell.push(item);
+      }
+    }
+  }
+  return grid;
+}
+
+function pointsBounds(pts, pad = 0) {
+  if (!Array.isArray(pts) || pts.length === 0) return null;
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minZ = Infinity;
+  let maxZ = -Infinity;
+  for (let i = 0; i < pts.length; i++) {
+    const pt = pts[i];
+    if (!pt) continue;
+    if (pt.x < minX) minX = pt.x;
+    if (pt.x > maxX) maxX = pt.x;
+    if (pt.z < minZ) minZ = pt.z;
+    if (pt.z > maxZ) maxZ = pt.z;
+  }
+  if (!Number.isFinite(minX)) return null;
+  return { minX: minX - pad, maxX: maxX + pad, minZ: minZ - pad, maxZ: maxZ + pad };
+}
+
+function getAreaSpawnSpatial(area) {
+  if (!area) return null;
+  const sig = `${area.combatBarriers?.length || 0}:${area.combatBuildings?.length || 0}:${area.roads?.length || 0}:${area.riverRings?.length || 0}`;
+  if (area._spawnSpatial && area._spawnSpatial.sig === sig) {
+    return area._spawnSpatial;
+  }
+  const barrierGrid = indexSpawnItems(area.combatBarriers, (r) => pointsBounds(r, 4));
+  const buildingGrid = indexSpawnItems(area.combatBuildings, (r) => pointsBounds(r, 4));
+  const roadGrid = indexSpawnItems(area.roads, (road) => {
+    if (!road?.points?.length || isFootway(road)) return null;
+    return pointsBounds(road.points, roadWidth(road) * 0.5 + 5);
+  });
+  const riverGrid = indexSpawnItems(area.riverRings, (r) => pointsBounds(r, 5));
+  area._spawnSpatial = { sig, barrierGrid, buildingGrid, roadGrid, riverGrid };
+  return area._spawnSpatial;
+}
+
 export function isSafeMonsterPoint(
   area,
   x,
@@ -71,31 +134,36 @@ export function isSafeMonsterPoint(
   }
 
   const pt = { x, z };
-  const barriers = Array.isArray(area.combatBarriers)
-    ? area.combatBarriers
-    : [];
-  for (let i = 0; i < barriers.length; i++) {
-    if (lineHits(pt, barriers[i], barrierClearance)) return false;
+  const spatial = getAreaSpawnSpatial(area);
+  const cellKey = `${Math.floor(x / SPAWN_GRID_CELL)},${Math.floor(z / SPAWN_GRID_CELL)}`;
+
+  const barriers = spatial.barrierGrid.get(cellKey);
+  if (barriers) {
+    for (let i = 0; i < barriers.length; i++) {
+      if (lineHits(pt, barriers[i], barrierClearance)) return false;
+    }
   }
 
-  const buildings = Array.isArray(area.combatBuildings)
-    ? area.combatBuildings
-    : [];
-  for (let i = 0; i < buildings.length; i++) {
-    if (polyHits(pt, buildings[i], buildingClearance)) return false;
+  const buildings = spatial.buildingGrid.get(cellKey);
+  if (buildings) {
+    for (let i = 0; i < buildings.length; i++) {
+      if (polyHits(pt, buildings[i], buildingClearance)) return false;
+    }
   }
 
   if (!_skipRoadClearance) {
-    const roads = Array.isArray(area.roads) ? area.roads : [];
-    if (roads.length > 0 && carriagewayWithin(pt, roads, roadClearance)) {
+    const roads = spatial.roadGrid.get(cellKey);
+    if (roads && roads.length > 0 && carriagewayWithin(pt, roads, roadClearance)) {
       return false;
     }
   }
 
   if (!_skipRiverClearance) {
-    const riverRings = Array.isArray(area.riverRings) ? area.riverRings : [];
-    for (let i = 0; i < riverRings.length; i++) {
-      if (polyHits(pt, riverRings[i], riverClearance)) return false;
+    const riverRings = spatial.riverGrid.get(cellKey);
+    if (riverRings) {
+      for (let i = 0; i < riverRings.length; i++) {
+        if (polyHits(pt, riverRings[i], riverClearance)) return false;
+      }
     }
   }
 

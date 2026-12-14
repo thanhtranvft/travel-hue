@@ -277,8 +277,8 @@ class CombatFx {
       let slot = item._textSlot;
       if (!slot) {
         const canvas = document.createElement("canvas");
-        canvas.width = 512;
-        canvas.height = 96;
+        canvas.width = 256;
+        canvas.height = 48;
         const ctx = canvas.getContext("2d");
         const texture = new THREE.CanvasTexture(canvas);
         const sprite = new THREE.Sprite(
@@ -297,14 +297,14 @@ class CombatFx {
         item._textSlot = slot;
       }
       if (slot.ctx && (slot.lastLabel !== label || slot.lastColor !== color)) {
-        slot.ctx.clearRect(0, 0, 512, 96);
-        slot.ctx.font = "bold 42px sans-serif";
+        slot.ctx.clearRect(0, 0, 256, 48);
+        slot.ctx.font = "bold 22px sans-serif";
         slot.ctx.textAlign = "center";
-        slot.ctx.lineWidth = 7;
+        slot.ctx.lineWidth = 4;
         slot.ctx.strokeStyle = "#17272a";
         slot.ctx.fillStyle = color;
-        slot.ctx.strokeText(label, 256, 60);
-        slot.ctx.fillText(label, 256, 60);
+        slot.ctx.strokeText(label, 128, 30);
+        slot.ctx.fillText(label, 128, 30);
         slot.texture.needsUpdate = true;
         slot.lastLabel = label;
         slot.lastColor = color;
@@ -533,10 +533,13 @@ class CombatFx {
       if (i.life <= 0) continue;
       i.life -= dt;
       const alive = i.life > 0;
-      i.group.visible =
-        alive &&
-        (!position ||
-          Math.hypot(i.group.position.x - position.x, i.group.position.z - position.z) < 100);
+      let inRange = true;
+      if (alive && position) {
+        const dx = i.group.position.x - position.x;
+        const dz = i.group.position.z - position.z;
+        inRange = dx * dx + dz * dz < 10000;
+      }
+      i.group.visible = alive && inRange;
       const p = 1 - Math.max(0, i.life) / i.duration;
       const ease = 1 - Math.pow(1 - p, 2);
       const flightZ = i.waveSpeed > 0 ? Math.min(1, p / 0.72) * i.waveSpeed : 0;
