@@ -1,11 +1,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { Room } from "../server/Room.js";
 import { SqliteAccountStore } from "../server/progression/AccountStore.js";
 import { handleAccountApiRequest } from "../server/progression/accountApi.js";
 import { AVATAR_IDS } from "../src/core/network/protocol.js";
 import {
+  BATTLE_SLOT_KEYS,
+  BATTLE_SLOT_LABELS,
   canUpgradeSkill,
   getDefaultLoadoutForAvatar,
   getRequiredLevelForRank,
@@ -539,7 +542,10 @@ test("Stage 9 SQLite persistence survives cold restart and migrates pre-Stage-9 
     });
     const restored = await storeB.getBySessionToken({ sessionToken: token });
     assert.equal(restored.skills.find((s) => s.skillId === "aodai-active1")?.skillLevel, 3);
-    assert.deepEqual(restored.loadouts["ao-dai-woman"], customLoadout);
+    assert.deepEqual(restored.loadouts["ao-dai-woman"], {
+      ...customLoadout,
+      slot5: null,
+    });
   } finally {
     db.close();
   }
@@ -597,4 +603,106 @@ test("Stage 9 online Room enforces unlock gates, executes slot4 dash/cleanse/shi
   assert.equal(progMsg.newLevel, 10);
   assert.ok(progMsg.newlyUnlockedSkills.some((s) => s.skillId === "aodai-skill-10"));
   assert.ok(progMsg.newlyEligibleSkillRanks.some((r) => r.rank === 2));
+});
+
+test("5-slot combat skills (Q/E/R/F/V): validation, HUD/auto-combat, online Room execution, SQLite persistence, and UI wiring", async () => {
+  assert.deepEqual(BATTLE_SLOT_KEYS, ["slot1", "slot2", "slot3", "slot4", "slot5"]);
+  assert.equal(BATTLE_SLOT_LABELS.slot5, "V");
+
+  const fiveSkillLoadout = {
+    slot1: "boy-active1",
+    slot2: "boy-active2",
+    slot3: "boy-rage",
+    slot4: "boy-skill-10",
+    slot5: "boy-skill-20",
+  };
+  const validFive = validateSkillLoadoutUpdate({
+    avatarId: "boy",
+    characterLevel: 30,
+    loadout: fiveSkillLoadout,
+  });
+  assert.equal(validFive.ok, true);
+  assert.deepEqual(validFive.loadout, fiveSkillLoadout);
+
+  // Duplicate or extra rage in slot5 is still rejected
+  assert.equal(
+    validateSkillLoadoutUpdate({
+      avatarId: "boy",
+      characterLevel: 60,
+      loadout: { ...fiveSkillLoadout, slot5: "boy-active1" },
+    }).error,
+    "DUPLICATE_SKILL",
+  );
+  assert.equal(
+    validateSkillLoadoutUpdate({
+      avatarId: "boy",
+      characterLevel: 60,
+      loadout: { ...fiveSkillLoadout, slot5: "boy-rage-60" },
+    }).error,
+    "MULTIPLE_RAGE_NOT_ALLOWED",
+  );
+
+  // Client SkillController exposes slot5 in HUD summary, auto-combat list, and useSkill("slot5")
+  const mockGame = {
+    online: false,
+    bike: { avatarId: "boy", stance: "idle", position: { x: 0, y: 0.25, z: 0 }, motion: { heading: 0, speed: 0, jumpHeight: 0 } },
+    world: { groundAt: () => 0.25, canRide: () => true },
+    combatStats: { level: 30, hp: 500, maxHp: 500 },
+    combat: { available: () => true, state: { action: null }, beginSkill: () => true },
+    session: { account: { selectedAvatar: "boy", level: 30, characters: [{ avatarId: "boy", level: 30, unlocked: true }] } },
+    stun: 0,
+  };
+  const sc = new SkillController(mockGame);
+  sc.syncAccountLoadouts({ boy: fiveSkillLoadout }, mockGame.session.account.characters);
+
+  const hud = sc.getHudSummary();
+  assert.equal(hud.slots.slot5.id, "boy-skill-20");
+  assert.equal(hud.slots.slot5.keyLabel, "V");
+  assert.equal(hud.slots.slot5.ready, true);
+  assert.ok(sc.getAutoCombatSkills().some((entry) => entry.slotKey === "slot5"));
+  assert.equal(sc.useSkill("slot5"), true);
+  assert.ok(sc.getCooldownRemainingMs("boy-skill-20") > 1000);
+
+  // Online Room executes slot5 and publishes cooldowns cleanly
+  const { room, p } = createRoomFixture("boy", 30);
+  p.accountLoadouts.boy = { ...fiveSkillLoadout };
+  assert.equal(room.useSkill(p, "slot5"), true);
+  assert.ok((p.skillCooldownsBySkill["boy-skill-20"] || 0) > room.now());
+  const snap = room.buildClientCooldownSnapshot(p, room.now());
+  assert.ok(snap.slot5Ms > 0);
+
+  // SQLite stores and restores all 5 equipped slots across cold restarts
+  const db = new DatabaseSync(":memory:");
+  try {
+    const storeA = new SqliteAccountStore(createDurableSqlAdapter(db), { pepper: "slot5-pepper" });
+    const created = await storeA.createGuestAccount({ name: "Năm Kỹ Năng", selectedAvatar: "boy" });
+    await storeA.saveProgressionBatch([{ id: created.account.id, level: 30, exp: 0, coins: 0 }]);
+    const upd = await storeA.updateSkillLoadout({
+      sessionToken: created.sessionToken,
+      avatarId: "boy",
+      loadout: fiveSkillLoadout,
+    });
+    assert.equal(upd.error, undefined);
+    assert.deepEqual(upd.loadout, fiveSkillLoadout);
+
+    const storeB = new SqliteAccountStore(createDurableSqlAdapter(db), { pepper: "slot5-pepper" });
+    const restored = await storeB.getBySessionToken({ sessionToken: created.sessionToken });
+    assert.deepEqual(restored.loadouts.boy, fiveSkillLoadout);
+  } finally {
+    db.close();
+  }
+
+  // UI, hotkeys, and CSS expose slot5 [V]
+  const mainJs = readFileSync("src/main.js", "utf8");
+  const presenterJs = readFileSync("src/app/GamePresenter.js", "utf8");
+  const viewJs = readFileSync("src/app/GameView.js", "utf8");
+  const treeJs = readFileSync("src/ui/SkillTreeView.js", "utf8");
+  const skillCss = readFileSync("src/ui/skill-panel.css", "utf8");
+  assert.match(mainJs, /data-skill-slot="slot5"/);
+  assert.match(mainJs, /Q·E·R·F·V/);
+  assert.match(presenterJs, /useSkill\("slot5"\)/);
+  assert.match(viewJs, /"slot5"/);
+  assert.match(treeJs, /Q·E·R·F·V/);
+  assert.match(skillCss, /\.skill-slot\[data-skill-slot="slot5"\]/);
+  assert.match(skillCss, /grid-template-columns:\s*repeat\(5,\s*minmax\(0,\s*1fr\)\)/);
 });

@@ -284,6 +284,9 @@ export class GamePresenter {
       if (e.code === "KeyF" || key === "f") {
         if (this.useSkill("slot4")) e.preventDefault();
       }
+      if (e.code === "KeyV" || key === "v") {
+        if (this.useSkill("slot5")) e.preventDefault();
+      }
       if (key === "p" || e.code === "KeyP") {
         if (this.openInventoryShop()) {
           e.preventDefault();

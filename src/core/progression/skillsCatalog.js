@@ -9,12 +9,13 @@ export const SKILL_MIN_RANK = 1;
 export const SKILL_MAX_RANK = 10;
 export const SKILL_SLOTS = Object.freeze(["passive", "active1", "active2", "rage"]);
 export const ACTIVE_SKILL_SLOTS = Object.freeze(["active1", "active2", "rage"]);
-export const BATTLE_SLOT_KEYS = Object.freeze(["slot1", "slot2", "slot3", "slot4"]);
+export const BATTLE_SLOT_KEYS = Object.freeze(["slot1", "slot2", "slot3", "slot4", "slot5"]);
 export const BATTLE_SLOT_LABELS = Object.freeze({
   slot1: "Q",
   slot2: "E",
   slot3: "R",
   slot4: "F",
+  slot5: "V",
 });
 
 export const SKILL_UPGRADE_COSTS = Object.freeze({
@@ -352,6 +353,7 @@ export function getDefaultLoadoutForAvatar(avatarId) {
     slot2: active2?.id || null,
     slot3: rage1?.id || null,
     slot4: null,
+    slot5: null,
   };
 }
 
@@ -363,7 +365,7 @@ export function sanitizeSkillLoadout(
   if (!rawLoadout || typeof rawLoadout !== "object") {
     return avatarUnlocked
       ? getDefaultLoadoutForAvatar(cleanedAvatarId)
-      : { slot1: null, slot2: null, slot3: null, slot4: null };
+      : { slot1: null, slot2: null, slot3: null, slot4: null, slot5: null };
   }
   const safeLevel = Math.max(1, Math.floor(Number(characterLevel) || 1));
   const seen = new Set();

@@ -333,8 +333,8 @@
   .skill-slot {
     position: fixed;
     pointer-events: auto;
-    width: 48px;
-    height: 48px;
+    width: 46px;
+    height: 46px;
     z-index: 10;
   }
   .skill-slot::after {
@@ -349,22 +349,26 @@
     filter: brightness(1.16);
   }
   .skill-slot[data-skill-slot="slot1"] {
-    right: calc(max(18px, env(safe-area-inset-right)) + 104px);
-    bottom: calc(max(16px, env(safe-area-inset-bottom)) + 8px);
+    right: calc(max(18px, env(safe-area-inset-right)) + 96px);
+    bottom: calc(max(16px, env(safe-area-inset-bottom)) + 6px);
   }
   .skill-slot[data-skill-slot="slot2"] {
-    right: calc(max(18px, env(safe-area-inset-right)) + 94px);
-    bottom: calc(max(16px, env(safe-area-inset-bottom)) + 68px);
+    right: calc(max(18px, env(safe-area-inset-right)) + 92px);
+    bottom: calc(max(16px, env(safe-area-inset-bottom)) + 64px);
   }
   .skill-slot[data-skill-slot="slot3"] {
-    width: 52px;
-    height: 52px;
-    right: calc(max(18px, env(safe-area-inset-right)) + 50px);
-    bottom: calc(max(16px, env(safe-area-inset-bottom)) + 112px);
+    width: 50px;
+    height: 50px;
+    right: calc(max(18px, env(safe-area-inset-right)) + 46px);
+    bottom: calc(max(16px, env(safe-area-inset-bottom)) + 108px);
   }
   .skill-slot[data-skill-slot="slot4"] {
-    right: max(14px, env(safe-area-inset-right));
+    right: max(12px, env(safe-area-inset-right));
     bottom: calc(max(16px, env(safe-area-inset-bottom)) + 92px);
+  }
+  .skill-slot[data-skill-slot="slot5"] {
+    right: calc(max(18px, env(safe-area-inset-right)) + 148px);
+    bottom: calc(max(16px, env(safe-area-inset-bottom)) + 36px);
   }
   .skill-icon {
     font-size: 14px;
@@ -395,22 +399,26 @@
     height: 42px;
   }
   .skill-slot[data-skill-slot="slot1"] {
-    right: calc(max(12px, env(safe-area-inset-right)) + 88px);
-    bottom: calc(max(14px, env(safe-area-inset-bottom)) + 6px);
+    right: calc(max(12px, env(safe-area-inset-right)) + 78px);
+    bottom: calc(max(14px, env(safe-area-inset-bottom)) + 2px);
   }
   .skill-slot[data-skill-slot="slot2"] {
-    right: calc(max(12px, env(safe-area-inset-right)) + 78px);
-    bottom: calc(max(14px, env(safe-area-inset-bottom)) + 58px);
+    right: calc(max(12px, env(safe-area-inset-right)) + 84px);
+    bottom: calc(max(14px, env(safe-area-inset-bottom)) + 54px);
   }
   .skill-slot[data-skill-slot="slot3"] {
-    width: 46px;
-    height: 46px;
+    width: 44px;
+    height: 44px;
     right: calc(max(12px, env(safe-area-inset-right)) + 42px);
-    bottom: calc(max(14px, env(safe-area-inset-bottom)) + 98px);
+    bottom: calc(max(14px, env(safe-area-inset-bottom)) + 92px);
   }
   .skill-slot[data-skill-slot="slot4"] {
     right: max(10px, env(safe-area-inset-right));
-    bottom: calc(max(14px, env(safe-area-inset-bottom)) + 80px);
+    bottom: calc(max(14px, env(safe-area-inset-bottom)) + 74px);
+  }
+  .skill-slot[data-skill-slot="slot5"] {
+    right: calc(max(12px, env(safe-area-inset-right)) + 124px);
+    bottom: calc(max(14px, env(safe-area-inset-bottom)) + 26px);
   }
   .skill-short {
     font-size: 7px;
@@ -608,7 +616,7 @@
   }
 }
 
-/* Compact Q/E/R/F battle slot bar */
+/* Compact Q/E/R/F/V battle slot bar */
 .stree-loadout-bar {
   padding: 10px 12px;
   border-radius: 13px;
@@ -634,7 +642,7 @@
 
 .stree-loadout-slots {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 8px;
 }
 

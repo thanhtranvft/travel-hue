@@ -253,7 +253,7 @@ export function renderSkillTreePanelHtml({
 
   const displayTitle = characterName ? `${characterName} · ${avatarLabel}` : avatarLabel;
 
-  // Compact Q/E/R/F battle slot bar
+  // Compact Q/E/R/F/V battle slot bar
   const slotCardsHtml = BATTLE_SLOT_KEYS.map((slotKey) => {
     const keyLabel = BATTLE_SLOT_LABELS[slotKey];
     const skillId = loadout?.[slotKey] || null;
@@ -485,9 +485,9 @@ export function renderSkillTreePanelHtml({
         </div>
       </div>
 
-      <div class="stree-loadout-bar" aria-label="Thanh kỹ năng chiến đấu Q E R F">
+      <div class="stree-loadout-bar" aria-label="Thanh kỹ năng chiến đấu Q E R F V">
         <div class="stree-loadout-label">
-          <span>Thanh Q·E·R·F</span>
+          <span>Thanh Q·E·R·F·V</span>
           <small>Ô chọn: <strong>[${escapeSkillHtml(BATTLE_SLOT_LABELS[selectedTargetSlot] || "Q")}]</strong></small>
         </div>
         <div class="stree-loadout-slots">${slotCardsHtml}</div>

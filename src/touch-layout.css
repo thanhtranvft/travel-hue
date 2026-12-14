@@ -11,7 +11,7 @@
   .ride-panel{display:none!important}
 }
 
-/* Left thumb movement cluster: stick + dodge + jump; Right thumb combat cluster: attack + 4-skill arc + charms above. */
+/* Left thumb movement cluster: stick + dodge + jump; Right thumb combat cluster: attack + 5-skill arc + charms above. */
 .touch-jump-action {
   position: fixed;
   left: calc(max(14px, env(safe-area-inset-left)) + 122px);

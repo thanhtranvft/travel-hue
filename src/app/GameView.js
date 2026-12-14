@@ -295,14 +295,16 @@ export class GameView {
       slot2: summary.active2,
       slot3: summary.rage,
       slot4: null,
+      slot5: null,
     };
     const slotBtns = (bar._skillSlotBtns ??= {
       slot1: bar.querySelector('[data-skill-slot="slot1"]'),
       slot2: bar.querySelector('[data-skill-slot="slot2"]'),
       slot3: bar.querySelector('[data-skill-slot="slot3"]'),
       slot4: bar.querySelector('[data-skill-slot="slot4"]'),
+      slot5: bar.querySelector('[data-skill-slot="slot5"]'),
     });
-    for (const slotKey of ["slot1", "slot2", "slot3", "slot4"]) {
+    for (const slotKey of ["slot1", "slot2", "slot3", "slot4", "slot5"]) {
       const btn = slotBtns[slotKey];
       const slot = slotMap[slotKey];
       if (!btn || !slot) continue;
