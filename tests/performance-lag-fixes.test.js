@@ -19,6 +19,7 @@ import {
 } from "../src/core/vehicle/OverheadHpBar.js";
 import { AutoCombatController } from "../src/core/world/AutoCombatController.js";
 import { Room } from "../server/Room.js";
+import { GamePresenter } from "../src/app/GamePresenter.js";
 
 test("MonsterVisuals disables shadow casting on monster/boss rigs and shares geometries safely", () => {
   const tigerA = createMonsterVisualRig(getMonsterSpec("boss-tiger"));
@@ -474,4 +475,36 @@ test("Room.applyDamageToPlayer keeps active player attack intact on non-KO chip 
   assert.equal(koRes.ko, true);
   assert.equal(target.combatState.action, null, "KO must cancel active combat action");
 });
+
+test("GamePresenter.prewarmSceneShaders uses synchronous compile instead of compileAsync to avoid disposed-material isReady TypeError", () => {
+  let compileCalls = 0;
+  let compileAsyncCalls = 0;
+  const fakeScene = new THREE.Scene();
+  const fakeCam = new THREE.PerspectiveCamera();
+  const fakeGame = Object.assign(Object.create(GamePresenter.prototype), {
+    scene: fakeScene,
+    camera: fakeCam,
+    contextLost: false,
+    renderer: {
+      compile(s, c) {
+        assert.equal(s, fakeScene);
+        assert.equal(c, fakeCam);
+        compileCalls++;
+      },
+      compileAsync() {
+        compileAsyncCalls++;
+        return Promise.resolve();
+      },
+    },
+  });
+
+  fakeGame.prewarmSceneShaders();
+  assert.equal(compileCalls, 1);
+  assert.equal(compileAsyncCalls, 0);
+
+  fakeGame.contextLost = true;
+  fakeGame.prewarmSceneShaders();
+  assert.equal(compileCalls, 1, "must skip shader prewarm when WebGL context is lost");
+});
+
 

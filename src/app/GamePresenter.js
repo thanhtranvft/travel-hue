@@ -664,11 +664,11 @@ export class GamePresenter {
     return next;
   }
   prewarmSceneShaders() {
+    if (!this.renderer || this.contextLost) return;
     try {
-      const p = this.renderer?.compileAsync?.(this.scene, this.camera);
-      if (p && typeof p.catch === "function") p.catch(() => {});
+      this.renderer.compile?.(this.scene, this.camera);
     } catch {
-      // Ignore if renderer does not support async shader pre-compilation
+      // Ignore if renderer does not support shader pre-compilation
     }
   }
   start() {
