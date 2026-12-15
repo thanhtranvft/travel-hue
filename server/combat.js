@@ -13,7 +13,7 @@ import {
 import { MonsterWorldSim } from "../src/core/combat/monsterAI.js";
 import { carriagewayWithin } from "../src/core/world/streetPlacement.js";
 import { isFootway, roadWidth } from "../src/core/world/roadProfile.js";
-import { DEFAULT_GAME_MODE_ID } from "../src/modules/game-modes/registry.js";
+import { DEFAULT_GAME_MODE_ID } from "../src/modules/game-modes/serverRegistry.js";
 
 const COMBAT_GRID_CELL = 64;
 

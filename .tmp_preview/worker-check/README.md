@@ -1,0 +1,1 @@
+This folder contains the built output assets for the worker "travel-hue" generated at 2026-12-15T07:40:27.809Z.

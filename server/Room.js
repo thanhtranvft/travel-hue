@@ -106,11 +106,11 @@ import {
   TRUONG_TIEN_WALK_INNER,
   TRUONG_TIEN_WALK_OUTER,
   truongTienDeckQuery,
-} from "../src/modules/areas/truong-tien/view/BridgeView.js";
+} from "../src/modules/areas/truong-tien/model/deckGeometry.js";
 import {
   lateralBridgeHeight,
   stitchMainBoardwalk,
-} from "../src/modules/areas/south-bank/view/BoardwalkView.js";
+} from "../src/modules/areas/south-bank/model/boardwalkGeometry.js";
 import { spacedSpawn } from './spawn.js';
 
 import {
@@ -118,7 +118,7 @@ import {
   DEFAULT_GAME_MODE_ID,
   getGameMode,
   roomKeyFor,
-} from "../src/modules/game-modes/registry.js";
+} from "../src/modules/game-modes/serverRegistry.js";
 
 import onlineConfig from "../src/data/online-config.json" with { type: "json" };
 

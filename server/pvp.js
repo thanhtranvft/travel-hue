@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { cleanStance } from "../src/core/network/protocol.js";
 import { PVP_RULES, PVP_WAGER_OPTIONS } from "../src/core/progression/statsCatalog.js";
 import { PVP_HEAL_MAX_USES } from "../src/core/progression/itemsCatalog.js";
-import { DEFAULT_GAME_MODE_ID } from "../src/modules/game-modes/registry.js";
+import { DEFAULT_GAME_MODE_ID } from "../src/modules/game-modes/serverRegistry.js";
 
 const BUSY_STANCES = new Set(["cafe", "snack", "fish", "ride", "boat", "cruise"]);
 

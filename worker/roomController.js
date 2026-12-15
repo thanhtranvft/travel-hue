@@ -208,21 +208,31 @@ export class HueOnlineRoomController {
   startLoops() {
     if (!this.tickTimer) {
       this.tickTimer = setInterval(() => {
-        this.room.snapshot();
+        try {
+          this.room.snapshot();
+        } catch (err) {
+          console.error("[worker] room.snapshot tick error:", err);
+        }
       }, 50);
     }
     if (!this.expireTimer) {
       this.expireTimer = setInterval(() => {
-        this.room.expire();
-        if (this.sessions.size === 0 && this.room.players.size === 0) {
-          this.stopLoops();
+        try {
+          this.room.expire();
+          if (this.sessions.size === 0 && this.room.players.size === 0) {
+            this.stopLoops();
+          }
+        } catch (err) {
+          console.error("[worker] room.expire tick error:", err);
         }
       }, 1000);
     }
     if (!this.flushTimer) {
       const flushIntervalMs = getProgressionSaveIntervalMs(this.config);
       this.flushTimer = setInterval(() => {
-        void this.flushDirtyProfiles().catch(() => {});
+        void this.flushDirtyProfiles().catch((err) => {
+          console.error("[worker] periodic flush error:", err);
+        });
       }, flushIntervalMs);
     }
   }
@@ -314,160 +324,173 @@ export class HueOnlineRoomController {
 
     ws.addEventListener("message", async (event) => {
       if (closed || player?.evicted) return;
-      const currentNow = this.now();
-      if (currentNow - windowAt > 1000) {
-        windowAt = currentNow;
-        messages = 0;
-      }
-      if (++messages > 60) {
-        closeSocket(4008, "Too many messages");
-        cleanup(4008);
-        return;
-      }
-
-      const decoded = decodeMessagePayload(event?.data);
-      if (decoded.tooLarge) {
-        closeSocket(1009, "Message too big");
-        cleanup(1009);
-        return;
-      }
-
-      let m;
       try {
-        m = JSON.parse(decoded.text);
-      } catch {
-        closeSocket(4002, "Invalid JSON");
-        cleanup(4002);
-        return;
-      }
-      if (!m || typeof m !== "object") {
-        closeSocket(4002, "Invalid message");
-        cleanup(4002);
-        return;
-      }
+        const currentNow = this.now();
+        if (currentNow - windowAt > 1000) {
+          windowAt = currentNow;
+          messages = 0;
+        }
+        if (++messages > 60) {
+          closeSocket(4008, "Too many messages");
+          cleanup(4008);
+          return;
+        }
 
-      if (!player) {
-        if (m.type !== "join" || joining) return;
-        joining = true;
-        let pendingEntry = null;
-        let pendingAccountId = null;
+        const decoded = decodeMessagePayload(event?.data);
+        if (decoded.tooLarge) {
+          closeSocket(1009, "Message too big");
+          cleanup(1009);
+          return;
+        }
+
+        let m;
         try {
-          const hasSessionToken =
-            m.sessionToken !== undefined &&
-            m.sessionToken !== null &&
-            m.sessionToken !== "";
-          let accountData = null;
-          if (hasSessionToken) {
-            if (typeof m.sessionToken === "string") {
+          m = JSON.parse(decoded.text);
+        } catch {
+          closeSocket(4002, "Invalid JSON");
+          cleanup(4002);
+          return;
+        }
+        if (!m || typeof m !== "object") {
+          closeSocket(4002, "Invalid message");
+          cleanup(4002);
+          return;
+        }
+
+        if (!player) {
+          if (m.type !== "join" || joining) return;
+          joining = true;
+          let pendingEntry = null;
+          let pendingAccountId = null;
+          try {
+            const hasSessionToken =
+              m.sessionToken !== undefined &&
+              m.sessionToken !== null &&
+              m.sessionToken !== "";
+            let accountData = null;
+            if (hasSessionToken) {
+              if (typeof m.sessionToken === "string") {
+                accountData = await this.accountStore.getBySessionToken({
+                  sessionToken: m.sessionToken,
+                });
+              }
+              if (closed) return;
+              if (!accountData?.account?.id) {
+                send({
+                  type: "error",
+                  code: "SESSION_REPLACED",
+                  message:
+                    "Phiên nhân vật đã hết hạn hoặc vừa được đăng nhập ở trình duyệt/thiết bị khác.",
+                });
+                kick(4009, "SESSION_REPLACED");
+                return;
+              }
+              pendingAccountId = accountData.account.id;
+              pendingEntry = {
+                token: typeof m.token === "string" ? m.token : null,
+                sendError: (code, message) => send({ type: "error", code, message }),
+                kick,
+              };
+              let pendingSet = this.joiningAccountKicks.get(pendingAccountId);
+              if (!pendingSet) {
+                pendingSet = new Set();
+                this.joiningAccountKicks.set(pendingAccountId, pendingSet);
+              }
+              pendingSet.add(pendingEntry);
+
+              await this.kickAccountSession(pendingAccountId, {
+                excludeToken: m.token || null,
+                excludePending: pendingEntry,
+                code: "SESSION_REPLACED",
+                message:
+                  "Nhân vật này vừa đăng nhập ở một tab hoặc trình duyệt khác.",
+              });
+              if (closed) return;
               accountData = await this.accountStore.getBySessionToken({
                 sessionToken: m.sessionToken,
               });
+              if (closed) return;
+              if (!accountData?.account?.id) {
+                send({
+                  type: "error",
+                  code: "SESSION_REPLACED",
+                  message:
+                    "Phiên nhân vật đã hết hạn hoặc vừa được đăng nhập ở trình duyệt/thiết bị khác.",
+                });
+                kick(4009, "SESSION_REPLACED");
+                return;
+              }
             }
-            if (closed) return;
-            if (!accountData?.account?.id) {
-              send({
-                type: "error",
-                code: "SESSION_REPLACED",
-                message:
-                  "Phiên nhân vật đã hết hạn hoặc vừa được đăng nhập ở trình duyệt/thiết bị khác.",
-              });
-              kick(4009, "SESSION_REPLACED");
+            const result = this.room.join(m, send, { accountData, kick });
+            if (result.error) {
+              send({ type: "error", code: result.error, message: result.message });
+              closeSocket(4003, result.error);
+              cleanup(4003);
               return;
             }
-            pendingAccountId = accountData.account.id;
-            pendingEntry = {
-              token: typeof m.token === "string" ? m.token : null,
-              sendError: (code, message) => send({ type: "error", code, message }),
-              kick,
-            };
-            let pendingSet = this.joiningAccountKicks.get(pendingAccountId);
-            if (!pendingSet) {
-              pendingSet = new Set();
-              this.joiningAccountKicks.set(pendingAccountId, pendingSet);
+            player = result.player;
+            clearTimeout(deadline);
+          } finally {
+            if (pendingAccountId && pendingEntry) {
+              const set = this.joiningAccountKicks.get(pendingAccountId);
+              if (set) {
+                set.delete(pendingEntry);
+                if (set.size === 0) this.joiningAccountKicks.delete(pendingAccountId);
+              }
             }
-            pendingSet.add(pendingEntry);
-
-            await this.kickAccountSession(pendingAccountId, {
-              excludeToken: m.token || null,
-              excludePending: pendingEntry,
-              code: "SESSION_REPLACED",
-              message:
-                "Nhân vật này vừa đăng nhập ở một tab hoặc trình duyệt khác.",
-            });
-            if (closed) return;
-            accountData = await this.accountStore.getBySessionToken({
-              sessionToken: m.sessionToken,
-            });
-            if (closed) return;
-            if (!accountData?.account?.id) {
-              send({
-                type: "error",
-                code: "SESSION_REPLACED",
-                message:
-                  "Phiên nhân vật đã hết hạn hoặc vừa được đăng nhập ở trình duyệt/thiết bị khác.",
-              });
-              kick(4009, "SESSION_REPLACED");
-              return;
-            }
+            joining = false;
           }
-          const result = this.room.join(m, send, { accountData, kick });
-          if (result.error) {
-            send({ type: "error", code: result.error, message: result.message });
-            closeSocket(4003, result.error);
-            cleanup(4003);
-            return;
-          }
-          player = result.player;
-          clearTimeout(deadline);
-        } finally {
-          if (pendingAccountId && pendingEntry) {
-            const set = this.joiningAccountKicks.get(pendingAccountId);
-            if (set) {
-              set.delete(pendingEntry);
-              if (set.size === 0) this.joiningAccountKicks.delete(pendingAccountId);
-            }
-          }
-          joining = false;
+        } else if (m.type === "state") {
+          this.room.state(player, m);
+        } else if (m.type === "pickup") {
+          this.room.pickup(player, m.charmId);
+        } else if (m.type === "pickup_orb") {
+          this.room.pickupOrb(player, m.orbId);
+        } else if (m.type === "visit_landmark") {
+          this.room.visitLandmark(player, m.landmarkId);
+        } else if (m.type === "youth_reward") {
+          this.room.youthRideReward(player, m.rideId);
+        } else if (m.type === "binoculars_rent") {
+          this.room.binocularsRent(player);
+        } else if (m.type === "binoculars_reward") {
+          this.room.binocularsReward(player, m.spotId, m.spotKind);
+        } else if (m.type === "use_charm") {
+          this.room.useCharm(player, m.tier);
+        } else if (m.type === "use_quick_item") {
+          this.room.useQuickItem?.(player, m);
+        } else if (m.type === "use_skill") {
+          this.room.useSkill?.(player, m.slot, m);
+        } else if (m.type === "traffic_crash") {
+          this.room.trafficCrash?.(player, m);
+        } else if (m.type === "combat") {
+          this.room.combatAction(player, m);
+        } else if (m.type === "pvp_challenge") {
+          this.room.pvpChallenge?.(player, m);
+        } else if (m.type === "pvp_respond") {
+          this.room.pvpRespond?.(player, m);
+        } else if (m.type === "pvp_forfeit") {
+          this.room.pvpForfeit?.(player, m);
+        } else if (m.type === "mode_action") {
+          this.room.modeAction(player, m);
+        } else if (m.type === "region") {
+          this.room.region(player, m.region);
+        } else if (m.type === "pause") {
+          this.room.pause(player, m.reason);
+        } else if (m.type === "leave") {
+          closeSocket(1000, "Leaving");
+          cleanup(1000);
         }
-      } else if (m.type === "state") {
-        this.room.state(player, m);
-      } else if (m.type === "pickup") {
-        this.room.pickup(player, m.charmId);
-      } else if (m.type === "pickup_orb") {
-        this.room.pickupOrb(player, m.orbId);
-      } else if (m.type === "visit_landmark") {
-        this.room.visitLandmark(player, m.landmarkId);
-      } else if (m.type === "youth_reward") {
-        this.room.youthRideReward(player, m.rideId);
-      } else if (m.type === "binoculars_rent") {
-        this.room.binocularsRent(player);
-      } else if (m.type === "binoculars_reward") {
-        this.room.binocularsReward(player, m.spotId, m.spotKind);
-      } else if (m.type === "use_charm") {
-        this.room.useCharm(player, m.tier);
-      } else if (m.type === "use_quick_item") {
-        this.room.useQuickItem?.(player, m);
-      } else if (m.type === "use_skill") {
-        this.room.useSkill?.(player, m.slot, m);
-      } else if (m.type === "traffic_crash") {
-        this.room.trafficCrash?.(player, m);
-      } else if (m.type === "combat") {
-        this.room.combatAction(player, m);
-      } else if (m.type === "pvp_challenge") {
-        this.room.pvpChallenge?.(player, m);
-      } else if (m.type === "pvp_respond") {
-        this.room.pvpRespond?.(player, m);
-      } else if (m.type === "pvp_forfeit") {
-        this.room.pvpForfeit?.(player, m);
-      } else if (m.type === "mode_action") {
-        this.room.modeAction(player, m);
-      } else if (m.type === "region") {
-        this.room.region(player, m.region);
-      } else if (m.type === "pause") {
-        this.room.pause(player, m.reason);
-      } else if (m.type === "leave") {
-        closeSocket(1000, "Leaving");
-        cleanup(1000);
+      } catch (err) {
+        console.error("[worker] ws message handler error:", err);
+        if (!player && !closed) {
+          send({
+            type: "error",
+            code: "SERVER_ERROR",
+            message: "Máy chủ vừa gặp sự cố tạm thời khi kết nối.",
+          });
+          closeSocket(1011, "Internal error");
+          cleanup(1011);
+        }
       }
     });
 
@@ -481,66 +504,95 @@ export class HueOnlineRoomController {
     const expectedPath = normalizeEndpointPath(this.config.path, "/online");
 
     if (pathname.startsWith("/api/account/")) {
-      const maxBodyBytes = pathname === "/api/account/sync" ? 65536 : 2048;
-      const resSpec = await handleAccountApiRequest({
-        method: request.method,
-        pathname,
-        headers: request.headers,
-        readJsonBody: () => readBoundedJson(request, maxBodyBytes),
-        clientIp: extractClientIp(request.headers),
-        store: this.accountStore,
-        rateLimiter: this.restoreLimiter,
-        sessionHooks: {
-          isAccountOnline: (accountId) =>
-            this.room.isAccountOnline(accountId) ||
-            (this.joiningAccountKicks.get(accountId)?.size || 0) > 0,
-          kickAccountSession: (accountId) =>
-            this.kickAccountSession(accountId, {
-              code: "SESSION_REPLACED",
-              message:
-                "Nhân vật này vừa đăng nhập ở trình duyệt/thiết bị khác. Tiến trình đã được lưu và phiên này đã đăng xuất.",
-            }),
-          flushAccountProfile: (accountId) =>
-            this.flushAccountProfile(accountId),
-          getLiveAccountSnapshot: (accountId) =>
-            this.room.getLiveAccountSnapshot?.(accountId) || null,
-          isPlayerInCombatOrBusy: (accountId, opts) =>
-            this.room.isPlayerInCombatOrBusy?.(accountId, opts) || null,
-          applyCharacterSelectionToRoom: async (accountId, payload) => {
-            this.room.applyCharacterSelection?.(accountId, payload);
+      try {
+        const maxBodyBytes = pathname === "/api/account/sync" ? 65536 : 2048;
+        const resSpec = await handleAccountApiRequest({
+          method: request.method,
+          pathname,
+          headers: request.headers,
+          readJsonBody: () => readBoundedJson(request, maxBodyBytes),
+          clientIp: extractClientIp(request.headers),
+          store: this.accountStore,
+          rateLimiter: this.restoreLimiter,
+          sessionHooks: {
+            isAccountOnline: (accountId) =>
+              this.room.isAccountOnline(accountId) ||
+              (this.joiningAccountKicks.get(accountId)?.size || 0) > 0,
+            kickAccountSession: (accountId) =>
+              this.kickAccountSession(accountId, {
+                code: "SESSION_REPLACED",
+                message:
+                  "Nhân vật này vừa đăng nhập ở trình duyệt/thiết bị khác. Tiến trình đã được lưu và phiên này đã đăng xuất.",
+              }),
+            flushAccountProfile: (accountId) =>
+              this.flushAccountProfile(accountId),
+            getLiveAccountSnapshot: (accountId) =>
+              this.room.getLiveAccountSnapshot?.(accountId) || null,
+            isPlayerInCombatOrBusy: (accountId, opts) =>
+              this.room.isPlayerInCombatOrBusy?.(accountId, opts) || null,
+            applyCharacterSelectionToRoom: async (accountId, payload) => {
+              this.room.applyCharacterSelection?.(accountId, payload);
+            },
+            applySkillUpgradeToRoom: async (accountId, payload) => {
+              this.room.applySkillUpgrade?.(accountId, payload);
+            },
+            applySkillLoadoutToRoom: async (accountId, payload) => {
+              this.room.applySkillLoadout?.(accountId, payload);
+            },
+            applyAvatarUnlockToRoom: async (accountId, payload) => {
+              this.room.applyAvatarUnlock?.(accountId, payload);
+            },
+            applyInventoryShopToRoom: async (accountId, payload) => {
+              this.room.applyInventoryShop?.(accountId, payload);
+            },
+            applyEquipmentToRoom: async (accountId, payload) => {
+              this.room.applyEquipmentChange?.(accountId, payload);
+            },
+            applyQuickSlotsToRoom: async (accountId, payload) => {
+              this.room.applyQuickSlotsChange?.(accountId, payload);
+            },
+            applyTalentUpdateToRoom: async (accountId, payload) => {
+              this.room.applyTalentUpdate?.(accountId, payload);
+            },
+            applyAccountSyncToRoom: async (accountId, payload) => {
+              this.room.applyAccountSync?.(accountId, payload);
+            },
           },
-          applySkillUpgradeToRoom: async (accountId, payload) => {
-            this.room.applySkillUpgrade?.(accountId, payload);
+          config: this.config,
+          env: this.env,
+        });
+        return new Response(resSpec.body, {
+          status: resSpec.status,
+          headers: resSpec.headers,
+        });
+      } catch (err) {
+        console.error("[worker] /api/account error:", err?.stack || err);
+        const origin = request.headers.get("origin");
+        const corsHeaders =
+          origin && isAllowedOrigin(request, this.config, this.env)
+            ? {
+                "Access-Control-Allow-Origin": origin,
+                "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+                "Access-Control-Allow-Headers": "Content-Type, Authorization",
+                Vary: "Origin",
+              }
+            : {};
+        return new Response(
+          JSON.stringify({
+            ok: false,
+            error: "INTERNAL_ERROR",
+            message: "Máy chủ tạm thời gặp sự cố. Vui lòng thử lại.",
+          }),
+          {
+            status: 500,
+            headers: {
+              "Content-Type": "application/json; charset=utf-8",
+              "Cache-Control": "no-store",
+              ...corsHeaders,
+            },
           },
-          applySkillLoadoutToRoom: async (accountId, payload) => {
-            this.room.applySkillLoadout?.(accountId, payload);
-          },
-          applyAvatarUnlockToRoom: async (accountId, payload) => {
-            this.room.applyAvatarUnlock?.(accountId, payload);
-          },
-          applyInventoryShopToRoom: async (accountId, payload) => {
-            this.room.applyInventoryShop?.(accountId, payload);
-          },
-          applyEquipmentToRoom: async (accountId, payload) => {
-            this.room.applyEquipmentChange?.(accountId, payload);
-          },
-          applyQuickSlotsToRoom: async (accountId, payload) => {
-            this.room.applyQuickSlotsChange?.(accountId, payload);
-          },
-          applyTalentUpdateToRoom: async (accountId, payload) => {
-            this.room.applyTalentUpdate?.(accountId, payload);
-          },
-          applyAccountSyncToRoom: async (accountId, payload) => {
-            this.room.applyAccountSync?.(accountId, payload);
-          },
-        },
-        config: this.config,
-        env: this.env,
-      });
-      return new Response(resSpec.body, {
-        status: resSpec.status,
-        headers: resSpec.headers,
-      });
+        );
+      }
     }
 
     if (pathname === "/health") {
@@ -551,7 +603,11 @@ export class HueOnlineRoomController {
           headers: { ...corsHeaders, "Cache-Control": "no-store" },
         });
       }
-      this.room.expire();
+      try {
+        this.room.expire();
+      } catch (err) {
+        console.error("[worker] health expire error:", err);
+      }
       return new Response(JSON.stringify(this.room.summary()), {
         status: 200,
         headers: {
@@ -614,9 +670,38 @@ export async function handleWorkerRequest(
         headers: { "Content-Type": "application/json", "Cache-Control": "no-store" },
       });
     }
-    const id = env.HUE_ROOM.idFromName("global-hue-room");
-    const stub = env.HUE_ROOM.get(id);
-    return stub.fetch(request);
+    try {
+      const id = env.HUE_ROOM.idFromName("global-hue-room");
+      const stub = env.HUE_ROOM.get(id);
+      return await stub.fetch(request);
+    } catch (err) {
+      console.error("[worker] HUE_ROOM stub fetch error:", err?.stack || err);
+      const origin = request.headers.get("origin");
+      const corsHeaders =
+        origin && isAllowedOrigin(request, config, env)
+          ? {
+              "Access-Control-Allow-Origin": origin,
+              "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+              "Access-Control-Allow-Headers": "Content-Type, Authorization",
+              Vary: "Origin",
+            }
+          : {};
+      return new Response(
+        JSON.stringify({
+          ok: false,
+          error: "ROOM_UNAVAILABLE",
+          message: "Máy chủ phòng chơi tạm thời gián đoạn.",
+        }),
+        {
+          status: 500,
+          headers: {
+            "Content-Type": "application/json; charset=utf-8",
+            "Cache-Control": "no-store",
+            ...corsHeaders,
+          },
+        },
+      );
+    }
   }
 
   if (env?.ASSETS && typeof env.ASSETS.fetch === "function") {

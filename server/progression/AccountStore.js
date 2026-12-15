@@ -2488,6 +2488,8 @@ export class SqliteAccountStore {
     this.pepper = String(pepper || "");
     this.now = now;
     this.schemaReady = false;
+    this._schemaPromise = null;
+    this._supportsSqlBegin = null;
     this._accountLocks = new Map();
   }
 
@@ -2498,157 +2500,81 @@ export class SqliteAccountStore {
     return run;
   }
 
+  _getTableColumns(tableName) {
+    try {
+      const rows = this._allRows(this.sql.exec(`PRAGMA table_info(${tableName})`));
+      if (rows.length > 0) {
+        return new Set(rows.map((c) => c?.name).filter(Boolean));
+      }
+    } catch {}
+    try {
+      const rows = this._allRows(
+        this.sql.exec("SELECT name FROM pragma_table_info(?)", tableName),
+      );
+      if (rows.length > 0) {
+        return new Set(rows.map((c) => c?.name).filter(Boolean));
+      }
+    } catch {}
+    return null;
+  }
+
+  _tableHasColumn(tableName, colName, cachedCols = null) {
+    if (cachedCols && cachedCols.size > 0) {
+      return cachedCols.has(colName);
+    }
+    try {
+      this.sql.exec(`SELECT ${colName} FROM ${tableName} LIMIT 0`);
+      return true;
+    } catch (err) {
+      const msg = String(err?.message || err || "");
+      if (/no such column/i.test(msg)) return false;
+      throw err;
+    }
+  }
+
+  _ensureTableColumn(tableName, colName, alterSql, cachedCols = null) {
+    if (this._tableHasColumn(tableName, colName, cachedCols)) {
+      return false;
+    }
+    try {
+      this.sql.exec(alterSql);
+      if (cachedCols) cachedCols.add(colName);
+      return true;
+    } catch (err) {
+      const msg = String(err?.message || err || "");
+      if (/duplicate column name/i.test(msg)) {
+        if (cachedCols) cachedCols.add(colName);
+        return false;
+      }
+      throw err;
+    }
+  }
+
   async ensureSchema() {
     if (this.schemaReady) return;
-    this.sql.exec(`
-      CREATE TABLE IF NOT EXISTS accounts (
-        id TEXT PRIMARY KEY,
-        restore_lookup TEXT NOT NULL UNIQUE,
-        session_token_hash TEXT NOT NULL,
-        name TEXT NOT NULL,
-        exp INTEGER NOT NULL DEFAULT 0,
-        level INTEGER NOT NULL DEFAULT 1,
-        coins INTEGER NOT NULL DEFAULT 0,
-        selected_avatar TEXT NOT NULL DEFAULT 'boy',
-        equipped_json TEXT NOT NULL DEFAULT '{}',
-        visited_landmarks_json TEXT NOT NULL DEFAULT '[]',
-        last_pose_json TEXT NOT NULL DEFAULT 'null',
-        created_at INTEGER NOT NULL,
-        updated_at INTEGER NOT NULL
-      );
-      CREATE INDEX IF NOT EXISTS idx_accounts_session_hash ON accounts(session_token_hash);
-      CREATE TABLE IF NOT EXISTS account_inventory (
-        account_id TEXT NOT NULL,
-        avatar_id TEXT NOT NULL DEFAULT 'boy',
-        item_id TEXT NOT NULL,
-        qty INTEGER NOT NULL DEFAULT 0,
-        unlocked INTEGER NOT NULL DEFAULT 0,
-        updated_at INTEGER NOT NULL,
-        PRIMARY KEY (account_id, avatar_id, item_id)
-      );
-      CREATE TABLE IF NOT EXISTS account_skills (
-        account_id TEXT NOT NULL,
-        skill_id TEXT NOT NULL,
-        skill_level INTEGER NOT NULL DEFAULT 1,
-        slot INTEGER NOT NULL DEFAULT 0,
-        updated_at INTEGER NOT NULL,
-        PRIMARY KEY (account_id, skill_id)
-      );
-      CREATE TABLE IF NOT EXISTS account_characters (
-        account_id TEXT NOT NULL,
-        avatar_id TEXT NOT NULL,
-        level INTEGER NOT NULL DEFAULT 1,
-        exp INTEGER NOT NULL DEFAULT 0,
-        coins INTEGER NOT NULL DEFAULT 0,
-        unlocked INTEGER NOT NULL DEFAULT 0,
-        unlocked_via TEXT NOT NULL DEFAULT 'level',
-        updated_at INTEGER NOT NULL,
-        PRIMARY KEY (account_id, avatar_id)
-      );
-      CREATE TABLE IF NOT EXISTS account_loadouts (
-        account_id TEXT NOT NULL,
-        avatar_id TEXT NOT NULL,
-        loadout_json TEXT NOT NULL DEFAULT '{}',
-        updated_at INTEGER NOT NULL,
-        PRIMARY KEY (account_id, avatar_id)
-      );
-      CREATE TABLE IF NOT EXISTS account_character_gear (
-        account_id TEXT NOT NULL,
-        avatar_id TEXT NOT NULL,
-        slot TEXT NOT NULL,
-        item_id TEXT NOT NULL,
-        updated_at INTEGER NOT NULL,
-        PRIMARY KEY (account_id, avatar_id, slot)
-      );
-      CREATE TABLE IF NOT EXISTS account_talents (
-        account_id TEXT NOT NULL,
-        avatar_id TEXT NOT NULL,
-        talent_id TEXT NOT NULL,
-        rank INTEGER NOT NULL DEFAULT 0,
-        updated_at INTEGER NOT NULL,
-        PRIMARY KEY (account_id, avatar_id, talent_id)
-      );
-      CREATE TABLE IF NOT EXISTS account_gear_enhancements (
-        account_id TEXT NOT NULL,
-        avatar_id TEXT NOT NULL,
-        item_id TEXT NOT NULL,
-        enhance_level INTEGER NOT NULL DEFAULT 0,
-        updated_at INTEGER NOT NULL,
-        PRIMARY KEY (account_id, avatar_id, item_id)
-      );
-    `);
-    try {
-      const cols = this._allRows(this.sql.exec("PRAGMA table_info(accounts)"));
-      if (cols.length > 0 && !cols.some((c) => c?.name === "last_pose_json")) {
-        this.sql.exec(
-          "ALTER TABLE accounts ADD COLUMN last_pose_json TEXT NOT NULL DEFAULT 'null'",
-        );
-      }
-      if (cols.length > 0 && !cols.some((c) => c?.name === "boss_kills")) {
-        this.sql.exec(
-          "ALTER TABLE accounts ADD COLUMN boss_kills INTEGER NOT NULL DEFAULT 0",
-        );
-      }
-      if (cols.length > 0 && !cols.some((c) => c?.name === "talent_reset_json")) {
-        this.sql.exec(
-          "ALTER TABLE accounts ADD COLUMN talent_reset_json TEXT NOT NULL DEFAULT 'null'",
-        );
-      }
-    } catch {}
-    try {
-      const charCols = this._allRows(this.sql.exec("PRAGMA table_info(account_characters)"));
-      if (charCols.length > 0 && !charCols.some((c) => c?.name === "quick_slots_json")) {
-        this.sql.exec(
-          "ALTER TABLE account_characters ADD COLUMN quick_slots_json TEXT NOT NULL DEFAULT '[]'",
-        );
-      }
-      if (charCols.length > 0 && !charCols.some((c) => c?.name === "coins")) {
-        this.sql.exec(
-          "ALTER TABLE account_characters ADD COLUMN coins INTEGER NOT NULL DEFAULT 0",
-        );
+    if (this._schemaPromise) return this._schemaPromise;
+    this._schemaPromise = (async () => {
+      try {
         this.sql.exec(`
-          UPDATE account_characters
-          SET coins = COALESCE(
-            (SELECT a.coins FROM accounts a WHERE a.id = account_characters.account_id),
-            0
-          )
-          WHERE EXISTS (
-            SELECT 1 FROM accounts a
-            WHERE a.id = account_characters.account_id
-              AND a.selected_avatar = account_characters.avatar_id
-          )
-        `);
-      }
-    } catch {}
-    try {
-      const invCols = this._allRows(this.sql.exec("PRAGMA table_info(account_inventory)"));
-      if (invCols.length > 0 && !invCols.some((c) => c?.name === "avatar_id")) {
-        this._runAtomic(() => {
-          this.sql.exec(`
-            CREATE TABLE IF NOT EXISTS account_inventory_v2 (
-              account_id TEXT NOT NULL,
-              avatar_id TEXT NOT NULL DEFAULT 'boy',
-              item_id TEXT NOT NULL,
-              qty INTEGER NOT NULL DEFAULT 0,
-              unlocked INTEGER NOT NULL DEFAULT 0,
-              updated_at INTEGER NOT NULL,
-              PRIMARY KEY (account_id, avatar_id, item_id)
-            );
-            INSERT INTO account_inventory_v2 (account_id, avatar_id, item_id, qty, unlocked, updated_at)
-            SELECT i.account_id, COALESCE(NULLIF(a.selected_avatar, ''), 'boy'), i.item_id, i.qty, i.unlocked, i.updated_at
-            FROM account_inventory i
-            LEFT JOIN accounts a ON a.id = i.account_id;
-            DROP TABLE account_inventory;
-            ALTER TABLE account_inventory_v2 RENAME TO account_inventory;
-          `);
-        });
-      }
-    } catch {}
-    try {
-      const invCols = this._allRows(this.sql.exec("PRAGMA table_info(account_inventory)"));
-      if (invCols.length > 0 && !invCols.some((c) => c?.name === "avatar_id")) {
-        this.sql.exec(`
-          CREATE TABLE IF NOT EXISTS account_inventory_v2 (
+          CREATE TABLE IF NOT EXISTS accounts (
+            id TEXT PRIMARY KEY,
+            restore_lookup TEXT NOT NULL UNIQUE,
+            session_token_hash TEXT NOT NULL,
+            name TEXT NOT NULL,
+            exp INTEGER NOT NULL DEFAULT 0,
+            level INTEGER NOT NULL DEFAULT 1,
+            coins INTEGER NOT NULL DEFAULT 0,
+            boss_kills INTEGER NOT NULL DEFAULT 0,
+            selected_avatar TEXT NOT NULL DEFAULT 'boy',
+            equipped_json TEXT NOT NULL DEFAULT '{}',
+            visited_landmarks_json TEXT NOT NULL DEFAULT '[]',
+            last_pose_json TEXT NOT NULL DEFAULT 'null',
+            talent_reset_json TEXT NOT NULL DEFAULT 'null',
+            created_at INTEGER NOT NULL,
+            updated_at INTEGER NOT NULL
+          );
+          CREATE INDEX IF NOT EXISTS idx_accounts_session_hash ON accounts(session_token_hash);
+          CREATE TABLE IF NOT EXISTS account_inventory (
             account_id TEXT NOT NULL,
             avatar_id TEXT NOT NULL DEFAULT 'boy',
             item_id TEXT NOT NULL,
@@ -2657,94 +2583,240 @@ export class SqliteAccountStore {
             updated_at INTEGER NOT NULL,
             PRIMARY KEY (account_id, avatar_id, item_id)
           );
-          INSERT OR REPLACE INTO account_inventory_v2 (account_id, avatar_id, item_id, qty, unlocked, updated_at)
-          SELECT ai.account_id,
-                 COALESCE(NULLIF((SELECT a.selected_avatar FROM accounts a WHERE a.id = ai.account_id), ''), 'boy'),
-                 ai.item_id,
-                 ai.qty,
-                 ai.unlocked,
-                 ai.updated_at
-          FROM account_inventory ai;
-          DROP TABLE account_inventory;
-          ALTER TABLE account_inventory_v2 RENAME TO account_inventory;
+          CREATE TABLE IF NOT EXISTS account_skills (
+            account_id TEXT NOT NULL,
+            skill_id TEXT NOT NULL,
+            skill_level INTEGER NOT NULL DEFAULT 1,
+            slot INTEGER NOT NULL DEFAULT 0,
+            updated_at INTEGER NOT NULL,
+            PRIMARY KEY (account_id, skill_id)
+          );
+          CREATE TABLE IF NOT EXISTS account_characters (
+            account_id TEXT NOT NULL,
+            avatar_id TEXT NOT NULL,
+            level INTEGER NOT NULL DEFAULT 1,
+            exp INTEGER NOT NULL DEFAULT 0,
+            coins INTEGER NOT NULL DEFAULT 0,
+            quick_slots_json TEXT NOT NULL DEFAULT '[]',
+            unlocked INTEGER NOT NULL DEFAULT 0,
+            unlocked_via TEXT NOT NULL DEFAULT 'level',
+            updated_at INTEGER NOT NULL,
+            PRIMARY KEY (account_id, avatar_id)
+          );
+          CREATE TABLE IF NOT EXISTS account_loadouts (
+            account_id TEXT NOT NULL,
+            avatar_id TEXT NOT NULL,
+            loadout_json TEXT NOT NULL DEFAULT '{}',
+            updated_at INTEGER NOT NULL,
+            PRIMARY KEY (account_id, avatar_id)
+          );
+          CREATE TABLE IF NOT EXISTS account_character_gear (
+            account_id TEXT NOT NULL,
+            avatar_id TEXT NOT NULL,
+            slot TEXT NOT NULL,
+            item_id TEXT NOT NULL,
+            updated_at INTEGER NOT NULL,
+            PRIMARY KEY (account_id, avatar_id, slot)
+          );
+          CREATE TABLE IF NOT EXISTS account_talents (
+            account_id TEXT NOT NULL,
+            avatar_id TEXT NOT NULL,
+            talent_id TEXT NOT NULL,
+            rank INTEGER NOT NULL DEFAULT 0,
+            updated_at INTEGER NOT NULL,
+            PRIMARY KEY (account_id, avatar_id, talent_id)
+          );
+          CREATE TABLE IF NOT EXISTS account_gear_enhancements (
+            account_id TEXT NOT NULL,
+            avatar_id TEXT NOT NULL,
+            item_id TEXT NOT NULL,
+            enhance_level INTEGER NOT NULL DEFAULT 0,
+            updated_at INTEGER NOT NULL,
+            PRIMARY KEY (account_id, avatar_id, item_id)
+          );
         `);
-      }
-    } catch {}
-    try {
-      const stalePairs = new Set();
-      const checkRows = [
-        ...this._allRows(this.sql.exec("SELECT DISTINCT avatar_id, item_id FROM account_inventory")),
-        ...this._allRows(this.sql.exec("SELECT DISTINCT avatar_id, item_id FROM account_gear_enhancements")),
-        ...this._allRows(this.sql.exec("SELECT DISTINCT avatar_id, item_id FROM account_character_gear")),
-      ];
-      for (const r of checkRows) {
-        if (!r?.avatar_id || !r?.item_id) continue;
-        if (!isItemOwnedByAvatar(r.item_id, r.avatar_id)) {
-          stalePairs.add(`${r.avatar_id}\0${r.item_id}`);
+
+        const accountCols = this._getTableColumns("accounts");
+        this._ensureTableColumn(
+          "accounts",
+          "last_pose_json",
+          "ALTER TABLE accounts ADD COLUMN last_pose_json TEXT NOT NULL DEFAULT 'null'",
+          accountCols,
+        );
+        this._ensureTableColumn(
+          "accounts",
+          "boss_kills",
+          "ALTER TABLE accounts ADD COLUMN boss_kills INTEGER NOT NULL DEFAULT 0",
+          accountCols,
+        );
+        this._ensureTableColumn(
+          "accounts",
+          "talent_reset_json",
+          "ALTER TABLE accounts ADD COLUMN talent_reset_json TEXT NOT NULL DEFAULT 'null'",
+          accountCols,
+        );
+
+        const charCols = this._getTableColumns("account_characters");
+        this._ensureTableColumn(
+          "account_characters",
+          "quick_slots_json",
+          "ALTER TABLE account_characters ADD COLUMN quick_slots_json TEXT NOT NULL DEFAULT '[]'",
+          charCols,
+        );
+        const addedCharCoins = this._ensureTableColumn(
+          "account_characters",
+          "coins",
+          "ALTER TABLE account_characters ADD COLUMN coins INTEGER NOT NULL DEFAULT 0",
+          charCols,
+        );
+        if (addedCharCoins) {
+          this.sql.exec(`
+            UPDATE account_characters
+            SET coins = COALESCE(
+              (SELECT a.coins FROM accounts a WHERE a.id = account_characters.account_id),
+              0
+            )
+            WHERE EXISTS (
+              SELECT 1 FROM accounts a
+              WHERE a.id = account_characters.account_id
+                AND a.selected_avatar = account_characters.avatar_id
+            )
+          `);
         }
-      }
-      if (stalePairs.size > 0) {
-        this._runAtomic(() => {
-          for (const key of stalePairs) {
-            const sep = key.indexOf("\0");
-            const avId = key.slice(0, sep);
-            const itemId = key.slice(sep + 1);
-            this.sql.exec(
-              "DELETE FROM account_inventory WHERE avatar_id = ? AND item_id = ?",
-              avId,
-              itemId,
-            );
-            this.sql.exec(
-              "DELETE FROM account_gear_enhancements WHERE avatar_id = ? AND item_id = ?",
-              avId,
-              itemId,
-            );
-            this.sql.exec(
-              "DELETE FROM account_character_gear WHERE avatar_id = ? AND item_id = ?",
-              avId,
-              itemId,
-            );
+
+        const invCols = this._getTableColumns("account_inventory");
+        if (!this._tableHasColumn("account_inventory", "avatar_id", invCols)) {
+          this._runAtomic(() => {
+            this.sql.exec("DROP TABLE IF EXISTS account_inventory_v2");
+            this.sql.exec(`
+              CREATE TABLE account_inventory_v2 (
+                account_id TEXT NOT NULL,
+                avatar_id TEXT NOT NULL DEFAULT 'boy',
+                item_id TEXT NOT NULL,
+                qty INTEGER NOT NULL DEFAULT 0,
+                unlocked INTEGER NOT NULL DEFAULT 0,
+                updated_at INTEGER NOT NULL,
+                PRIMARY KEY (account_id, avatar_id, item_id)
+              )
+            `);
+            this.sql.exec(`
+              INSERT OR REPLACE INTO account_inventory_v2 (account_id, avatar_id, item_id, qty, unlocked, updated_at)
+              SELECT ai.account_id,
+                     COALESCE(NULLIF((SELECT a.selected_avatar FROM accounts a WHERE a.id = ai.account_id), ''), 'boy'),
+                     ai.item_id,
+                     ai.qty,
+                     ai.unlocked,
+                     ai.updated_at
+              FROM account_inventory ai
+            `);
+            this.sql.exec("DROP TABLE account_inventory");
+            this.sql.exec("ALTER TABLE account_inventory_v2 RENAME TO account_inventory");
+          });
+        }
+
+        try {
+          const stalePairs = new Set();
+          const checkRows = [
+            ...this._allRows(this.sql.exec("SELECT DISTINCT avatar_id, item_id FROM account_inventory")),
+            ...this._allRows(this.sql.exec("SELECT DISTINCT avatar_id, item_id FROM account_gear_enhancements")),
+            ...this._allRows(this.sql.exec("SELECT DISTINCT avatar_id, item_id FROM account_character_gear")),
+          ];
+          for (const r of checkRows) {
+            if (!r?.avatar_id || !r?.item_id) continue;
+            if (!isItemOwnedByAvatar(r.item_id, r.avatar_id)) {
+              stalePairs.add(`${r.avatar_id}\0${r.item_id}`);
+            }
           }
-        });
+          if (stalePairs.size > 0) {
+            this._runAtomic(() => {
+              for (const key of stalePairs) {
+                const sep = key.indexOf("\0");
+                const avId = key.slice(0, sep);
+                const itemId = key.slice(sep + 1);
+                this.sql.exec(
+                  "DELETE FROM account_inventory WHERE avatar_id = ? AND item_id = ?",
+                  avId,
+                  itemId,
+                );
+                this.sql.exec(
+                  "DELETE FROM account_gear_enhancements WHERE avatar_id = ? AND item_id = ?",
+                  avId,
+                  itemId,
+                );
+                this.sql.exec(
+                  "DELETE FROM account_character_gear WHERE avatar_id = ? AND item_id = ?",
+                  avId,
+                  itemId,
+                );
+              }
+            });
+          }
+        } catch {}
+
+        this.schemaReady = true;
+      } catch (err) {
+        this.schemaReady = false;
+        this._schemaPromise = null;
+        throw err;
       }
-    } catch {}
-    this.schemaReady = true;
+    })();
+    return this._schemaPromise;
   }
 
   _runAtomic(fn) {
     let started = false;
-    try {
-      this.sql.exec("BEGIN");
-      started = true;
-    } catch {
-      started = false;
-    }
-    try {
-      const result = fn();
-      if (started) this.sql.exec("COMMIT");
-      return result;
-    } catch (err) {
-      if (started) {
-        try {
-          this.sql.exec("ROLLBACK");
-        } catch {}
+    if (this._supportsSqlBegin !== false) {
+      try {
+        this.sql.exec("BEGIN");
+        this._supportsSqlBegin = true;
+        started = true;
+      } catch {
+        this._supportsSqlBegin = false;
+        started = false;
       }
+    }
+    if (!started) {
+      return fn();
+    }
+    let result;
+    try {
+      result = fn();
+    } catch (err) {
+      try {
+        this.sql.exec("ROLLBACK");
+      } catch {}
       throw err;
     }
+    if (result && typeof result.then === "function") {
+      return result.then(
+        (resolved) => {
+          this.sql.exec("COMMIT");
+          return resolved;
+        },
+        (err) => {
+          try {
+            this.sql.exec("ROLLBACK");
+          } catch {}
+          throw err;
+        },
+      );
+    }
+    this.sql.exec("COMMIT");
+    return result;
   }
 
   _firstRow(cursor) {
     if (!cursor) return null;
+    if (typeof cursor.toArray === "function") {
+      const rows = cursor.toArray();
+      return rows[0] || null;
+    }
     if (typeof cursor.one === "function") {
       try {
         return cursor.one();
       } catch {
         return null;
       }
-    }
-    if (typeof cursor.toArray === "function") {
-      const rows = cursor.toArray();
-      return rows[0] || null;
     }
     for (const row of cursor) return row;
     return null;
